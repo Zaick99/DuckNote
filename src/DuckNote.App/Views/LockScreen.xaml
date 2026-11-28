@@ -19,9 +19,12 @@
 
       <Image Source="/Assets/duck.png" Width="96" Height="96" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
 
-      <TextBlock Text="La nota e' chiusa a chiave" Style="{StaticResource PageTitle}" FontSize="22" HorizontalAlignment="Center" Margin="0,20,0,0"/>
+      <TextBlock Text="La nota è bloccata" Style="{StaticResource PageTitle}" FontSize="22" HorizontalAlignment="Center" Margin="0,20,0,0"/>
       <TextBlock x:Name="Sub" Style="{StaticResource PageSub}" HorizontalAlignment="Center" TextAlignment="Center"
-                 Text="Serve la password per aprirla."/>
+                 Text="È cifrata sul disco: serve la password per aprirla."/>
+      <!-- perche' e' bloccata e che cosa aspetta (una modifica in una copia di recupero) -->
+      <TextBlock x:Name="Notice" Style="{StaticResource TxtCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                 Margin="0,8,0,0" Visibility="Collapsed"/>
 
       <!-- modulo e caricamento occupano lo stesso posto: niente salti quando si alternano -->
       <Grid Margin="0,22,0,0" MinHeight="66">
@@ -33,9 +36,10 @@
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <PasswordBox x:Name="Pwd" Style="{StaticResource PwdField}" Height="40" FontSize="15" KeyDown="OnKey"/>
+            <PasswordBox x:Name="Pwd" Style="{StaticResource PwdField}" Height="40" FontSize="15" KeyDown="OnKey"
+                         AutomationProperties.Name="Password della cassaforte"/>
             <Button x:Name="BtnOpen" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Height="40" Width="56" Margin="8,0,0,0"
-                    Click="OnOpen" ToolTip="Apri (Invio)">
+                    Click="OnOpen" ToolTip="Apri (Invio)" AutomationProperties.Name="Apri la nota">
               <TextBlock Text="&#xE72A;" Style="{StaticResource Icon}" FontSize="14"/>
             </Button>
           </Grid>
@@ -48,7 +52,8 @@
       <TextBlock x:Name="Work" Style="{StaticResource TxtMuted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                  Margin="0,14,0,0" Visibility="Collapsed"/>
       <TextBlock x:Name="Message" FontWeight="SemiBold" Foreground="{DynamicResource Red}" HorizontalAlignment="Center"
-                 TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+                 TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"
+                 AutomationProperties.LiveSetting="Assertive"/>
     </StackPanel>
   </Grid>
 </UserControl>

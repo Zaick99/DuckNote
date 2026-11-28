@@ -31,6 +31,37 @@ public sealed class GroupHosts
     public bool InAny(HostRow row) => _groups.Any(pair => Matches(pair.Matcher, row));
 
     /// <summary>
+    /// L'host sta solo in gruppi propri con l'interruttore spento (e non e' scritto nella nota):
+    /// non compare in Tutti ne' sulla mappa; si vede ancora scegliendo il suo gruppo.
+    /// </summary>
+    public bool Silenced(HostRow row)
+    {
+        if (row.FromNote)
+        {
+            return false;
+        }
+
+        bool any = false;
+
+        foreach ((ScanGroup group, TargetMatcher matcher) in _groups)
+        {
+            if (!Matches(matcher, row))
+            {
+                continue;
+            }
+
+            if (group.Monitor)
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
+    /// <summary>
     /// Gli IP singoli e i nomi dei gruppi col monitoraggio acceso: stanno in tabella e si
     /// controllano da soli, come gli indirizzi scritti nella nota.
     /// </summary>

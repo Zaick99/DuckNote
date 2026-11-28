@@ -76,7 +76,8 @@ export class Popups {
 
   /**
    * Un menu: voci { label, icon, hint, danger, checked, disabled, action } o 'sep' o
-   * { header }. Frecce, Invio ed Esc da tastiera.
+   * { header }. Frecce, Invio ed Esc da tastiera. keep: la voce si accende e si spegne senza
+   * chiudere il menu (per sceglierne piu' d'una); swatch: un pallino di quel colore.
    */
   menu(where, items, { width } = {}) {
     const el = h('div', { class: 'dm-pop dm-menu', role: 'menu', style: width ? { width: `${width}px` } : null });
@@ -91,17 +92,29 @@ export class Popups {
         el.append(h('div', { class: 'dm-menu-head' }, item.header));
         continue;
       }
+      const mark = h('span', { class: 'dm-menu-icon' }, item.checked ? icon(uiIcons.check, 14) : item.icon ? icon(item.icon, 14) : null);
       const row = h('button', {
         class: `dm-menu-row${item.danger ? ' danger' : ''}${item.checked ? ' checked' : ''}`,
-        role: 'menuitem',
+        role: item.keep ? 'menuitemcheckbox' : 'menuitem',
+        'aria-checked': item.keep ? String(!!item.checked) : null,
         type: 'button',
+        title: item.title,
         disabled: item.disabled,
         onclick: () => {
+          if (item.keep) {
+            item.action?.();
+            item.checked = !item.checked;
+            row.classList.toggle('checked', item.checked);
+            row.setAttribute('aria-checked', String(item.checked));
+            mark.replaceChildren(...(item.checked ? [icon(uiIcons.check, 14)] : item.icon ? [icon(item.icon, 14)] : []));
+            return;
+          }
           this.close();
           item.action?.();
         },
       },
-      h('span', { class: 'dm-menu-icon' }, item.checked ? icon(uiIcons.check, 14) : item.icon ? icon(item.icon, 14) : null),
+      mark,
+      item.swatch ? h('span', { class: 'dm-menu-swatch', style: { background: item.swatch } }) : null,
       h('span', { class: 'dm-menu-label' }, item.label),
       item.hint ? h('span', { class: 'dm-menu-hint' }, item.hint) : null);
       row.addEventListener('pointerenter', () => row.focus({ preventScroll: true }));

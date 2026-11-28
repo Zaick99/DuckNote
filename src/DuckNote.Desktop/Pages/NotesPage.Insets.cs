@@ -80,7 +80,7 @@ public sealed partial class NotesPage
 
     private async void NewChart()
     {
-        if (await Views.ChartDialog.Ask(TopLevel.GetTopLevel(this) as Window, ChartSpec.Example) is { } written)
+        if (await Views.ChartDialog.Ask(TopLevel.GetTopLevel(this) as Window, null) is { } written)
         {
             Insert(InsetKind.Chart, Encoding.UTF8.GetBytes(written));
         }
@@ -161,7 +161,7 @@ public sealed partial class NotesPage
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            _ws.Say("Immagine non letta: il file non e' accessibile.");
+            _ws.Say("Immagine non letta: il file non è accessibile.");
         }
     }
 
@@ -208,7 +208,7 @@ public sealed partial class NotesPage
         {
             menu.Items.Add(Item($"Analizza {host}", "refresh", "Green", async () => await _ws.Analyse(host)));
             menu.Items.Add(Item($"Scheda di {host}", "info", null, () => _ws.RequestHost(host)));
-            menu.Items.Add(Item($"Non analizzare piu' {host}", "hide", null, () => _ws.Hide(host)));
+            menu.Items.Add(Item($"Non analizzare più {host}", "hide", null, () => _ws.Hide(host)));
             menu.Items.Add(Item($"Copia {host}", "copy", null, () => Copy(host)));
             menu.Items.Add(new Separator());
         }
@@ -246,7 +246,7 @@ public sealed partial class NotesPage
             menu.Items.Add(Item($"Elimina {what}", "trash", "Red", () =>
             {
                 Call($"dn.cmd('dropBlock', {at})");
-                _ws.Say($"{char.ToUpperInvariant(what[0])}{what[1..]} e' stata eliminata. Ctrl+Z la rimette.");
+                _ws.Say($"{char.ToUpperInvariant(what[0])}{what[1..]} è stata eliminata. Ctrl+Z la rimette.");
             }));
             menu.Items.Add(new Separator());
         }

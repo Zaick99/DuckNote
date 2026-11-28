@@ -181,7 +181,16 @@ public sealed class CalendarPage : UserControl, IDuckPage
             }
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
-        core.WebMessageReceived += (_, e) => OnMessage(e.TryGetWebMessageAsString());
+        core.WebMessageReceived += (_, e) =>
+        {
+            // un messaggio piu' grosso di qualunque mappa o calendario non e' della pagina
+            string? body = e.TryGetWebMessageAsString();
+
+            if (body is { Length: > 0 and <= 32 * 1024 * 1024 })
+            {
+                OnMessage(body);
+            }
+        };
         core.ProcessFailed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             // il motore si e' fermato: si ricarica la pagina, il calendario e' al sicuro nella nota
@@ -194,7 +203,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
 
     private Border Missing()
     {
-        TextBlock title = new() { Text = "Il calendario non e' partito", FontSize = 17, FontWeight = FontWeights.Bold, TextAlignment = TextAlignment.Center };
+        TextBlock title = new() { Text = "Il calendario non è partito", FontSize = 17, FontWeight = FontWeights.Bold, TextAlignment = TextAlignment.Center };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Label");
         _missingText.TextWrapping = TextWrapping.Wrap;
         _missingText.TextAlignment = TextAlignment.Center;
@@ -212,8 +221,8 @@ public sealed class CalendarPage : UserControl, IDuckPage
     private void ShowMissing(Exception problem)
     {
         _missingText.Text = problem is WebView2RuntimeNotFoundException
-            ? "Serve Microsoft Edge WebView2, gia' in Windows 10 e 11 aggiornati; se manca si installa gratis da Microsoft (\"WebView2 Runtime\"). I promemoria suonano lo stesso, e il calendario salvato nella nota resta com'e'."
-            : $"Il motore della pagina (WebView2) ha dato un errore: {problem.Message} I promemoria suonano lo stesso, e il calendario salvato nella nota resta com'e'.";
+            ? "Serve Microsoft Edge WebView2, già in Windows 10 e 11 aggiornati; se manca si installa gratis da Microsoft (\"WebView2 Runtime\"). I promemoria suonano lo stesso, e il calendario salvato nella nota resta com'è."
+            : $"Il motore della pagina (WebView2) ha dato un errore: {problem.Message} I promemoria suonano lo stesso, e il calendario salvato nella nota resta com'è.";
         _ready = false;
         _web.Visibility = Visibility.Collapsed;
         _missing.Visibility = Visibility.Visible;

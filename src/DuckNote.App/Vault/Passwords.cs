@@ -29,6 +29,29 @@ public static class Passwords
         }
     }
 
+    /// <summary>Il giudizio sulla password (bit, colore, parola, consiglio) senza farne una stringa.</summary>
+    public static PasswordAdvice Judge(SecureString? password)
+    {
+        if (password is null || password.Length == 0)
+        {
+            return PasswordStrength.Judge([]);
+        }
+
+        byte[] bytes = PasswordBytes.FromSecureString(password);
+        char[] chars = new char[System.Text.Encoding.UTF8.GetMaxCharCount(bytes.Length)];
+
+        try
+        {
+            int count = System.Text.Encoding.UTF8.GetChars(bytes, chars);
+            return PasswordStrength.Judge(chars.AsSpan(0, count));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            Array.Clear(chars);
+        }
+    }
+
     public static bool Same(SecureString? first, SecureString? second)
     {
         byte[] a = PasswordBytes.FromSecureString(first);
@@ -46,5 +69,9 @@ public static class Passwords
     }
 
     public static string Cost(KdfParameters kdf) =>
-        $"Argon2id {kdf.MemoryKib / 1024} MiB, {kdf.Passes} passate, poi PBKDF2-SHA512 con {kdf.Pbkdf2Iterations:N0} giri";
+        (kdf.Algorithm == KdfAlgorithm.LegacyDuck ? "Derivazione storica (formato 2)" : "Argon2id RFC 9106")
+        + $" {kdf.MemoryKib / 1024} MiB, {kdf.Passes} passaggi, {kdf.Lanes} corsie, poi PBKDF2-SHA512 con {kdf.Pbkdf2Iterations.ToString("N0", Italian)} giri";
+
+    /// <summary>I numeri all'italiana (600.000) qualunque sia la lingua del sistema: l'interfaccia e' in italiano.</summary>
+    private static readonly System.Globalization.NumberFormatInfo Italian = new() { NumberGroupSeparator = ".", NumberDecimalSeparator = "," };
 }

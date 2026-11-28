@@ -39,7 +39,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
         _web.WebMessageReceived += (_, e) => OnMessage(e.Body);
         _web.NavigationStarted += (_, e) =>
         {
-            if (e.Request is { } uri && uri.Scheme is "http" or "https" && !uri.Host.EndsWith("ducknote.invalid", StringComparison.Ordinal))
+            if (!WebGuard.IsOwnPage(e.Request))
             {
                 e.Cancel = true;
             }
@@ -235,7 +235,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
 
     private void OnMessage(string? body)
     {
-        if (string.IsNullOrEmpty(body))
+        if (!WebGuard.IsReadable(body))
         {
             return;
         }

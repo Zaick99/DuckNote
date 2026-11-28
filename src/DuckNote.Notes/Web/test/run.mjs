@@ -127,7 +127,7 @@ await check('un cavo tirato dalla maniglia collega due apparati', async () => {
 await check('nel modo Collega si collega trascinando dal corpo', async () => {
   await reset(two);
   await page.keyboard.press('c');
-  await drag(await center('[data-id="nswitch"] .dm-node-card'), await center('[data-id="nrouter"] .dm-node-card'));
+  await drag(await body('nswitch'), await body('nrouter'));
   const m = await map();
   assert(m.links.length === 1 && m.links[0].a === 'nswitch', JSON.stringify(m.links));
   await page.keyboard.press('Escape');
@@ -138,13 +138,25 @@ await check('la scheda del cavo cambia velocita VLAN e porte', async () => {
   await reset({ ...two, maps: [{ ...two.maps[0], links: [{ id: 'lone', a: 'nrouter', b: 'nswitch' }] }] });
   await page.click('[data-id="lone"] .dm-link-hit', { force: true });
   await page.click('.dm-inspector .dm-choice:has-text("Fibra")');
+  await frame();
+  // il cavo prende subito il colore del suo tipo, come il pulsante
+  assert((await page.getAttribute('.dm-link[data-id="lone"] .dm-link-line', 'stroke')) === 'var(--k-fiber)', 'la fibra non ha il suo colore');
   await page.selectOption('.dm-inspector select', '10G');
   await page.fill('.dm-inspector [data-field="pa"]', 'sfp1');
   await page.fill('.dm-inspector [data-field="pb"]', 'Gi0/8');
-  await page.fill('.dm-inspector [data-field="vlan"]', '10,20');
-  await page.keyboard.press('Enter');
+  // le VLAN dal menu a tendina: "Nuova VLAN..." crea la 10 (la prima decina libera) col suo
+  // nome e la mette sul cavo, poi la 20; il cavo le porta tutte e due
+  for (const name of ['Uffici', 'Server']) {
+    await page.click('.dm-inspector .dm-vlan-add');
+    await page.click('.dm-menu-row:has-text("Nuova VLAN")');
+    await page.fill('.dm-vlan-new [data-field="vlan-name"]', name);
+    await page.keyboard.press('Enter');
+  }
   const link = (await map()).links[0];
   assert(link.kind === 'fiber' && link.speed === '10G' && link.pa === 'sfp1' && link.pb === 'Gi0/8' && link.vlan === '10,20', JSON.stringify(link));
+  const chips = await page.$$eval('.dm-inspector .dm-vlan-chip', (els) => els.map((el) => el.textContent));
+  assert(chips.join('|') === '10Uffici|20Server', chips.join('|'));
+  assert((await map()).vlans.map((v) => `${v.id}:${v.name}`).join() === '10:Uffici,20:Server', JSON.stringify((await map()).vlans));
   await frame();
   const label = await page.textContent('.dm-link-labels[data-id="lone"] .dm-link-speed');
   assert(label === '10G', label);
@@ -158,7 +170,8 @@ await check('la scheda del cavo cambia velocita VLAN e porte', async () => {
 
 await check('spostare si aggancia alla griglia e Annulla lo rimette', async () => {
   await reset(two);
-  const from = await center('[data-id="nswitch"] .dm-node-card');
+  // l'apparato si prende dal corpo: dalle prese del pannello parte un cavo
+  const from = await body('nswitch');
   await drag(from, { x: from.x + 101, y: from.y + 37 });
   let node = (await map()).nodes.find((n) => n.id === 'nswitch');
   assert(node.x % 8 === 0 && node.y % 8 === 0 && node.x > 80, JSON.stringify(node));
@@ -172,7 +185,7 @@ await check('spostare si aggancia alla griglia e Annulla lo rimette', async () =
 
 await check('le guide allineano al centro di un altro apparato', async () => {
   await reset(two);
-  const from = await center('[data-id="nswitch"] .dm-node-card');
+  const from = await body('nswitch');
   // quasi sotto al router: 3 px di scarto, l'aggancio lo porta in colonna
   await drag(from, { x: from.x + 3, y: from.y + 40 });
   const node = (await map()).nodes.find((n) => n.id === 'nswitch');
@@ -533,18 +546,23 @@ await check('da porta a porta: il cavo occupa quelle due porte, una porta tiene 
   await reset(doc);
   await frame();
   const jack = async (node, port, kind = 'rj45') => center(`[data-id="${node}"] .dm-jack[data-kind="${kind}"][data-port="${port}"]`);
-  // tenere premuta la presa, poi tirare
-  const plug = async (from, to) => {
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.waitForTimeout(480);
-    await page.mouse.move(to.x, to.y, { steps: 16 });
-    await page.mouse.up();
-  };
+  // premere la presa e tirare: il cavo parte subito da li'
+  const plug = async (from, to) => drag(from, to, { steps: 16 });
 
-  // porta 3 dello switch -> porta 1 del primo PC: un cavo con le due porte gia' scritte
-  await plug(await jack('nsw', 3), await jack('npc1', 1));
+  // porta 3 dello switch -> porta 1 del primo PC: un cavo con le due porte gia' scritte. Durante
+  // il gesto la porta di partenza e quella d'arrivo si illuminano, dopo lampeggiano insieme.
+  const from3 = await jack('nsw', 3);
+  const to1 = await jack('npc1', 1);
+  await page.mouse.move(from3.x, from3.y);
+  await page.mouse.down();
+  await page.mouse.move(to1.x, to1.y, { steps: 16 });
+  const lit3 = await page.evaluate(() => [document.querySelector('[data-id="nsw"] .dm-jack.plug-from')?.dataset.port, document.querySelector('[data-id="npc1"] .dm-jack.plug-ok')?.dataset.port]);
+  assert(lit3.join(',') === '3,1', `porte evidenziate durante il gesto: ${lit3}`);
+  await page.mouse.up();
   await frame();
+  await frame();
+  const done = await page.$$eval('.dm-jack.plug-done', (els) => els.map((el) => `${el.closest('[data-id]').dataset.id}:${el.dataset.port}`).sort().join(','));
+  assert(done === 'npc1:1,nsw:3', `porte appena collegate: ${done}`);
   let m = await map();
   assert(m.links.length === 1, JSON.stringify(m.links));
   let link = m.links[0];
@@ -575,15 +593,248 @@ await check('da porta a porta: il cavo occupa quelle due porte, una porta tiene 
   const fibre = m.links.find((one) => one.b === 'npc2');
   assert(fibre && fibre.pa === 'sfp1' && fibre.pb === '1', JSON.stringify(m.links));
 
-  // un clic su una porta occupata sceglie il suo cavo; trascinata subito, la presa sposta l'apparato
+  // un clic su una porta occupata sceglie il suo cavo; tirata, una presa non sposta mai l'apparato
   const at = await jack('nsw', 6);
   await page.mouse.click(at.x, at.y);
   assert((await page.evaluate(() => [...dm.store.sel].join(','))) === link.id, 'il clic sulla porta non sceglie il cavo');
   const before = (await map()).nodes.find((n) => n.id === 'nsw');
-  await drag(await jack('nsw', 2), { x: at.x + 80, y: at.y + 40 }, { steps: 10 });
+  await plug(await jack('nsw', 2), { x: at.x + 60, y: at.y + 140 });
   const after = (await map()).nodes.find((n) => n.id === 'nsw');
-  assert(after.x !== before.x || after.y !== before.y, 'trascinare una presa non sposta piu\' l apparato');
-  assert((await map()).links.length === 2, 'trascinare subito una presa ha tirato un cavo');
+  assert(after.x === before.x && after.y === before.y, 'tirare una presa ha spostato l apparato');
+  // lasciato nel vuoto, il cavo offre un apparato nuovo gia' collegato a quella porta
+  assert(await page.isVisible('.dm-picker'), 'nel vuoto non si offre un apparato nuovo');
+  await page.keyboard.press('Escape');
+});
+
+await check('i tratti di un cavo si spostano con le maniglie, come su draw.io', async () => {
+  const doc = {
+    v: 1,
+    current: 'mbend',
+    maps: [{
+      id: 'mbend',
+      name: 'Percorsi',
+      nodes: [
+        { id: 'nfw', kind: 'firewall', name: 'Firewall', x: 0, y: 0 },
+        { id: 'nsw', kind: 'switch', name: 'Switch', x: 360, y: 320, ports: 8 },
+      ],
+      links: [{ id: 'lbend', a: 'nfw', b: 'nsw' }],
+      zones: [],
+      view: { x: 160, y: 90, k: 1 },
+    }],
+  };
+  await reset(doc);
+  await frame();
+  const route = () => page.evaluate(() => dm.scene.layout.entries.find((e) => e.link.id === 'lbend').points.map((p) => [Math.round(p.x), Math.round(p.y)]));
+  const square = (pts) => pts.every((p, i) => i === 0 || p[0] === pts[i - 1][0] || p[1] === pts[i - 1][1]);
+  const handle = async (dir) => {
+    const el = page.locator(`.dm-bend.${dir}`).first();
+    const box = await el.boundingBox();
+    assert(box, `nessuna maniglia ${dir}`);
+    return { at: { x: box.x + box.width / 2, y: box.y + box.height / 2 }, part: Number(await el.getAttribute('data-part')) };
+  };
+  assert((await page.$$('.dm-bend')).length === 0, 'maniglie senza un cavo scelto');
+
+  // scelto il cavo, ogni tratto ha la sua maniglia; un tratto orizzontale si tira in giu'
+  await page.evaluate(() => dm.store.select(['lbend']));
+  await frame();
+  const before = await route();
+  assert(square(before) && before.length >= 3, `percorso automatico: ${JSON.stringify(before)}`);
+  let grip = await handle('h');
+  const y0 = before[grip.part][1];
+  await drag(grip.at, { x: grip.at.x + 3, y: grip.at.y + 61 });
+  await frame();
+  let link = (await map()).links[0];
+  assert(link.points.length > 0, 'il percorso non e\' diventato a mano');
+  let after = await route();
+  const want = Math.round((y0 + 61) / 8) * 8;
+  assert(square(after), `non ad angolo retto: ${JSON.stringify(after)}`);
+  assert(after.some((p, i) => i > 0 && p[1] === after[i - 1][1] && p[1] === want), `il tratto non e' a ${want}: ${JSON.stringify(after)}`);
+  assert(after[0].join() === before[0].join() && after.at(-1).join() === before.at(-1).join(), 'i capi si sono spostati dalle porte');
+
+  // Annulla torna al percorso automatico, Ripeti lo rimette a mano
+  await page.keyboard.press(`${mod}+z`);
+  assert((await map()).links[0].points.length === 0, 'Annulla non ha tolto il percorso a mano');
+  await page.keyboard.press(`${mod}+Shift+z`);
+  assert((await map()).links[0].points.length > 0, 'Ripeti non ha rimesso il percorso a mano');
+  await frame();
+
+  // anche un tratto verticale si sposta, di lato; l'uscita dalla porta resta dritta
+  grip = await handle('v');
+  await drag(grip.at, { x: grip.at.x - 83, y: grip.at.y });
+  await frame();
+  after = await route();
+  assert(square(after), `non ad angolo retto: ${JSON.stringify(after)}`);
+  assert(after[0][0] === after[1][0] || after[0][1] === after[1][1], 'la prima uscita non e\' dritta');
+
+  // la scheda del cavo lo dice e torna al percorso automatico
+  assert((await page.textContent('.dm-route')).includes('a mano'), 'la scheda non dice che il percorso e\' a mano');
+  await page.click('.dm-route button:has-text("Percorso automatico")');
+  await frame();
+  assert((await map()).links[0].points.length === 0, 'Percorso automatico non ha tolto i punti');
+  assert(!(await page.isVisible('.dm-route button:has-text("Percorso automatico")')), 'il pulsante resta con il percorso automatico');
+
+  // tirato fin dentro il firewall, il tratto si ferma poco fuori dalla porta: il cavo non
+  // attraversa la scheda, esce sempre dalla porta verso fuori
+  const auto = await route();
+  grip = await handle('h');
+  await drag(grip.at, { x: grip.at.x, y: Math.max(60, grip.at.y - 200) });
+  await frame();
+  after = await route();
+  const dir = (pts) => [Math.sign(pts[1][0] - pts[0][0]), Math.sign(pts[1][1] - pts[0][1])].join();
+  const reach = Math.abs(after[1][0] - after[0][0]) + Math.abs(after[1][1] - after[0][1]);
+  assert(square(after) && dir(after) === dir(auto) && reach >= 16, `il cavo entra nella scheda: ${JSON.stringify(auto)} -> ${JSON.stringify(after)}`);
+  await page.click('.dm-route button:has-text("Percorso automatico")');
+  await frame();
+
+  // rifatto a mano: spostando i due apparati insieme il percorso li segue tutto
+  grip = await handle('h');
+  await drag(grip.at, { x: grip.at.x, y: grip.at.y + 40 });
+  await frame();
+  const drawn = (await map()).links[0].points;
+  await page.evaluate(() => dm.store.select(['nfw', 'nsw']));
+  await frame();
+  const from = await body('nfw');
+  await drag(from, { x: from.x + 96, y: from.y + 48 });
+  await frame();
+  link = (await map()).links[0];
+  assert(link.points.length === drawn.length && link.points.every((pt, i) => pt.x === drawn[i].x + 96 && pt.y === drawn[i].y + 48), `i punti non hanno seguito: ${JSON.stringify(drawn)} -> ${JSON.stringify(link.points)}`);
+
+  // spostando un apparato solo, i punti restano e il cavo si riattacca ad angolo retto
+  await page.keyboard.press('Escape');
+  const one = await body('nsw');
+  await drag(one, { x: one.x + 72, y: one.y + 24 });
+  await frame();
+  after = await route();
+  assert((await map()).links[0].points.length > 0 && square(after), `dopo lo spostamento: ${JSON.stringify(after)}`);
+  // anche se il punto disegnato resta dietro la porta (il firewall sceso sotto il tratto), il
+  // cavo esce prima dalla porta e poi gira
+  const bus = Math.max(...(await map()).links[0].points.map((pt) => pt.y));
+  const fw = await body('nfw');
+  const fwNode = (await map()).nodes.find((n) => n.id === 'nfw');
+  await drag(fw, { x: fw.x, y: fw.y + (bus - fwNode.y) - 40 });
+  await frame();
+  const exit = await page.evaluate(() => {
+    const entry = dm.scene.layout.entries.find((e) => e.link.id === 'lbend');
+    return { side: entry.route.ends.a.side, pts: entry.points.map((p) => [Math.round(p.x), Math.round(p.y)]) };
+  });
+  const out = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }[exit.side];
+  const firstLeg = (exit.pts[1][0] - exit.pts[0][0]) * out[0] + (exit.pts[1][1] - exit.pts[0][1]) * out[1];
+  assert(firstLeg > 0 && square(exit.pts), `il cavo non esce dalla porta: ${JSON.stringify(exit)}`);
+  await page.keyboard.press(`${mod}+z`);
+
+  // incollato, il cavo copiato porta il suo percorso spostato insieme agli apparati
+  await page.keyboard.press('Escape');
+  await page.focus('.dm-sink');
+  await page.keyboard.press(`${mod}+a`);
+  await page.keyboard.press(`${mod}+c`);
+  await page.keyboard.press(`${mod}+v`);
+  let m = await map();
+  assert(m.links.length === 2, `${m.links.length} cavi`);
+  const [orig, copy] = m.links;
+  const shift = { x: m.nodes[2].x - m.nodes[0].x, y: m.nodes[2].y - m.nodes[0].y };
+  assert(copy.points.length === orig.points.length && copy.points.every((pt, i) => pt.x === orig.points[i].x + shift.x && pt.y === orig.points[i].y + shift.y), `incollato: ${JSON.stringify(orig.points)} / ${JSON.stringify(copy.points)}`);
+
+  // Disponi rimette in fila gli apparati (scelti: quelli incollati) e i loro cavi tornano
+  // automatici; senza scelta li dispone tutti
+  await page.click('button:has-text("Disponi")');
+  m = await map();
+  assert(m.links[1].points.length === 0 && m.links[0].points.length > 0, `Disponi dei soli incollati: ${JSON.stringify(m.links.map((one) => one.points))}`);
+  await page.keyboard.press('Escape');
+  await page.click('button:has-text("Disponi")');
+  m = await map();
+  assert(m.links.every((one) => one.points.length === 0), `dopo Disponi: ${JSON.stringify(m.links.map((one) => one.points))}`);
+
+  // in sola vista le maniglie non ci sono
+  await reset(doc, { mode: 'view' });
+  await page.evaluate(() => dm.store.select(['lbend']));
+  await frame();
+  assert(!(await page.isVisible('.dm-bend')), 'maniglie in sola vista');
+});
+
+await check('la linguetta VLAN crea le VLAN della mappa e cavi e zone le scelgono dal menu', async () => {
+  await reset({
+    ...two,
+    maps: [{
+      ...two.maps[0],
+      links: [{ id: 'lone', a: 'nrouter', b: 'nswitch', vlan: '30' }],
+      zones: [{ id: 'zlan', name: 'LAN', x: -60, y: -60, w: 300, h: 460 }],
+    }],
+  });
+  await page.click('.dm-library-tabs .dm-segment-item:has-text("VLAN")');
+  // la VLAN 30 che il cavo usa gia' c'e', senza nome
+  let rows = await page.$$eval('.dm-vlan', (els) => els.map((el) => el.dataset.vlan));
+  assert(rows.join() === '30', `righe: ${rows.join()}`);
+  assert((await page.textContent('.dm-vlan[data-vlan="30"] .dm-vlan-name')) === 'senza nome', 'la VLAN dei cavi non dice di non avere un nome');
+
+  // Nuova VLAN: la prima decina libera, aperta col cursore nel nome; colore e rete
+  await page.click('.dm-vlan-create');
+  await page.keyboard.type('Ospiti');
+  await page.click('.dm-vlan.open .dm-tone[title="Viola"]');
+  await page.fill('.dm-vlan.open [data-field="vlan-cidr"]', '10.0.99.0/24');
+  let m = await map();
+  assert(m.vlans.length === 1 && m.vlans[0].id === 10 && m.vlans[0].name === 'Ospiti' && m.vlans[0].tone === 'Purple' && m.vlans[0].cidr === '10.0.99.0/24', JSON.stringify(m.vlans));
+  rows = await page.$$eval('.dm-vlan', (els) => els.map((el) => el.dataset.vlan));
+  assert(rows.join() === '10,30', `righe in ordine: ${rows.join()}`);
+
+  // il nome alla VLAN 30 dei cavi la mette nell'elenco
+  await page.click('.dm-vlan[data-vlan="30"] .dm-vlan-head');
+  await page.fill('.dm-vlan.open [data-field="vlan-name"]', 'Server');
+  m = await map();
+  assert(m.vlans.map((v) => `${v.id}:${v.name}`).join() === '10:Ospiti,30:Server', JSON.stringify(m.vlans));
+
+  // il cavo: il menu a tendina elenca le VLAN della mappa coi nomi, e ne prende piu' d'una
+  await page.click('[data-id="lone"] .dm-link-hit', { force: true });
+  await page.click('.dm-inspector .dm-vlan-add');
+  const items = await page.$$eval('.dm-menu-row', (els) => els.map((el) => el.textContent));
+  assert(items.some((t) => t.includes('VLAN 10') && t.includes('Ospiti')) && items.some((t) => t.includes('VLAN 30') && t.includes('Server')), items.join(' | '));
+  await page.click('.dm-menu-row:has-text("VLAN 10")');
+  assert(await page.isVisible('.dm-menu'), 'il menu si e\' chiuso alla prima VLAN');
+  await page.keyboard.press('Escape');
+  m = await map();
+  assert(m.links[0].vlan === '10,30', `cavo: ${m.links[0].vlan}`);
+  const chips = await page.$$eval('.dm-inspector .dm-vlan-chip', (els) => els.map((el) => el.textContent));
+  assert(chips.join('|') === '10Ospiti|30Server', chips.join('|'));
+
+  // la zona ne prende una sola: sceglierne un'altra la sostituisce
+  await page.evaluate(() => dm.store.select(['zlan']));
+  await page.click('.dm-inspector .dm-vlan-add');
+  await page.click('.dm-menu-row:has-text("VLAN 10")');
+  await page.click('.dm-inspector .dm-vlan-add');
+  await page.click('.dm-menu-row:has-text("VLAN 30")');
+  assert((await map()).zones[0].vlan === '30', `zona: ${(await map()).zones[0].vlan}`);
+
+  // rinumerata nella linguetta, la VLAN 30 diventa 40 anche su cavo e zona
+  await page.fill('.dm-vlan.open [data-field="vlan-id"]', '40');
+  await page.keyboard.press('Enter');
+  m = await map();
+  assert(m.links[0].vlan === '10,40' && m.zones[0].vlan === '40' && m.vlans.some((v) => v.id === 40 && v.name === 'Server'), JSON.stringify([m.links[0].vlan, m.zones[0].vlan, m.vlans]));
+  // un numero gia' usato non va
+  await page.fill('.dm-vlan.open [data-field="vlan-id"]', '10');
+  await page.keyboard.press('Enter');
+  assert(await page.isVisible('.dm-vlan.open .dm-pop-error'), 'nessun avviso per il numero doppio');
+  assert((await map()).vlans.map((v) => v.id).join() === '10,40', 'un numero doppio e\' entrato');
+
+  // eliminata anche da cavi e zone; Annulla la riporta
+  await page.click('.dm-vlan.open .dm-link-button.danger');
+  await page.click('.dm-pop .dm-button:has-text("Anche da cavi e zone")');
+  m = await map();
+  assert(m.links[0].vlan === '10' && m.zones[0].vlan === '' && !m.vlans.some((v) => v.id === 40), JSON.stringify([m.links[0].vlan, m.zones[0].vlan, m.vlans]));
+  await page.click('.dm-toolbar button[aria-label^="Annulla"]');
+  m = await map();
+  assert(m.links[0].vlan === '10,40' && m.zones[0].vlan === '40' && m.vlans.some((v) => v.id === 40), `Annulla: ${JSON.stringify([m.links[0].vlan, m.zones[0].vlan, m.vlans])}`);
+
+  // le VLAN create si vedono nelle Reti della vista, col nome e la rete
+  await page.click('.dm-library-tabs .dm-segment-item:has-text("Libreria")');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => dm.store.deselect());
+  await page.click('.dm-edit-toggle');
+  const nets = await page.$$eval('.dm-net', (els) => els.map((el) => el.textContent));
+  assert(nets.some((t) => t.includes('VLAN 10') && t.includes('Ospiti') && t.includes('10.0.99.0/24')), nets.join(' | '));
+  // e nel filtro VLAN della barra, col nome
+  await page.click('.dm-toolbar .dm-tool:has-text("VLAN")');
+  const filter = await page.$$eval('.dm-menu-row', (els) => els.map((el) => el.textContent));
+  assert(filter.some((t) => t.includes('VLAN 10') && t.includes('Ospiti')), filter.join(' | '));
+  await page.keyboard.press('Escape');
 });
 
 await check('togliere un dato dalla scheda lo toglie anche dalla mappa', async () => {
@@ -596,23 +847,24 @@ await check('togliere un dato dalla scheda lo toglie anche dalla mappa', async (
   // Gi0/1 e' la porta 1 dello switch: il cavo ci si attacca e la accende; la VLAN sola colora il cavo
   assert(await visible('.dm-link-labels[data-id="lone"]') && (await page.textContent('.dm-link-labels[data-id="lone"]')) === '1G', 'velocita\' mancante all inizio');
   assert(await page.isVisible('[data-id="nswitch"] .dm-jack.used[data-port="1"]'), 'la porta 1 non si e\' accesa');
-  assert((await stroke()).includes('--vt-tone-'), `il cavo access non ha il colore della VLAN: ${await stroke()}`);
+  // il colore e' quello del tipo di cavo (rame); la VLAN sta sui trattini della porta
+  assert((await stroke()) === 'var(--k-eth)', `il cavo in rame non ha il suo colore: ${await stroke()}`);
 
   await page.click('[data-id="lone"] .dm-link-hit', { force: true });
   await page.selectOption('.dm-inspector select', '');
   await frame();
   assert(!(await visible('.dm-link-labels[data-id="lone"]')), 'la velocita\' e\' rimasta');
-  await page.fill('.dm-inspector [data-field="vlan"]', '');
+  await page.click('.dm-inspector .dm-vlan-chip .dm-vlan-x');
   await page.fill('.dm-inspector [data-field="pa"]', '');
   await page.fill('.dm-inspector [data-field="pb"]', '');
   await frame();
-  assert(!(await stroke()).includes('--vt-tone-'), 'il colore della VLAN e\' rimasto sul cavo');
+  assert((await stroke()) === 'var(--k-eth)', 'il cavo ha perso il colore del suo tipo');
   assert((await page.$$('[data-id="nswitch"] .dm-jack.used')).length === 0, 'la porta 1 e\' rimasta accesa');
 
   // la zona: senza rete e senza VLAN resta solo il nome
   await page.evaluate(() => dm.store.select(['zlan']));
   await page.fill('.dm-inspector [data-field="cidr"]', '');
-  await page.fill('.dm-inspector [data-field="vlan"]', '');
+  await page.click('.dm-inspector .dm-vlan-chip .dm-vlan-x');
   await frame();
   assert((await page.textContent('[data-id="zlan"] .dm-zone-sub')) === '', 'la rete della zona e\' rimasta');
 
@@ -711,7 +963,7 @@ await check('la mappa si apre da guardare e Modifica mappa apre gli strumenti', 
   assert(await page.isVisible('.dm-library') && await page.isVisible('.dm-tool:has-text("Zona")'), 'Modifica non apre libreria e strumenti');
   assert((await page.textContent('.dm-edit-toggle')).includes('Fine'), 'manca Fine');
   assert(await page.isEnabled('.dm-inspector [data-field="name"]'), 'la scheda resta bloccata');
-  const box = await center('[data-id="nswitch"] .dm-node-card');
+  const box = await body('nswitch');
   await drag(box, { x: box.x + 96, y: box.y });
   assert((await map()).nodes.find((n) => n.id === 'nswitch').x !== before.x, 'in modifica l apparato non si sposta');
 
@@ -766,10 +1018,11 @@ await check('Reti e Legenda raccontano la mappa e accendono una VLAN', async () 
   const legend = await page.$$eval('.dm-legend-row', (els) => els.map((el) => el.dataset.legend));
   // una VLAN sola (porta access), due VLAN (trunk), i trattini delle VLAN sulle porte del core;
   // nessuna velocita' scritta e un tratto solo: quelle righe non servono
-  assert(legend.join(' ') === 'access trunk port-vlans', legend.join(' '));
-  // la stampante e' giu': il suo cavo e' rosso tratteggiato, quello di pc1 nel verde della zona
+  // un tipo di cavo (rame), due VLAN (trunk), i trattini delle VLAN sulle porte del core
+  assert(legend.join(' ') === 'kind-eth trunk port-vlans', legend.join(' '));
+  // la stampante e' giu': il suo cavo e' rosso tratteggiato, quello di pc1 nel colore del rame
   const lines = await page.$$eval('.dm-link', (els) => Object.fromEntries(els.map((el) => [el.dataset.id, `${el.querySelector('.dm-link-line').getAttribute('stroke')} ${el.querySelector('.dm-link-line').getAttribute('stroke-dasharray') ?? ''}`])));
-  assert(lines.lprn.startsWith('var(--vt-crit) 6 5') && lines.lpc1.startsWith('var(--vt-tone-Green)'), JSON.stringify(lines));
+  assert(lines.lprn.startsWith('var(--vt-crit) 6 5') && lines.lpc1.startsWith('var(--k-eth)'), JSON.stringify(lines));
   await page.click('.dm-net:has-text("Uffici")');
   assert((await page.evaluate(() => dm.scene.filter.vlan)) === 10 && (await page.textContent('.dm-toolbar .dm-tool:has-text("VLAN")')).includes('VLAN 10'), 'la VLAN non si accende');
   await frame();
@@ -811,6 +1064,28 @@ await check('la ricerca spegne quello che non corrisponde', async () => {
   const sw = await page.getAttribute('[data-id="nswitch"]', 'class');
   assert(router.includes('dim') && !sw.includes('dim'), `${router} / ${sw}`);
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+});
+
+await check('la ricerca da tastiera: elenco con nome e stato, Invio ci va, Esc due volte torna alla mappa intera', async () => {
+  await reset(two);
+  await page.focus('.dm-search');
+  await page.keyboard.type('switch');
+  await page.waitForTimeout(100);
+  assert(await page.getAttribute('.dm-search', 'aria-expanded') === 'true', 'elenco aperto');
+  const options = await page.$$eval('.dm-search-results [role="option"]', (els) => els.map((e) => e.textContent));
+  assert(options.length === 1 && options[0].startsWith('Switch'), JSON.stringify(options));
+  await page.keyboard.press('ArrowDown');
+  assert((await page.getAttribute('.dm-search', 'aria-activedescendant')) === 'dm-hit-0', 'voce attiva');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  assert((await page.getAttribute('[data-id="nswitch"]', 'class')).includes('sel'), 'apparato scelto');
+  assert((await page.textContent('.dm-sr')).includes('1 di 1'), await page.textContent('.dm-sr'));
+  await page.keyboard.press('Escape');
+  assert(await page.getAttribute('.dm-search', 'aria-expanded') === 'false', 'la prima Esc chiude l elenco');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  assert((await page.inputValue('.dm-search')) === '' && !(await page.getAttribute('[data-id="nrouter"]', 'class')).includes('dim'), 'la seconda toglie la ricerca');
 });
 
 await check('documenti rovinati non rompono la mappa', async () => {

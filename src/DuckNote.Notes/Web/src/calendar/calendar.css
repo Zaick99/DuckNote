@@ -20,7 +20,7 @@
 .dc-month { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 12px 12px; }
 .dc-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 0 0 6px; }
 .dc-weekdays span { padding-left: 8px; color: var(--c-LabelTertiary); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-.dc-weekdays span.weekend { color: var(--c-LabelQuaternary); }
+.dc-weekdays span.weekend { color: var(--c-LabelTertiary); }
 
 .dc-grid {
   flex: 1;
@@ -41,8 +41,10 @@
 .dc-cell:hover { background: color-mix(in srgb, var(--c-BgContent) 92%, var(--c-Label)); }
 .dc-cell.weekend { background: color-mix(in srgb, var(--c-BgContent) 98.6%, var(--c-Label)); }
 .dc-cell.other { background: color-mix(in srgb, var(--c-BgGrouped) 70%, var(--c-BgContent)); }
-.dc-cell.other .dc-num { color: var(--c-LabelQuaternary); }
-.dc-cell.selected { box-shadow: inset 0 0 0 2px var(--c-Accent); z-index: 1; }
+.dc-cell.other .dc-num { color: var(--c-LabelTertiary); }
+.dc-cell.selected { box-shadow: inset 0 0 0 2px var(--c-AccentRing); z-index: 1; }
+.dc-cell:focus { outline: none; }
+.dc-cell:focus-visible { box-shadow: inset 0 0 0 3px var(--c-AccentRing); z-index: 1; }
 .dc-cell.drop { box-shadow: inset 0 0 0 2px var(--c-Blue); background: var(--t-Blue-soft); z-index: 1; }
 
 .dc-cell-head { display: flex; align-items: center; height: 22px; flex: none; }
@@ -123,11 +125,11 @@
 .dc-detail-title.done { color: var(--c-LabelTertiary); text-decoration: line-through; }
 .dc-detail-sub { color: var(--c-LabelTertiary); font-size: 11.5px; }
 .dc-edit { flex: none; width: 32px; height: 32px; border: 1px solid var(--c-Separator); border-radius: 8px; color: var(--c-Label); }
-.dc-edit:hover:not(:disabled) { border-color: var(--c-AccentBorder); background: var(--c-AccentSoft); color: var(--c-Accent); }
+.dc-edit:hover:not(:disabled) { border-color: var(--c-AccentBorder); background: var(--c-AccentSoft); color: var(--c-AccentInk); }
 .dc-detail-when { color: var(--c-LabelTertiary); }
 .dc-detail-when.late { color: var(--c-Red); font-weight: 600; }
 .dc-detail-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: default; }
-.dc-detail-link:hover .dc-link-name { color: var(--c-Accent); text-decoration: underline; }
+.dc-detail-link:hover .dc-link-name { color: var(--c-AccentInk); text-decoration: underline; }
 .dc-notes { padding: 9px 11px; border: 1px solid var(--c-Separator); border-radius: 10px; background: var(--c-BgField); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; user-select: text; -webkit-user-select: text; }
 
 /* ------------------------------------------------------------------ l'editor */
@@ -164,7 +166,7 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 .dc-link { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 2px 2px 2px 8px; border: 1px solid var(--c-Separator); border-radius: 8px; background: var(--c-BgFieldAlt); }
 .dc-link-icon { color: var(--c-LabelSecondary); }
 .dc-link-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; text-align: left; cursor: default; }
-.dc-link-text:hover .dc-link-name { color: var(--c-Accent); text-decoration: underline; }
+.dc-link-text:hover .dc-link-name { color: var(--c-AccentInk); text-decoration: underline; }
 .dc-link-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .dc-link-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-LabelTertiary); font-family: var(--font-mono); font-size: 11px; }
 

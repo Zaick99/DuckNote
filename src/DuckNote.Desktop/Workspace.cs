@@ -45,6 +45,18 @@ public sealed class Workspace
     private bool _dirty;
     private bool _wiped;
 
+    // le scritture della nota: l'ultima chiesta, il numero della fotografia e l'ultimo esito arrivato
+    private Task<Exception?> _lastWrite = Task.FromResult<Exception?>(null);
+    private long _revision;
+    private long _settled;
+
+    // le ultime modifiche cifrate, tenute al blocco quando il disco non le ha accettate
+    private byte[]? _rescue;
+
+    // le impostazioni riservate: quelle rimaste in chiaro da migrare, e le ultime scritte nel contenitore
+    private string? _legacyReserved;
+    private string _reservedWritten = string.Empty;
+
     public Workspace(AppSettings settings)
     {
         Settings = settings;
@@ -97,7 +109,17 @@ public sealed class Workspace
             if (Vault.IsOpen && Settings.AutoLockMinutes > 0
                 && (DateTime.UtcNow - _lastActivity).TotalMinutes >= Settings.AutoLockMinutes)
             {
-                Lock($"ferma da {Settings.AutoLockMinutes} minuti");
+                string reason = $"ferma da {Settings.AutoLockMinutes} minuti";
+
+                if (LockRequested is { } ask)
+                {
+                    _idle.Stop();
+                    ask(reason);
+                }
+                else
+                {
+                    Lock(reason);
+                }
             }
         };
 
@@ -106,6 +128,14 @@ public sealed class Workspace
             KeepLastScan();
             LearnCertificates();
             RaiseHosts();
+
+            // un'analisi chiesta mentre questa girava (un gruppo appena creato): tocca a lei
+            if (_waiting.Count > 0)
+            {
+                string next = _waiting[0];
+                _waiting.RemoveAt(0);
+                Dispatcher.UIThread.Post(() => ScanSoon(next));
+            }
         };
 
         _calendarTick.Tick += (_, _) =>
@@ -133,18 +163,14 @@ public sealed class Workspace
             HostsChanged?.Invoke();
         };
 
-        _io.Failed += (what, problem) => Dispatcher.UIThread.Post(() =>
+        // la nota ha il suo esito (Settle) e il suo indicatore; qui le altre scritture
+        _io.Failed += (what, problem) =>
         {
-            if (what == "nota")
+            if (what != "nota")
             {
-                _dirty = true;
-                Unsaved?.Invoke();
+                Dispatcher.UIThread.Post(() => Say("Salvataggio non riuscito: " + DuckNote.Notes.Status.SaveStatus.Why(problem, autosave: false)));
             }
-
-            Say(problem is IOException or UnauthorizedAccessException
-                ? "Non salvato: la cartella dei dati non e' scrivibile. Riprovo al prossimo salvataggio."
-                : $"Non salvato: {problem.Message}");
-        });
+        };
     }
 
     private void RaiseHosts()
@@ -178,6 +204,18 @@ public sealed class Workspace
     /// <summary>Ci sono modifiche che aspettano di essere scritte.</summary>
     public bool HasUnsaved => _dirty;
 
+    /// <summary>Una scrittura della nota e' partita e non e' ancora finita.</summary>
+    public bool IsWriting => _revision > _settled;
+
+    /// <summary>Le scritture della nota fallite di fila: i nuovi tentativi si diradano.</summary>
+    private int _failures;
+
+    /// <summary>
+    /// Salva subito, anche senza modifiche nuove: il comando Salva (Ctrl+S, ⌘S) e il «Riprova»
+    /// dello stato del salvataggio.
+    /// </summary>
+    public void SaveNow() => SaveNote(force: true);
+
     public event Action<string>? Status;
 
     /// <summary>La nota e' appena stata scritta.</summary>
@@ -185,6 +223,12 @@ public sealed class Workspace
 
     /// <summary>Nella nota c'e' qualcosa che non e' ancora su disco.</summary>
     public event Action? Unsaved;
+
+    /// <summary>Una scrittura della nota e' partita: l'indicatore dice «Salvataggio…».</summary>
+    public event Action? Saving;
+
+    /// <summary>L'errore dell'ultima scrittura della nota, finche' una dopo non riesce (null: tutto salvato).</summary>
+    public Exception? SaveProblem { get; private set; }
 
     /// <summary>Gli host della tabella o il loro stato sono cambiati.</summary>
     public event Action? HostsChanged;
@@ -197,6 +241,12 @@ public sealed class Workspace
 
     /// <summary>Si e' chiusa a chiave: la finestra deve coprirsi.</summary>
     public event Action? Locked;
+
+    /// <summary>
+    /// E' ora del blocco automatico: chi ha un editor web prima ne prende il testo, poi chiama
+    /// <see cref="Lock"/>. Senza nessuno in ascolto il blocco avviene subito.
+    /// </summary>
+    public event Action<string>? LockRequested;
 
     /// <summary>Qualcuno vuole vedere la scheda di un host.</summary>
     public event Action<string>? HostRequested;
@@ -219,6 +269,17 @@ public sealed class Workspace
     {
         Session.RestoreHidden(HostList.Parse(Settings.IgnoredHosts));
         IsLocked = VaultSession.Exists;
+
+        // con la cassaforte i valori riservati stanno nel contenitore; quelli rimasti in chiaro in
+        // settings.json da una versione di prima restano dove sono finche' il primo sblocco non li
+        // porta dentro (togliendoli prima si perderebbero, se lo sblocco non arriva)
+        if (IsLocked)
+        {
+            _legacyReserved = ReservedSettings.Any(Settings) ? ReservedSettings.Write(Settings) : null;
+            Settings.KeepReservedOut = _legacyReserved is null;
+        }
+
+        Settings.Saved += KeepReserved;
 
         if (!IsLocked)
         {
@@ -366,21 +427,27 @@ public sealed class Workspace
             _save.Start();
         }
     }
-
     /// <summary>
-    /// Salva la nota. I fogli diventano XAML qui (solo quelli cambiati: gli altri riusano lo XAML
-    /// che avevano); comprimere, cifrare e scrivere vanno nel thread delle scritture.
+    /// Salva la nota. La fotografia dei fogli si fa qui (e solo di quelli cambiati); comprimere,
+    /// cifrare e scrivere vanno nel thread delle scritture, cosi' chi scrive non si ferma mai.
+    /// <paramref name="wait"/> aspetta che la scrittura sia finita e dice com'e' andata: true solo
+    /// se sul disco c'e' la nota di adesso. Chi sta per chiudere o bloccare con false si ferma, o
+    /// tiene una copia di recupero, invece di perdere l'ultima modifica. Senza attesa l'esito
+    /// arriva dopo (<see cref="Saved"/>, <see cref="Unsaved"/>, <see cref="SaveProblem"/>).
     /// </summary>
     public bool SaveNote(bool force = false, bool wait = false)
     {
-        if ((!_dirty && !force) || IsLocked || Vault.IsDamaged)
+        if ((!_dirty && !force) || IsLocked)
         {
-            if (wait)
-            {
-                _io.Drain();
-            }
+            return !wait || Settled();
+        }
 
-            return true;
+        if (Vault.IsDamaged)
+        {
+            // sopra un contenuto danneggiato non si scrive: la modifica resta in memoria
+            SaveProblem = new InvalidOperationException("Il contenuto della cassaforte è danneggiato: la nota non si scrive.");
+            Unsaved?.Invoke();
+            return false;
         }
 
         bool sealedNote = VaultSession.Exists;
@@ -392,6 +459,7 @@ public sealed class Workspace
 
         NoteArchive photo = Book.Snapshot();
         _dirty = false;
+        long revision = ++_revision;
         bool backup = !sealedNote && DateTime.UtcNow - _lastBackup >= BackupEvery;
 
         if (backup)
@@ -399,7 +467,8 @@ public sealed class Workspace
             _lastBackup = DateTime.UtcNow;
         }
 
-        _io.Post("nota", () =>
+        Saving?.Invoke();
+        Task<Exception?> done = _io.Post("nota", () =>
         {
             byte[] note = photo.Save();
 
@@ -411,30 +480,85 @@ public sealed class Workspace
             {
                 AppPaths.Ensure();
 
+                // la copia di prima, rinfrescata al massimo ogni quarto d'ora: non a ogni tasto
                 if (backup && File.Exists(AppPaths.Note))
                 {
                     File.Copy(AppPaths.Note, AppPaths.NoteBackup, overwrite: true);
                 }
 
-                string temp = AppPaths.Note + ".tmp";
-                File.WriteAllBytes(temp, note);
-                File.Move(temp, AppPaths.Note, overwrite: true);
+                DiskFile.WriteAtomically(AppPaths.Note, note);
             }
-
-            Dispatcher.UIThread.Post(() =>
-            {
-                LastSaved = DateTime.Now;
-                Saved?.Invoke();
-            });
         });
 
-        if (wait)
+        _lastWrite = done;
+        done.ContinueWith(task => Dispatcher.UIThread.Post(() => Settle(revision, task.Result)), TaskScheduler.Default);
+        return !wait || Settled();
+    }
+
+    /// <summary>
+    /// Aspetta l'ultima scrittura della nota e dice se sul disco c'e' la nota di adesso: non se ci
+    /// sono modifiche non ancora fotografate, non se la scrittura e' fallita.
+    /// </summary>
+    private bool Settled()
+    {
+        Exception? problem = _lastWrite.GetAwaiter().GetResult();
+        _io.Drain();
+
+        if (problem is not null)
         {
-            _io.Drain();
+            _dirty = true;
         }
 
-        return true;
+        return problem is null && !_dirty;
     }
+
+    /// <summary>
+    /// L'esito di una scrittura, nel thread dell'interfaccia. Un esito piu' vecchio di uno gia'
+    /// arrivato non conta: una scrittura riuscita dopo una fallita contiene anche le modifiche di
+    /// quella, e viceversa una fallita lascia la modifica da salvare.
+    /// </summary>
+    private void Settle(long revision, Exception? problem)
+    {
+        if (revision < _settled)
+        {
+            return;
+        }
+
+        _settled = revision;
+
+        if (problem is null)
+        {
+            _failures = 0;
+            SaveProblem = null;
+            LastSaved = DateTime.Now;
+            Saved?.Invoke();
+            return;
+        }
+
+        _dirty = true;
+        SaveProblem = problem;
+        _failures++;
+        Unsaved?.Invoke();
+
+        // si riprova da sola, sempre piu' di rado (5, 10, 20, 40 secondi, poi ogni minuto): un
+        // disco che torna a posto si accorge della modifica senza che si debba scrivere ancora
+        if (Settings.AutosaveEnabled && !IsLocked)
+        {
+            _save.Stop();
+            _save.Interval = TimeSpan.FromSeconds(Math.Min(60, 5 * Math.Pow(2, Math.Min(4, _failures - 1))));
+            _save.Start();
+        }
+
+        // a cassaforte bloccata il messaggio giusto e' quello del blocco (la copia di recupero)
+        if (!IsLocked)
+        {
+            Say(Unwritten(problem));
+        }
+    }
+
+    /// <summary>Perche' una scrittura non e' andata, detto a chi usa l'app.</summary>
+    private string Unwritten(Exception problem) =>
+        "Salvataggio non riuscito: " + DuckNote.Notes.Status.SaveStatus.Why(problem, Settings.AutosaveEnabled);
 
     private byte[] Snapshot()
     {
@@ -579,12 +703,19 @@ public sealed class Workspace
                 SaveGroups([.. Groups.All], GroupFlags with { FoundMonitor = on });
                 break;
             default:
-                if (Groups.Find(id) is null)
+                if (Groups.Find(id) is not { } changed)
                 {
                     return;
                 }
 
                 SaveGroups([.. Groups.All.Select(group => group.Id == id ? group with { Monitor = on } : group)]);
+
+                // acceso: i suoi host tornano in Tutti e sulla mappa, e si analizzano subito
+                if (on && changed.Targets.Count > 0)
+                {
+                    ScanSoon(changed.Expression);
+                }
+
                 break;
         }
 
@@ -620,6 +751,35 @@ public sealed class Workspace
 
     /// <summary>Quanti host controlla il monitoraggio (per la scheda in fondo alla sidebar).</summary>
     public int MonitoredCount => Monitored().Count;
+
+    // ------------------------------------------------------------------ analisi in coda
+
+    /// <summary>Le analisi chieste mentre un'altra era in corso: partono appena finisce, una per volta.</summary>
+    private readonly List<string> _waiting = [];
+
+    /// <summary>
+    /// Analizza adesso, o appena finisce l'analisi in corso (il monitoraggio, un'altra): la prima
+    /// analisi di un gruppo appena creato, cambiato o acceso col suo interruttore.
+    /// </summary>
+    public void ScanSoon(string targets)
+    {
+        if (string.IsNullOrWhiteSpace(targets) || IsLocked || IsDamaged)
+        {
+            return;
+        }
+
+        if (Session.IsRunning)
+        {
+            if (!_waiting.Contains(targets, StringComparer.OrdinalIgnoreCase))
+            {
+                _waiting.Add(targets);
+            }
+
+            return;
+        }
+
+        _ = Scan(targets, keep: true);
+    }
 
     /// <summary>"Analizza" su un gruppo: tutte le sue reti, i suoi intervalli e i suoi indirizzi; quello che c'era resta.</summary>
     public async Task ScanGroup(string id)
@@ -870,36 +1030,233 @@ public sealed class Workspace
     }
 
     // ------------------------------------------------------------------ cassaforte
-
+    /// <summary>
+    /// Attiva la cifratura: la nota (salvata prima, e solo se il salvataggio riesce) va nella
+    /// cassaforte con l'ultima scansione, gli host da parte e le impostazioni riservate. La
+    /// sessione resta aperta: si continua a scrivere. Se qualcosa non va l'errore arriva a chi
+    /// ha chiesto e la nota resta in chiaro com'era.
+    /// </summary>
     public void Encrypt(byte[] key, DuckNote.Core.Crypto.KdfParameters kdf, byte[] salt)
     {
-        SaveNote(wait: true);
-        Vault.Create(key, kdf, salt, Snapshot(), LastScanFile.Write(Session.Records()), HostList.Write(Session.Hidden));
+        if (!SaveNote(wait: true))
+        {
+            throw new IOException("La nota non si è potuta salvare: la cifratura non si attiva finché il salvataggio non riesce.");
+        }
+
+        Vault.Create(key, kdf, salt, Snapshot(), LastScanFile.Write(Session.Records()), HostList.Write(Session.Hidden), ReservedSettings.Take(Settings));
         Settings.IgnoredHosts = string.Empty;
         Settings.SecurityPrompted = true;
         Settings.Save();
         _dirty = false;
+        IsLocked = false;
         VaultChanged?.Invoke();
     }
 
-    public bool Unlock(byte[] key)
+    public UnlockResult Unlock(byte[] key)
     {
         _io.Drain();
 
-        if (!Vault.Unlock(key))
+        UnlockResult result = Vault.Unlock(key, _rescue);
+
+        if (result == UnlockResult.WrongPassword)
+        {
+            return result;
+        }
+
+        if (result == UnlockResult.Damaged)
+        {
+            // un contenuto danneggiato non si apre (sarebbe una nota vuota sopra a quella vera, da
+            // non salvare mai): la schermata di sblocco propone la copia di sicurezza
+            Vault.Lock();
+            return result;
+        }
+
+        Reopen(result == UnlockResult.Recovered);
+        return result;
+    }
+
+    /// <summary>
+    /// Il contenuto era danneggiato: la copia di sicurezza prende il suo posto (vedi
+    /// <see cref="VaultSession.RestoreBackup"/>) e la nota si apre. False se la copia non va.
+    /// </summary>
+    public bool RestoreBackup(byte[] keyForBackup)
+    {
+        _io.Drain();
+
+        if (!Vault.RestoreBackup(keyForBackup))
         {
             return false;
         }
 
+        Reopen(recovered: false);
+        Say("Ripristinata la copia di sicurezza. Il contenitore danneggiato resta accanto, come store.bin.danneggiato.");
+        return true;
+    }
+
+    private void Reopen(bool recovered)
+    {
+        if (recovered)
+        {
+            _rescue = null;
+        }
+
+        TakeReserved();
         IsLocked = false;
+        LockNotice = string.Empty;
         _lastActivity = DateTime.UtcNow;
         OpenNote();
         StartTimers();
         VaultChanged?.Invoke();
 
+        if (recovered)
+        {
+            // il contenuto ripreso va subito sul disco (e l'indicatore dice quando)
+            _dirty = true;
+            SaveNote();
+            Say("Ripresa l'ultima modifica, che al blocco non si era potuta salvare.");
+        }
+    }
+
+    private bool _exportExplained;
+
+    /// <summary>
+    /// Prima di un'esportazione con la cassaforte: la prima volta nella sessione si spiega che il
+    /// file sara' una copia in chiaro fuori dal contenitore (il pannello di salvataggio del Mac
+    /// spesso non mostra il titolo). Torna false se chi esporta ci ripensa.
+    /// </summary>
+    public async Task<bool> ConfirmPlainExport(Avalonia.Controls.Window? owner)
+    {
+        if (!VaultSession.Exists || _exportExplained || owner is null)
+        {
+            return true;
+        }
+
+        if (!await Views.Message.Ask(owner, "Esportare una copia in chiaro?", DuckNote.Notes.Settings.ExportNotice.Explain, "Scegli dove salvarla"))
+        {
+            return false;
+        }
+
+        _exportExplained = true;
         return true;
     }
 
+    /// <summary>
+    /// Allo sblocco: i valori riservati (ultimo intervallo, community SNMP, DNS) tornano in memoria
+    /// dal contenitore. Se il contenitore non li ha ancora e settings.json si', vengono da una
+    /// versione di prima: passano nel contenitore, e solo dopo che e' scritto settings.json li perde.
+    /// </summary>
+    private void TakeReserved()
+    {
+        string reserved = Vault.Reserved;
+
+        if (reserved.Length == 0 && _legacyReserved is { Length: > 0 } legacy)
+        {
+            Exception? problem = _io.Post("riservate", () =>
+            {
+                Vault.Reserved = legacy;
+                Vault.Save();
+            }).GetAwaiter().GetResult();
+
+            if (problem is not null)
+            {
+                Say("Le impostazioni riservate restano in settings.json: la cassaforte non si è potuta scrivere.");
+                return;
+            }
+
+            reserved = legacy;
+            _legacyReserved = null;
+        }
+
+        ReservedSettings.Read(Settings, reserved);
+        _reservedWritten = ReservedSettings.Write(Settings);
+        Settings.KeepReservedOut = true;
+        Settings.Save();
+    }
+
+    /// <summary>
+    /// Dopo ogni salvataggio delle impostazioni: con la cassaforte aperta i valori riservati
+    /// cambiati vanno nel contenitore (settings.json li ha appena scritti vuoti).
+    /// </summary>
+    private void KeepReserved()
+    {
+        if (!Vault.IsOpen || !Settings.KeepReservedOut)
+        {
+            return;
+        }
+
+        string json = ReservedSettings.Write(Settings);
+
+        if (json == _reservedWritten)
+        {
+            return;
+        }
+
+        _reservedWritten = json;
+        _io.Post("riservate", () =>
+        {
+            Vault.Reserved = json;
+            Vault.Save();
+        });
+    }
+
+    /// <summary>
+    /// Dopo uno sblocco: un contenitore ancora nel formato 2 (la derivazione storica) passa al 3
+    /// (Argon2id RFC 9106), con gli stessi costi. La chiave nuova si ricava in un thread a parte,
+    /// la scrittura e la verifica vanno in coda alle altre scritture: la nota e' gia' aperta e si
+    /// puo' scrivere. Le due copie della password servono a ricavare la chiave nuova e, dopo la
+    /// scrittura, a ricavarla di nuovo dal file riletto; si cancellano in ogni caso.
+    /// </summary>
+    public async Task UpgradeVaultAsync(byte[] password, byte[] check)
+    {
+        try
+        {
+            if (!Vault.NeedsUpgrade || Vault.Kdf is not { } current)
+            {
+                return;
+            }
+
+            DuckNote.Core.Crypto.KdfParameters kdf = current.Upgraded();
+            byte[] salt = VaultSession.FreshSalt();
+            byte[] key = await Task.Run(() => DuckNote.Core.Crypto.KeyDerivation.DeriveKeyEncryptionKey(password, salt, kdf));
+            DuckNote.Core.Vault.VaultUpgradeResult result;
+
+            try
+            {
+                result = await _io.RunAsync(() => Vault.IsOpen
+                    ? Vault.Upgrade(key, kdf, salt, header => DuckNote.Core.Crypto.KeyDerivation.DeriveKeyEncryptionKey(check, header.Salt, header.Kdf))
+                    : new DuckNote.Core.Vault.VaultUpgradeResult(DuckNote.Core.Vault.VaultUpgradeOutcome.RolledBack, "La cassaforte si è chiusa prima."));
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+            }
+
+            Say(result.Outcome switch
+            {
+                DuckNote.Core.Vault.VaultUpgradeOutcome.Upgraded =>
+                    "Cassaforte aggiornata al formato 3 (Argon2id standard). La copia del formato precedente resta in store.bin.v2.",
+                DuckNote.Core.Vault.VaultUpgradeOutcome.RolledBack =>
+                    $"Aggiornamento della cassaforte rimandato: {result.Problem} La cassaforte resta com'era; si riprova al prossimo sblocco.",
+                _ => result.Problem ?? string.Empty
+            });
+            VaultChanged?.Invoke();
+        }
+        catch (OutOfMemoryException)
+        {
+            Say("Aggiornamento della cassaforte rimandato: memoria insufficiente. La cassaforte resta com'era.");
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(password);
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(check);
+        }
+    }
+    /// <summary>
+    /// Chiude a chiave: la nota si salva e i dati spariscono subito dallo schermo e dalla memoria.
+    /// Se il salvataggio non riesce (disco pieno, cartella non scrivibile) il blocco avviene lo
+    /// stesso, ma le ultime modifiche restano in una copia di recupero cifrata (in memoria e, se si
+    /// puo', su disco): si apre solo con la password e torna da sola allo sblocco.
+    /// </summary>
     public void Lock(string reason)
     {
         if (!Vault.IsOpen)
@@ -907,11 +1264,22 @@ public sealed class Workspace
             return;
         }
 
-        SaveNote(wait: true);
+        bool saved = SaveNote(wait: true);
+        string? kept = null;
+
+        if (!saved && Vault.SealedImage() is { } image)
+        {
+            _rescue = image;
+            kept = VaultSession.KeepRescue(image);
+        }
+
         Session.Stop();
         StopTimers();
         _io.Drain();
         Vault.Lock();
+        // i valori riservati escono dalla memoria con la cassaforte
+        ReservedSettings.Clear(Settings);
+        _reservedWritten = string.Empty;
 
         Book.Forget();
         Book = Notebook.Of(SheetDoc.Blank());
@@ -925,19 +1293,38 @@ public sealed class Workspace
 
         NoteReplaced?.Invoke();
         VaultChanged?.Invoke();
-        Say($"Chiusa a chiave ({reason}).");
+        string when = DateTime.Now.ToString("HH.mm", System.Globalization.CultureInfo.InvariantCulture);
+        LockNotice = saved
+            ? $"Bloccata alle {when} ({reason}), con tutto salvato."
+            : $"Bloccata alle {when} ({reason}). L'ultima modifica non si è potuta salvare: è in una copia di recupero cifrata{(kept is null ? " in memoria" : string.Empty)} e torna quando la apri.";
+        Say(LockNotice);
         Locked?.Invoke();
     }
 
+    /// <summary>
+    /// Perche' la nota e' bloccata e che cosa aspetta allo sblocco (una modifica non salvata):
+    /// la schermata di sblocco lo mostra. Vuoto all'avvio.
+    /// </summary>
+    public string LockNotice { get; private set; } = string.Empty;
+    /// <summary>
+    /// Toglie la cifratura: la nota torna in chiaro (scritta, riletta e confrontata) e solo allora
+    /// il contenitore si distrugge. Se la nota non si salva prima, non si toglie niente.
+    /// </summary>
     public bool Decrypt()
     {
-        SaveNote(force: true, wait: true);
+        if (!SaveNote(force: true, wait: true))
+        {
+            return false;
+        }
+
+        string reserved = Vault.Reserved;
 
         if (!Vault.Disable(Snapshot()))
         {
             return false;
         }
 
+        ReservedSettings.Give(Settings, reserved);
         Settings.IgnoredHosts = HostList.Write(Session.Hidden);
         Settings.Save();
         KeepLastScan();
@@ -945,11 +1332,16 @@ public sealed class Workspace
 
         return true;
     }
-
+    /// <summary>
+    /// Cambia la password: nuova chiave dei dati, copia di sicurezza riscritta con la nuova, copia
+    /// del formato 2 e copie di recupero tolte. Se non riesce resta la password di prima e l'errore
+    /// arriva a chi ha chiesto.
+    /// </summary>
     public void ChangePassword(byte[] key, DuckNote.Core.Crypto.KdfParameters kdf, byte[] salt)
     {
         _io.Drain();
         Vault.ChangePassword(key, kdf, salt);
+        VaultChanged?.Invoke();
     }
 
     // ------------------------------------------------------------------ orologi
@@ -993,20 +1385,83 @@ public sealed class Workspace
         Vault.Dispose();
         AppWipe.Remove();
     }
+    /// <summary>
+    /// Prima di chiudere: salva e dice se sul disco c'e' la nota di adesso. Con false chi chiude
+    /// puo' chiedere se riprovare; se si chiude lo stesso, <see cref="Shutdown"/> tiene la copia di recupero.
+    /// </summary>
+    public bool SaveBeforeClosing() => _wiped || SaveNote(wait: true);
 
-    public void Shutdown()
+    /// <summary>
+    /// La chiusura: salva, e se non riesce tiene una copia di recupero (cifrata con la cassaforte,
+    /// in chiaro senza). Torna false se l'ultima modifica non e' finita nella nota.
+    /// </summary>
+    public bool Shutdown()
     {
         if (_wiped)
         {
-            return;
+            return true;
         }
 
         StopTimers();
         Session.Stop();
-        SaveNote(wait: true);
+        bool saved = SaveNote(wait: true);
+
+        if (!saved)
+        {
+            KeepUnsaved();
+        }
+
         _io.Drain();
         Vault.Dispose();
         Settings.Save();
+        return saved;
+    }
+
+    /// <summary>Dove sta la copia di recupero lasciata alla chiusura (null se non c'e' o se e' andata bene).</summary>
+    public string? UnsavedCopy { get; private set; }
+
+    /// <summary>
+    /// L'ultima modifica che non e' finita nella nota: con la cassaforte aperta in una copia cifrata
+    /// (si riprende da sola allo sblocco), senza cassaforte in una copia della nota accanto
+    /// all'originale o nella cartella temporanea.
+    /// </summary>
+    private void KeepUnsaved()
+    {
+        if (Vault.IsOpen)
+        {
+            if (Vault.SealedImage() is { } image)
+            {
+                UnsavedCopy = VaultSession.KeepRescue(image);
+            }
+
+            return;
+        }
+
+        if (VaultSession.Exists)
+        {
+            return;
+        }
+
+        try
+        {
+            byte[] note = Book.Snapshot().Save();
+
+            foreach (string path in (string[])[AppPaths.Note + ".recupero", Path.Combine(Path.GetTempPath(), "DuckNote-recupero.dn")])
+            {
+                try
+                {
+                    DiskFile.WriteAtomically(path, note);
+                    UnsavedCopy = path;
+                    return;
+                }
+                catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception problem) when (problem is IOException or InvalidOperationException)
+        {
+        }
     }
 
     private static byte[]? ReadPlain(string path)

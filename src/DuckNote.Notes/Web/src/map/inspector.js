@@ -11,6 +11,7 @@ import {
   KINDS, KIND, PORTED, PORT_PRESETS, CABLES, SPEEDS, TONES, membersOf, parseCidr, inCidr, isIpv4, portOf, zeroBased, physical, hostKey,
 } from './model.js';
 import { show, hide } from '../common/motion.js';
+import { vlanPicker } from './vlans.js';
 
 const TONE_NAMES = { Blue: 'Blu', Teal: 'Verde acqua', Green: 'Verde', Yellow: 'Giallo', Purple: 'Viola', Pink: 'Rosa', Red: 'Rosso', Gray: 'Grigio' };
 const STATE = {
@@ -229,11 +230,11 @@ export class Inspector {
     // le porte di ogni apparato (tranne Internet): un numero scritto o una scelta rapida per il tipo
     const ports = this.input(id, 'ports', { type: 'number', min: 0, max: 128, step: 1, mono: true });
     const portPicks = h('div', { class: 'dm-picks' });
-    const portsRow = this.label('Porte', h('div', { class: 'dm-count' }, ports, portPicks));
+    const portsRow = this.label('Porte', h('div', { class: 'dm-port-count' }, ports, portPicks));
     // le gabbie SFP (fibra, uplink) stanno sul pannello in un gruppo a parte, come sugli switch veri
     const sfp = this.input(id, 'sfp', { type: 'number', min: 0, max: 16, step: 1, mono: true });
     const sfpPicks = h('div', { class: 'dm-picks' });
-    const sfpRow = this.label('Porte SFP', h('div', { class: 'dm-count' }, sfp, sfpPicks));
+    const sfpRow = this.label('Porte SFP', h('div', { class: 'dm-port-count' }, sfp, sfpPicks));
     const panel = h('div', { class: 'dm-ports' });
     this.ups.push(() => {
       const node = get();
@@ -317,8 +318,8 @@ export class Inspector {
     const total = node.ports + node.sfp;
     const free = total - used.size;
     const named = node.kind === 'switch' || node.kind === 'router' || node.kind === 'firewall'
-      ? 'Gi1/0/12 e\' la 12; quelle in fibra (Te1/0/1, sfp-sfpplus1) vanno nelle SFP'
-      : 'LAN2 e\' la 2, eth0 la prima';
+      ? 'Gi1/0/12 è la 12; quelle in fibra (Te1/0/1, sfp-sfpplus1) vanno nelle SFP'
+      : 'LAN2 è la 2, eth0 la prima';
     return [h('div', { class: 'dm-ports-grid', style: { gridTemplateColumns: `repeat(${Math.min(12, Math.max(4, Math.ceil(total / 2)))}, 1fr)` } }, ...cells),
       h('div', { class: 'dm-hint' }, `${free} libere su ${total}. La porta di un cavo si conta dal numero in fondo al nome (${named}).`)];
   }
@@ -401,6 +402,17 @@ export class Inspector {
     });
 
     const swap = h('button', { class: 'dm-tool small dm-press edit', type: 'button', title: 'Scambia i due capi', onclick: () => this.store.swapEnds(id) }, icon(uiIcons.swap, 14));
+    // il percorso: automatico, o disegnato a mano trascinando le maniglie dei tratti
+    const routeHint = h('div', { class: 'dm-hint' });
+    const routeReset = this.button(uiIcons.undo, 'Percorso automatico', () => this.store.update(id, { points: [] }), { title: 'Torna al percorso che sceglie la mappa' });
+    const routeRow = h('div', { class: 'dm-route' }, routeHint, routeReset);
+    this.ups.push(() => {
+      const manual = (get()?.points?.length ?? 0) > 0;
+      routeHint.textContent = manual
+        ? 'Percorso disegnato a mano: trascina le maniglie dei tratti per sistemarlo.'
+        : 'Percorso automatico: trascina le maniglie sui tratti per spostarli.';
+      routeReset.hidden = !manual;
+    });
     const title = h('div', { class: 'dm-insp-title' }, 'Cavo');
     const portA = this.input(id, 'pa', { placeholder: 'es. Gi1/0/12, eth0, porta 5', mono: true, max: 40 });
     const portB = this.input(id, 'pb', { placeholder: 'es. LAN1', mono: true, max: 40 });
@@ -422,8 +434,9 @@ export class Inspector {
       this.label('Velocità', speed),
       h('label', { class: 'dm-row' }, labelA, portA),
       h('label', { class: 'dm-row' }, labelB, portB),
-      this.label('VLAN', this.input(id, 'vlan', { placeholder: '10, oppure 10,20,30-35, oppure trunk', mono: true, max: 120 })),
+      this.label('VLAN', vlanPicker(this.store, this.actions.popups, id, this.input(id, 'vlan', { placeholder: '10, oppure 10,20,30-35, oppure trunk', mono: true, max: 120 }), this.ups)),
       this.notes(id),
+      routeRow,
       this.buttons(this.button(uiIcons.trash, 'Elimina il cavo', () => this.actions.remove(), { danger: true })),
     ];
   }
@@ -443,7 +456,7 @@ export class Inspector {
     this.ups.push(() => {
       const zone = get();
       const net = parseCidr(zone?.cidr);
-      cidrHint.textContent = !zone?.cidr ? 'La sottorete: chi la scansione trova li\' dentro finisce in questa zona.'
+      cidrHint.textContent = !zone?.cidr ? 'La sottorete: chi la scansione trova lì dentro finisce in questa zona.'
         : net ? `${net.usable.toLocaleString('it-IT')} indirizzi utili.` : 'Si scrive come 192.168.1.0/24.';
     });
 
@@ -479,7 +492,7 @@ export class Inspector {
     return [
       this.head(name, h('div', { class: 'dm-insp-sub' }, 'Zona'), tile),
       this.label('Rete', cidr, cidrHint),
-      this.label('VLAN', this.input(id, 'vlan', { placeholder: 'es. 10', mono: true, max: 60 })),
+      this.label('VLAN', vlanPicker(this.store, this.actions.popups, id, this.input(id, 'vlan', { placeholder: 'es. 10', mono: true, max: 60 }), this.ups, { single: true })),
       this.label('Colore', tones),
       members,
       this.notes(id),
@@ -505,7 +518,7 @@ export class Inspector {
       out.push(this.label('Allinea', h('div', { class: 'dm-tool-row' },
         align(uiIcons.alignLeft, 'left', 'A sinistra'), align(uiIcons.alignCenter, 'center', 'Al centro'), align(uiIcons.alignRight, 'right', 'A destra'),
         h('span', { class: 'dm-tool-gap' }),
-        align(uiIcons.alignTop, 'top', 'In alto'), align(uiIcons.alignMiddle, 'middle', 'A meta\''), align(uiIcons.alignBottom, 'bottom', 'In basso'))));
+        align(uiIcons.alignTop, 'top', 'In alto'), align(uiIcons.alignMiddle, 'middle', 'A metà'), align(uiIcons.alignBottom, 'bottom', 'In basso'))));
     }
     if (nodes.length >= 3 && !this.store.readonly) {
       out.push(this.label('Distribuisci', h('div', { class: 'dm-tool-row' },

@@ -187,7 +187,16 @@ public sealed class MapPage : UserControl, IDuckPage
             }
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
-        core.WebMessageReceived += (_, e) => OnMessage(e.TryGetWebMessageAsString());
+        core.WebMessageReceived += (_, e) =>
+        {
+            // un messaggio piu' grosso di qualunque mappa o calendario non e' della pagina
+            string? body = e.TryGetWebMessageAsString();
+
+            if (body is { Length: > 0 and <= 32 * 1024 * 1024 })
+            {
+                OnMessage(body);
+            }
+        };
         core.ProcessFailed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             // il motore si e' fermato: si ricarica la pagina, la mappa e' al sicuro nella nota
@@ -246,12 +255,12 @@ public sealed class MapPage : UserControl, IDuckPage
         if (problem is WebView2RuntimeNotFoundException)
         {
             _missingTitle.Text = "Per la mappa serve Microsoft Edge WebView2";
-            _missingText.Text = "E' gia' in Windows 10 e 11 aggiornati. Se manca si installa gratis da Microsoft (\"WebView2 Runtime\"); poi riapri DuckNote. Il resto di DuckNote funziona anche senza.";
+            _missingText.Text = "È già in Windows 10 e 11 aggiornati. Se manca si installa gratis da Microsoft (\"WebView2 Runtime\"); poi riapri DuckNote. Il resto di DuckNote funziona anche senza.";
         }
         else
         {
-            _missingTitle.Text = "La mappa non e' partita";
-            _missingText.Text = $"Il motore della pagina (WebView2) ha dato un errore: {problem.Message} Aggiorna Windows e WebView2 Runtime, poi riapri DuckNote. Il resto di DuckNote funziona anche senza; la mappa salvata nella nota resta com'e'.";
+            _missingTitle.Text = "La mappa non è partita";
+            _missingText.Text = $"Il motore della pagina (WebView2) ha dato un errore: {problem.Message} Aggiorna Windows e WebView2 Runtime, poi riapri DuckNote. Il resto di DuckNote funziona anche senza; la mappa salvata nella nota resta com'è.";
         }
 
         _ready = false;
@@ -473,7 +482,7 @@ public sealed class MapPage : UserControl, IDuckPage
             return;
         }
 
-        SaveFileDialog pick = new() { Title = "Esporta la mappa", Filter = filter, FileName = name };
+        SaveFileDialog pick = new() { Title = DuckNote.Notes.Settings.ExportNotice.Title("Esporta la mappa", DuckNote.App.Vault.VaultSession.Exists), Filter = filter, FileName = name };
 
         if (pick.ShowDialog(Window.GetWindow(this)) != true)
         {
@@ -483,7 +492,7 @@ public sealed class MapPage : UserControl, IDuckPage
         try
         {
             File.WriteAllBytes(pick.FileName, bytes);
-            Toast.Success("Mappa esportata", Path.GetFileName(pick.FileName));
+            Toast.Success("Mappa esportata", DuckNote.Notes.Settings.ExportNotice.Done(Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {

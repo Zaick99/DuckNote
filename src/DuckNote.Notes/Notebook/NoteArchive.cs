@@ -50,6 +50,17 @@ public sealed class NoteArchive
 
     public static bool IsZip(byte[]? bytes) => bytes is { Length: > 1 } && bytes[0] == 'P' && bytes[1] == 'K';
 
+    /// <summary>
+    /// I limiti di lettura: una nota vera ci sta comoda (foto comprese), uno zip costruito per
+    /// riempire la memoria (una voce che si gonfia a gigabyte, decine di migliaia di voci) no.
+    /// La lettura si ferma al limite anche se l'intestazione dello zip dichiara meno.
+    /// </summary>
+    public const int MaxEntries = 20_000;
+
+    public const long MaxEntryBytes = 64L * 1024 * 1024;
+
+    public const long MaxTotalBytes = 512L * 1024 * 1024;
+
     public byte[] Save()
     {
         using MemoryStream stream = new();
@@ -111,11 +122,17 @@ public sealed class NoteArchive
             using MemoryStream stream = new(bytes, writable: false);
             using ZipArchive zip = new(stream, ZipArchiveMode.Read);
 
-            NoteArchive archive = new();
-
-            foreach ((string id, string name) in Index(zip))
+            if (zip.Entries.Count > MaxEntries)
             {
-                if (Read(zip, $"{id}.xaml") is { } xaml)
+                return null;
+            }
+
+            NoteArchive archive = new();
+            Budget budget = new();
+
+            foreach ((string id, string name) in Index(zip, budget))
+            {
+                if (Read(zip, $"{id}.xaml", budget) is { } xaml)
                 {
                     archive.Pages.Add(new ArchivedPage(id, name, xaml));
                 }
@@ -123,16 +140,16 @@ public sealed class NoteArchive
 
             foreach (string entry in DataEntries)
             {
-                archive.Data(entry, Read(zip, entry));
+                archive.Data(entry, Read(zip, entry, budget));
             }
 
             foreach (ZipArchiveEntry entry in zip.Entries)
             {
-                if (entry.FullName.StartsWith("riquadri/", StringComparison.Ordinal) && Read(zip, entry.FullName) is { } inset)
+                if (entry.FullName.StartsWith("riquadri/", StringComparison.Ordinal) && Read(zip, entry.FullName, budget) is { } inset)
                 {
                     archive.Insets[entry.FullName] = inset;
                 }
-                else if (!IsKnown(entry.FullName) && !entry.FullName.EndsWith('/') && Read(zip, entry.FullName) is { } extra)
+                else if (!IsKnown(entry.FullName) && !entry.FullName.EndsWith('/') && Read(zip, entry.FullName, budget) is { } extra)
                 {
                     archive.Extras[entry.FullName] = extra;
                 }
@@ -170,9 +187,9 @@ public sealed class NoteArchive
         }
     }
 
-    private static List<(string Id, string Name)> Index(ZipArchive zip)
+    private static List<(string Id, string Name)> Index(ZipArchive zip, Budget budget)
     {
-        if (Read(zip, IndexEntry) is not { } index)
+        if (Read(zip, IndexEntry, budget) is not { } index)
         {
             return [];
         }
@@ -199,16 +216,44 @@ public sealed class NoteArchive
         entry.Write(bytes);
     }
 
-    private static byte[]? Read(ZipArchive zip, string name)
+    /// <summary>Quanto si e' gia' letto dello zip, contro <see cref="MaxTotalBytes"/>.</summary>
+    private sealed class Budget
+    {
+        public long Used { get; set; }
+    }
+
+    /// <summary>
+    /// Una voce dello zip, a pezzi e contando: oltre <see cref="MaxEntryBytes"/> (o oltre il totale)
+    /// lo zip non e' una nota (InvalidDataException), qualunque misura dichiari l'intestazione.
+    /// </summary>
+    private static byte[]? Read(ZipArchive zip, string name, Budget budget)
     {
         if (zip.GetEntry(name) is not { } entry)
         {
             return null;
         }
 
+        if (entry.Length > MaxEntryBytes)
+        {
+            throw new InvalidDataException($"{name}: voce troppo grande.");
+        }
+
         using Stream content = entry.Open();
         using MemoryStream raw = new();
-        content.CopyTo(raw);
+        byte[] chunk = new byte[81920];
+        int read;
+
+        while ((read = content.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            budget.Used += read;
+
+            if (raw.Length + read > MaxEntryBytes || budget.Used > MaxTotalBytes)
+            {
+                throw new InvalidDataException($"{name}: oltre i limiti di lettura della nota.");
+            }
+
+            raw.Write(chunk, 0, read);
+        }
 
         return raw.ToArray();
     }

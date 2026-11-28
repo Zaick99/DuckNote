@@ -91,7 +91,7 @@ public static class GroupDialog
                 || title.Equals("Tutti i gruppi", StringComparison.OrdinalIgnoreCase)
                 || others.Any(other => other.Id != group?.Id && other.Name.Equals(title, StringComparison.OrdinalIgnoreCase)))
             {
-                Refuse($"C'e' gia' un gruppo che si chiama «{title}».", name);
+                Refuse($"C'è già un gruppo che si chiama «{title}».", name);
                 return;
             }
 
@@ -129,7 +129,7 @@ public static class GroupDialog
             buttons.Add(Dialog.Button("Elimina il gruppo", "Danger", async () =>
             {
                 if (await Message.Ask(window, $"Eliminare «{group.Name}»?",
-                        "Il gruppo sparisce dalla nota e dalla mappa; gli host gia' trovati restano in tabella.", "Elimina", danger: true))
+                        "Il gruppo sparisce dalla nota e dalla mappa; gli host già trovati restano in tabella.", "Elimina", danger: true))
                 {
                     choice = new GroupChoice(group, Removed: true);
                     window.Close();
@@ -146,7 +146,7 @@ public static class GroupDialog
             Children =
             {
                 Dialog.Heading(window.Title ?? string.Empty),
-                Dialog.Caption("Reti, intervalli e indirizzi da analizzare insieme. Il gruppo si salva nella nota (e nella cassaforte, se la nota e' cifrata)."),
+                Dialog.Caption("Reti, intervalli e indirizzi da analizzare insieme. Il gruppo si salva nella nota (e nella cassaforte, se la nota è cifrata)."),
                 Dialog.Label("NOME"), name,
                 Dialog.Label("RETI E INDIRIZZI, UNO PER RIGA"), targets,
                 summary,
@@ -166,7 +166,7 @@ public static class GroupDialog
     {
         if (targets.Count == 0)
         {
-            return "Ancora vuoto: si puo' creare e riempire dopo.";
+            return "Ancora vuoto: si può creare e riempire dopo.";
         }
 
         CultureInfo culture = CultureInfo.CurrentCulture;
@@ -188,7 +188,7 @@ public static class GroupDialog
         string text = string.Join(" · ", parts);
 
         return matcher.Addresses + matcher.Singles.Count > MostScanned
-            ? text + string.Create(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti piu' strette.")
+            ? text + string.Create(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti più strette.")
             : text + ".";
     }
 }

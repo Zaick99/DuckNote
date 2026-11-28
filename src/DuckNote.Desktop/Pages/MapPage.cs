@@ -41,7 +41,7 @@ public sealed class MapPage : UserControl, IDuckPage
         _web.NavigationStarted += (_, e) =>
         {
             // la mappa e' la pagina caricata da qui: nessun clic porta altrove
-            if (e.Request is { } uri && uri.Scheme is "http" or "https" && !uri.Host.EndsWith("ducknote.invalid", StringComparison.Ordinal))
+            if (!WebGuard.IsOwnPage(e.Request))
             {
                 e.Cancel = true;
             }
@@ -270,7 +270,7 @@ public sealed class MapPage : UserControl, IDuckPage
 
     private void OnMessage(string? body)
     {
-        if (string.IsNullOrEmpty(body))
+        if (!WebGuard.IsReadable(body))
         {
             return;
         }
@@ -394,9 +394,14 @@ public sealed class MapPage : UserControl, IDuckPage
             return;
         }
 
+        if (!await _ws.ConfirmPlainExport(TopLevel.GetTopLevel(this) as Window))
+        {
+            return;
+        }
+
         IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Esporta la mappa",
+            Title = DuckNote.Notes.Settings.ExportNotice.Title("Esporta la mappa", DuckNote.App.Vault.VaultSession.Exists),
             SuggestedFileName = name,
             DefaultExtension = format,
             FileTypeChoices = [type]
@@ -414,7 +419,7 @@ public sealed class MapPage : UserControl, IDuckPage
                 await stream.WriteAsync(bytes);
             }
 
-            Notices.Current?.Success("Mappa esportata", file.Name);
+            Notices.Current?.Success("Mappa esportata", DuckNote.Notes.Settings.ExportNotice.Done(file.Name, DuckNote.App.Vault.VaultSession.Exists));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {

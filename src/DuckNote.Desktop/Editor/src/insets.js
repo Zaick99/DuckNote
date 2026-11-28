@@ -3,6 +3,7 @@
 // arrivano dal C# con dn.insetData(). I bordi si trascinano per cambiare la misura; il grafico
 // si modifica dalla finestra di DuckNote, il disegno qui, a mano libera.
 import { NodeSelection } from 'prosemirror-state';
+import { chartSvg } from './chart.js';
 
 const data = new Map();
 const views = new Set();
@@ -20,92 +21,6 @@ const titles = { picture: 'Immagine', chart: 'Grafico', drawing: 'Disegno' };
 const least = { width: 120, height: 90 };
 const most = { width: 1600, height: 1200 };
 
-// ------------------------------------------------------------------ grafici (come ChartSpec.cs)
-
-export function readChart(text) {
-  let shape = 'bars';
-  let title = '';
-  const points = [];
-  for (const raw of (text ?? '').replace(/\r\n?/g, '\n').split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const colon = line.indexOf(':');
-    const field = colon > 0 ? line.slice(0, colon).trim().toLowerCase() : '';
-    if (field === 'tipo') {
-      const kind = line.slice(colon + 1).trim().toLowerCase();
-      shape = kind === 'linea' || kind === 'linee' ? 'line' : kind === 'torta' ? 'pie' : 'bars';
-      continue;
-    }
-    if (field === 'titolo') { title = line.slice(colon + 1).trim(); continue; }
-    const gap = line.lastIndexOf(' ');
-    const value = gap > 0 ? Number(line.slice(gap + 1).replace(',', '.')) : NaN;
-    if (gap > 0 && Number.isFinite(value)) points.push({ label: line.slice(0, gap).trim(), value });
-  }
-  return { shape, title, points };
-}
-
-const series = ['Blue', 'Green', 'Orange', 'Purple', 'Teal', 'Pink', 'Yellow'];
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-export function chartSvg(text, width, height) {
-  const spec = readChart(text);
-  const w = Math.max(80, width);
-  const h = Math.max(60, height);
-  const top = spec.title ? 30 : 12;
-  const bottom = 26;
-  const left = 14;
-  const right = 14;
-  const parts = [];
-  if (spec.title) parts.push(`<text x="${w / 2}" y="19" class="dn-chart-title" text-anchor="middle">${esc(spec.title)}</text>`);
-  const points = spec.points;
-  if (points.length === 0) {
-    parts.push(`<text x="${w / 2}" y="${h / 2}" class="dn-chart-empty" text-anchor="middle">Nessun valore: modifica il grafico</text>`);
-  } else if (spec.shape === 'pie') {
-    const total = points.reduce((sum, p) => sum + Math.max(0, p.value), 0) || 1;
-    const r = Math.max(10, Math.min((w - 140) / 2, (h - top - 10) / 2));
-    const cx = left + r + 4;
-    const cy = top + (h - top) / 2 - 4;
-    let angle = -Math.PI / 2;
-    points.forEach((p, i) => {
-      const slice = (Math.max(0, p.value) / total) * Math.PI * 2;
-      const x1 = cx + r * Math.cos(angle);
-      const y1 = cy + r * Math.sin(angle);
-      const x2 = cx + r * Math.cos(angle + slice);
-      const y2 = cy + r * Math.sin(angle + slice);
-      const large = slice > Math.PI ? 1 : 0;
-      const shape = slice >= Math.PI * 2 - 0.001
-        ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--c-${series[i % series.length]})"/>`
-        : `<path d="M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large} 1 ${x2},${y2} Z" fill="var(--c-${series[i % series.length]})"/>`;
-      parts.push(shape);
-      angle += slice;
-      const ly = top + 10 + i * 18;
-      parts.push(`<rect x="${cx + r + 18}" y="${ly - 9}" width="10" height="10" rx="2" fill="var(--c-${series[i % series.length]})"/>` +
-        `<text x="${cx + r + 34}" y="${ly}" class="dn-chart-label">${esc(p.label)} ${esc(p.value)}</text>`);
-    });
-  } else {
-    const tallest = Math.max(...points.map((p) => p.value), 0) || 1;
-    const plotW = w - left - right;
-    const plotH = h - top - bottom;
-    const step = plotW / points.length;
-    parts.push(`<line x1="${left}" y1="${top + plotH}" x2="${w - right}" y2="${top + plotH}" class="dn-chart-axis"/>`);
-    if (spec.shape === 'line') {
-      const xy = points.map((p, i) => [left + step * (i + 0.5), top + plotH - (Math.max(0, p.value) / tallest) * (plotH - 14)]);
-      parts.push(`<polyline points="${xy.map(([x, y]) => `${x},${y}`).join(' ')}" fill="none" stroke="var(--c-Blue)" stroke-width="2.2" stroke-linejoin="round"/>`);
-      xy.forEach(([x, y], i) => parts.push(`<circle cx="${x}" cy="${y}" r="3.5" fill="var(--c-Blue)"/><text x="${x}" y="${y - 8}" class="dn-chart-value" text-anchor="middle">${esc(points[i].value)}</text>`));
-    } else {
-      points.forEach((p, i) => {
-        const bh = (Math.max(0, p.value) / tallest) * (plotH - 14);
-        const bw = Math.max(6, step * 0.62);
-        const x = left + step * i + (step - bw) / 2;
-        parts.push(`<rect x="${x}" y="${top + plotH - bh}" width="${bw}" height="${bh}" rx="3" fill="var(--c-${series[i % series.length]})"/>` +
-          `<text x="${x + bw / 2}" y="${top + plotH - bh - 4}" class="dn-chart-value" text-anchor="middle">${esc(p.value)}</text>`);
-      });
-    }
-    points.forEach((p, i) => parts.push(`<text x="${left + step * (i + 0.5)}" y="${h - 8}" class="dn-chart-label" text-anchor="middle">${esc(p.label)}</text>`));
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${parts.join('')}</svg>`;
-}
-
 // ------------------------------------------------------------------ disegni
 
 // il disegno di DuckNote multipiattaforma: tratti in JSON. Quello della versione WPF (ISF) qui
@@ -118,11 +33,34 @@ export function readDrawing(text) {
   return null;
 }
 
-function strokePath(points) {
+// i tratti si smussano: curve per i punti di mezzo, come una penna vera (uguale su Windows)
+export function strokePath(points) {
   if (points.length < 2) return '';
+  if (points.length <= 4) {
+    let d = `M${points[0]},${points[1]}`;
+    for (let i = 2; i < points.length; i += 2) d += ` L${points[i]},${points[i + 1]}`;
+    return d;
+  }
   let d = `M${points[0]},${points[1]}`;
-  for (let i = 2; i < points.length; i += 2) d += ` L${points[i]},${points[i + 1]}`;
+  for (let i = 2; i < points.length - 2; i += 2) {
+    const mx = Math.round(((points[i] + points[i + 2]) / 2) * 10) / 10;
+    const my = Math.round(((points[i + 1] + points[i + 3]) / 2) * 10) / 10;
+    d += ` Q${points[i]},${points[i + 1]} ${mx},${my}`;
+  }
+  const n = points.length;
+  d += ` L${points[n - 2]},${points[n - 1]}`;
   return d;
+}
+
+// gli spessori delle penne (fine, media, grossa) e l'evidenziatore, come su Windows
+const nibs = [1.6, 3.2, 7];
+const nibNames = ['fine', 'media', 'grossa'];
+const markerWidth = 12;
+
+function strokeSvg(s, index) {
+  const marker = !!s.h;
+  const colour = marker ? 'Yellow' : (s.c || 'Label');
+  return `<path data-stroke="${index}" d="${strokePath(s.p)}" fill="none" stroke="var(--c-${colour})" stroke-width="${s.w || (marker ? markerWidth : 2.2)}"${marker ? ' stroke-opacity="0.45" stroke-linecap="square"' : ' stroke-linecap="round"'} stroke-linejoin="round"/>`;
 }
 
 // ------------------------------------------------------------------ la cornice
@@ -134,6 +72,9 @@ export class InsetView {
     this.getPos = getPos;
     this.send = send;
     this.pen = 'Label';
+    this.nib = 0;
+    this.tool = 'pen';
+    this.history = [];
     this.dom = document.createElement('span');
     this.dom.className = 'dn-inset';
     this.dom.contentEditable = 'false';
@@ -171,10 +112,15 @@ export class InsetView {
     if (kind === 'drawing' && (!value || readDrawing(value.text ?? '') || !value.text)) {
       buttons.push(`<button data-act="draw" class="${this.drawing ? 'dn-on' : ''}" title="Disegna a mano libera">${this.drawing ? 'Fatto' : 'Disegna'}</button>`);
       if (this.drawing) {
+        const pen = this.tool === 'pen';
         for (const ink of ['Label', 'Red', 'Blue', 'Green', 'Orange']) {
-          buttons.push(`<button data-act="ink" data-ink="${ink}" class="dn-ink ${this.pen === ink ? 'dn-on' : ''}" style="--ink: var(--c-${ink})" title="Colore"></button>`);
+          buttons.push(`<button data-act="ink" data-ink="${ink}" class="dn-ink ${pen && this.pen === ink ? 'dn-on' : ''}" style="--ink: var(--c-${ink})" title="Penna" aria-label="Penna ${ink}"></button>`);
         }
-        buttons.push('<button data-act="wipe" title="Cancella il disegno">Pulisci</button>');
+        buttons.push(`<button data-act="nib" class="dn-nib" title="Spessore: ${nibNames[this.nib]}" aria-label="Spessore della penna: ${nibNames[this.nib]}"><span style="--nib:${Math.max(2, nibs[this.nib])}px"></span></button>`);
+        buttons.push(`<button data-act="marker" class="dn-tool ${this.tool === 'marker' ? 'dn-on' : ''}" title="Evidenziatore" aria-label="Evidenziatore">▌</button>`);
+        buttons.push(`<button data-act="eraser" class="dn-tool ${this.tool === 'eraser' ? 'dn-on' : ''}" title="Gomma: tocca un tratto per toglierlo" aria-label="Gomma">⌫</button>`);
+        buttons.push(`<button data-act="undo" class="dn-tool" title="Annulla l'ultimo tratto" aria-label="Annulla l'ultimo tratto" ${this.history.length ? '' : 'disabled'}>↶</button>`);
+        buttons.push(`<button data-act="wipe" class="dn-tool" title="Svuota il disegno (si può annullare)" aria-label="Svuota il disegno" ${(this.strokes ?? []).length ? '' : 'disabled'}>⌧</button>`);
       }
     }
     buttons.push('<button data-act="drop" class="dn-inset-drop" title="Togli dalla nota (Ctrl+Z lo rimette)">✕</button>');
@@ -191,7 +137,7 @@ export class InsetView {
     } else {
       const drawing = value.text ? readDrawing(value.text) : { strokes: [] };
       if (!drawing) {
-        this.body.innerHTML = '<span class="dn-inset-note">Disegno fatto con la versione per Windows: si vede e si modifica li\'. Qui resta com\'e\', intatto.</span>';
+        this.body.innerHTML = '<span class="dn-inset-note">Disegno fatto con la versione per Windows: si vede e si modifica lì. Qui resta com\'è, intatto.</span>';
         return;
       }
       this.strokes = drawing.strokes;
@@ -202,9 +148,16 @@ export class InsetView {
   drawSvg() {
     const w = this.node.attrs.width;
     const h = this.node.attrs.height - 26;
-    const paths = (this.strokes ?? []).map((s) =>
-      `<path d="${strokePath(s.p)}" fill="none" stroke="var(--c-${s.c || 'Label'})" stroke-width="${s.w || 2}" stroke-linecap="round" stroke-linejoin="round"/>`);
-    this.body.innerHTML = `<svg class="dn-drawing ${this.drawing ? 'dn-drawing-live' : ''}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${paths.join('')}</svg>`;
+    // gli evidenziatori sotto, le penne sopra
+    const all = (this.strokes ?? []).map((s, i) => [s, i]);
+    const paths = [...all.filter(([s]) => s.h), ...all.filter(([s]) => !s.h)].map(([s, i]) => strokeSvg(s, i));
+    this.body.innerHTML = `<svg class="dn-drawing ${this.drawing ? 'dn-drawing-live' : ''} ${this.tool === 'eraser' ? 'dn-erasing' : ''}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Disegno, ${(this.strokes ?? []).length} tratti">${paths.join('')}</svg>`;
+  }
+
+  /** Prima di cambiare i tratti: la fotografia per «Annulla tratto». */
+  remember() {
+    this.history.push((this.strokes ?? []).map((s) => ({ ...s, p: [...s.p] })));
+    if (this.history.length > 100) this.history.shift();
   }
 
   saveDrawing() {
@@ -233,18 +186,60 @@ export class InsetView {
       this.render();
     } else if (act === 'ink') {
       this.pen = button.dataset.ink;
+      this.tool = 'pen';
+      this.render();
+    } else if (act === 'nib') {
+      this.nib = (this.nib + 1) % nibs.length;
+      this.tool = 'pen';
+      this.render();
+    } else if (act === 'marker' || act === 'eraser') {
+      this.tool = this.tool === act ? 'pen' : act;
+      this.render();
+    } else if (act === 'undo') {
+      if (!this.history.length) return;
+      this.strokes = this.history.pop();
+      this.drawSvg();
+      this.saveDrawing();
       this.render();
     } else if (act === 'wipe') {
+      if (!(this.strokes ?? []).length) return;
+      this.remember();
       this.strokes = [];
       this.drawSvg();
       this.saveDrawing();
+      this.render();
     }
   }
 
   pointerDown(e) {
     const grip = e.target.closest('[data-grip]')?.dataset.grip;
     if (grip) { this.resize(e, grip); return; }
-    if (this.drawing && e.target.closest('.dn-drawing')) this.stroke(e);
+    if (!this.drawing || !e.target.closest('.dn-drawing')) return;
+    if (this.tool === 'eraser') { this.erase(e); return; }
+    this.stroke(e);
+  }
+
+  /** La gomma: toglie il tratto toccato (e quelli su cui si passa tenendo premuto). */
+  erase(e) {
+    e.preventDefault();
+    const hit = (ev) => {
+      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('[data-stroke]');
+      if (!target || !this.body.contains(target)) return;
+      const index = Number(target.dataset.stroke);
+      if (!Number.isInteger(index) || !this.strokes?.[index]) return;
+      this.remember();
+      this.strokes = this.strokes.filter((_, i) => i !== index);
+      this.drawSvg();
+      this.saveDrawing();
+      this.render();
+    };
+    hit(e);
+    const up = () => {
+      window.removeEventListener('pointermove', hit);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', hit);
+    window.addEventListener('pointerup', up);
   }
 
   resize(e, grip) {
@@ -278,14 +273,17 @@ export class InsetView {
     const box = svg.getBoundingClientRect();
     const scale = this.node.attrs.width / box.width;
     const point = (ev) => [Math.round((ev.clientX - box.left) * scale * 10) / 10, Math.round((ev.clientY - box.top) * scale * 10) / 10];
-    const current = { c: this.pen, w: 2.2, p: point(e) };
+    const marker = this.tool === 'marker';
+    const current = marker ? { c: 'Yellow', w: markerWidth, h: 1, p: point(e) } : { c: this.pen, w: nibs[this.nib], p: point(e) };
+    this.remember();
     this.strokes = [...(this.strokes ?? []), current];
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('fill', 'none');
     path.setAttribute('stroke', `var(--c-${current.c})`);
     path.setAttribute('stroke-width', current.w);
-    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linecap', marker ? 'square' : 'round');
     path.setAttribute('stroke-linejoin', 'round');
+    if (marker) path.setAttribute('stroke-opacity', '0.45');
     svg.appendChild(path);
     const move = (ev) => {
       current.p.push(...point(ev));
@@ -295,7 +293,9 @@ export class InsetView {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       if (current.p.length < 4) current.p.push(current.p[0] + 0.1, current.p[1] + 0.1);
+      this.drawSvg();
       this.saveDrawing();
+      this.render();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

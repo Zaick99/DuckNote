@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 
 namespace DuckNote.Core.Crypto;
 
@@ -24,9 +24,15 @@ public static class KeyDerivation
         byte[]? stretched = null;
         try
         {
-            stretched = Argon2id.Hash(
-                password, salt, secret: null, associated: null,
-                parameters.MemoryKib, parameters.Passes, parameters.Lanes, outputLength: 64);
+            stretched = parameters.Algorithm switch
+            {
+                KdfAlgorithm.LegacyDuck => LegacyArgon2id.Hash(
+                    password, salt, secret: null, associated: null,
+                    parameters.MemoryKib, parameters.Passes, parameters.Lanes, outputLength: 64),
+                KdfAlgorithm.Argon2idRfc9106 => Argon2idRfc9106.Hash(
+                    password, salt, parameters.MemoryKib, parameters.Passes, parameters.Lanes, outputLength: 64),
+                _ => throw new CryptographicException("Derivazione della chiave sconosciuta.")
+            };
 
             return Rfc2898DeriveBytes.Pbkdf2(
                 stretched, salt, parameters.Pbkdf2Iterations,

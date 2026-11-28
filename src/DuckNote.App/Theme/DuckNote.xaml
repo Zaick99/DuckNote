@@ -18,7 +18,7 @@
     <Setter Property="Control.Template">
       <Setter.Value>
         <ControlTemplate>
-          <Rectangle Margin="-1" RadiusX="7" RadiusY="7" StrokeThickness="1.5" Stroke="{DynamicResource Accent}"/>
+          <Rectangle Margin="-1" RadiusX="7" RadiusY="7" StrokeThickness="1.5" Stroke="{DynamicResource AccentRing}"/>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -59,7 +59,7 @@
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSoft}"/>
               <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
-              <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+              <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
               <Setter TargetName="b" Property="Background" Value="{DynamicResource BgPressed}"/>
@@ -149,7 +149,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="TextBox">
           <Grid>
-            <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="{DynamicResource LabelQuaternary}"
+            <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="{DynamicResource LabelSecondary}"
                        FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}"
                        Padding="2,0,0,0" IsHitTestVisible="False" Visibility="Collapsed"/>
             <ScrollViewer x:Name="PART_ContentHost"/>
@@ -202,7 +202,7 @@
     <Setter Property="Control.Template">
       <Setter.Value>
         <ControlTemplate>
-          <Rectangle Margin="1" RadiusX="8" RadiusY="8" StrokeThickness="1.5" Stroke="{DynamicResource Accent}"/>
+          <Rectangle Margin="1" RadiusX="8" RadiusY="8" StrokeThickness="1.5" Stroke="{DynamicResource AccentRing}"/>
         </ControlTemplate>
       </Setter.Value>
     </Setter>

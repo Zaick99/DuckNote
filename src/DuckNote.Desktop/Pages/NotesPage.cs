@@ -50,7 +50,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         _web.NavigationStarted += (_, e) =>
         {
             // il foglio e' la pagina caricata da qui: nessun clic porta altrove
-            if (e.Request is { } uri && uri.Scheme is "http" or "https" && !uri.Host.EndsWith("ducknote.invalid", StringComparison.Ordinal))
+            if (!WebGuard.IsOwnPage(e.Request))
             {
                 e.Cancel = true;
             }
@@ -348,19 +348,11 @@ public sealed partial class NotesPage : UserControl, IDuckPage
             string.Create(CultureInfo.CurrentCulture, $"pagina {place} di {_ws.Book.Sheets.Count}")
         ];
 
-        if (_ws.LastSaved is { } saved)
-        {
-            meta.Add(string.Create(CultureInfo.CurrentCulture, $"salvata alle {saved:HH:mm}"));
-        }
-
+        // salvataggio e cassaforte hanno i loro indicatori (in alto e nella barra laterale): qui
+        // solo il foglio, cosi' «salvato», «cifrata» e «bloccata» non si confondono
         if (_ws.Settings.EditorZoom != 100)
         {
             meta.Add(string.Create(CultureInfo.CurrentCulture, $"zoom {_ws.Settings.EditorZoom}%"));
-        }
-
-        if (_ws.Vault.IsOpen)
-        {
-            meta.Add("cifrata");
         }
 
         return string.Join("  ·  ", meta);
@@ -378,7 +370,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
     private void OnMessage(string? body)
     {
-        if (string.IsNullOrEmpty(body))
+        if (!WebGuard.IsReadable(body))
         {
             return;
         }
@@ -505,7 +497,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
         if (!DuckNote.Notes.Links.WebAddress.Safe(uri))
         {
-            _ws.Say($"Collegamento non aperto: lo schema {uri.Scheme} non e' fra quelli ammessi.");
+            _ws.Say($"Collegamento non aperto: lo schema {uri.Scheme} non è fra quelli ammessi.");
             return;
         }
 
@@ -527,6 +519,9 @@ public sealed partial class NotesPage : UserControl, IDuckPage
                 break;
             case "searchSheets":
                 ShowFilter(true);
+                break;
+            case "newSheet":
+                AddSheet();
                 break;
             case "toolbar":
                 FocusToolbar();

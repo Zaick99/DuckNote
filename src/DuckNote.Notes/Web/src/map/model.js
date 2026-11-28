@@ -97,8 +97,10 @@ export const CABLE = Object.fromEntries(CABLES.map((cable) => [cable.id, cable])
 export const SPEEDS = ['', '10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
 
 export const TONES = ['Blue', 'Teal', 'Green', 'Yellow', 'Purple', 'Pink', 'Red', 'Gray'];
+/** I colori di una VLAN che non ne ha scelto uno: il rosso dice "spento", il grigio "non si sa". */
+export const FREE_TONES = TONES.filter((tone) => tone !== 'Red' && tone !== 'Gray');
 
-const LIMITS = { maps: 40, nodes: 2000, links: 4000, zones: 300, text: 160, notes: 4000 };
+const LIMITS = { maps: 40, nodes: 2000, links: 4000, zones: 300, vlans: 512, text: 160, notes: 4000 };
 const COORD = 1_000_000;
 
 // ------------------------------------------------------------------ identificativi
@@ -126,7 +128,7 @@ function num(value, min, max, fallback) {
 }
 
 export function blankMap(name = 'Rete') {
-  return { id: uid('m'), name, nodes: [], links: [], zones: [], view: null };
+  return { id: uid('m'), name, nodes: [], links: [], zones: [], vlans: [], view: null };
 }
 
 export function blankDoc() {
@@ -164,10 +166,32 @@ export function normalizeMap(raw) {
     .map((link) => normalizeLink(link, fresh))
     .filter((link) => known.has(link.a) && known.has(link.b) && link.a !== link.b);
   const zones = (Array.isArray(source.zones) ? source.zones : []).slice(0, LIMITS.zones).map((zone) => normalizeZone(zone, fresh));
+  const vlans = normalizeVlans(source.vlans);
   const view = source.view && typeof source.view === 'object'
     ? { x: num(source.view.x, -COORD, COORD, 0), y: num(source.view.y, -COORD, COORD, 0), k: num(source.view.k, MIN_ZOOM, MAX_ZOOM, 1) }
     : null;
-  return { id, name: str(source.name, 60) || 'Rete', nodes, links, zones, view };
+  return { id, name: str(source.name, 60) || 'Rete', nodes, links, zones, vlans, view };
+}
+
+/**
+ * Una VLAN creata nella scheda VLAN della mappa: il numero (1-4094), il nome, il colore (vuoto:
+ * quello della zona che la porta, o uno libero) e la sottorete. Null se il numero non va.
+ */
+export function normalizeVlan(raw) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const id = Math.round(num(o.id, 0, 4094, 0));
+  if (id < 1) return null;
+  return { id, name: str(o.name, 40), tone: TONES.includes(o.tone) ? o.tone : '', cidr: str(o.cidr, 64) };
+}
+
+/** Le VLAN create, una per numero, in ordine di numero. */
+export function normalizeVlans(list) {
+  const out = new Map();
+  for (const item of Array.isArray(list) ? list.slice(0, LIMITS.vlans) : []) {
+    const vlan = normalizeVlan(item);
+    if (vlan && !out.has(vlan.id)) out.set(vlan.id, vlan);
+  }
+  return [...out.values()].sort((a, b) => a.id - b.id);
 }
 
 export function normalizeNode(raw, fresh = (id, prefix) => (typeof id === 'string' && ID.test(id) ? id : uid(prefix))) {
@@ -201,6 +225,12 @@ export function normalizeLink(raw, fresh = (id, prefix) => (typeof id === 'strin
     vlan: str(o.vlan, 120),
     // il servizio di un collegamento VPN (tailscale, netbird, wireguard...): vpn.js li conosce
     vpn: typeof o.vpn === 'string' && /^[a-z][a-z0-9-]{1,23}$/.test(o.vpn) ? o.vpn : '',
+    // il percorso disegnato a mano: i punti di piega fra i due capi (vuoto: lo sceglie la mappa)
+    points: Array.isArray(o.points)
+      ? o.points.slice(0, 40)
+        .map((p) => ({ x: Math.round(num(p?.x, -COORD, COORD, NaN)), y: Math.round(num(p?.y, -COORD, COORD, NaN)) }))
+        .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+      : [],
     notes: str(o.notes, LIMITS.notes),
   };
 }
@@ -509,6 +539,129 @@ export function parseVlans(textValue) {
     if (single && Number(single[1]) >= 1 && Number(single[1]) <= 4094) result.ids.add(Number(single[1]));
   }
   return result;
+}
+
+const ALL_WORDS = ['all', 'tutte', 'trunk', '*'];
+const tokensOf = (textValue) => String(textValue ?? '').split(/[\s,;]+/).filter(Boolean);
+const singleOf = (token) => {
+  const m = /^(?:vlan)?(\d{1,4})$/i.exec(token);
+  return m && Number(m[1]) >= 1 && Number(m[1]) <= 4094 ? Number(m[1]) : null;
+};
+const rangeOf = (token) => {
+  const m = /^(\d{1,4})-(\d{1,4})$/.exec(token);
+  if (!m) return null;
+  const from = Number(m[1]);
+  const to = Number(m[2]);
+  return from >= 1 && to <= 4094 && from <= to ? { from, to } : null;
+};
+const firstOf = (token) => singleOf(token) ?? rangeOf(token)?.from ?? (ALL_WORDS.includes(token.toLowerCase()) ? 0 : 1e9);
+
+/** Il testo delle VLAN rimesso in ordine, senza doppioni: "20, 10,10" diventa "10,20". */
+export function tidyVlans(tokens) {
+  const seen = new Set();
+  const out = [];
+  for (const token of tokens) {
+    const key = singleOf(token) != null ? String(singleOf(token)) : token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(singleOf(token) != null ? key : token);
+  }
+  return out.sort((a, b) => firstOf(a) - firstOf(b)).join(',');
+}
+
+/**
+ * Le voci di un testo di VLAN, per mostrarle come gettoni: { id } per una VLAN, { from, to } per
+ * un intervallo, { all: true } per "tutte" (trunk). Quello che non si capisce resta testo.
+ */
+export function vlanTokens(textValue) {
+  return tokensOf(textValue).map((token) => {
+    if (singleOf(token) != null) return { id: singleOf(token), text: token };
+    if (rangeOf(token)) return { ...rangeOf(token), text: token };
+    if (ALL_WORDS.includes(token.toLowerCase())) return { all: true, text: token };
+    return { text: token };
+  });
+}
+
+/**
+ * Accende o spegne una VLAN in un testo di VLAN (il menu a tendina di cavi e zone): accesa si
+ * aggiunge (e "tutte" non vale piu'), spenta si toglie, anche da dentro un intervallo corto.
+ */
+export function toggleVlan(textValue, id) {
+  const tokens = tokensOf(textValue);
+  if (parseVlans(textValue).ids.has(id) && !parseVlans(textValue).all) {
+    const out = [];
+    for (const token of tokens) {
+      const range = rangeOf(token);
+      if (singleOf(token) === id) continue;
+      if (range && id >= range.from && id <= range.to && range.to - range.from <= 64) {
+        for (let v = range.from; v <= range.to; v++) if (v !== id) out.push(String(v));
+        continue;
+      }
+      out.push(token);
+    }
+    return tidyVlans(out);
+  }
+  return tidyVlans([...tokens.filter((token) => !ALL_WORDS.includes(token.toLowerCase())), String(id)]);
+}
+
+/** Cambia (to) o toglie (to = null) una VLAN dove e' scritta da sola: rinumerare o eliminare. */
+export function replaceVlan(textValue, id, to = null) {
+  const out = [];
+  for (const token of tokensOf(textValue)) {
+    if (singleOf(token) === id) {
+      if (to != null) out.push(String(to));
+    } else out.push(token);
+  }
+  return out.length ? tidyVlans(out) : '';
+}
+
+/** Le VLAN elencate in un testo: le singole e gli intervalli corti (non "tutte", non 1-4094). */
+function listedVlans(textValue) {
+  const ids = [];
+  for (const token of tokensOf(textValue)) {
+    const single = singleOf(token);
+    if (single != null) ids.push(single);
+    const range = rangeOf(token);
+    if (range && range.to - range.from < 32) for (let v = range.from; v <= range.to; v++) ids.push(v);
+  }
+  return ids;
+}
+
+/**
+ * Le VLAN della mappa, come le mostrano la scheda VLAN e i menu a tendina: quelle create a mano
+ * e quelle che cavi e zone usano gia'. Nome, colore e rete vengono dalla VLAN creata, se no
+ * dalla zona che la porta; links e zones contano chi la usa; own e' la VLAN creata (o null).
+ */
+export function mapVlans(map) {
+  const rows = new Map();
+  const row = (id) => {
+    let item = rows.get(id);
+    if (!item) rows.set(id, (item = { id, own: null, zone: null, links: 0, zones: 0 }));
+    return item;
+  };
+  for (const vlan of map.vlans ?? []) row(vlan.id).own = vlan;
+  for (const zone of map.zones) {
+    for (const id of new Set(listedVlans(zone.vlan))) {
+      const item = row(id);
+      item.zones++;
+      if (!item.zone) item.zone = zone;
+    }
+  }
+  for (const link of map.links) for (const id of new Set(listedVlans(link.vlan))) row(id).links++;
+  return [...rows.values()].sort((a, b) => a.id - b.id).map((item) => ({
+    ...item,
+    name: item.own?.name || item.zone?.name || '',
+    tone: item.own?.tone || item.zone?.tone || FREE_TONES[item.id % FREE_TONES.length],
+    cidr: item.own?.cidr || item.zone?.cidr || '',
+  }));
+}
+
+/** Il numero da proporre per una VLAN nuova: la prima decina libera (10, 20, 30...). */
+export function nextVlanId(map) {
+  const used = new Set(mapVlans(map).map((vlan) => vlan.id));
+  for (let id = 10; id <= 4090; id += 10) if (!used.has(id)) return id;
+  for (let id = 2; id <= 4094; id++) if (!used.has(id)) return id;
+  return null;
 }
 
 export function carriesVlan(textValue, vlan) {

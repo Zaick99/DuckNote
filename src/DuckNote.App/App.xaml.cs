@@ -18,6 +18,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         DispatcherUnhandledException += OnUiException;
+        Theme.Motion.HonourSystem();
 
         // i risultati delle scansioni si consegnano sul thread della finestra
         Scanning.UiThread.Use(() => Dispatcher.CheckAccess(), work => Dispatcher.InvokeAsync(work).Task);
@@ -38,7 +39,7 @@ public partial class App : Application
 
         if (_single is null)
         {
-            DuckDialog.Info(null, "DuckNote e' gia' aperto",
+            DuckDialog.Info(null, "DuckNote è già aperto",
                 "Una copia sola per volta: due copie scriverebbero la stessa cassaforte, e chiudere a chiave l'una lascerebbe aperta l'altra.");
             Shutdown();
             return;
@@ -114,7 +115,7 @@ public partial class App : Application
         if (updates.IsReady)
         {
             // un clic porta alle Impostazioni, dove "Riavvia e aggiorna" lo installa subito
-            Ui.Toast.Success($"DuckNote {version} e' pronta", "Si installa quando chiudi DuckNote; dalle Impostazioni anche adesso.",
+            Ui.Toast.Success($"DuckNote {version} è pronta", "Si installa quando chiudi DuckNote; dalle Impostazioni anche adesso.",
                 () => (MainWindow as MainWindow)?.Navigate("settings"), tab: "Aggiornamento");
             return;
         }
@@ -122,7 +123,7 @@ public partial class App : Application
         if (updates.CanOpenDownloaded)
         {
             // aperto l'aggiornamento, DuckNote si chiude (salvando): si puo' sostituire
-            Ui.Toast.Info($"E' uscita DuckNote {version}", updates.Message, () =>
+            Ui.Toast.Info($"È uscita DuckNote {version}", updates.Message, () =>
             {
                 if (updates.OpenDownloaded())
                 {
@@ -132,7 +133,7 @@ public partial class App : Application
             return;
         }
 
-        Ui.Toast.Info($"E' uscita DuckNote {version}", updates.Blocker ?? updates.Message, () => OpenPage(release.Page), tab: "Aggiornamento");
+        Ui.Toast.Info($"È uscita DuckNote {version}", updates.Blocker ?? updates.Message, () => OpenPage(release.Page), tab: "Aggiornamento");
     }
 
     internal static void OpenPage(Uri page)
@@ -210,7 +211,7 @@ public partial class App : Application
         }
 
         string body = $"{ex.Message}\n\n{ex.GetType().Name}{(where.Length > 0 ? "\n" + where : string.Empty)}\n\n" +
-                      (saved ? "La nota e' stata salvata." : "La nota potrebbe non essere stata salvata: prima di riaprire, tieni da parte la copia .bak.");
+                      (saved ? "La nota è stata salvata." : "La nota potrebbe non essere stata salvata: prima di riaprire, tieni da parte la copia .bak.");
 
         try
         {

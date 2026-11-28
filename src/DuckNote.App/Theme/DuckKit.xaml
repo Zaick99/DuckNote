@@ -244,7 +244,7 @@
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/>
               <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSoft}"/>
-              <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+              <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
               <Setter TargetName="b" Property="Opacity" Value="0.75"/>
@@ -340,7 +340,7 @@
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSoft}"/>
-              <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+              <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
               <Setter Property="FontWeight" Value="SemiBold"/>
             </Trigger>
           </ControlTemplate.Triggers>
@@ -401,7 +401,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+              <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="b" Property="Background" Value="{DynamicResource AccentFill}"/>

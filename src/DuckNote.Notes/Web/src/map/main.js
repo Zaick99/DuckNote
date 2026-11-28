@@ -4,7 +4,7 @@
 
 import { h, icon, fill, typingIn, modKey, isMac, shortcut } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
-import { GRID, parseVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan } from './model.js';
+import { GRID, KIND, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan } from './model.js';
 import { Store, snap } from './store.js';
 import { Scene } from './scene.js';
 import { Pointer } from './interact.js';
@@ -86,8 +86,17 @@ const undoButton = toolButton(uiIcons.undo, `Annulla (${shortcut('Z')})`, () => 
 const redoButton = toolButton(uiIcons.redo, `Ripeti (${isMac() ? '⇧⌘Z' : 'Ctrl+Y'})`, () => redo());
 const vlanButton = textButton(null, 'VLAN', 'Mostra solo una VLAN', () => (popups.current?.anchor === vlanButton ? popups.close() : vlanMenu()));
 vlanButton.dataset.menuAlign = 'right';
-const search = h('input', { class: 'dm-field dm-search', type: 'search', placeholder: 'Cerca', spellcheck: 'false', 'aria-label': 'Cerca un apparato' });
-const searchBox = h('label', { class: 'dm-search-box' }, icon(uiIcons.search, 13), search);
+const search = h('input', {
+  class: 'dm-field dm-search', type: 'search', placeholder: 'Cerca', spellcheck: 'false', 'aria-label': 'Cerca un apparato',
+  role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'dm-search-results',
+});
+// i risultati della ricerca: nome, stato e indirizzo, da scorrere con le frecce (e per chi usa un
+// lettore di schermo l'elenco degli apparati che il disegno non sa dire)
+const searchResults = h('div', { class: 'dm-search-results', id: 'dm-search-results', role: 'listbox', 'aria-label': 'Apparati trovati', hidden: true });
+const searchBox = h('label', { class: 'dm-search-box' }, icon(uiIcons.search, 13), search, searchResults);
+// quello che si dice a chi non vede la mappa: l'apparato raggiunto, il ritorno alla vista intera
+const spoken = h('div', { class: 'dm-sr', 'aria-live': 'polite', role: 'status' });
+document.body.append(spoken);
 const layoutButton = textButton(uiIcons.layout, 'Disponi', 'Mette in ordine la mappa: dall\'alto (Internet) verso il basso (gli apparati finali)', () => arrangeNow());
 const exportButton = textButton(uiIcons.export, 'Esporta', 'Immagine, disegno o inventario', () => (popups.current?.anchor === exportButton ? popups.close() : exportMenu()));
 exportButton.dataset.menuAlign = 'right';
@@ -115,9 +124,12 @@ const library = new Library(store, canvas, {
   addAll: (hosts) => addHosts(hosts ?? store.hosts),
   reveal: (id) => reveal(id),
   openNetwork: () => send({ t: 'network' }),
+  vlan: () => scene.filter.vlan,
+  pickVlan: (id) => setVlan(id),
 }, popups);
 
 const inspector = new Inspector(store, {
+  popups,
   focusMap: focusSink,
   check: (host) => send({ t: 'check', host }),
   reveal: (host) => send({ t: 'reveal', host }),
@@ -148,7 +160,7 @@ const emptyScan = h('button', { class: 'dm-button dm-press', type: 'button', onc
 const empty = h('div', { class: 'dm-empty', hidden: true },
   h('div', { class: 'dm-empty-art' }),
   h('div', { class: 'dm-empty-title' }, 'Disegna la tua rete'),
-  h('div', { class: 'dm-empty-text' }, 'Trascina un apparato dalla libreria, oppure parti dagli host che DuckNote ha gia\' trovato. Per collegare due apparati tira un cavo dal bordo dell\'uno all\'altro.'),
+  h('div', { class: 'dm-empty-text' }, 'Trascina un apparato dalla libreria, oppure parti dagli host che DuckNote ha già trovato. Per collegare due apparati tira un cavo dal bordo dell\'uno all\'altro.'),
   h('div', { class: 'dm-empty-buttons' }, emptyAdd, emptyScan));
 
 const overview = new Overview(store, {
@@ -215,6 +227,7 @@ store.on((what) => {
   inspector.refresh(what);
   if (what !== 'select') {
     library.renderHosts();
+    library.renderVlans();
     overview.render();
   } else showStatus();
 });
@@ -234,7 +247,7 @@ function showChrome() {
   fill(editButton, icon(editing ? uiIcons.check : uiIcons.pen, 13), h('span', {}, editing ? 'Fine' : 'Modifica mappa'));
   editButton.disabled = damaged;
   editButton.title = damaged
-    ? 'La nota non si e\' letta per intero: la mappa si puo\' solo guardare'
+    ? 'La nota non si è letta per intero: la mappa si può solo guardare'
     : editing ? 'Torna a guardare la mappa (E)' : 'Sposta, collega, aggiungi apparati e zone (E)';
   showEmpty();
   showStatus();
@@ -529,6 +542,8 @@ function arrangeNow(selectionOnly = false) {
   const only = selectionOnly || chosen.length >= 2 ? new Set(chosen) : null;
   const positions = arrange(map, only);
   if (!positions || !store.begin()) return;
+  // disposti gli apparati, i cavi che toccano tornano al percorso automatico
+  for (const link of map.links) if (link.points?.length && (positions.has(link.a) || positions.has(link.b))) link.points = [];
 
   // le zone seguono i loro apparati: la zona si rifa' attorno a dove sono andati
   const zones = map.zones.map((zone) => ({ zone, members: map.nodes.filter((n) => positions.has(n.id) && centerOf(n).x >= zone.x && centerOf(n).x <= zone.x + zone.w && centerOf(n).y >= zone.y && centerOf(n).y <= zone.y + zone.h).map((n) => n.id) }));
@@ -729,32 +744,84 @@ function clearFilters() {
 
 let hits = [];
 let hitIndex = -1;
+
+const STATE_WORDS = { up: 'attivo', down: 'spento', wait: 'da verificare', unknown: 'mai controllato' };
+
+/** "Switch core · attivo · 192.168.10.2": quello che si legge di un apparato. */
+function describe(node) {
+  return [node.name || KIND[node.kind]?.label || 'Apparato', STATE_WORDS[store.stateOf(node)] ?? '', node.host].filter(Boolean).join(' · ');
+}
+
+function say(text) {
+  spoken.textContent = '';
+  // un attimo dopo: lo stesso testo due volte di fila si legge di nuovo
+  setTimeout(() => { spoken.textContent = text; }, 30);
+}
+
+function showResults() {
+  const lit = scene.litSet(store.map);
+  hits = lit && search.value.trim() ? store.map.nodes.filter((node) => lit.has(node.id)).slice(0, 50) : [];
+  hitIndex = Math.min(hitIndex, hits.length - 1);
+  const open = hits.length > 0 && document.activeElement === search;
+  searchResults.hidden = !open;
+  search.setAttribute('aria-expanded', String(open));
+  fill(searchResults, hits.map((node, i) => h('div', {
+    class: `dm-search-hit${i === hitIndex ? ' on' : ''}`, role: 'option', id: `dm-hit-${i}`, 'aria-selected': String(i === hitIndex),
+    onpointerdown: (event) => { event.preventDefault(); hitIndex = i; goToHit(); },
+  }, describe(node))));
+  if (hitIndex >= 0) search.setAttribute('aria-activedescendant', `dm-hit-${hitIndex}`);
+  else search.removeAttribute('aria-activedescendant');
+}
+
+function goToHit() {
+  if (hitIndex < 0 || !hits[hitIndex]) return;
+  reveal(hits[hitIndex].id);
+  say(`${describe(hits[hitIndex])}. ${hitIndex + 1} di ${hits.length}. Esc due volte torna alla mappa intera.`);
+  showResults();
+}
+
 search.addEventListener('input', () => {
   scene.filter.text = search.value;
   hits = [];
   hitIndex = -1;
   scene.invalidate();
+  showResults();
+  if (search.value.trim()) say(hits.length ? `${hits.length === 1 ? '1 apparato' : `${hits.length} apparati`}: frecce per scorrerli, Invio per andarci.` : 'Nessun apparato.');
 });
+search.addEventListener('focus', () => showResults());
+search.addEventListener('blur', () => { searchResults.hidden = true; search.setAttribute('aria-expanded', 'false'); });
 search.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (!hits.length) return;
     event.preventDefault();
-    const lit = scene.litSet(store.map);
-    hits = lit ? store.map.nodes.filter((node) => lit.has(node.id)) : [];
-    if (hits.length === 0) return;
-    hitIndex = (hitIndex + (event.shiftKey ? -1 : 1) + hits.length) % hits.length;
-    reveal(hits[hitIndex].id);
+    hitIndex = (hitIndex + (event.key === 'ArrowUp' ? -1 : 1) + hits.length) % hits.length;
+    showResults();
+    say(describe(hits[hitIndex]));
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (!hits.length) showResults();
+    if (!hits.length) return;
+    hitIndex = hitIndex < 0 ? 0 : event.shiftKey ? (hitIndex - 1 + hits.length) % hits.length : hitIndex;
+    goToHit();
+    if (!event.shiftKey) hitIndex = (hitIndex + 1) % hits.length;
   } else if (event.key === 'Escape') {
     event.preventDefault();
+    if (!searchResults.hidden) {
+      searchResults.hidden = true;
+      search.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    // la seconda volta: niente filtri, la mappa intera, il fuoco alla mappa
     clearFilters();
+    fitAll();
+    say('Mappa intera.');
     focusSink();
   }
 });
 
+/** Le VLAN della mappa: quelle create nella scheda VLAN e quelle che cavi e zone usano. */
 function vlanList() {
-  const ids = new Set();
-  for (const link of store.map.links) for (const id of parseVlans(link.vlan).ids) ids.add(id);
-  for (const zone of store.map.zones) for (const id of parseVlans(zone.vlan).ids) ids.add(id);
-  return [...ids].sort((a, b) => a - b).slice(0, 200);
+  return mapVlans(store.map).map((vlan) => vlan.id).slice(0, 200);
 }
 
 function setVlan(vlan) {
@@ -763,17 +830,16 @@ function setVlan(vlan) {
   vlanButton.querySelector('span').textContent = vlan == null ? 'VLAN' : `VLAN ${vlan}`;
   scene.invalidate();
   overview?.render();
+  library?.renderVlans();
 }
 
 function vlanMenu() {
-  const zones = new Map();
-  for (const zone of store.map.zones) for (const id of parseVlans(zone.vlan).ids) zones.set(id, zone.name);
   popups.menu(vlanButton, [
     { header: 'Mostra solo una VLAN' },
     { label: 'Tutte', checked: scene.filter.vlan == null, action: () => setVlan(null) },
     'sep',
-    ...vlanList().map((vlan) => ({ label: `VLAN ${vlan}`, hint: zones.get(vlan) ?? '', checked: scene.filter.vlan === vlan, action: () => setVlan(vlan) })),
-  ], { width: 220 });
+    ...mapVlans(store.map).slice(0, 200).map((vlan) => ({ label: `VLAN ${vlan.id}`, hint: vlan.name, swatch: `var(--c-${vlan.tone})`, checked: scene.filter.vlan === vlan.id, action: () => setVlan(vlan.id) })),
+  ], { width: 240 });
 }
 
 // ------------------------------------------------------------------ menu
@@ -829,7 +895,7 @@ async function deleteMap() {
   const count = map.nodes.length;
   const yes = await popups.confirm(mapButton, {
     title: `Eliminare «${map.name}»?`,
-    text: count ? `La mappa e i suoi ${count === 1 ? 'un apparato' : `${count} apparati`} spariscono dalla nota. Non si puo' annullare.` : 'La mappa sparisce dalla nota.',
+    text: count ? `La mappa e i suoi ${count === 1 ? 'un apparato' : `${count} apparati`} spariscono dalla nota. Non si può annullare.` : 'La mappa sparisce dalla nota.',
     ok: 'Elimina',
   });
   if (!yes) return;
@@ -854,7 +920,7 @@ async function exportPng() {
   try {
     send({ t: 'export', format: 'png', name: fileName(store.map, '', 'png'), data: await mapPng(store.map, store) });
   } catch (problem) {
-    send({ t: 'error', text: `L'immagine non si e' potuta creare: ${problem?.message ?? problem}` });
+    send({ t: 'error', text: `L'immagine non si è potuta creare: ${problem?.message ?? problem}` });
   }
 }
 

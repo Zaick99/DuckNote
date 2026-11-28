@@ -2,6 +2,66 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.27] - 2026-11-28
+
+**A safer vault (standard Argon2id, verified migration, honest saving), a
+clearer first start and sheet bar, and pages that work by keyboard and at
+small sizes.**
+
+### Added
+
+- **Vault format 3**: Argon2id as in RFC 9106 for new and migrated vaults, the
+  derivation written in the header. Format 2 vaults move after the unlock,
+  through a verified `store.bin.v2` copy, an atomic write and a reopen check,
+  with rollback on any problem.
+- **A readable save state**: **Salvataggio…**, **Salvato alle 11.39**,
+  **Salvataggio non riuscito · Riprova** (also `Ctrl+S`), with automatic
+  retries; an encrypted recovery copy when a lock meets a full or read-only
+  disk.
+- **First start with two choices**, **Scrivi in chiaro** and **Proteggi con
+  password**; the final step is **Attiva cifratura** and goes back to the
+  sheet.
+- **Restore from the backup copy** when the content of the vault is damaged:
+  the damaged file stays aside as `store.bin.danneggiato`.
+- **Sheet bar by frequency**: **Stile** (text, titles 1–3, quote, code, clear
+  formatting), **Inserisci** (table, image, drawing, chart, separator),
+  **Tabella** inside a table, find in the sheet; **Nuovo foglio** and **Cerca
+  in tutti i fogli** when the sidebar is hidden; `Ctrl+N`.
+- **Drawings in one format** on Windows and on the Mac, with smoothed strokes,
+  three pen widths, highlighter, eraser and undo.
+- **Map search by keyboard**: the matches with name, state and address, arrows
+  and `Enter` to go there, `Esc` twice back to the whole map; announced to
+  screen readers.
+- **Calendar days with a full accessible name** (date, today, items) and the
+  keyboard focus following the arrows.
+
+### Changed
+
+- **Reserved settings** (last range, SNMP community, DNS server) live in the
+  vault, not in `settings.json`; old values move in at the first unlock.
+- **Rete** at 1240×800 and narrower: the card of a host takes the place of the
+  table with **Torna ai risultati** (back on the same row, also `Esc`); on
+  narrow pages the groups go into a **Gruppi** menu and the range gets its own
+  row. **Analizza intervallo** is named apart from **Controlla la nota**.
+- **States without colour**: a host down shows a cross, one to check a
+  triangle.
+- **Contrast** to WCAG 2.2 AA: placeholders, secondary and tertiary text,
+  green text, orange text (`AccentInk`) and focus rings (`AccentRing`);
+  reduced motion is honoured by the native animations too.
+- **Password strength** knows common words, years, keyboard rows and
+  passphrases, and pasting from a password manager works.
+- **Exports** say that the file is a cleartext copy outside the vault.
+
+### Fixed
+
+- A drawing made on the Mac was emptied when the note was saved on Windows.
+- A failed save could look successful, and an edit could be lost when locking
+  with a full or read-only disk.
+- Creating a vault could leave a half-written container; unlocking a damaged
+  one could delete the last cleartext copy.
+- After a password change the backup copy still opened with the old password.
+- Italian messages written with apostrophes instead of accents (è, più, già…).
+
 ## [0.0.26] - 2026-11-28
 
 **Groups on the left of Rete like the sidebar, with their Ping switch; filters

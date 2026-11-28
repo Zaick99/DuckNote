@@ -66,7 +66,7 @@ export function mapSvg(map, store, { title = true } = {}) {
     const width = widthOf(link, wire);
     const dash = wire.dash ? ` stroke-dasharray="${wire.dash}"` : '';
     out.push(`<g><title>${esc(about)}</title>`
-      + (wire.trunk && !wire.down ? `<path d="${d}" fill="none" stroke="var(--vt-muted)" stroke-opacity="0.5" stroke-width="${width + 3}" stroke-linejoin="round"${dash}/>` : '')
+      + (wire.trunk && !wire.down ? `<path d="${d}" fill="none" stroke="${wire.color}" stroke-opacity="0.28" stroke-width="${width + 4}" stroke-linejoin="round"${dash}/>` : '')
       + `<path d="${d}" fill="none" stroke="${wire.color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="${capOf(wire)}"${dash}/></g>`);
     if (badge) tags.push(`<g>${badgeMarkup(wire.brand, badge.x, badge.y, wire.down)}</g>`);
     if (tag && speed) {

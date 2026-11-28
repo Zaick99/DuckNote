@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using DuckNote.Core.Crypto;
 using DuckNote.Core.Vault;
 
@@ -18,8 +18,9 @@ public class PowerShellCompatibilityTests
             File.ReadAllText(Path.Combine(FixtureDirectory, "atteso.json")))
         ?? throw new InvalidOperationException("Fixture illeggibile.");
 
+    // le note della versione PowerShell usano la derivazione storica (formato 2)
     private static KdfParameters Parameters =>
-        new(Expected.Memory, Expected.Passes, Expected.Lanes, Expected.Iterations);
+        new(Expected.Memory, Expected.Passes, Expected.Lanes, Expected.Iterations, KdfAlgorithm.LegacyDuck);
 
     private static byte[] DeriveKek() =>
         KeyDerivation.DeriveKeyEncryptionKey(

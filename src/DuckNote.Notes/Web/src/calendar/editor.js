@@ -224,7 +224,7 @@ export function editor(draft, options) {
     untilRow,
     draft.repeat && !options.isNew ? h('div', { class: 'dm-hint' }, 'Le modifiche valgono per tutte le volte.') : null,
     h('div', { class: 'dm-row' }, h('label', { class: 'dm-label' }, h('span', { class: 'dc-label-icon' }, icon(uiIcons.bell, 11)), 'Promemoria'), reminders,
-      h('div', { class: 'dm-hint' }, 'Con DuckNote aperto: un avviso nella finestra, e il Dock o la barra delle applicazioni se e\' dietro.')),
+      h('div', { class: 'dm-hint' }, 'Con DuckNote aperto: un avviso nella finestra, e il Dock o la barra delle applicazioni se è dietro.')),
     h('div', { class: 'dm-row' }, h('label', { class: 'dm-label' }, 'Collegato a'), linkBox),
     h('div', { class: 'dm-row' }, h('label', { class: 'dm-label' }, 'Appunti'), notes),
     problem,

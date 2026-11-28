@@ -24,7 +24,8 @@ public static class MapFeed
                 break;
             }
 
-            if (row.Shown.Length == 0 || session.IsHidden(row.Shown))
+            // gli host dei gruppi con l'interruttore spento non vanno sulla mappa
+            if (row.Shown.Length == 0 || session.IsHidden(row.Shown) || groups.Silenced(row))
             {
                 continue;
             }
@@ -55,10 +56,13 @@ public static class MapFeed
         return list;
     }
 
-    /// <summary>I gruppi della nota per il selettore della libreria: identificativo, nome e monitoraggio.</summary>
+    /// <summary>
+    /// I gruppi della nota per il selettore della libreria: identificativo, nome e monitoraggio.
+    /// Quelli con l'interruttore spento non ci sono: i loro host non vanno sulla mappa.
+    /// </summary>
     public static List<Dictionary<string, object>> Groups(GroupHosts groups) =>
     [
-        .. groups.All.Select(group => new Dictionary<string, object>(StringComparer.Ordinal)
+        .. groups.All.Where(group => group.Monitor).Select(group => new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["id"] = group.Id,
             ["name"] = group.Name,

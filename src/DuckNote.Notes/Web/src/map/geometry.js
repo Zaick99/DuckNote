@@ -19,6 +19,123 @@ const COST_BOX = 10;
 const COST_CROSS = 4;
 const COST_BUSY = 9;
 
+/** Il tratto di aria che un cavo tiene dritto uscendo da una porta, quando se ne sposta il primo tratto. */
+const STUB = 16;
+
+/** Toglie i punti doppi e quelli in mezzo a due tratti allineati. */
+export function simplify(points) {
+  const out = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.x - p.x) < 0.5 && Math.abs(last.y - p.y) < 0.5) continue;
+    out.push({ x: p.x, y: p.y });
+    while (out.length >= 3) {
+      const [a, b, c] = out.slice(-3);
+      const straight = (Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5) || (Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5);
+      if (!straight) break;
+      out.splice(out.length - 2, 1);
+    }
+  }
+  return out;
+}
+
+/** Verso dove si esce da un lato della scheda. */
+const OUTWARD = { top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+
+/** Quanto un punto sta fuori dal lato di un capo (negativo: dietro la porta, dentro la scheda). */
+const outside = (pt, end, side) => {
+  const out = OUTWARD[side];
+  return out ? (pt.x - end.x) * out.x + (pt.y - end.y) * out.y : Infinity;
+};
+
+/**
+ * I punti disegnati a mano che si possono ancora usare: quelli rimasti dietro una porta (davanti
+ * alla scheda c'era il tratto, poi l'apparato si e' spostato) si lasciano, perche' il cavo
+ * dovrebbe attraversare la scheda per raggiungerli. Se non ne resta nessuno, il cavo va col
+ * percorso automatico finche' non lo si ridisegna.
+ */
+export function usable(points, pa, sideA, pb, sideB) {
+  let from = 0;
+  let to = points.length;
+  while (from < to && outside(points[from], pa, sideA) < 4) from++;
+  while (to > from && outside(points[to - 1], pb, sideB) < 4) to--;
+  return points.slice(from, to);
+}
+
+/**
+ * Una spezzata ad angolo retto che passa dai punti dati: dove due punti non sono allineati si
+ * aggiunge il gomito. Si esce dal primo capo e si entra nell'ultimo di traverso al loro lato.
+ */
+export function orthogonal(points, sideA, sideB) {
+  const out = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const p = out[out.length - 1];
+    const q = points[i];
+    if (Math.abs(p.x - q.x) >= 0.5 && Math.abs(p.y - q.y) >= 0.5) {
+      let verticalFirst;
+      // dal primo capo si esce di traverso al suo lato, nell'ultimo si entra di traverso al suo
+      if (i === 1) verticalFirst = vertical(sideA);
+      else if (i === points.length - 1) verticalFirst = !vertical(sideB);
+      else {
+        const before = out[out.length - 2];
+        verticalFirst = before ? Math.abs(before.y - p.y) < 0.5 : true;
+      }
+      out.push(verticalFirst ? { x: p.x, y: q.y } : { x: q.x, y: p.y });
+    }
+    out.push(q);
+  }
+  return simplify(out);
+}
+
+/**
+ * Sposta il tratto i della spezzata (orizzontale: in su o in giu', verticale: a destra o a
+ * sinistra) alla quota at, lasciando fermi i due capi: se il tratto tocca un capo, un pezzetto
+ * dritto esce ancora dalla porta e il tratto spostato ci si aggancia con un gomito. Con i lati
+ * dei capi (sides: { a, b }), un tratto accanto a una porta non si porta dietro la porta: il cavo
+ * ne esce sempre di almeno un pezzetto. Torna la spezzata nuova (capi compresi).
+ */
+export function moveSegment(points, i, at, sides = null) {
+  const p = points[i];
+  const q = points[i + 1];
+  const horizontal = Math.abs(p.y - q.y) < 0.5;
+  const segments = points.length - 1;
+  if (sides) {
+    const axis = horizontal ? 'y' : 'x';
+    let low = -Infinity;
+    let high = Infinity;
+    const keep = (end, side) => {
+      const out = OUTWARD[side]?.[axis];
+      if (!out) return;
+      const limit = end[axis] + out * STUB;
+      if (out > 0) low = Math.max(low, limit);
+      else high = Math.min(high, limit);
+    };
+    if (i === 1) keep(points[0], sides.a);
+    if (i === segments - 2) keep(points[segments], sides.b);
+    at = low > high ? (low + high) / 2 : Math.min(high, Math.max(low, at));
+  }
+  const set = (pt) => (horizontal ? { x: pt.x, y: at } : { x: at, y: pt.y });
+  const along = (from, to, d) => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    const step = Math.min(d, length / 3);
+    return { x: from.x + ((to.x - from.x) * step) / length, y: from.y + ((to.y - from.y) * step) / length };
+  };
+  const out = points.map((pt) => ({ ...pt }));
+  const first = i === 0;
+  const last = i + 1 === segments;
+  if (!first && !last) {
+    out[i] = set(p);
+    out[i + 1] = set(q);
+    return simplify(out);
+  }
+  const head = first ? along(p, q, STUB) : null;
+  const tail = last ? along(q, p, STUB) : null;
+  const middle = [first ? set(head) : set(p), last ? set(tail) : set(q)];
+  const before = first ? [p, head] : out.slice(0, i);
+  const after = last ? [tail, q] : out.slice(i + 2);
+  return simplify([...before, ...middle, ...after]);
+}
+
 /** I lati da cui un cavo esce da a e entra in b; null se le due schede si toccano. */
 function sidesOf(ra, rb) {
   if (rb.y >= ra.y + ra.h + 10) return ['bottom', 'top'];
@@ -234,7 +351,12 @@ export function cableRoutes(map, { tabEnd = () => 0, quick = false } = {}) {
     const skip = new Set([a.id, b.id]);
     const down = vertical(ends.a.side);
     let points;
-    if (down ? Math.abs(pa.x - pb.x) < 0.5 : Math.abs(pa.y - pb.y) < 0.5) {
+    const drawn = entry.link.points?.length ? usable(entry.link.points, pa, ends.a.side, pb, ends.b.side) : [];
+    if (drawn.length) {
+      // disegnato a mano: i suoi punti, ad angolo retto, attaccati ai capi dove sono adesso
+      points = orthogonal([pa, ...drawn, pb], ends.a.side, ends.b.side);
+      entry.manual = true;
+    } else if (down ? Math.abs(pa.x - pb.x) < 0.5 : Math.abs(pa.y - pb.y) < 0.5) {
       points = [pa, pb];
     } else {
       const start = down ? pa.y : pa.x;
@@ -272,7 +394,7 @@ export function cableRoutes(map, { tabEnd = () => 0, quick = false } = {}) {
       routes.set(entry.link.id, null);
       continue;
     }
-    routes.set(entry.link.id, { points, segs, ends });
+    routes.set(entry.link.id, { points, segs, ends, manual: !!entry.manual });
   }
   return routes;
 }

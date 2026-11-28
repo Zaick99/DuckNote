@@ -34,7 +34,7 @@ public sealed class App : Application
             if (_single is null)
             {
                 desktop.MainWindow = Views.Message.Window(
-                    "DuckNote e' gia' aperto",
+                    "DuckNote è già aperto",
                     "Una copia sola per volta: due copie scriverebbero la stessa cassaforte, e chiudere a chiave l'una lascerebbe aperta l'altra.",
                     () => desktop.Shutdown());
                 base.OnFrameworkInitializationCompleted();

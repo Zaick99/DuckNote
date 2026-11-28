@@ -183,10 +183,10 @@ public partial class MainWindow
         }
 
         bool vault = _ws.Vault.IsOpen;
-        MenuTitle.Text = vault ? "La nota e' cifrata" : "La nota non e' cifrata";
+        MenuTitle.Text = DuckNote.Notes.Status.VaultWords.Of(VaultSession.Exists, vault);
         MenuText.Text = vault
             ? "Bloccandola si salva, la chiave lascia la memoria e per riaprirla serve la password."
-            : "Vuoi impostare la cifratura? Ti porto in Impostazioni, scheda Cassaforte.";
+            : "La nota è un file leggibile nella cartella dei dati. Proteggerla porta in Impostazioni › Cassaforte.";
         MenuLock.Visibility = vault ? Visibility.Visible : Visibility.Collapsed;
         MenuVault.Visibility = vault ? Visibility.Collapsed : Visibility.Visible;
         MenuSep.Visibility = MenuExit.Visibility = withExit ? Visibility.Visible : Visibility.Collapsed;
@@ -491,22 +491,27 @@ public partial class MainWindow
 
     private void ShowVault()
     {
-        (string token, string glyph, string text, string tip) = _ws.Vault.IsOpen
-            ? ("Green", "\uE72E", "Nota cifrata, aperta", "Clic: blocca la nota o esci. Maiusc+clic (o Ctrl+L) la blocca subito.")
+        // tre stati, con le stesse parole dappertutto: In chiaro, Cifrata e aperta, Bloccata
+        bool open = _ws.Vault.IsOpen;
+        string text = DuckNote.Notes.Status.VaultWords.Of(VaultSession.Exists, open);
+        (string token, string glyph, string tip) = open
+            ? ("Green", "\uE72E", DuckNote.Notes.Status.VaultWords.Explain(true, true) + " Clic: Blocca ora o esci. Maiusc+clic (o Ctrl+L) la blocca subito.")
             : _ws.IsLocked
-                ? ("Orange", "\uE72E", "Nota chiusa a chiave", "Serve la password per aprirla")
-                : ("LabelQuaternary", "\uE785", "Nota in chiaro", "La nota non e' cifrata. Clic: imposta la cifratura o esci.");
+                ? ("Orange", "\uE72E", DuckNote.Notes.Status.VaultWords.Explain(true, false))
+                : ("LabelTertiary", "\uE785", DuckNote.Notes.Status.VaultWords.Explain(false, false) + " Clic: proteggi con password o esci.");
 
         AccountBadge.SetResourceReference(Border.BackgroundProperty, token);
         AccountBadgeGlyph.Text = glyph;
         AccountVault.Text = text;
-        AccountVault.SetResourceReference(TextBlock.ForegroundProperty, token == "LabelQuaternary" ? "LabelTertiary" : token);
+        AccountVault.SetResourceReference(TextBlock.ForegroundProperty, token);
         BtnAccount.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(BtnAccount, $"{CurrentUser.DisplayName}, nota {text.ToLowerInvariant()}");
 
         // il lucchetto in alto a destra: chiuso e arancio se la cifratura c'e', aperto e grigio se no
         LockGlyph.Text = _ws.Vault.IsOpen || _ws.IsLocked ? "\uE72E" : "\uE785";
         LockGlyph.SetResourceReference(TextBlock.ForegroundProperty, _ws.Vault.IsOpen ? "Orange" : "LabelSecondary");
-        BtnLock.ToolTip = _ws.Vault.IsOpen ? "Blocca la nota (Ctrl+L)" : "Cifratura non attiva: clic per impostarla";
+        BtnLock.ToolTip = _ws.Vault.IsOpen ? "Blocca ora (Ctrl+L)" : "In chiaro: clic per proteggere la nota con una password";
+        System.Windows.Automation.AutomationProperties.SetName(BtnLock, _ws.Vault.IsOpen ? "Blocca ora" : "Proteggi con password");
 
         // a nota bloccata restano solo versione e giorno/notte (l'ingranaggio porterebbe a una
         // pagina che sta dietro alla schermata di sblocco)
@@ -535,7 +540,7 @@ public partial class MainWindow
 
         if (_ws.IsLocked)
         {
-            SetStatusCard("Monitoraggio", "Fermo finche' la nota e' chiusa a chiave.", null, "Gray");
+            SetStatusCard("Monitoraggio", "Fermo finché la nota è bloccata.", null, "Gray");
             return;
         }
 
@@ -583,6 +588,15 @@ public partial class MainWindow
 
         if (_ws.IsLocked)
         {
+            return;
+        }
+
+        // Ctrl+S salva subito (e riprova, se l'ultima scrittura non era andata)
+        if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            _lastShortcut = ("save", DateTime.UtcNow);
+            _ws.SaveNow();
+            e.Handled = true;
             return;
         }
 

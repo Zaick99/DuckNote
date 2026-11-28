@@ -2,15 +2,20 @@
 // un cavo, allargare una zona, selezionare col rettangolo, scorrere la vista. Sul vuoto si
 // trascina la vista; con Maiuscole si seleziona col rettangolo.
 
-import { GRID, centerOf, rectOf, sizeOf, membersOf, inside, portCell, linkAtPort, freePort, portLabel } from './model.js';
-import { intersects, normalizeRect } from './geometry.js';
+import { GRID, centerOf, rectOf, sizeOf, membersOf, inside, portCell, linkAtPort, freePort, portLabel, portOf, zeroBased } from './model.js';
+
+/** La presa a un capo di un cavo (null se quel capo non nomina una presa). */
+function linkAtPortOf(map, linkId, end) {
+  const link = map.links.find((one) => one.id === linkId);
+  const node = link ? map.nodes.find((one) => one.id === link[end]) : null;
+  return node ? portOf(node, end === 'a' ? link.pa : link.pb, zeroBased(map).get(node.id)) : null;
+}
+import { intersects, normalizeRect, moveSegment } from './geometry.js';
 import { isMac, modKey } from '../common/dom.js';
 import { stop } from '../common/motion.js';
 
 const SNAP_GUIDE = 6;
 const CLICK = 3;
-/** Quanto si tiene premuta una presa perche' il gesto diventi "collega da questa porta". */
-const HOLD = 380;
 
 const snap = (value) => Math.round(value / GRID) * GRID;
 
@@ -114,15 +119,33 @@ export class Pointer {
       return;
     }
 
-    // una presa del pannello: tenuta premuta, il gesto diventa "collega da questa porta" (o, se la
-    // porta ha gia' il suo cavo, "sposta quel cavo"); trascinata subito, l'apparato si sposta
-    const jackEl = hit.type === 'node' && !this.store.readonly && this.ui.mode() !== 'connect' ? event.target.closest?.('.dm-jack') : null;
-    const jack = jackEl ? { port: { kind: jackEl.dataset.kind, n: Number(jackEl.dataset.port) } } : null;
-    if (jack) jack.existing = linkAtPort(this.store.map, hit.id, jack.port.kind, jack.port.n);
+    // una presa del pannello: da li' parte sempre un cavo (l'apparato si sposta prendendolo
+    // altrove); se la porta ha gia' il suo cavo, e' quel cavo che si stacca e si ricollega
+    const jackEl = hit.type === 'node' && !this.store.readonly ? event.target.closest?.('.dm-jack') : null;
+    if (jackEl) {
+      const port = { kind: jackEl.dataset.kind, n: Number(jackEl.dataset.port) };
+      const existing = linkAtPort(this.store.map, hit.id, port.kind, port.n);
+      this.start(event, { type: 'plug', from: hit.id, port, existing, at: world, moved: false });
+      jackEl.classList.add('plug-from');
+      return;
+    }
 
     if (hit.type === 'node' && (hit.part === 'handle' || this.ui.mode() === 'connect')) {
       if (this.store.readonly) return;
       this.start(event, { type: 'connect', from: hit.id, at: world, moved: false });
+      return;
+    }
+
+    // la maniglia di un tratto del cavo scelto: il tratto si sposta, il percorso diventa a mano
+    if (hit.type === 'bend' && !this.store.readonly) {
+      const entry = this.scene.layout?.entries.find((one) => one.link.id === hit.id);
+      const seg = Number(hit.part);
+      if (entry?.points && Number.isInteger(seg) && seg < entry.points.length - 1) {
+        const p = entry.points[seg];
+        const q = entry.points[seg + 1];
+        const sides = entry.route?.ends ? { a: entry.route.ends.a.side, b: entry.route.ends.b.side } : null;
+        this.start(event, { type: 'bend', id: hit.id, seg, sides, base: entry.points.map((pt) => ({ ...pt })), horizontal: Math.abs(p.y - q.y) < 0.5, at: world, moved: false });
+      }
       return;
     }
 
@@ -147,22 +170,11 @@ export class Pointer {
       this.start(event, { type: 'none' });
       return;
     }
-    this.start(event, { type: 'move', from: world, items: this.moving(), primary: hit.id, moved: false, collapse: wasSelected && !additive, jack, node: hit.id });
-    if (jack && !additive) this.hold(event.pointerId);
-  }
-
-  /** La presa tenuta premuta senza muoversi: da spostare l'apparato si passa a tirare un cavo da lei. */
-  hold(pointer) {
-    clearTimeout(this.holdTimer);
-    this.holdTimer = setTimeout(() => {
-      const drag = this.drag;
-      if (!drag || drag.type !== 'move' || drag.moved || drag.pointer !== pointer || !drag.jack) return;
-      this.drag = { type: 'plug', from: drag.node, port: drag.jack.port, existing: drag.jack.existing, at: drag.from, moved: false, held: true, pointer };
-      this.scene.host.classList.add('plugging');
-      this.store.select([drag.node]);
-      this.mark(null);
-      this.jackEl(drag.node, drag.jack.port)?.classList.add('plug-from');
-    }, HOLD);
+    const items = this.moving();
+    const carried = new Map(this.store.map.links
+      .filter((link) => link.points?.length && items.has(link.a) && items.has(link.b))
+      .map((link) => [link.id, link.points.map((pt) => ({ ...pt }))]));
+    this.start(event, { type: 'move', from: world, items, carried, primary: hit.id, moved: false, collapse: wasSelected && !additive });
   }
 
   start(event, drag) {
@@ -193,7 +205,6 @@ export class Pointer {
         let dy = world.y - drag.from.y;
         if (!drag.moved && Math.hypot(dx, dy) * k < CLICK) return;
         if (!drag.moved) {
-          clearTimeout(this.holdTimer);
           drag.moved = true;
           this.store.begin();
           this.scene.host.classList.add('dragging');
@@ -211,6 +222,10 @@ export class Pointer {
         }
         const positions = new Map();
         for (const [id, from] of drag.items) positions.set(id, { x: from.x + dx, y: from.y + dy });
+        for (const [id, points] of drag.carried ?? []) {
+          const link = this.store.find(id);
+          if (link) link.points = points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+        }
         this.store.moveTo(positions);
         this.scene.guides(guides);
         break;
@@ -228,13 +243,33 @@ export class Pointer {
       }
       case 'plug': {
         if (!drag.moved && Math.hypot(world.x - drag.at.x, world.y - drag.at.y) * k < CLICK) return;
-        drag.moved = true;
+        if (!drag.moved) {
+          drag.moved = true;
+          this.scene.host.classList.add('plugging');
+        }
         const aim = this.aim(drag, event.clientX, event.clientY);
         this.scene.setTarget(aim.node);
         this.mark(aim.jack, aim.busy ? 'plug-busy' : 'plug-ok');
         const start = this.jackPoint(drag.from, drag.port) ?? centerOf(this.store.node(drag.from));
         const end = aim.port ? this.jackPoint(aim.node, aim.port) : aim.node ? centerOf(this.store.node(aim.node)) : world;
         this.scene.wire(start, end);
+        break;
+      }
+      case 'bend': {
+        if (!drag.moved && Math.hypot(world.x - drag.at.x, world.y - drag.at.y) * k < CLICK) return;
+        if (!drag.moved) {
+          drag.moved = true;
+          this.store.begin();
+          this.scene.host.classList.add('bending');
+        }
+        const at = event.altKey ? (drag.horizontal ? world.y : world.x) : snap(drag.horizontal ? world.y : world.x);
+        const route = moveSegment(drag.base, drag.seg, at, drag.sides);
+        const link = this.store.find(drag.id);
+        if (link) {
+          // i capi li rimette la mappa dove sono gli apparati: si tengono i punti di mezzo
+          link.points = route.slice(1, -1).map((pt) => ({ x: Math.round(pt.x), y: Math.round(pt.y) }));
+          this.store.emit('map');
+        }
         break;
       }
       case 'marquee': {
@@ -376,7 +411,7 @@ export class Pointer {
 
     const target = this.store.node(aim.node);
     if (aim.busy) {
-      this.ui.hint(`${portName(aim.port)[0].toUpperCase()}${portName(aim.port).slice(1)} di ${target.name || 'quell\'apparato'} e' gia' occupata: ogni porta tiene un cavo.`, 'crit');
+      this.ui.hint(`${portName(aim.port)[0].toUpperCase()}${portName(aim.port).slice(1)} di ${target.name || 'quell\'apparato'} è già occupata: ogni porta tiene un cavo.`, 'crit');
       return;
     }
 
@@ -390,6 +425,10 @@ export class Pointer {
       if (aim.node === drag.from && (!port || (port.kind === drag.port.kind && port.n === drag.port.n))) return;
       this.store.update(link.id, end === 'a' ? { a: aim.node, pa: there } : { b: aim.node, pb: there });
       this.store.select([link.id]);
+      const far = end === 'a' ? 'b' : 'a';
+      const farNode = this.store.find(link.id)?.[far];
+      const farPort = farNode ? linkAtPortOf(this.store.map, link.id, far) : null;
+      this.flash([[aim.node, port], [farNode, farPort]]);
       this.ui.hint(`Cavo spostato su ${port ? `${portName(port)} di ` : ''}${target.name || 'un altro apparato'}.`, 'ok');
       return;
     }
@@ -398,8 +437,25 @@ export class Pointer {
     const link = this.store.addLink(drag.from, aim.node, { pa: here, pb: there });
     if (link) {
       this.store.select([link.id]);
+      this.flash([[drag.from, drag.port], [aim.node, port]]);
       this.ui.hint(`Collegati: ${portName(drag.port)} di ${source.name || 'un apparato'} e ${port ? `${portName(port)} di ` : ''}${target.name || 'un apparato'}.`, 'ok');
     }
+  }
+
+  /**
+   * Le due porte appena collegate: un lampo, a disegno rifatto (le prese si ridisegnano quando
+   * la mappa cambia), poi restano accese come ogni porta occupata.
+   */
+  flash(ports) {
+    const go = () => {
+      for (const [nodeId, port] of ports) {
+        const el = nodeId && port ? this.jackEl(nodeId, port) : null;
+        if (!el) continue;
+        el.classList.add('plug-done');
+        setTimeout(() => el.classList.remove('plug-done'), 1600);
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(go));
   }
 
   nodeAt(clientX, clientY) {
@@ -420,11 +476,8 @@ export class Pointer {
         else if (drag.clear) this.store.deselect();
         break;
       case 'move':
-        clearTimeout(this.holdTimer);
         this.scene.guides(null);
         if (drag.moved) this.store.cut();
-        // un clic su una porta occupata sceglie il suo cavo
-        else if (drag.jack?.existing) this.store.select([drag.jack.existing.link.id]);
         else if (drag.collapse) this.store.select([drag.primary]);
         break;
       case 'connect': {
@@ -458,6 +511,12 @@ export class Pointer {
         this.scene.wire(null);
         this.scene.setTarget(null);
         if (drag.moved) this.plug(drag, event);
+        // un clic su una porta: se ha il suo cavo sceglie il cavo, altrimenti l'apparato
+        else this.store.select([drag.existing ? drag.existing.link.id : drag.from]);
+        break;
+      case 'bend':
+        this.scene.host.classList.remove('bending');
+        if (drag.moved) this.store.cut();
         break;
       case 'marquee':
         this.scene.marquee(null);
@@ -478,7 +537,6 @@ export class Pointer {
   }
 
   cancel(clear = true) {
-    clearTimeout(this.holdTimer);
     if (!this.drag) return;
     const drag = this.drag;
     this.drag = null;

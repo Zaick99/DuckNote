@@ -176,7 +176,7 @@ public sealed class Updater(HttpClient http)
 
         string list = await http.GetStringAsync(sums.Url, cancel).ConfigureAwait(false);
         string expected = UpdateFeed.ExpectedHash(list, asset.Name)
-            ?? throw new InvalidDataException($"{asset.Name} non e' in {UpdateFeed.Sums}");
+            ?? throw new InvalidDataException($"{asset.Name} non è in {UpdateFeed.Sums}");
 
         Directory.CreateDirectory(folder);
         string target = Path.Combine(folder, asset.Name);

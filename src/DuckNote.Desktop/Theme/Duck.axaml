@@ -34,7 +34,7 @@
     <Style Selector="^:pressed /template/ Border#bd"><Setter Property="Background" Value="{DynamicResource BgPressed}"/></Style>
     <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.36"/></Style>
     <Style Selector="^:focus-visible /template/ Border#bd">
-      <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/>
       <Setter Property="BorderThickness" Value="1.5"/>
     </Style>
   </ControlTheme>
@@ -63,11 +63,11 @@
     <Style Selector="^:checked">
       <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
-      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
     </Style>
     <Style Selector="^:pressed"><Setter Property="Background" Value="{DynamicResource BgPressed}"/></Style>
     <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.36"/></Style>
-    <Style Selector="^:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="^:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Style>
   </ControlTheme>
 
   <!-- pulsanti con testo -->
@@ -93,7 +93,7 @@
 
   <ControlTheme x:Key="Soft" TargetType="Button">
     <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
-    <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Padding" Value="14,0"/>
@@ -250,7 +250,7 @@
           <Grid ColumnDefinitions="Auto,*">
             <ContentPresenter Content="{TemplateBinding InnerLeftContent}" VerticalAlignment="Center"/>
             <Panel Grid.Column="1">
-              <TextBlock Name="PART_Watermark" Text="{TemplateBinding PlaceholderText}" Foreground="{DynamicResource LabelQuaternary}"
+              <TextBlock Name="PART_Watermark" Text="{TemplateBinding PlaceholderText}" Foreground="{DynamicResource LabelSecondary}"
                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" IsHitTestVisible="False"
                          IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNullOrEmpty}}"/>
               <ScrollViewer Name="PART_ScrollViewer"
@@ -277,7 +277,7 @@
         </Border>
       </ControlTemplate>
     </Setter>
-    <Style Selector="^:focus /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="^:focus /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Style>
     <Style Selector="^:pointerover /template/ Border#bd"><Setter Property="Background" Value="{DynamicResource BgField}"/></Style>
     <Style Selector="^.error /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource Red}"/></Style>
     <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.5"/></Style>

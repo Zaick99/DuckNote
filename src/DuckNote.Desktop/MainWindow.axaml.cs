@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using DuckNote.App.Storage;
 using DuckNote.App.Vault;
+using DuckNote.Notes.Status;
 using DuckNote.Desktop.Pages;
 using DuckNote.Desktop.Theme;
 using DuckNote.Desktop.Ui;
@@ -222,6 +223,21 @@ public sealed partial class MainWindow : Window
         _closing = true;
         _notices.Close();
         await FlushAll();
+
+        // l'ultima modifica deve essere sul disco: se non ci va, chi chiude lo sa e decide
+        if (!_ws.SaveBeforeClosing())
+        {
+            string? problem = _ws.SaveProblem?.Message;
+
+            if (!await Views.Message.Ask(this, "Il foglio non è salvato", "L'ultima modifica non si è potuta scrivere" + (problem is null ? "." : $" ({problem}).") + (DuckNote.App.Vault.VaultSession.Exists
+                ? " Se chiudi, resta in una copia di recupero cifrata che torna da sola al prossimo sblocco."
+                : " Se chiudi, resta in una copia di recupero accanto alla nota.") + " Puoi anche annullare, liberare spazio o controllare la cartella dei dati, e chiudere di nuovo.", "Chiudi comunque", danger: true))
+            {
+                _closing = false;
+                return;
+            }
+        }
+
         Close();
     }
 
@@ -241,6 +257,12 @@ public sealed partial class MainWindow : Window
         _ws.MonitorChanged += ShowMonitor;
         _ws.Status += message => Dispatcher.UIThread.Post(() => _notices.Status(message));
         _ws.Locked += () => Dispatcher.UIThread.Post(ShowLock);
+        // il blocco automatico passa dall'editor: il testo appena scritto entra nella nota prima
+        _ws.LockRequested += reason => Dispatcher.UIThread.Post(async () =>
+        {
+            await FlushAll();
+            _ws.Lock(reason);
+        });
         _ws.VaultChanged += () => Dispatcher.UIThread.Post(() =>
         {
             ShowVault();
@@ -281,6 +303,7 @@ public sealed partial class MainWindow : Window
         });
         _ws.Unsaved += () => Dispatcher.UIThread.Post(ShowSaved);
         _ws.Saved += () => Dispatcher.UIThread.Post(ShowSaved);
+        _ws.Saving += () => Dispatcher.UIThread.Post(ShowSaved);
 
         _notes.Wanted += () =>
         {
@@ -410,7 +433,7 @@ public sealed partial class MainWindow : Window
         if (updates.IsReady)
         {
             // un clic porta alle Impostazioni, dove "Riavvia e aggiorna" lo installa subito
-            _notices.Toast("check", "Green", $"DuckNote {version} e' pronta", "Si installa quando chiudi DuckNote; dalle Impostazioni anche adesso.",
+            _notices.Toast("check", "Green", $"DuckNote {version} è pronta", "Si installa quando chiudi DuckNote; dalle Impostazioni anche adesso.",
                 () => Navigate("settings"), tab: "Aggiornamento");
             return;
         }
@@ -418,7 +441,7 @@ public sealed partial class MainWindow : Window
         if (updates.CanOpenDownloaded)
         {
             // aperto il disco, DuckNote si chiude (salvando): l'app si puo' trascinare al posto di quella vecchia
-            _notices.Toast("info", "Blue", $"E' uscita DuckNote {version}", updates.Message, () =>
+            _notices.Toast("info", "Blue", $"È uscita DuckNote {version}", updates.Message, () =>
             {
                 if (updates.OpenDownloaded())
                 {
@@ -428,7 +451,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        _notices.Toast("info", "Blue", $"E' uscita DuckNote {version}", updates.Blocker ?? updates.Message, () => _ = Launcher.LaunchUriAsync(release.Page), tab: "Aggiornamento");
+        _notices.Toast("info", "Blue", $"È uscita DuckNote {version}", updates.Blocker ?? updates.Message, () => _ = Launcher.LaunchUriAsync(release.Page), tab: "Aggiornamento");
     }
 
     // ------------------------------------------------------------------ navigazione
@@ -527,6 +550,7 @@ public sealed partial class MainWindow : Window
         }
 
         _sidebarShown = shown;
+        _notes.SidebarShown = shown;
         double from = Shell.ColumnDefinitions[0].ActualWidth;
         double to = shown ? SideWidth : 0;
         double gapTo = shown ? 0 : TitleLeft.Bounds.Width + TitleLeft.Margin.Left + 6;
@@ -567,6 +591,17 @@ public sealed partial class MainWindow : Window
             OnWindowKey("lock");
             e.Handled = true;
         }
+        else if (e.Key == Key.S && e.KeyModifiers == command)
+        {
+            OnWindowKey("save");
+            e.Handled = true;
+        }
+        else if (e.Key == Key.N && e.KeyModifiers == command && !_ws.IsLocked)
+        {
+            Navigate("notes");
+            _notes.NewSheet();
+            e.Handled = true;
+        }
         else if (e.Key == Key.F && e.KeyModifiers == (command | KeyModifiers.Shift))
         {
             Navigate("notes");
@@ -592,6 +627,9 @@ public sealed partial class MainWindow : Window
                 break;
             case "lock" when _ws.Vault.IsOpen:
                 _ = LockNow();
+                break;
+            case "save" when !_ws.IsLocked:
+                _ = SaveNow();
                 break;
             case "settings" when !_ws.IsLocked:
                 OnSettings(null, new RoutedEventArgs());
@@ -769,20 +807,20 @@ public sealed partial class MainWindow : Window
         ContextMenu menu = new();
         MenuItem head = new()
         {
-            Header = vault ? "La nota e' cifrata" : "La nota non e' cifrata",
+            Header = VaultWords.Of(VaultSession.Exists, vault),
             IsEnabled = false
         };
         menu.Items.Add(head);
 
         if (vault)
         {
-            MenuItem lockNow = new() { Header = OperatingSystem.IsMacOS() ? "Blocca la nota    ⌘L" : "Blocca la nota    Ctrl+L", Icon = new Glyph { Kind = "lock" } };
+            MenuItem lockNow = new() { Header = "Blocca ora", InputGesture = new KeyGesture(Key.L, OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control), Icon = new Glyph { Kind = "lock" } };
             lockNow.Click += (_, _) => _ = LockNow();
             menu.Items.Add(lockNow);
         }
         else
         {
-            MenuItem setUp = new() { Header = "Imposta la cifratura...", Icon = new Glyph { Kind = "shield" } };
+            MenuItem setUp = new() { Header = "Proteggi con password…", Icon = new Glyph { Kind = "shield" } };
             setUp.Click += (_, _) => OpenVault();
             menu.Items.Add(setUp);
         }
@@ -817,23 +855,30 @@ public sealed partial class MainWindow : Window
 
     private void ShowVault()
     {
-        (string token, string glyph, string text, string tip) = _ws.Vault.IsOpen
-            ? ("Green", "lock", "Nota cifrata, aperta", "Clic: blocca la nota o esci.")
+        // tre stati, con le stesse parole dappertutto: In chiaro, Cifrata e aperta, Bloccata
+        bool exists = VaultSession.Exists;
+        bool open = _ws.Vault.IsOpen;
+        string text = VaultWords.Of(exists, open);
+        (string token, string glyph, string tip) = open
+            ? ("Green", "lock", VaultWords.Explain(true, true) + " Clic: Blocca ora o esci.")
             : _ws.IsLocked
-                ? ("Orange", "lock", "Nota chiusa a chiave", "Serve la password per aprirla")
-                : ("LabelQuaternary", "unlock", "Nota in chiaro", "La nota non e' cifrata. Clic: imposta la cifratura o esci.");
+                ? ("Orange", "lock", VaultWords.Explain(true, false))
+                : ("LabelTertiary", "unlock", VaultWords.Explain(false, false) + " Clic: proteggi con password o esci.");
 
         AccountBadge.Bind(Border.BackgroundProperty, AccountBadge.GetResourceObservable(token));
         AccountBadgeGlyph.Kind = glyph;
         AccountVault.Text = text;
-        AccountVault.Bind(TextBlock.ForegroundProperty, AccountVault.GetResourceObservable(token == "LabelQuaternary" ? "LabelTertiary" : token));
+        AccountVault.Bind(TextBlock.ForegroundProperty, AccountVault.GetResourceObservable(token));
         ToolTip.SetTip(BtnAccount, tip);
+        Avalonia.Automation.AutomationProperties.SetName(BtnAccount, $"{CurrentUser.DisplayName}, nota {text.ToLowerInvariant()}");
 
         LockGlyph.Kind = _ws.Vault.IsOpen || _ws.IsLocked ? "lock" : "unlock";
         LockGlyph.Bind(Glyph.ForegroundProperty, LockGlyph.GetResourceObservable(_ws.Vault.IsOpen ? "Orange" : "LabelSecondary"));
-        ToolTip.SetTip(BtnLock, _ws.Vault.IsOpen
-            ? (OperatingSystem.IsMacOS() ? "Blocca la nota (⌘L)" : "Blocca la nota (Ctrl+L)")
-            : "Cifratura non attiva: clic per impostarla");
+        string lockTip = _ws.Vault.IsOpen
+            ? (OperatingSystem.IsMacOS() ? "Blocca ora (⌘L)" : "Blocca ora (Ctrl+L)")
+            : "In chiaro: clic per proteggere la nota con una password";
+        ToolTip.SetTip(BtnLock, lockTip);
+        Avalonia.Automation.AutomationProperties.SetName(BtnLock, _ws.Vault.IsOpen ? "Blocca ora" : "Proteggi con password");
     }
 
     private void ShowTheme() => ThemeGlyph.Kind = Palette.Effective == "dark" ? "sun" : "moon";
@@ -847,25 +892,72 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Il pallino accanto alla versione: arancio con modifiche da scrivere, verde quando sono su disco.</summary>
+    private SaveTone? _saveTone;
+
+    /// <summary>
+    /// Lo stato del salvataggio, in parole accanto alla versione: «Salvataggio…», «Salvato alle
+    /// 11.39», «Salvataggio non riuscito · Riprova». L'errore resta finche' una scrittura non
+    /// riesce, ed e' anche il pulsante che riprova; lo si legge senza colori (icona e testo).
+    /// </summary>
     private void ShowSaved()
     {
         if (_ws.IsLocked)
         {
-            SaveDot.IsVisible = false;
+            SaveBadge.IsVisible = false;
+            _saveTone = null;
             return;
         }
 
-        bool pending = _ws.HasUnsaved;
-        SaveDot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, SaveDot.GetResourceObservable(pending ? "Orange" : "Green"));
-        ToolTip.SetTip(SaveDot, pending
-            ? "Modifiche da salvare: si scrivono da sole appena ti fermi"
-            : _ws.LastSaved is { } at ? $"Nota salvata alle {at:HH:mm:ss}" : "Nota salvata");
-
-        if (!SaveDot.IsVisible)
+        SaveStatus status = SaveStatus.Of(_ws.HasUnsaved || _ws.IsWriting, _ws.LastSaved, _ws.SaveProblem, _ws.Settings.AutosaveEnabled,
+            OperatingSystem.IsMacOS() ? "⌘S" : "Ctrl+S");
+        (string glyph, string tone) = status.Tone switch
         {
-            SaveDot.IsVisible = true;
-            Motion.Tween((SaveDot, "fade"), 0.25, 1, 320, t => SaveDot.Opacity = t);
+            SaveTone.Failed => ("warning", "Red"),
+            SaveTone.Working => ("refresh", "LabelSecondary"),
+            SaveTone.Saved => ("check", "Green"),
+            _ => ("check", "LabelSecondary")
+        };
+
+        SaveText.Text = status.Text;
+        SaveText.Bind(TextBlock.ForegroundProperty, SaveText.GetResourceObservable(status.Tone == SaveTone.Failed ? "Red" : "LabelSecondary"));
+        SaveGlyph.Kind = glyph;
+        SaveGlyph.Bind(Glyph.ForegroundProperty, SaveGlyph.GetResourceObservable(tone));
+        ToolTip.SetTip(SaveBadge, status.CanRetry ? status.Detail + (OperatingSystem.IsMacOS() ? " (⌘S)" : " (Ctrl+S)") : status.Detail);
+        Avalonia.Automation.AutomationProperties.SetName(SaveBadge, status.Spoken);
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(SaveBadge, status.CanRetry
+            ? Avalonia.Automation.AutomationLiveSetting.Assertive
+            : Avalonia.Automation.AutomationLiveSetting.Polite);
+        // riprovare si puo' anche da tastiera: con l'errore il pulsante prende il fuoco col Tab
+        SaveBadge.Focusable = status.CanRetry;
+        SaveBadge.Cursor = status.CanRetry ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+
+        if (!SaveBadge.IsVisible || _saveTone != status.Tone)
+        {
+            SaveBadge.IsVisible = true;
+            Motion.Tween((SaveBadge, "fade"), 0.35, 1, 260, t => SaveBadge.Opacity = t);
         }
+
+        _saveTone = status.Tone;
+    }
+
+    private async void OnSaveBadge(object? sender, RoutedEventArgs e)
+    {
+        if (_ws.SaveProblem is not null)
+        {
+            await SaveNow();
+        }
+    }
+
+    /// <summary>Salva adesso (⌘S, Ctrl+S, «Riprova»): il testo dell'editor entra nella nota, poi si scrive.</summary>
+    private async Task SaveNow()
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        await FlushAll();
+        _ws.SaveNow();
     }
 
     // ------------------------------------------------------------------ host e monitoraggio
@@ -1029,7 +1121,7 @@ public sealed partial class MainWindow : Window
 
         if (_ws.IsLocked)
         {
-            Card("Monitoraggio", "Fermo finche' la nota e' chiusa a chiave.", null, "Gray", string.Empty);
+            Card("Monitoraggio", "Fermo finché la nota è chiusa a chiave.", null, "Gray", string.Empty);
             return;
         }
 

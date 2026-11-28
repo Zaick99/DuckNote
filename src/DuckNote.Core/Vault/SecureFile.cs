@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 
 namespace DuckNote.Core.Vault;
 
@@ -69,11 +69,40 @@ public static class SecureFile
         file.Flush();
     }
 
+    /// <summary>
+    /// Scrive tutto o niente: il contenuto va in un file accanto, si forza sul disco e solo
+    /// allora prende il posto del vecchio. Un'interruzione lascia il file di prima intatto (al
+    /// massimo resta il .tmp, che la scrittura dopo sovrascrive). Se il file e' aperto da un
+    /// altro programma (antivirus, sincronizzazione) si riprova qualche volta; poi l'errore
+    /// arriva a chi ha chiesto di scrivere.
+    /// </summary>
     public static void WriteAtomically(string path, byte[] content)
     {
+        ArgumentNullException.ThrowIfNull(content);
         string temporary = path + ".tmp";
-        File.WriteAllBytes(temporary, content);
-        File.Move(temporary, path, overwrite: true);
+
+        using (FileStream file = new(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        {
+            file.Write(content);
+            file.Flush(flushToDisk: true);
+        }
+
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temporary, path, overwrite: true);
+                break;
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException && attempt < MoveAttempts)
+            {
+                Thread.Sleep(MoveWaitMs * attempt);
+            }
+        }
+
         PinTimestamps(path);
     }
+
+    private const int MoveAttempts = 4;
+    private const int MoveWaitMs = 120;
 }

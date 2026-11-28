@@ -6,14 +6,15 @@
 
 import { h, fill, icon } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
-import { parseVlans, PORTED } from './model.js';
-import { vlanTones, vlanTone, wireOf, strokeOf, toneVar, DASH } from './scene.js';
+import { parseVlans, PORTED, mapVlans } from './model.js';
+import { vlanTones, wireOf, strokeOf, toneVar, DASH, kindColor, CABLE_KINDS } from './scene.js';
+import { CABLE } from './model.js';
 import { VPNS, vpnColor, logoSvg } from './vpn.js';
 
 /** Le velocita' nell'ordine della legenda. */
 const SPEED_ORDER = ['10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
-/** I tratti: pieno (cavo), punteggiato (via Internet), tratteggiato (Wi-Fi). */
-const STYLE_NAME = { solid: 'Cavo', dotted: 'Via Internet (VPN, WAN)', dashed: 'Wi-Fi' };
+/** I nomi dei tipi di cavo nella legenda. */
+const KIND_NAME = { eth: 'Rame', fiber: 'Fibra', wifi: 'Wi-Fi', vpn: 'VPN', wan: 'WAN (via Internet)' };
 
 function remembered() {
   try {
@@ -23,9 +24,11 @@ function remembered() {
   }
 }
 
-/** Le reti della mappa: una riga per zona con rete o VLAN, poi le VLAN dei cavi rimaste fuori. */
+/**
+ * Le reti della mappa: una riga per zona con rete o VLAN, poi le VLAN create nella scheda VLAN
+ * e quelle dei cavi rimaste fuori (col nome, il colore e la rete scelti per la VLAN).
+ */
 export function networksOf(map) {
-  const tones = vlanTones(map);
   const rows = [];
   const covered = new Set();
   for (const zone of map.zones) {
@@ -34,12 +37,10 @@ export function networksOf(map) {
     for (const id of ids) covered.add(id);
     rows.push({ key: zone.id, vlan: ids[0] ?? null, vlanText: zone.vlan, name: zone.name || 'Zona', cidr: zone.cidr, tone: zone.tone, zone });
   }
-  for (const link of map.links) {
-    for (const id of parseVlans(link.vlan).ids) {
-      if (covered.has(id)) continue;
-      covered.add(id);
-      rows.push({ key: `vlan${id}`, vlan: id, vlanText: String(id), name: '', cidr: '', tone: vlanTone(tones, id), zone: null });
-    }
+  for (const vlan of mapVlans(map)) {
+    if (covered.has(vlan.id) || (!vlan.own && !vlan.links)) continue;
+    covered.add(vlan.id);
+    rows.push({ key: `vlan${vlan.id}`, vlan: vlan.id, vlanText: String(vlan.id), name: vlan.name, cidr: vlan.cidr, tone: vlan.tone, zone: null });
   }
   return rows.sort((a, b) => (a.vlan ?? 1e9) - (b.vlan ?? 1e9) || a.name.localeCompare(b.name, 'it', { numeric: true }));
 }
@@ -51,6 +52,7 @@ export function legendOf(map, stateOf) {
   const speeds = SPEED_ORDER.filter((speed) => map.links.some((link) => link.speed === speed));
   const styles = new Set();
   const access = [];
+  const kinds = new Set();
   const vpns = new Set();
   let trunk = false;
   let portVlans = false;
@@ -60,7 +62,10 @@ export function legendOf(map, stateOf) {
     if (!a || !b) continue;
     const wire = wireOf(link, stateOf(a), stateOf(b), tones);
     if (wire.brand) vpns.add(wire.brand.id);
-    else styles.add(wire.style);
+    else {
+      styles.add(wire.style);
+      kinds.add(link.kind);
+    }
     if (wire.access && !access.includes(wire.tone)) access.push(wire.tone);
     if (wire.trunk) trunk = true;
     if (link.vlan && (PORTED.has(a.kind) || PORTED.has(b.kind)) && (link.pa || link.pb)) portVlans = true;
@@ -73,6 +78,7 @@ export function legendOf(map, stateOf) {
     access,
     trunk,
     portVlans,
+    kinds: CABLE_KINDS.filter((kind) => kinds.has(kind)),
     vpns: VPNS.filter((vpn) => vpns.has(vpn.id)),
   };
 }
@@ -137,8 +143,12 @@ export class Overview {
     const entries = legendOf(map, (node) => this.actions.stateOf(node));
     const items = [
       ...entries.speeds.map((speed) => ({ key: `speed-${speed}`, sample: line({ width: strokeOf({ speed }) }), label: speed })),
-      ...entries.styles.map((style) => ({ key: `style-${style}`, sample: line({ width: 1.5, dash: DASH[style], round: style === 'dotted' }), label: STYLE_NAME[style] })),
-      ...(entries.access.length ? [{ key: 'access', sample: line({ width: 2.5, colors: entries.access.slice(0, 3).map(toneVar) }), label: 'Porta access, nel colore della sua VLAN' }] : []),
+      // i tipi di cavo, ognuno col suo colore e il suo tratto
+      ...entries.kinds.map((kind) => ({
+        key: `kind-${kind}`,
+        sample: line({ width: 2, color: kindColor(kind), dash: kind === 'wifi' ? DASH.dashed : kind === 'vpn' || kind === 'wan' ? DASH.dotted : null, round: kind === 'vpn' || kind === 'wan' }),
+        label: KIND_NAME[kind] ?? CABLE[kind]?.label ?? kind,
+      })),
       ...(entries.trunk ? [{ key: 'trunk', sample: line({ width: 1.5, trunk: true }), label: 'Trunk (VLAN taggate)' }] : []),
       ...(entries.portVlans ? [{ key: 'port-vlans', sample: bars(), label: 'VLAN delle porte · alta = non taggata' }] : []),
       ...entries.vpns.map((vpn) => ({ key: `vpn-${vpn.id}`, sample: brandLine(vpn), label: vpn.label })),
@@ -163,14 +173,15 @@ function svg(inner) {
 }
 
 /** Il campione di un cavo: lo spessore, il tratto, i colori delle VLAN o la doppia linea del trunk. */
-function line({ width, dash = null, round = false, colors = null, trunk = false }) {
+function line({ width, dash = null, round = false, colors = null, trunk = false, color = null }) {
   const dashText = dash ? ` stroke-dasharray="${dash}"` : '';
   if (colors) {
     const step = 40 / colors.length;
     return svg(colors.map((color, index) => `<path d="M${(2 + index * step).toFixed(1)} 5 H${(2 + (index + 1) * step - 2).toFixed(1)}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`).join(''));
   }
-  return svg((trunk ? `<path d="M2 5 H42" stroke="var(--vt-muted)" stroke-opacity="0.5" stroke-width="${width + 3}"/>` : '')
-    + `<path d="M2 5 H42" stroke="${trunk ? 'var(--vt-ink)' : 'var(--vt-muted)'}" stroke-width="${width}" stroke-linecap="${round ? 'round' : 'butt'}"${dashText}/>`);
+  const ink = color ?? (trunk ? 'var(--k-eth)' : 'var(--vt-muted)');
+  return svg((trunk ? `<path d="M2 5 H42" stroke="${ink}" stroke-opacity="0.28" stroke-width="${width + 4}"/>` : '')
+    + `<path d="M2 5 H42" stroke="${ink}" stroke-width="${width}" stroke-linecap="${round ? 'round' : 'butt'}"${dashText}/>`);
 }
 
 /** Il campione di un collegamento VPN: i pallini nel colore del servizio e il suo logo in mezzo. */

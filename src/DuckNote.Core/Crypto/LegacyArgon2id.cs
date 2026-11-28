@@ -1,8 +1,20 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 
 namespace DuckNote.Core.Crypto;
 
-public static class Argon2id
+/// <summary>
+/// La derivazione storica di DuckNote: quella dei contenitori DNVAULT2 versione 2 (fino alla
+/// 0.0.26) e delle note della versione PowerShell. Somiglia ad Argon2id ma non lo e': nel primo
+/// segmento (passo 0, fetta 0, che parte dal blocco 2) non genera il primo blocco di indirizzi
+/// prima del ciclo come fa fill_segment nel codice di riferimento (phc-winner-argon2, ref.c), e
+/// lo Scratch passa da un segmento all'altro con gli indirizzi rimasti. Coi segmenti di due
+/// blocchi del vettore della RFC 9106 il tratto non si esegue e il risultato coincide; coi
+/// segmenti piu' lunghi (tutti i contenitori veri) no.
+/// E' congelata cosi' com'e': serve solo a riaprire i contenitori esistenti e a portarli al
+/// formato nuovo (<see cref="KdfAlgorithm.Argon2idRfc9106"/>). Non va corretta: una correzione
+/// renderebbe illeggibili i file gia' scritti.
+/// </summary>
+public static class LegacyArgon2id
 {
     private const int Words = 128;
     private const int Version = 0x13;

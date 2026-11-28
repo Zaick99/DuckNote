@@ -816,7 +816,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
         }
         catch (Exception problem) when (problem is ArgumentException or InvalidOperationException)
         {
-            Refused?.Invoke("Il collegamento non si e' potuto applicare a questa selezione.");
+            Refused?.Invoke("Il collegamento non si è potuto applicare a questa selezione.");
         }
     }
 
@@ -970,7 +970,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
         }
         catch (InvalidOperationException)
         {
-            Refused?.Invoke("Questa parte del documento non si lascia cambiare cosi'.");
+            Refused?.Invoke("Questa parte del documento non si lascia cambiare così.");
         }
         finally
         {

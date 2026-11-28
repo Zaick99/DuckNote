@@ -67,13 +67,13 @@ internal sealed class MacInstaller : IUpdateInstaller
         // disco stessa e' in sola lettura, e la prova di scrittura qui sotto la esclude
         if (bundle.Contains("/AppTranslocation/", StringComparison.Ordinal))
         {
-            Blocker = "DuckNote e' aperta dall'immagine disco o da Download: spostala in Applicazioni e si aggiornera' da sola.";
+            Blocker = "DuckNote è aperta dall'immagine disco o da Download: spostala in Applicazioni e si aggiornerà da sola.";
             return;
         }
 
         if (!Writable(Path.GetDirectoryName(bundle)!))
         {
-            Blocker = "La cartella di DuckNote non si puo' scrivere: la nuova versione si scarica dalla pagina della release.";
+            Blocker = "La cartella di DuckNote non si può scrivere: la nuova versione si scarica dalla pagina della release.";
             return;
         }
 

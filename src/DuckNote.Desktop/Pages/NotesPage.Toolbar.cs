@@ -12,11 +12,20 @@ using DuckNote.Notes.Sheets;
 namespace DuckNote.Desktop.Pages;
 
 /// <summary>
-/// La barra di formattazione, nella fascia del titolo della finestra, descritta in una tabella
-/// sola (<see cref="Tools"/>): da ogni riga nascono il pulsante, il tooltip con la scorciatoia e
-/// la voce nel menu "Altro" (⋯) quando non c'e' posto. Le regole sono quelle della versione WPF:
-/// gruppi per tipo di lavoro, interruttori che restano premuti dove vale il formato, comandi
-/// spenti (non nascosti) quando non si possono usare, mai a capo.
+/// La barra del foglio, nella fascia del titolo della finestra, descritta in una tabella sola
+/// (<see cref="Tools"/>): da ogni riga nascono il pulsante (o la voce di un menu a tendina), il
+/// tooltip con la scorciatoia e la voce nel menu "Altro" (⋯) quando non c'e' posto.
+///
+/// L'ordine segue quanto spesso si usa e dove si e':
+/// - il foglio: Nuovo foglio, Cerca nel foglio, Cerca in tutti i fogli, sempre a portata;
+/// - Annulla e Ripeti;
+/// - «Stile», un menu col nome dello stile dove sta il cursore: testo, titoli 1-3, citazione,
+///   blocco di codice, togli la formattazione;
+/// - i segni sul testo e gli elenchi, diretti perche' si usano di continuo;
+/// - «Inserisci», un menu per gli oggetti (tabella, immagine, disegno, grafico, separazione),
+///   piu' il collegamento diretto; «Tabella» compare solo col cursore in una tabella.
+/// Interruttori che restano premuti dove vale il formato, comandi spenti (non nascosti) quando
+/// non si possono usare, mai a capo. Le scorciatoie restano quelle di prima.
 /// </summary>
 public sealed partial class NotesPage
 {
@@ -33,11 +42,24 @@ public sealed partial class NotesPage
 
         /// <summary>Comando con sottomenu: le voci, ognuna con la sua condizione.</summary>
         public IReadOnlyList<(string Name, Action Run, Func<JsonNode, bool> CanRun, Func<Control?>? Icon)>? Menu { get; init; }
+
+        /// <summary>Sta in un menu a tendina della barra («Stile», «Inserisci», «Tabella») invece che da solo.</summary>
+        public string? Under { get; init; }
+
+        /// <summary>Il menu a tendina compare solo quando serve (la tabella: col cursore dentro).</summary>
+        public Func<JsonNode, bool>? Shown { get; init; }
+
+        /// <summary>Vale anche a nota in sola lettura (cercare, per esempio).</summary>
+        public bool Always { get; init; }
     }
+
+    /// <summary>Un menu a tendina della barra: il pulsante, la sua etichetta, le voci.</summary>
+    private sealed record Folder(string Name, Button Button, TextBlock Label, List<Tool> Members);
 
     private readonly StackPanel _strip = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _more = new() { Width = 28, IsVisible = false };
     private readonly List<(Tool Tool, Control Button)> _tools = [];
+    private readonly List<Folder> _folders = [];
     private readonly List<(StackPanel Panel, Tool[] Tools)> _groups = [];
     private readonly DockPanel _toolHost = new() { LastChildFill = false, ClipToBounds = true };
     private JsonNode _state = new JsonObject();
@@ -53,13 +75,45 @@ public sealed partial class NotesPage
 
     private IReadOnlyList<Tool> Tools() =>
     [
+        // con la barra laterale aperta, Nuovo foglio e la ricerca nei fogli stanno gia' li' (+ e lente):
+        // nella barra del foglio compaiono quando la barra laterale e' nascosta
+        new("foglio", "Nuovo foglio", () => Icon("add"), AddSheet)
+        {
+            Keys = $"{Mod}N", CanRun = _ => !_ws.IsLocked && !_ws.IsDamaged, Shown = _ => !SidebarShown,
+            Hint = "Un foglio vuoto in fondo alla nota, col cursore sul titolo."
+        },
+        new("foglio", "Cerca nel foglio", () => Icon("search"), () => Command("find"))
+        {
+            Keys = $"{Mod}F", Always = true, Hint = "Cerca e sostituisci nel foglio aperto. F3 va alla successiva."
+        },
+        new("foglio", "Cerca in tutti i fogli", () => SearchAll(), () => ShowFilter(true))
+        {
+            Keys = $"{Mod}{Shift}F", Always = true, Shown = _ => !SidebarShown,
+            Hint = "Mostra nella barra laterale solo i fogli che contengono le parole cercate."
+        },
+
         new("storia", "Annulla", () => Icon("undo"), () => Command("undo")) { Keys = $"{Mod}Z", CanRun = s => Flag(s, "canUndo") },
         new("storia", "Ripeti", () => Icon("redo"), () => Command("redo")) { Keys = $"{Mod}Y", CanRun = s => Flag(s, "canRedo") },
 
-        LookTool("Testo normale", "T", 13, "text", $"{Mod}{Alt}0", "Toglie titolo, elenco o citazione dalla riga."),
-        LookTool("Titolo", "H1", 13, "h1", $"{Mod}{Alt}1", "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        LookTool("Sottotitolo", "H2", 11.5, "h2", $"{Mod}{Alt}2", "Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        LookTool("Titolo minore", "H3", 10, "h3", $"{Mod}{Alt}3", "Oppure scrivi ### e uno spazio a inizio riga."),
+        StyleTool("Testo normale", "T", 13, "text", $"{Mod}{Alt}0", "Toglie titolo, citazione o codice dalla riga."),
+        StyleTool("Titolo 1", "H1", 13, "h1", $"{Mod}{Alt}1", "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
+        StyleTool("Titolo 2", "H2", 11.5, "h2", $"{Mod}{Alt}2", "Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice dei fogli."),
+        StyleTool("Titolo 3", "H3", 10, "h3", $"{Mod}{Alt}3", "Oppure scrivi ### e uno spazio a inizio riga."),
+        StyleTool("Citazione", "quote", 0, "quote", $"{Mod}{Shift}Q", "Oppure scrivi > e uno spazio a inizio riga."),
+        new("stile", "Blocco di codice", () => Icon("code"), () => Command("codeBlock"))
+        {
+            Under = "Stile", Keys = $"{Mod}{Alt}C", IsOn = s => Text(s, "look") == "code", Shown = s => !Flag(s, "inTable"),
+            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio."
+        },
+        new("stile", "Togli la formattazione", () => Icon("clear"), () => Command("clear"))
+        {
+            Under = "Stile", Keys = $"{Mod}Spazio", Shown = s => !Flag(s, "inTable"), Hint = "Toglie segni e tipo di riga dalla selezione."
+        },
+        // nelle celle ci sono solo righe di testo: li' al posto di «Stile» c'e' «Tabella»
+        TableTool("Aggiungi riga sotto", "addRow"),
+        TableTool("Togli riga", "removeRow"),
+        TableTool("Aggiungi colonna a destra", "addColumn"),
+        TableTool("Togli colonna", "removeColumn"),
 
         MarkTool("Grassetto", () => Letters("B", 13.5, FontWeight.Bold), "bold", $"{Mod}B"),
         MarkTool("Corsivo", () => Letters("I", 13.5, FontWeight.SemiBold, FontStyle.Italic), "italic", $"{Mod}I"),
@@ -74,44 +128,30 @@ public sealed partial class NotesPage
         },
         MarkTool("Codice nel testo", () => Letters("</>", 10, FontWeight.SemiBold, mono: true), "code", $"{Mod}E"),
 
-        LookTool("Elenco puntato", "bullet", 0, "bullet", $"{Mod}{Shift}8", "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi - e uno spazio a inizio riga."),
-        LookTool("Elenco numerato", "number", 0, "number", $"{Mod}{Shift}7", "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi 1. e uno spazio."),
-        LookTool("Spunte", "todo", 0, "todo", $"{Mod}{Shift}9", "Clic sul quadratino per segnarla fatta. Maiusc+Invio aggiunge una spunta. Oppure scrivi [] e uno spazio."),
+        ListTool("Elenco puntato", "bullet", $"{Mod}{Shift}8", "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi - e uno spazio a inizio riga."),
+        ListTool("Elenco numerato", "number", $"{Mod}{Shift}7", "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi 1. e uno spazio."),
+        ListTool("Spunte", "todo", $"{Mod}{Shift}9", "Clic sul quadratino per segnarla fatta. Maiusc+Invio aggiunge una spunta. Oppure scrivi [] e uno spazio."),
 
-        LookTool("Citazione", "quote", 0, "quote", $"{Mod}{Shift}Q", "Oppure scrivi > e uno spazio a inizio riga."),
-        new("blocchi", "Blocco di codice", () => Icon("code"), () => Command("codeBlock"))
-        {
-            Keys = $"{Mod}{Alt}C", IsOn = s => Text(s, "look") == "code",
-            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio."
-        },
-        new("blocchi", "Separazione", () => Icon("rule"), () => Command("rule")) { Keys = $"{Mod}{Shift}-", Hint = "Oppure scrivi --- e premi Invio." },
-        new("blocchi", "Tabella", () => Icon("table"), () => { })
-        {
-            Menu =
-            [
-                ("Inserisci tabella", () => Command("table"), s => !Flag(s, "inTable"), null),
-                ("Aggiungi riga sotto", () => Command("addRow"), s => Flag(s, "inTable"), null),
-                ("Togli riga", () => Command("removeRow"), s => Flag(s, "inTable"), null),
-                ("Aggiungi colonna a destra", () => Command("addColumn"), s => Flag(s, "inTable"), null),
-                ("Togli colonna", () => Command("removeColumn"), s => Flag(s, "inTable"), null)
-            ]
-        },
-
+        new("inserisci", "Tabella", () => Icon("table"), () => Command("table")) { Under = "Inserisci", CanRun = s => !Flag(s, "inTable") },
+        new("inserisci", "Immagine", () => Icon("image"), PickPicture) { Under = "Inserisci", Hint = "Anche incollando o trascinando un'immagine nel foglio." },
+        new("inserisci", "Disegno a mano libera", () => Icon("drawing"), NewDrawing) { Under = "Inserisci" },
+        new("inserisci", "Grafico", () => Icon("chart"), NewChart) { Under = "Inserisci", Hint = "Una procedura guidata: tipo, dati, aspetto." },
+        new("inserisci", "Separazione", () => Icon("rule"), () => Command("rule")) { Under = "Inserisci", Keys = $"{Mod}{Shift}-", Hint = "Oppure scrivi --- e premi Invio." },
         new("inserisci", "Collegamento", () => Icon("link"), () => Command("askLink"))
         {
             Keys = $"{Mod}K", IsOn = s => s["link"] is JsonValue,
             Hint = "Sul testo selezionato, o sul collegamento dove sta il cursore per cambiarlo."
-        },
-        new("inserisci", "Immagine", () => Icon("image"), PickPicture) { Hint = "Anche incollando o trascinando un'immagine nel foglio." },
-        new("inserisci", "Disegno a mano libera", () => Icon("drawing"), NewDrawing),
-        new("inserisci", "Grafico", () => Icon("chart"), NewChart),
-
-        new("strumenti", "Togli la formattazione", () => Icon("clear"), () => Command("clear")) { Keys = $"{Mod}Spazio", Hint = "Toglie segni e tipo di riga dalla selezione." },
-        new("strumenti", "Cerca e sostituisci", () => Icon("search"), () => Command("find")) { Keys = $"{Mod}F" }
+        }
     ];
 
-    private Tool LookTool(string name, string face, double size, string look, string keys, string hint) =>
-        new(Group(look), name, () => size > 0 ? Letters(face, size, FontWeight.SemiBold) : Icon(face), () => Command("look", look))
+    private Tool StyleTool(string name, string face, double size, string look, string keys, string hint) =>
+        new("stile", name, () => size > 0 ? Letters(face, size, FontWeight.SemiBold) : Icon(face), () => Command("look", look))
+        {
+            Under = "Stile", Keys = keys, Hint = hint, IsOn = s => Text(s, "look") == look, Shown = s => !Flag(s, "inTable")
+        };
+
+    private Tool ListTool(string name, string look, string keys, string hint) =>
+        new("elenchi", name, () => Icon(look), () => Command("look", look))
         {
             Keys = keys, Hint = hint, IsOn = s => Text(s, "look") == look
         };
@@ -123,11 +163,21 @@ public sealed partial class NotesPage
             Hint = "Senza selezione vale per la parola sotto il cursore, o per quel che scrivi dopo."
         };
 
-    private static string Group(string look) => look switch
+    private Tool TableTool(string name, string command) =>
+        new("stile", name, () => Icon("table"), () => Command(command))
+        {
+            Under = "Tabella", Shown = s => Flag(s, "inTable"), CanRun = s => Flag(s, "inTable")
+        };
+
+    /// <summary>Il nome breve dello stile dove sta il cursore, sul pulsante «Stile».</summary>
+    private static string StyleName(JsonNode state) => Text(state, "look") switch
     {
-        "bullet" or "number" or "todo" => "elenchi",
-        "quote" => "blocchi",
-        _ => "riga"
+        "h1" => "Titolo 1",
+        "h2" => "Titolo 2",
+        "h3" => "Titolo 3",
+        "quote" => "Citazione",
+        "code" => "Codice",
+        _ => "Testo"
     };
 
     private static bool Flag(JsonNode state, string name) => state[name] is JsonValue value && value.GetValue<bool>();
@@ -136,6 +186,23 @@ public sealed partial class NotesPage
 
     private void Command(string name, string? argument = null) =>
         Call(argument is null ? $"dn.cmd({Js(name)})" : $"dn.cmd({Js(name)}, {Js(argument)})");
+
+    /// <summary>Un foglio nuovo, anche dalla finestra (⌘N, Ctrl+N).</summary>
+    public void NewSheet() => AddSheet();
+
+    private bool _sidebarShown = true;
+
+    /// <summary>La barra laterale e' aperta: Nuovo foglio e Cerca nei fogli stanno li', non nella barra.</summary>
+    public bool SidebarShown
+    {
+        get => _sidebarShown;
+        set
+        {
+            _sidebarShown = value;
+            ShowState(_state);
+            Fit();
+        }
+    }
 
     // ------------------------------------------------------------------ costruzione
 
@@ -168,6 +235,23 @@ public sealed partial class NotesPage
                 members = [];
             }
 
+            members.Add(tool);
+
+            if (tool.Under is { } under)
+            {
+                // le voci di un menu a tendina: il pulsante nasce con la prima
+                if (_folders.FirstOrDefault(folder => folder.Name == under) is { } known)
+                {
+                    known.Members.Add(tool);
+                    continue;
+                }
+
+                Folder folder = MakeFolder(under, tool);
+                _folders.Add(folder);
+                panel!.Children.Add(folder.Button);
+                continue;
+            }
+
             Control button;
 
             if (tool.IsOn is not null)
@@ -188,7 +272,6 @@ public sealed partial class NotesPage
             Avalonia.Automation.AutomationProperties.SetName(button, tool.Keys is null ? tool.Name : $"{tool.Name} ({tool.Keys})");
             panel!.Children.Add(button);
             _tools.Add((tool, button));
-            members.Add(tool);
         }
 
         if (panel is not null)
@@ -199,6 +282,7 @@ public sealed partial class NotesPage
         _more.Content = Icon("more");
         _more.Theme = Find("Tool");
         ToolTip.SetTip(_more, "Altri comandi");
+        Avalonia.Automation.AutomationProperties.SetName(_more, "Altri comandi");
         _more.Click += (_, _) => ShowMore();
         DockPanel.SetDock(_strip, Dock.Left);
         DockPanel.SetDock(_more, Dock.Left);
@@ -206,6 +290,89 @@ public sealed partial class NotesPage
         _toolHost.Children.Add(_more);
         _toolHost.SizeChanged += (_, _) => Fit();
         ShowState(_state);
+    }
+
+    /// <summary>Un menu a tendina: etichetta (lo stile corrente, o il nome) e la freccetta.</summary>
+    private Folder MakeFolder(string name, Tool first)
+    {
+        // «Tabella» compare solo nelle tabelle, al posto di «Stile» e largo uguale
+        TextBlock label = new() { Text = name == "Stile" ? "Testo" : name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        StackPanel face = new() { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(7, 0, 5, 0) };
+
+        if (name != "Stile")
+        {
+            face.Children.Add(new Glyph { Kind = name == "Tabella" ? "table" : "add", Width = name == "Tabella" ? 14 : 12, Height = name == "Tabella" ? 14 : 12, VerticalAlignment = VerticalAlignment.Center });
+        }
+
+        face.Children.Add(label);
+
+        face.Children.Add(new Glyph { Kind = "down", Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 });
+
+        // «Stile» ha una larghezza fissa: cambiando riga il pulsante non salta
+        Button button = new() { Content = face, Theme = Find("Tool"), MinWidth = name is "Stile" or "Tabella" ? 86 : 0, HorizontalContentAlignment = HorizontalAlignment.Left };
+        Folder folder = new(name, button, label, [first]);
+        button.Click += (_, _) => OpenFolder(folder, button);
+
+        string tip = name switch
+        {
+            "Stile" => "Stile della riga: testo, titoli, citazione, codice",
+            "Inserisci" => "Inserisci tabella, immagine, disegno, grafico o separazione",
+            _ => "Tabella: aggiungi o togli righe e colonne"
+        };
+        ToolTip.SetTip(button, tip);
+        ToolTip.SetShowDelay(button, 450);
+        Avalonia.Automation.AutomationProperties.SetName(button, name);
+        Avalonia.Automation.AutomationProperties.SetHelpText(button, tip);
+        return folder;
+    }
+
+    private void OpenFolder(Folder folder, Control target)
+    {
+        ContextMenu menu = new() { Placement = PlacementMode.Bottom };
+        bool writable = !ReadOnly;
+
+        foreach (Tool tool in folder.Members)
+        {
+            bool on = writable && (tool.IsOn?.Invoke(_state) ?? false);
+            MenuItem item = new()
+            {
+                Header = Entry(tool.Name, tool.Keys),
+                Icon = on ? new Glyph { Kind = "check", Width = 13, Height = 13 } : tool.Face(),
+                IsEnabled = (writable || tool.Always) && (tool.CanRun?.Invoke(_state) ?? true)
+            };
+
+            if (on)
+            {
+                Avalonia.Automation.AutomationProperties.SetName(item, $"{tool.Name}, attivo");
+            }
+
+            item.Click += (_, _) => tool.Run();
+            menu.Items.Add(item);
+
+            // nel menu «Stile» il togliere la formattazione sta da solo, in fondo
+            if (folder.Name == "Stile" && tool.Name == "Blocco di codice")
+            {
+                menu.Items.Add(new Separator());
+            }
+        }
+
+        menu.Open(target);
+    }
+
+    /// <summary>La voce di un menu: il nome a sinistra, la scorciatoia a destra.</summary>
+    private static Control Entry(string name, string? keys)
+    {
+        Grid entry = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinWidth = 200 };
+        entry.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+
+        if (keys is not null)
+        {
+            TextBlock shortcut = new() { Text = keys, Opacity = 0.6, Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(shortcut, 1);
+            entry.Children.Add(shortcut);
+        }
+
+        return entry;
     }
 
     private static ControlTheme? Find(string key) => Themes.Of(key);
@@ -226,11 +393,6 @@ public sealed partial class NotesPage
                 MenuItem item = new() { Header = name, IsEnabled = !ReadOnly && canRun(_state), Icon = icon?.Invoke() };
                 item.Click += (_, _) => run();
                 menu.Items.Add(item);
-
-                if (name == "Inserisci tabella")
-                {
-                    menu.Items.Add(new Separator());
-                }
             }
 
             menu.Open(button);
@@ -268,14 +430,49 @@ public sealed partial class NotesPage
         _state = state;
         bool writable = !ReadOnly;
 
+        bool reshaped = false;
+
         foreach ((Tool tool, Control button) in _tools)
         {
-            button.IsEnabled = writable && (tool.CanRun?.Invoke(state) ?? true);
+            button.IsEnabled = (writable || tool.Always) && (tool.CanRun?.Invoke(state) ?? true);
 
             if (button is ToggleButton toggle)
             {
                 toggle.IsChecked = writable && tool.Menu is null && (tool.IsOn?.Invoke(state) ?? false);
             }
+
+            bool visible = tool.Shown?.Invoke(state) ?? true;
+
+            if (button.IsVisible != visible)
+            {
+                button.IsVisible = visible;
+                reshaped = true;
+            }
+        }
+
+        foreach (Folder folder in _folders)
+        {
+            folder.Button.IsEnabled = writable;
+
+            if (folder.Name == "Stile")
+            {
+                folder.Label.Text = StyleName(state);
+                Avalonia.Automation.AutomationProperties.SetName(folder.Button, $"Stile: {folder.Label.Text}");
+            }
+
+            // «Tabella» c'e' solo col cursore in una tabella
+            bool shown = folder.Members[0].Shown?.Invoke(state) ?? true;
+
+            if (folder.Button.IsVisible != shown)
+            {
+                folder.Button.IsVisible = shown;
+                reshaped = true;
+            }
+        }
+
+        if (reshaped)
+        {
+            Fit();
         }
     }
 
@@ -330,18 +527,17 @@ public sealed partial class NotesPage
 
             foreach (Tool tool in tools)
             {
+                if (tool.Shown is { } shown && !shown(_state))
+                {
+                    continue;
+                }
+
                 MenuItem item = new()
                 {
-                    Header = tool.Name,
+                    Header = Entry(tool.Name, tool.Keys),
                     Icon = tool.Face(),
-                    InputGesture = null,
-                    IsEnabled = writable && (tool.CanRun?.Invoke(_state) ?? true)
+                    IsEnabled = (writable || tool.Always) && (tool.CanRun?.Invoke(_state) ?? true)
                 };
-
-                if (tool.Keys is { } keys)
-                {
-                    item.Header = $"{tool.Name}    {keys}";
-                }
 
                 if (tool.Menu is { } items)
                 {
@@ -366,11 +562,21 @@ public sealed partial class NotesPage
 
     /// <summary>Alt+F10, come in Word: il primo pulsante attivo della barra prende il fuoco.</summary>
     private void FocusToolbar() =>
-        _tools.Select(pair => pair.Button).FirstOrDefault(button => button.IsEnabled && button.IsEffectivelyVisible)?.Focus();
+        _strip.Children.OfType<StackPanel>().SelectMany(panel => panel.Children).Where(child => child is Button or ToggleButton)
+            .FirstOrDefault(button => button.IsEnabled && button.IsEffectivelyVisible)?.Focus();
 
     // ------------------------------------------------------------------ facce dei pulsanti
 
     private static Control Icon(string name) => new Glyph { Kind = name, Width = 14, Height = 14 };
+
+    /// <summary>La lente con le righe: cerca in tutti i fogli.</summary>
+    private static Control SearchAll()
+    {
+        Grid face = new() { Width = 16, Height = 14 };
+        face.Children.Add(new Glyph { Kind = "search", Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top });
+        face.Children.Add(new Glyph { Kind = "bullet", Width = 8, Height = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
+        return face;
+    }
 
     private static Control Letters(string text, double size, FontWeight weight, FontStyle style = FontStyle.Normal,
         TextDecorationCollection? decorations = null, bool mono = false)

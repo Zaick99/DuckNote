@@ -33,7 +33,7 @@ internal sealed class WindowsInstaller : IUpdateInstaller
 
         if (!installed && !Writable(folder))
         {
-            Blocker = "La cartella di DuckNote non si puo' scrivere: la nuova versione si scarica dalla pagina della release.";
+            Blocker = "La cartella di DuckNote non si può scrivere: la nuova versione si scarica dalla pagina della release.";
             return;
         }
 
@@ -49,8 +49,8 @@ internal sealed class WindowsInstaller : IUpdateInstaller
     /// <summary>Se non si installa da sola: l'installer si apre (guidato), il nuovo eseguibile si mostra in Esplora file.</summary>
     public string? OpenHint => Target switch
     {
-        UpdateTarget.WindowsInstaller => "apri l'aggiornamento: l'installazione e' guidata (DuckNote si chiude da solo, salvando)",
-        UpdateTarget.WindowsPortable => "apri l'aggiornamento: e' il nuovo DuckNote.exe, da mettere al posto di quello in uso (DuckNote si chiude da solo, salvando)",
+        UpdateTarget.WindowsInstaller => "apri l'aggiornamento: l'installazione è guidata (DuckNote si chiude da solo, salvando)",
+        UpdateTarget.WindowsPortable => "apri l'aggiornamento: è il nuovo DuckNote.exe, da mettere al posto di quello in uso (DuckNote si chiude da solo, salvando)",
         _ => null
     };
 
@@ -73,7 +73,7 @@ internal sealed class WindowsInstaller : IUpdateInstaller
     public Task<bool> PrepareAsync(string downloaded, ReleaseInfo release, CancellationToken cancel)
     {
         _downloaded = downloaded;
-        Failure = File.Exists(downloaded) ? null : "il file scaricato non c'e' piu'";
+        Failure = File.Exists(downloaded) ? null : "il file scaricato non c'è più";
         return Task.FromResult(Failure is null);
     }
 

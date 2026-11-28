@@ -70,6 +70,34 @@ public partial class NetworkPage : UserControl, IDuckPage
 
         Table.ItemsSource = _visible;
         Table.LoadingRow += OnLoadingRow;
+        // Esc dalla scheda: torna ai risultati (o chiude la scheda accanto alla tabella); un clic
+        // sulla riga gia' scelta riapre la scheda
+        PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key != System.Windows.Input.Key.Escape || _shown is null || key.Handled)
+            {
+                return;
+            }
+
+            if (_docked)
+            {
+                Table.SelectedItem = null;
+                Show(null);
+            }
+            else
+            {
+                BackToResults();
+            }
+
+            key.Handled = true;
+        };
+        Table.PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            if (_shown is null && Table.SelectedItem is HostRow chosen)
+            {
+                Show(chosen);
+            }
+        };
         Table.SizeChanged += (_, change) =>
         {
             if (change.WidthChanged)
@@ -143,7 +171,7 @@ public partial class NetworkPage : UserControl, IDuckPage
     {
         if (_ws.Session.Find(host) is not { } row)
         {
-            _ws.Say($"Di {host} non c'e' ancora nulla da mostrare.");
+            _ws.Say($"Di {host} non c'è ancora nulla da mostrare.");
             return;
         }
 
@@ -253,7 +281,7 @@ public partial class NetworkPage : UserControl, IDuckPage
 
         bool running = session.IsRunning;
         ScanIcon.Text = running ? "\uE71A" : "\uE768";
-        ScanText.Text = running ? "Ferma" : "Analizza";
+        ScanText.Text = running ? "Ferma" : "Analizza intervallo";
         BtnScan.ToolTip = running ? "Ferma l'analisi in corso" : "Analizza l'intervallo scritto a sinistra (Invio)";
         BtnNote.IsEnabled = !running;
         RangeBox.IsEnabled = !running;
@@ -335,8 +363,7 @@ public partial class NetworkPage : UserControl, IDuckPage
         _shown = row;
         CardEmpty.Visibility = row is null ? Visibility.Visible : Visibility.Collapsed;
         Card.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
-        // sopra la tabella la scheda c'e' solo con un host scelto
-        HostCard.Visibility = _docked || row is not null ? Visibility.Visible : Visibility.Collapsed;
+        Place();
 
         if (row is not null)
         {
@@ -362,12 +389,12 @@ public partial class NetworkPage : UserControl, IDuckPage
 
         CardBody.Children.Clear();
 
-        Section("Identita'",
+        Section("Identità",
             ("Indirizzo IP", row.IP), ("Nella nota come", row.NoteKey == row.IP ? string.Empty : row.NoteKey),
             ("Nome DNS", row.Hostname), ("Nome NetBIOS", row.NetBiosName), ("Nome mDNS", row.MdnsName),
             ("Gruppo/Dominio", First(row.Workgroup, row.Domain)), ("Indirizzo MAC", row.Mac), ("Produttore", row.Vendor),
             ("Utente", row.LoggedUser));
-        Section("Raggiungibilita'",
+        Section("Raggiungibilità",
             ("Stato", row.Status), ("Latenza", row.RoundTrip), ("Perdita", row.Loss), ("TTL", row.Ttl),
             ("Ultima volta attivo", row.LastSeen), ("Durata analisi", row.ScanMs > 0 ? $"{row.ScanMs} ms" : string.Empty));
         Section("Sistema",
@@ -590,9 +617,16 @@ public partial class NetworkPage : UserControl, IDuckPage
             return;
         }
 
+        ScanGroup before = all[at];
         all[at] = next;
         _ws.SaveGroups(all);
         _ws.Say(message);
+
+        // con l'interruttore acceso, quello appena aggiunto al gruppo si analizza subito
+        if (next.Monitor && GroupViews.AddedTargets(before, next) is { Count: > 0 } added)
+        {
+            _ws.ScanSoon(string.Join(',', added));
+        }
         ShowGroup();
         ShowSession();
     }
@@ -628,7 +662,7 @@ public partial class NetworkPage : UserControl, IDuckPage
         }
         catch (Exception problem) when (problem is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
         {
-            _ws.Say($"Non si e' aperto {door.Label}: {problem.Message}");
+            _ws.Say($"Non si è aperto {door.Label}: {problem.Message}");
         }
     }
 
@@ -759,7 +793,7 @@ public partial class NetworkPage : UserControl, IDuckPage
         NoteText.Text = group is null ? "Controlla la nota" : $"Controlla «{Short(group.Name, 22)}»";
         BtnNote.ToolTip = group is null
             ? "Solo gli indirizzi scritti nelle pagine della nota"
-            : group.Targets.Count == 0 ? "Il gruppo e' vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {Short(string.Join(", ", group.Targets), 120)}";
+            : group.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {Short(string.Join(", ", group.Targets), 120)}";
     }
 
     private static MenuItem Command(string header, string icon, string? tone, Action run)
@@ -819,7 +853,18 @@ public partial class NetworkPage : UserControl, IDuckPage
 
         _group = choice.Group.Id;
         _ws.SaveGroups(all);
-        _ws.Say(at >= 0 ? $"Gruppo «{choice.Group.Name}» aggiornato." : $"Gruppo «{choice.Group.Name}» creato: Analizza lo controlla tutto.");
+
+        // con l'interruttore acceso un gruppo nuovo (o cambiato, o appena acceso) si analizza subito
+        bool scan = GroupViews.ScanAfterSave(group, choice.Group);
+
+        if (scan)
+        {
+            _ws.ScanSoon(choice.Group.Expression);
+        }
+
+        _ws.Say(at >= 0
+            ? scan ? $"Gruppo «{choice.Group.Name}» aggiornato: lo analizzo adesso." : $"Gruppo «{choice.Group.Name}» aggiornato."
+            : scan ? $"Gruppo «{choice.Group.Name}» creato: la prima analisi parte adesso." : $"Gruppo «{choice.Group.Name}» creato: Analizza lo controlla tutto.");
     }
 
     private static string Short(string text, int most) => text.Length <= most ? text : text[..(most - 1)] + "…";
@@ -839,13 +884,13 @@ public partial class NetworkPage : UserControl, IDuckPage
 
         if (rows.Count == 0)
         {
-            _ws.Say("Niente da esportare: la tabella e' vuota.");
+            _ws.Say("Niente da esportare: la tabella è vuota.");
             return;
         }
 
         SaveFileDialog pick = new()
         {
-            Title = "Esporta gli host",
+            Title = DuckNote.Notes.Settings.ExportNotice.Title("Esporta gli host", DuckNote.App.Vault.VaultSession.Exists),
             Filter = "CSV (separato da punto e virgola)|*.csv",
             FileName = $"ducknote-host-{DateTime.Now:yyyyMMdd-HHmm}.csv"
         };
@@ -858,7 +903,7 @@ public partial class NetworkPage : UserControl, IDuckPage
         try
         {
             File.WriteAllBytes(pick.FileName, CsvTable.Write(CsvHeader, rows));
-            Toast.Success("Esportazione fatta", $"{rows.Count} host in {Path.GetFileName(pick.FileName)}.");
+            Toast.Success("Esportazione fatta", $"{rows.Count} host in " + DuckNote.Notes.Settings.ExportNotice.Done(Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
@@ -875,7 +920,7 @@ public partial class NetworkPage : UserControl, IDuckPage
 
         if (rows.Count == 0)
         {
-            _ws.Say("Niente da portare nella nota: la tabella e' vuota.");
+            _ws.Say("Niente da portare nella nota: la tabella è vuota.");
             return;
         }
 

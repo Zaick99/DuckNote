@@ -188,7 +188,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
                     Kit.Header("Indirizzi nel testo", first: true),
                     Kit.Group(
                         Kit.Row("Una parola diventa host dopo (ms)",
-                            "L'indirizzo sotto il cursore e' una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa.", _hostMs))))),
+                            "L'indirizzo sotto il cursore è una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa.", _hostMs))))),
             Panel(Kit.Columns(
                 Kit.Stack(
                     Kit.Header("Monitoraggio", first: true),
@@ -198,8 +198,8 @@ public sealed class SettingsPage : UserControl, IDuckPage
                     Kit.Header("Porte"),
                     Kit.Group(
                         Kit.Block("Porte da provare su ogni host", null, _ports, Spaced(_portsInfo, 6)),
-                        Kit.Row("Analizza anche chi non risponde al ping", "Molti firewall scartano il ping ma rispondono sulle porte: piu' lento, piu' completo.", _deadHosts),
-                        Kit.Row("Verifica le porte degli host offline", "Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: e' acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio.", _offlinePorts))),
+                        Kit.Row("Analizza anche chi non risponde al ping", "Molti firewall scartano il ping ma rispondono sulle porte: più lento, più completo.", _deadHosts),
+                        Kit.Row("Verifica le porte degli host offline", "Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: è acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio.", _offlinePorts))),
                 Kit.Stack(
                     Kit.Header("Ritmo", first: true),
                     Kit.Group(
@@ -234,7 +234,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
                     Kit.Header("Aggiornamenti", first: true),
                     Kit.Group(
                         Kit.Row("Controlla all'avvio",
-                            "Una richiesta anonima a GitHub per sapere se c'e' una versione nuova: se c'e', si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer.", _checkUpdates),
+                            "Una richiesta anonima a GitHub per sapere se c'è una versione nuova: se c'è, si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer.", _checkUpdates),
                         Kit.Row($"Versione {UpdateFeed.Describe(AppUpdates.Current)}", null, _updateButton).With(row => ((StackPanel)row.Children[0]).Children.Add(_updateText))),
                     Kit.Header("Verifica del codice"),
                     Kit.Group(Kit.Block("SHA-256 dell'eseguibile in uso", "Da confrontare con le somme pubblicate con ogni release.", _fingerprint, _fingerprintPath)))))
@@ -265,7 +265,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
         }
 
         // ------------------------------------------------------------ pagina
-        _overline.Bind(TextBlock.ForegroundProperty, _overline.GetResourceObservable("Accent"));
+        _overline.Bind(TextBlock.ForegroundProperty, _overline.GetResourceObservable("AccentInk"));
         TextBlock title = new() { Text = "Impostazioni" };
         title.Classes.Add("title");
         _sub.Classes.Add("muted");
@@ -587,7 +587,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
 
             if (registry.Length < 100_000)
             {
-                throw new InvalidDataException("il file arrivato e' troppo piccolo per essere il registro IEEE");
+                throw new InvalidDataException("il file arrivato è troppo piccolo per essere il registro IEEE");
             }
 
             AppPaths.Ensure();
@@ -669,7 +669,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
             Kit.Row("Banner, titolo web e certificato TLS", null, _banners),
             Kit.Row("Interrogazione SNMP v2c", null, _snmp),
             Kit.Row("Community SNMP", null, _community),
-            Kit.Row("Condivisioni SMB", OperatingSystem.IsMacOS() ? "Piu' lento. Usa smbutil del sistema." : "Piu' lento.", _shares)
+            Kit.Row("Condivisioni SMB", OperatingSystem.IsMacOS() ? "Più lento. Usa smbutil del sistema." : "Più lento.", _shares)
         ];
 
         // l'inventario WMI c'e' solo su Windows: altrove la riga non avrebbe effetto

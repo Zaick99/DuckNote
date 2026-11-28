@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         AddPage("network", "Rete", "\uE774", "Blue", CreateNetwork, NavTop);
         AddPage("map", "Mappa", MapGlyph, "Teal", CreateMap, NavTop);
         AddPage("calendar", "Calendario", "\uE787", "Orange", CreateCalendar, NavTop);
-        AddPage("notes", "Note", "\uE70F", "Orange", () => new NotesPage(_ws), null);
+        AddPage("notes", "Note", "\uE70F", "Orange", () => new NotesPage(_ws) { SidebarShown = _side == Side.Docked }, null);
         AddPage("settings", "Impostazioni", "\uE713", "Gray", () => new SettingsPage(_ws), null);
     }
 
@@ -323,6 +323,7 @@ public partial class MainWindow : Window
     }
 
     private bool _mapFlushed;
+    private bool _saveChecked;
 
     protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
@@ -334,6 +335,27 @@ public partial class MainWindow : Window
             await map.Flush();
             Close();
             return;
+        }
+
+        // l'ultima modifica deve essere sul disco: se non ci va, chi chiude lo sa e decide
+        if (!_saveChecked)
+        {
+            _saveChecked = true;
+
+            if (!_ws.SaveBeforeClosing())
+            {
+                string? problem = _ws.SaveProblem?.Message;
+
+                if (!DuckDialog.Confirm(this, "Il foglio non è salvato", "L'ultima modifica non si è potuta scrivere" + (problem is null ? "." : $" ({problem}).") + (DuckNote.App.Vault.VaultSession.Exists
+                ? " Se chiudi, resta in una copia di recupero cifrata che torna da sola al prossimo sblocco."
+                : " Se chiudi, resta in una copia di recupero accanto alla nota.") + " Puoi anche annullare, liberare spazio o controllare la cartella dei dati, e chiudere di nuovo.", "Chiudi comunque", danger: true))
+                {
+                    e.Cancel = true;
+                    _saveChecked = false;
+                    _mapFlushed = false;
+                    return;
+                }
+            }
         }
 
         _flock.Animate = false;

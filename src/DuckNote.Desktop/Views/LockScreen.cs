@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using DuckNote.App.Vault;
+using DuckNote.Core.Crypto;
 using DuckNote.Desktop.Ui;
 
 namespace DuckNote.Desktop.Views;
@@ -26,6 +27,8 @@ public sealed class LockScreen : UserControl
     private readonly TextBlock _label = new() { Text = "PASSWORD", FontSize = 11, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 18, 0, 6) };
     private readonly TextBlock _message = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 340, TextAlignment = TextAlignment.Center, IsVisible = false, Margin = new Thickness(0, 10, 0, 0) };
     private readonly TextBlock _work = new() { FontSize = 12, TextAlignment = TextAlignment.Center, IsVisible = false, Margin = new Thickness(0, 12, 0, 0) };
+    // perche' e' bloccata e che cosa aspetta (una modifica in una copia di recupero)
+    private readonly TextBlock _notice = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 360, TextAlignment = TextAlignment.Center, IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
     private readonly Button _open = new() { Content = "Apri", Width = 120, Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly StackPanel _stage = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     // un caricamento classico: la barra che scorre mentre la chiave si forgia
@@ -50,14 +53,16 @@ public sealed class LockScreen : UserControl
             art.IsVisible = false;
         }
 
-        TextBlock title = Dialog.Tinted(new TextBlock { Text = "La nota e' chiusa a chiave", FontSize = 20, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center }, "Label");
-        TextBlock sub = Dialog.Tinted(new TextBlock { Text = "Serve la password per aprirla.", FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) }, "LabelSecondary");
+        TextBlock title = Dialog.Tinted(new TextBlock { Text = "La nota è bloccata", FontSize = 20, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center }, "Label");
+        TextBlock sub = Dialog.Tinted(new TextBlock { Text = "È cifrata sul disco: serve la password per aprirla.", FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) }, "LabelSecondary");
+        Avalonia.Automation.AutomationProperties.SetName(_password, "Password della cassaforte");
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(_message, Avalonia.Automation.AutomationLiveSetting.Assertive);
         Dialog.Tinted(_label, "LabelTertiary");
         Dialog.Tinted(_message, "Red");
         Dialog.Tinted(_work, "LabelSecondary");
         _open.Theme = Dialog.Theme("Primary");
 
-        _stage.Children.AddRange([art, title, sub, _label, _password, _open, _spinner, _work, _message]);
+        _stage.Children.AddRange([art, title, sub, _notice, _label, _password, _open, _spinner, _work, _message]);
         _stage.RenderTransform = new TranslateTransform();
 
         Content = new Panel { Children = { back, _stage } };
@@ -89,6 +94,10 @@ public sealed class LockScreen : UserControl
         Spin(false);
         Dialog.Tinted(_label, "LabelTertiary");
         _password.Text = string.Empty;
+        string notice = _ws?.LockNotice ?? string.Empty;
+        _notice.Text = notice;
+        _notice.IsVisible = notice.Length > 0;
+        Dialog.Tinted(_notice, notice.Contains("copia di recupero", StringComparison.Ordinal) ? "Orange" : "LabelTertiary");
         Motion.Tween((this, "fade"), 0, 1, 260, t => Opacity = t);
         Dispatcher.UIThread.Post(() => _password.Focus(), DispatcherPriority.Input);
     }
@@ -110,7 +119,7 @@ public sealed class LockScreen : UserControl
 
         if (VaultSession.Header() is not { } header)
         {
-            Fail("store.bin non e' una cassaforte di DuckNote: potrebbe essere troncato o di un'altra versione. Accanto c'e' store.bin.bak.");
+            Fail("store.bin non è una cassaforte che questa versione sa leggere: potrebbe essere troncato o di una versione più nuova di DuckNote. Non è stato scritto né cancellato niente; accanto c'è la copia store.bin.bak.");
             return;
         }
 
@@ -134,19 +143,32 @@ public sealed class LockScreen : UserControl
         try
         {
             byte[] key = await VaultSession.DeriveAsync(password, header.Salt, header.Kdf);
-            bool opened;
+            UnlockResult result;
 
             try
             {
-                opened = _ws.Unlock(key);
+                result = _ws.Unlock(key);
             }
             finally
             {
                 CryptographicOperations.ZeroMemory(key);
             }
 
-            if (opened)
+            if (result == UnlockResult.Damaged)
             {
+                tick.Stop();
+                await OfferBackup(password);
+                return;
+            }
+
+            if (result != UnlockResult.WrongPassword)
+            {
+                // il formato 2 passa al 3 dopo lo sblocco, con calma: la nota si apre subito
+                if (_ws.Vault.NeedsUpgrade)
+                {
+                    _ = _ws.UpgradeVaultAsync(PasswordBytes.FromSecureString(password), PasswordBytes.FromSecureString(password));
+                }
+
                 Welcome();
                 return;
             }
@@ -154,7 +176,13 @@ public sealed class LockScreen : UserControl
             Spin(false);
             Deny();
         }
-        catch (Exception problem) when (problem is CryptographicException or OutOfMemoryException or IOException)
+        catch (OutOfMemoryException)
+        {
+            Spin(false);
+            Fail(string.Create(CultureInfo.CurrentCulture,
+                $"Memoria insufficiente: per aprire la cassaforte servono circa {header.Kdf.MemoryKib / 1024} MiB liberi. Chiudi qualche programma e riprova."));
+        }
+        catch (Exception problem) when (problem is CryptographicException or IOException)
         {
             Spin(false);
             Fail("Apertura non riuscita: " + problem.Message);
@@ -163,6 +191,57 @@ public sealed class LockScreen : UserControl
         {
             tick.Stop();
             _working = false;
+        }
+    }
+
+    /// <summary>
+    /// La password e' giusta ma il contenuto non supera il controllo di integrita': si propone la
+    /// copia di sicurezza (store.bin.bak). Il contenitore danneggiato non si cancella mai.
+    /// </summary>
+    private async Task OfferBackup(SecureString password)
+    {
+        Spin(false);
+
+        if (_ws is null || VaultSession.BackupHeader() is not { } header)
+        {
+            Fail("La password è giusta, ma il contenuto della cassaforte è danneggiato e non c'è una copia di sicurezza da cui ripristinarlo. Non è stato scritto né cancellato niente: conserva una copia della cartella dei dati.");
+            return;
+        }
+
+        if (TopLevel.GetTopLevel(this) is not Window owner
+            || !await Message.Ask(owner, "Contenuto danneggiato",
+                "La password è giusta, ma il contenuto della cassaforte non supera il controllo di integrità. C'è una copia di sicurezza (store.bin.bak), la versione di prima dell'ultimo salvataggio: vuoi ripristinarla? Il contenitore danneggiato non si cancella, resta accanto come store.bin.danneggiato.",
+                "Ripristina la copia"))
+        {
+            Fail("Non è stato scritto né cancellato niente. Puoi riprovare quando vuoi.");
+            return;
+        }
+
+        Spin(true);
+        _work.Text = "Apertura della copia di sicurezza...";
+
+        try
+        {
+            byte[] key = await VaultSession.DeriveAsync(password, header.Salt, header.Kdf);
+
+            if (!_ws.RestoreBackup(key))
+            {
+                Spin(false);
+                Fail("Anche la copia di sicurezza non si apre (danneggiata, o di un'altra password). Non è stato scritto né cancellato niente.");
+                return;
+            }
+
+            if (_ws.Vault.NeedsUpgrade)
+            {
+                _ = _ws.UpgradeVaultAsync(PasswordBytes.FromSecureString(password), PasswordBytes.FromSecureString(password));
+            }
+
+            Welcome();
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or CryptographicException or OutOfMemoryException)
+        {
+            Spin(false);
+            Fail("Ripristino non riuscito: " + problem.Message + " Il contenitore danneggiato resta com'era.");
         }
     }
 

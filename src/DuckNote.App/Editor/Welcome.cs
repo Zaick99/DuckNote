@@ -39,12 +39,12 @@ public static class Welcome
     {
         FlowDocument note = Doc.Empty();
 
-        Add(note, Look.Heading1, "Il contenitore non si e' lasciato leggere");
+        Add(note, Look.Heading1, "Il contenitore non si è lasciato leggere");
         Add(note, Look.Text,
-            "La verifica di integrita' non torna: il file e' stato troncato, alterato, o scritto da una versione diversa.");
+            "La verifica di integrità non torna: il file è stato troncato, alterato, o scritto da una versione diversa.");
         Add(note, Look.Text,
-            "La nota NON viene sovrascritta e il salvataggio resta sospeso, cosi' quel che c'e' dentro non va perso.");
-        Add(note, Look.Text, "Accanto al contenitore c'e' una copia di poco precedente:");
+            "La nota NON viene sovrascritta e il salvataggio resta sospeso, così quel che c'è dentro non va perso.");
+        Add(note, Look.Text, "Accanto al contenitore c'è una copia di poco precedente:");
         Add(note, Look.Code, @"%APPDATA%\duck\DuckNote\store.bin.bak");
         Add(note, Look.Text, "Chiudi DuckNote, rinominala in store.bin e riapri.");
 

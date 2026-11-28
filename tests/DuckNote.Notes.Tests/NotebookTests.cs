@@ -92,4 +92,57 @@ public class NotebookTests
 
     [Fact]
     public void Other_schemes_are_refused() => Assert.Null(WebAddress.Parse("file:///C:/Windows/system32/calc.exe"));
+
+    /// <summary>Uno zip della nota con una pagina e, in piu', le voci date (nome, byte).</summary>
+    private static byte[] Zip(params (string Name, byte[] Bytes)[] extra)
+    {
+        using MemoryStream stream = new();
+
+        using (System.IO.Compression.ZipArchive zip = new(stream, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Add(string name, byte[] bytes)
+            {
+                using Stream entry = zip.CreateEntry(name, System.IO.Compression.CompressionLevel.Optimal).Open();
+                entry.Write(bytes);
+            }
+
+            Add(NoteArchive.IndexEntry, Encoding.UTF8.GetBytes("p1\tPrima"));
+            Add("p1.xaml", Encoding.UTF8.GetBytes("<Section/>"));
+
+            foreach ((string name, byte[] bytes) in extra)
+            {
+                Add(name, bytes);
+            }
+        }
+
+        return stream.ToArray();
+    }
+
+    [Fact]
+    public void A_zip_entry_that_swells_past_the_limit_is_not_a_note()
+    {
+        // pochi KiB su disco, oltre 64 MiB in memoria: si ferma prima, senza riempirla
+        byte[] bomb = Zip(("riquadri/x.immagine", new byte[(int)NoteArchive.MaxEntryBytes + 1]));
+
+        Assert.True(bomb.Length < 1024 * 1024);
+        Assert.Null(NoteArchive.Load(bomb));
+    }
+
+    [Fact]
+    public void Too_many_entries_are_not_a_note()
+    {
+        (string, byte[])[] many = [.. Enumerable.Range(0, NoteArchive.MaxEntries).Select(i => ($"altro/{i}", new byte[] { 1 }))];
+        Assert.Null(NoteArchive.Load(Zip(many)));
+    }
+
+    [Fact]
+    public void A_normal_note_with_a_big_picture_still_opens()
+    {
+        byte[] photo = new byte[8 * 1024 * 1024];
+        new Random(7).NextBytes(photo);
+        NoteArchive archive = NoteArchive.Load(Zip(("riquadri/foto.immagine", photo)))!;
+
+        Assert.Single(archive.Pages);
+        Assert.Equal(photo, archive.Insets["riquadri/foto.immagine"]);
+    }
 }

@@ -123,7 +123,14 @@
           <Panel x:Name="TitleGap" Width="0"/>
           <ContentControl x:Name="ToolbarHost" Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center"/>
           <StackPanel x:Name="TitleRight" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
-            <Ellipse x:Name="SaveDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,1,8,0" Fill="{DynamicResource Green}" IsVisible="False"/>
+            <!-- lo stato del salvataggio in parole: «Salvataggio…», «Salvato alle 11.39»,
+                 «Salvataggio non riuscito · Riprova» (allora e' anche il pulsante che riprova) -->
+            <Button x:Name="SaveBadge" Theme="{StaticResource Tool}" Padding="7,0" Margin="0,0,6,0" IsVisible="False" Click="OnSaveBadge">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ui:Glyph x:Name="SaveGlyph" Kind="check" Width="12" Height="12" VerticalAlignment="Center"/>
+                <TextBlock x:Name="SaveText" FontSize="11.5" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
             <TextBlock x:Name="Version" Classes="caption" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <Button x:Name="BtnLock" Theme="{StaticResource Tool}" Width="30" Click="OnLockButton">
               <ui:Glyph x:Name="LockGlyph" Kind="unlock"/>

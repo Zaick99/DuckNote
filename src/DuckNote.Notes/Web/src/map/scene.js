@@ -6,7 +6,7 @@
 import { vpnOf, vpnColor, badgeMarkup, badgePoint } from './vpn.js';
 import { s, attr, text, toggleClass, fit, measure, shown } from '../common/dom.js';
 import {
-  KIND, MIN_ZOOM, MAX_ZOOM, TONES, TAB_H, TAB_RAISE, PAD_X, CONTENT_TOP, ICON, TEXT_W,
+  KIND, MIN_ZOOM, MAX_ZOOM, FREE_TONES, TAB_H, TAB_RAISE, PAD_X, CONTENT_TOP, ICON, TEXT_W,
   carriesVlan, parseVlans, sizeOf, panelOf, panelBox, boundsOf,
 } from './model.js';
 import { kinds as kindIcons } from '../common/icons.js';
@@ -42,7 +42,15 @@ const esc = (value) => String(value).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', 
 const r1 = (value) => Math.round(value * 10) / 10;
 
 /** Il colore di un apparato: quello del suo tipo. */
-export const colorOf = (node) => toneVar((KIND[node.kind] ?? KIND.other).tone);
+/**
+ * Il colore di un apparato e' quello della sua icona nella libreria (la tavolozza dell'app, non
+ * quella delle zone): il firewall rosa-rosso, il router blu, lo switch verde acqua. Il colore
+ * pieno per l'icona e la riga in alto, il tenue per la tessera, quello di mezzo per il bordo.
+ */
+const kindTone = (node) => (KIND[node.kind] ?? KIND.other).tone;
+export const colorOf = (node) => `var(--c-${kindTone(node)})`;
+export const softOf = (node) => `var(--t-${kindTone(node)}-soft)`;
+export const edgeOf = (node) => `var(--t-${kindTone(node)}-border)`;
 
 /**
  * La linguetta di un apparato, a cavallo del bordo di sopra: il nome, "· posto" e lo stato.
@@ -114,19 +122,27 @@ const CLOUD = 'M50 102 C24 102 8 88 8 70 C8 54 20 44 36 42 C38 22 58 8 82 8 C100
 /** Il colore di ogni VLAN: quello della zona che la porta, oppure uno fisso dal suo numero. */
 export function vlanTones(map) {
   const tones = new Map();
+  // il colore scelto nella scheda VLAN, poi quello della zona che la porta
+  for (const vlan of map.vlans ?? []) if (vlan.tone) tones.set(vlan.id, vlan.tone);
   for (const zone of map.zones) {
     for (const id of parseVlans(zone.vlan).ids) if (!tones.has(id)) tones.set(id, zone.tone);
   }
   return tones;
 }
 
-const FREE_TONES = TONES.filter((tone) => tone !== 'Red' && tone !== 'Gray');
-
 export const vlanTone = (tones, id) => tones.get(id) ?? FREE_TONES[id % FREE_TONES.length];
 
 /** Lo spessore del cavo dalla velocita', come in Vantage: 100M sottile, 10G e oltre spesso. */
 const WIDTH = { '10M': 1, '100M': 1, '1G': 1.5, '2.5G': 2.5, '5G': 3, '10G': 4, '25G': 5, '40G': 6, '100G': 7 };
 export const strokeOf = (link) => WIDTH[link.speed] ?? 1.5;
+
+/**
+ * Il colore di ogni tipo di cavo, lo stesso dei pulsanti "Tipo" della scheda e della legenda
+ * (variabili CSS --k-*, in map.css, con la variante scura): rame color rame, fibra verde acqua,
+ * Wi-Fi viola, VPN blu, WAN giallo.
+ */
+export const kindColor = (kind) => `var(--k-${CABLE_KINDS.includes(kind) ? kind : 'eth'})`;
+export const CABLE_KINDS = ['eth', 'fiber', 'wifi', 'vpn', 'wan'];
 
 /** Il tratto: pieno, punteggiato (via Internet: VPN e WAN), tratteggiato (Wi-Fi), a pallini (un servizio VPN). */
 export const DASH = { solid: null, dotted: '1.5 4', dashed: '7 5', down: '6 5', brand: '0.01 6' };
@@ -138,10 +154,9 @@ export const widthOf = (link, wire) => (wire.brand ? Math.max(3, strokeOf(link))
 export const capOf = (wire) => (wire.style === 'dotted' || wire.style === 'brand' ? 'round' : 'butt');
 
 /**
- * Come si disegna un cavo, con le regole di Vantage: rosso tratteggiato se un capo e' giu'; nel
- * colore della VLAN se porta una VLAN sola (porta access); verde se un capo risponde; grigio se
- * non si sa. Un trunk (piu' VLAN) ha una seconda linea chiara sotto ed e' scuro finche' non
- * risponde. style: la riga della legenda; dash: il tratto; color: il colore (variabile CSS).
+ * Come si disegna un cavo: nel colore del suo tipo (rame, fibra, Wi-Fi, VPN, WAN), rosso
+ * tratteggiato se un capo e' giu'. Un trunk (piu' VLAN) ha una seconda linea chiara sotto. style:
+ * il tratto; dash: il tratto in numeri; color: il colore (variabile CSS).
  */
 export function wireOf(link, stateA, stateB, tones) {
   const down = stateA === 'down' || stateB === 'down';
@@ -150,11 +165,12 @@ export function wireOf(link, stateA, stateB, tones) {
   const trunk = vlans.all || vlans.ids.size > 1;
   const access = !trunk && vlans.ids.size === 1;
   const tone = access ? vlanTone(tones, [...vlans.ids][0]) : null;
-  // un collegamento VPN che nomina il suo servizio ha il colore del logo (rosso solo se e' giu')
+  // il colore e' quello del tipo di cavo (rosso tratteggiato solo se un capo e' giu'); un
+  // collegamento VPN che nomina il suo servizio ha il colore del logo. Le VLAN stanno sulle porte.
   const brand = vpnOf(link);
   const style = brand ? 'brand' : link.kind === 'vpn' || link.kind === 'wan' ? 'dotted' : link.kind === 'wifi' ? 'dashed' : 'solid';
-  const color = down ? 'var(--vt-crit)' : brand ? vpnColor(brand.id) : tone ? toneVar(tone) : up ? 'var(--vt-ok)' : trunk ? 'var(--vt-ink)' : 'var(--vt-muted)';
-  return { down, up, trunk: trunk && !brand, access: access && !brand, tone: brand ? null : tone, style, dash: down ? DASH.down : DASH[style], color, brand };
+  const color = down ? 'var(--vt-crit)' : brand ? vpnColor(brand.id) : kindColor(link.kind);
+  return { down, up, trunk: trunk && !brand, access: access && !brand, tone: brand ? null : tone, style, dash: down ? DASH.down : DASH[style], color, brand, kind: link.kind };
 }
 
 /** Il testo della velocita' accanto al cavo (per il Wi-Fi senza velocita', "Wi-Fi"). */
@@ -363,16 +379,18 @@ export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
   const textX = PAD_X + ICON + 10;
   const out = [
     `<rect class="dm-node-ring" x="-4" y="${TAB_RAISE - 4}" width="${w + 8}" height="${h - TAB_RAISE + 8}" rx="${radius + 4}" fill="none" stroke="transparent" stroke-width="3"/>`,
-    `<rect class="dm-node-card" x="0.5" y="${TAB_RAISE + 0.5}" width="${w - 1}" height="${h - TAB_RAISE - 1}" rx="${radius}" fill="${box ? 'url(#dm-face)' : 'var(--vt-panel)'}" stroke="${down ? 'var(--vt-crit)' : 'var(--vt-line)'}" stroke-width="1"${linked ? '' : ' stroke-dasharray="5 4"'}/>`,
-    linked ? `<path class="dm-node-bar" d="${topBar(w, radius)}" fill="none" stroke="${down ? 'var(--vt-crit)' : color}" stroke-width="3"/>` : '',
+    // il blocco nel colore del suo tipo (rosso solo se e' giu'); tratteggiato se non ha un indirizzo
+    `<rect class="dm-node-card" x="0.5" y="${TAB_RAISE + 0.5}" width="${w - 1}" height="${h - TAB_RAISE - 1}" rx="${radius}" fill="${box ? 'url(#dm-face)' : 'var(--vt-panel)'}" stroke="${down ? 'var(--vt-crit)' : edgeOf(node)}" stroke-width="1.2"${linked ? '' : ' stroke-dasharray="5 4"'}/>`,
+    `<path class="dm-node-bar" d="${topBar(w, radius)}" fill="none" stroke="${down ? 'var(--vt-crit)' : color}" stroke-width="3"/>`,
     `<path class="dm-node-tab" d="${paths.fill}" fill="${box ? 'var(--vt-chip)' : 'var(--vt-panel)'}"/>`,
-    `<path class="dm-node-tab-edge" d="${paths.edge}" fill="none" stroke="${down ? 'var(--vt-crit)' : 'var(--vt-line)'}" stroke-width="1"/>`,
+    `<path class="dm-node-tab-edge" d="${paths.edge}" fill="none" stroke="${down ? 'var(--vt-crit)' : edgeOf(node)}" stroke-width="1.2"/>`,
     `<text class="dm-node-tabname" x="${PAD_X + 10}" y="15.5" font-size="14" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(tab.name)}`
       + (tab.role ? `<tspan dx="6" font-size="12" font-weight="400" fill="var(--vt-muted)">${esc(tab.role)}</tspan>` : '')
       + (tab.status ? `<tspan class="dm-node-status" dx="6" font-size="11" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ok-text)'}">${tab.status}</tspan>` : '')
       + '</text>',
-    `<rect class="dm-node-tile" x="${PAD_X}" y="${top}" width="${ICON}" height="${ICON}" rx="8" fill="${linked ? color : 'var(--vt-chip)'}" fill-opacity="${linked ? 0.16 : 1}"/>`,
-    `<path class="dm-node-icon" transform="translate(${PAD_X + 5} ${top + 5})" d="${icon}" fill="none" stroke="${linked ? color : 'var(--vt-muted)'}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
+    // la tessera e l'icona come nella libreria, con o senza indirizzo
+    `<rect class="dm-node-tile" x="${PAD_X}" y="${top}" width="${ICON}" height="${ICON}" rx="8" fill="${softOf(node)}"/>`,
+    `<path class="dm-node-icon" transform="translate(${PAD_X + 5} ${top + 5})" d="${icon}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
   ];
   const second = lines.address;
   const firstY = second ? top + 14 : top + 21;
@@ -430,10 +448,11 @@ export class Scene {
       links: s('g', { class: 'dm-links' }),
       heads: s('g', { class: 'dm-heads' }),
       labels: s('g', { class: 'dm-labels' }),
+      bends: s('g', { class: 'dm-bends' }),
       nodes: s('g', { class: 'dm-nodes' }),
       over: s('g', { class: 'dm-over' }),
     };
-    this.world.append(this.layers.zones, this.layers.links, this.layers.heads, this.layers.labels, this.layers.nodes, this.layers.over);
+    this.world.append(this.layers.zones, this.layers.links, this.layers.heads, this.layers.labels, this.layers.nodes, this.layers.bends, this.layers.over);
     this.svg.append(this.world);
     host.append(this.svg);
   }
@@ -470,6 +489,9 @@ export class Scene {
     this.host.style.backgroundPosition = `${x}px ${y}px`;
     toggleClass(this.svg, 'lod-far', k < 0.5);
     toggleClass(this.svg, 'lod-tiny', k < 0.3);
+    // le maniglie dei tratti restano della stessa misura sullo schermo a ogni zoom
+    this.layers.bends.style.setProperty('--inv', (1 / k).toFixed(4));
+    this.renderBends();
     for (const listener of this.listeners) listener(this.view);
   }
 
@@ -687,6 +709,44 @@ export class Scene {
     }
     this.prune(this.els.links, keep);
     this.prune(this.els.labels, keep);
+    this.renderBends();
+  }
+
+  /**
+   * Le maniglie del cavo scelto (in modifica), come su draw.io: una a meta' di ogni tratto. Si
+   * trascinano per spostare il tratto; il percorso diventa "a mano" e si salva nel cavo.
+   */
+  renderBends() {
+    const layer = this.layers.bends;
+    const chosen = this.store.sel.size === 1 && !this.store.readonly ? [...this.store.sel][0] : null;
+    const entry = chosen ? this.layout?.entries.find((one) => one.link.id === chosen) : null;
+    if (!entry?.points || entry.points.length < 2) {
+      if (layer.childElementCount) layer.replaceChildren();
+      layer.dataset.look = '';
+      return;
+    }
+    const k = this.view.k;
+    const look = `${chosen}:${k.toFixed(2)}:${entry.points.map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`).join(' ')}`;
+    if (layer.dataset.look === look) return;
+    layer.dataset.look = look;
+    layer.replaceChildren();
+    for (let i = 0; i < entry.points.length - 1; i++) {
+      const p = entry.points[i];
+      const q = entry.points[i + 1];
+      // un tratto troppo corto sullo schermo non ha maniglia: coprirebbe le porte
+      if (Math.hypot(q.x - p.x, q.y - p.y) * k < 26) continue;
+      const horizontal = Math.abs(p.y - q.y) < 0.5;
+      const handle = s('g', {
+        class: `dm-bend ${horizontal ? 'h' : 'v'}`,
+        'data-type': 'bend',
+        'data-id': chosen,
+        'data-part': String(i),
+        transform: `translate(${((p.x + q.x) / 2).toFixed(1)} ${((p.y + q.y) / 2).toFixed(1)})`,
+      });
+      handle.innerHTML = `<title>${horizontal ? 'Trascina in su o in giu\'' : 'Trascina a destra o a sinistra'} per spostare il tratto</title>`
+        + '<g class="dm-bend-shape"><rect x="-8" y="-8" width="16" height="16" rx="4" class="dm-bend-hit"/><rect x="-4.5" y="-4.5" width="9" height="9" rx="2.5" class="dm-bend-dot"/></g>';
+      layer.append(handle);
+    }
   }
 
   updateLink(line, tags, entry, lit) {
@@ -706,13 +766,14 @@ export class Scene {
     const [titleEl, halo, under, main, hit] = line.children;
     text(titleEl, title);
     for (const path of [halo, under, main, hit]) attr(path, 'd', d);
-    // scelto: un alone blu largo sotto; trunk: una seconda linea chiara piu' larga sotto
+    // scelto: un alone blu largo sotto; trunk: una seconda linea piu' larga sotto, nella tinta
+    // del cavo ma tenue (il colore del tipo resta quello che si vede)
     attr(halo, 'stroke', sel ? 'var(--vt-in)' : 'none');
     attr(halo, 'stroke-width', width + 6);
     attr(halo, 'stroke-opacity', 0.35);
-    attr(under, 'stroke', wire.trunk && !wire.down ? 'var(--vt-muted)' : 'none');
-    attr(under, 'stroke-width', width + 3);
-    attr(under, 'stroke-opacity', 0.5);
+    attr(under, 'stroke', wire.trunk && !wire.down ? wire.color : 'none');
+    attr(under, 'stroke-width', width + 4);
+    attr(under, 'stroke-opacity', 0.28);
     attr(under, 'stroke-dasharray', wire.dash);
     attr(main, 'stroke', wire.color);
     attr(main, 'stroke-width', width);

@@ -4,6 +4,7 @@
 
 import {
   NODE_W, NODE_H, GRID, KIND, blankDoc, blankMap, normalizeDoc, normalizeMap, normalizeNode, normalizeLink, normalizeZone,
+  normalizeVlan, normalizeVlans, replaceVlan,
   uid, centerOf, membersOf, boundsOf, hostKey, kindFromScan, nameFromScan, inCidr, isIpv4,
 } from './model.js';
 
@@ -37,7 +38,7 @@ class History {
   }
 }
 
-const photoOf = (map) => JSON.stringify({ name: map.name, nodes: map.nodes, links: map.links, zones: map.zones });
+const photoOf = (map) => JSON.stringify({ name: map.name, nodes: map.nodes, links: map.links, zones: map.zones, vlans: map.vlans ?? [] });
 
 export class Store {
   constructor() {
@@ -205,10 +206,48 @@ export class Store {
     map.nodes = again.nodes;
     map.links = again.links;
     map.zones = again.zones;
+    map.vlans = again.vlans;
     for (const id of [...this.sel]) if (!this.find(id)) this.sel.delete(id);
     this.emit('doc');
     this.emit('map');
     this.emit('select');
+  }
+
+  // ------------------------------------------------------------------ VLAN della mappa
+
+  /**
+   * Crea o ritocca una VLAN della scheda VLAN. from: il numero che aveva (null se e' nuova); se
+   * cambia, cavi e zone che la portavano passano al numero nuovo. Torna la VLAN salvata, o null
+   * (numero non valido o gia' usato da un'altra VLAN creata).
+   */
+  saveVlan(vlan, from = null, key) {
+    const clean = normalizeVlan(vlan);
+    if (!clean) return null;
+    const list = this.map.vlans ?? [];
+    if (clean.id !== from && list.some((one) => one.id === clean.id)) return null;
+    const before = list.find((one) => one.id === (from ?? clean.id));
+    if (before && from === clean.id && before.name === clean.name && before.tone === clean.tone && before.cidr === clean.cidr) return before;
+    if (!this.begin(key)) return null;
+    const renumber = from != null && from !== clean.id;
+    this.map.vlans = normalizeVlans([...list.filter((one) => one.id !== from && one.id !== clean.id), clean]);
+    if (renumber) {
+      for (const link of this.map.links) if (link.vlan) link.vlan = replaceVlan(link.vlan, from, clean.id);
+      for (const zone of this.map.zones) if (zone.vlan) zone.vlan = replaceVlan(zone.vlan, from, clean.id);
+    }
+    this.emit('map');
+    return this.map.vlans.find((one) => one.id === clean.id) ?? null;
+  }
+
+  /** Toglie una VLAN dall'elenco; everywhere: anche dai cavi e dalle zone che la portano. */
+  removeVlan(id, everywhere = false) {
+    if (!this.begin()) return;
+    this.map.vlans = (this.map.vlans ?? []).filter((one) => one.id !== id);
+    if (everywhere) {
+      for (const link of this.map.links) if (link.vlan) link.vlan = replaceVlan(link.vlan, id);
+      for (const zone of this.map.zones) if (zone.vlan) zone.vlan = replaceVlan(zone.vlan, id);
+    }
+    this.cut();
+    this.emit('map');
   }
 
   // ------------------------------------------------------------------ cercare
@@ -343,6 +382,10 @@ export class Store {
       item.x += dx;
       item.y += dy;
     }
+    // un cavo disegnato a mano coi due capi che si spostano si sposta tutto
+    for (const link of this.map.links) {
+      if (link.points?.length && moving.has(link.a) && moving.has(link.b)) link.points = link.points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+    }
     this.emit('map');
   }
 
@@ -400,7 +443,8 @@ export class Store {
     }
     for (const raw of fragment.links ?? []) {
       if (!ids.has(raw.a) || !ids.has(raw.b)) continue;
-      this.map.links.push(normalizeLink({ ...raw, id: uid('l'), a: ids.get(raw.a), b: ids.get(raw.b) }));
+      const points = (raw.points ?? []).map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+      this.map.links.push(normalizeLink({ ...raw, points, id: uid('l'), a: ids.get(raw.a), b: ids.get(raw.b) }));
     }
     for (const raw of fragment.zones ?? []) {
       const zone = normalizeZone({ ...raw, id: fresh(raw.id, 'z'), x: (raw.x ?? 0) + dx, y: (raw.y ?? 0) + dy });

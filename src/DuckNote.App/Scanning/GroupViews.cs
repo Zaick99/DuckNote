@@ -53,9 +53,13 @@ public static class GroupViews
         _ => true
     };
 
+    /// <summary>
+    /// L'host sta nel gruppo. In Tutti non ci sono gli host dei gruppi con l'interruttore spento
+    /// (<see cref="GroupHosts.Silenced"/>): scegliendo il loro gruppo si vedono.
+    /// </summary>
     public static bool InGroup(string id, HostRow row, GroupHosts groups) => id switch
     {
-        All => true,
+        All => !groups.Silenced(row),
         ScanGroups.Note => row.FromNote,
         Found => !row.FromNote && !groups.InAny(row),
         _ => groups.Find(id) is { } group && groups.Contains(group, row)
@@ -79,7 +83,7 @@ public static class GroupViews
     {
         List<GroupView> views =
         [
-            View(All, "Tutti", "network", "Gli host della nota, dei gruppi e della ricerca", rows, monitorAll, editable: false, [], groups),
+            View(All, "Tutti", "network", "Gli host della nota, dei gruppi accesi e della ricerca", rows.Where(row => !groups.Silenced(row)), monitorAll, editable: false, [], groups),
             View(ScanGroups.Note, "Nota", "note", "Gli indirizzi scritti nei fogli e sulla mappa", rows.Where(row => row.FromNote), flags.NoteMonitor, editable: false, [], groups),
         ];
 
@@ -98,6 +102,21 @@ public static class GroupViews
 
         return views;
     }
+
+    /// <summary>Gli stessi bersagli, in qualsiasi ordine (maiuscole o minuscole non contano).</summary>
+    public static bool SameTargets(ScanGroup before, ScanGroup after) =>
+        before.Targets.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(after.Targets.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>I bersagli che il gruppo ha adesso e prima non aveva.</summary>
+    public static IReadOnlyList<string> AddedTargets(ScanGroup before, ScanGroup after) =>
+        [.. after.Targets.Except(before.Targets, StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>
+    /// Il gruppo salvato (nuovo se <paramref name="before"/> e' null) va analizzato subito: ha
+    /// l'interruttore acceso e bersagli, ed e' nuovo, appena acceso o con bersagli cambiati.
+    /// </summary>
+    public static bool ScanAfterSave(ScanGroup? before, ScanGroup after) =>
+        after.Monitor && after.Targets.Count > 0 && (before is null || !before.Monitor || !SameTargets(before, after));
 
     /// <summary>Quanti host in ogni stato: per i numeri dei filtri, dentro il gruppo scelto.</summary>
     public static (int All, int Up, int Down, int Wait) Count(IEnumerable<HostRow> rows)

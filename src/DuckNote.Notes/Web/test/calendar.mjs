@@ -299,6 +299,22 @@ await check('tastiera: frecce, pagine, T e N', async () => {
   await page.keyboard.press('Escape');
 });
 
+await check('accessibile: ogni giorno ha data intera e voci, il fuoco segue le frecce', async () => {
+  await load({ v: 1, items: [item({ title: 'Riunione fornitore', time: '09:30' }), item({ title: 'Tecnico fibra' })] });
+  const name = await page.getAttribute(cell(TODAY), 'aria-label');
+  assert(name.startsWith('mercoledì 14 aprile 2027, oggi, 2 voci: '), name);
+  assert(name.includes('09:30 Riunione fornitore') && name.includes('Tecnico fibra'), name);
+  assert((await page.getAttribute(cell('2027-04-15'), 'aria-label')) === 'giovedì 15 aprile 2027, nessuna voce', 'giorno vuoto');
+  // un solo giorno nell'ordine di tabulazione: quello scelto
+  assert((await page.$$eval('.dc-cell[tabindex="0"]', (els) => els.map((e) => e.dataset.day))).join() === TODAY, 'tabindex');
+  await page.focus(cell(TODAY));
+  await page.keyboard.press('ArrowRight');
+  assert(await page.evaluate(() => document.activeElement?.dataset?.day) === '2027-04-15', 'il fuoco segue la freccia');
+  await page.keyboard.press('PageDown');
+  assert(await page.evaluate(() => document.activeElement?.dataset?.day) === '2027-05-15', 'e il cambio di mese');
+  await page.keyboard.press('PageUp');
+});
+
 await check('una voce aperta da fuori: compose con il legame', async () => {
   await load();
   await page.evaluate(() => dc.compose({ kind: 'deadline', title: 'Rinnovare il certificato di www.example.com', date: '2027-05-03', link: { kind: 'host', host: 'www.example.com' } }));

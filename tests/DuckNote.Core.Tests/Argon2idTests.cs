@@ -1,8 +1,9 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using DuckNote.Core.Crypto;
 
 namespace DuckNote.Core.Tests;
 
+/// <summary>La derivazione storica (formato 2): resta quella che era, vettore della RFC compreso.</summary>
 public class Argon2idTests
 {
     [Fact]
@@ -13,7 +14,7 @@ public class Argon2idTests
         byte[] secret = Enumerable.Repeat((byte)0x03, 8).ToArray();
         byte[] associated = Enumerable.Repeat((byte)0x04, 12).ToArray();
 
-        byte[] tag = Argon2id.Hash(
+        byte[] tag = LegacyArgon2id.Hash(
             password, salt, secret, associated,
             memoryKib: 32, iterations: 3, lanes: 4, outputLength: 32);
 
@@ -26,9 +27,9 @@ public class Argon2idTests
     public void Hash_changes_when_the_salt_changes()
     {
         byte[] password = "anatra"u8.ToArray();
-        byte[] first = Argon2id.Hash(password, Enumerable.Repeat((byte)0x0A, 16).ToArray(),
+        byte[] first = LegacyArgon2id.Hash(password, Enumerable.Repeat((byte)0x0A, 16).ToArray(),
             null, null, memoryKib: 32, iterations: 1, lanes: 1, outputLength: 32);
-        byte[] second = Argon2id.Hash(password, Enumerable.Repeat((byte)0x0B, 16).ToArray(),
+        byte[] second = LegacyArgon2id.Hash(password, Enumerable.Repeat((byte)0x0B, 16).ToArray(),
             null, null, memoryKib: 32, iterations: 1, lanes: 1, outputLength: 32);
 
         Assert.NotEqual(first, second);
@@ -36,7 +37,7 @@ public class Argon2idTests
 
     [Fact]
     public void Hash_refuses_a_salt_shorter_than_eight_bytes() =>
-        Assert.Throws<ArgumentException>(() => Argon2id.Hash(
+        Assert.Throws<ArgumentException>(() => LegacyArgon2id.Hash(
             [], new byte[4], null, null,
             memoryKib: 32, iterations: 1, lanes: 1, outputLength: 32));
 
@@ -44,9 +45,9 @@ public class Argon2idTests
     public void Derivation_ends_in_a_standard_PBKDF2()
     {
         byte[] salt = Enumerable.Repeat((byte)0x07, 16).ToArray();
-        KdfParameters parameters = new(MemoryKib: 32, Passes: 1, Lanes: 1, Pbkdf2Iterations: 1000);
+        KdfParameters parameters = new(MemoryKib: 32, Passes: 1, Lanes: 1, Pbkdf2Iterations: 1000, KdfAlgorithm.LegacyDuck);
 
-        byte[] stretched = Argon2id.Hash("anatra"u8.ToArray(), salt, null, null,
+        byte[] stretched = LegacyArgon2id.Hash("anatra"u8.ToArray(), salt, null, null,
             parameters.MemoryKib, parameters.Passes, parameters.Lanes, outputLength: 64);
         byte[] expected = Rfc2898DeriveBytes.Pbkdf2(
             stretched, salt, parameters.Pbkdf2Iterations, HashAlgorithmName.SHA512, 64);
@@ -60,7 +61,7 @@ public class Argon2idTests
     public void Derivation_wipes_the_password_it_was_given()
     {
         byte[] password = "anatra"u8.ToArray();
-        KdfParameters parameters = new(MemoryKib: 32, Passes: 1, Lanes: 1, Pbkdf2Iterations: 10);
+        KdfParameters parameters = new(MemoryKib: 32, Passes: 1, Lanes: 1, Pbkdf2Iterations: 10, KdfAlgorithm.LegacyDuck);
 
         KeyDerivation.DeriveKeyEncryptionKey(password, new byte[16], parameters);
 

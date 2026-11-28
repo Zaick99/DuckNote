@@ -76,7 +76,7 @@ public static class AgendaText
 
     /// <summary>Il titolo del riepilogo: corto, i conti stanno nel testo.</summary>
     public static string SummaryTitle(AgendaSummary summary) =>
-        summary.Overdue.Count > 0 ? "Calendario: qualcosa e' in ritardo"
+        summary.Overdue.Count > 0 ? "Calendario: qualcosa è in ritardo"
         : summary.Today.Count > 0 ? "Calendario: oggi"
         : "Calendario";
 

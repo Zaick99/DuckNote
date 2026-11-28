@@ -406,7 +406,7 @@ public partial class NotesPage
 
         if (!WebAddress.Safe(e.Uri))
         {
-            _ws.Say($"Collegamento non aperto: lo schema {e.Uri.Scheme} non e' fra quelli ammessi.");
+            _ws.Say($"Collegamento non aperto: lo schema {e.Uri.Scheme} non è fra quelli ammessi.");
             return;
         }
 
@@ -457,7 +457,7 @@ public partial class NotesPage
         MenuAnalyse.Header = $"Analizza adesso {host}";
         MenuAnalyse.Visibility = MenuDetails.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
         MenuDetails.Header = $"Mostra la scheda di {host}";
-        MenuHide.Header = hidden ? $"Rimetti in lista {host}" : $"Non analizzare piu' {host}";
+        MenuHide.Header = hidden ? $"Rimetti in lista {host}" : $"Non analizzare più {host}";
         MenuCopyHost.Header = $"Copia {host}";
     }
 
@@ -532,7 +532,7 @@ public partial class NotesPage
         });
 
         _ws.Touch();
-        _ws.Say($"{char.ToUpperInvariant(target.What[0])}{target.What[1..]} e' stata eliminata. Ctrl+Z la rimette.");
+        _ws.Say($"{char.ToUpperInvariant(target.What[0])}{target.What[1..]} è stata eliminata. Ctrl+Z la rimette.");
         _blockInSight = null;
     }
 
@@ -575,7 +575,7 @@ public partial class NotesPage
 
         if (_ws.Session.IsHidden(host))
         {
-            _ws.Say($"{host} e' fra gli host messi da parte: riprendilo per vederne la scheda.");
+            _ws.Say($"{host} è fra gli host messi da parte: riprendilo per vederne la scheda.");
             return;
         }
 
@@ -664,7 +664,7 @@ public partial class NotesPage
 
     private void OnChart(object sender, RoutedEventArgs e)
     {
-        if (Views.ChartDialog.Ask(Window.GetWindow(this), Notes.Charts.ChartSpec.Example) is { } written)
+        if (Views.ChartDialog.Ask(Window.GetWindow(this), null) is { } written)
         {
             Insert(Inset.Fresh(InsetKind.Chart, System.Text.Encoding.UTF8.GetBytes(written)));
         }
@@ -685,7 +685,7 @@ public partial class NotesPage
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            _ws.Say("Immagine non letta: il file non e' accessibile.");
+            _ws.Say("Immagine non letta: il file non è accessibile.");
         }
     }
 

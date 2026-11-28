@@ -317,7 +317,7 @@ public class AgendaTextTests
 
         AgendaSummary summary = agenda.Summary(T("2027-04-14 08:00"));
 
-        Assert.Equal("Calendario: qualcosa e' in ritardo", AgendaText.SummaryTitle(summary));
+        Assert.Equal("Calendario: qualcosa è in ritardo", AgendaText.SummaryTitle(summary));
         Assert.Equal("Oggi: Riunione (09:30), Pranzo (13:00) e 1 altra. In ritardo: Toner. Nei prossimi 7 giorni: 2 voci. Il certificato di www.example.com scade fra 6 giorni.",
             AgendaText.SummaryText(summary, D("2027-04-14")));
     }

@@ -171,14 +171,14 @@
             <Button x:Name="MenuLock" Style="{StaticResource MenuRow}" Click="OnMenuLock">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Orange}"/>
-                <TextBlock Text="Blocca la nota" Margin="10,0,0,0"/>
+                <TextBlock Text="Blocca ora" Margin="10,0,0,0"/>
                 <TextBlock Text="Ctrl+L" Style="{StaticResource TxtCaption}" Margin="10,0,0,0" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
             <Button x:Name="MenuVault" Style="{StaticResource MenuRow}" Click="OnMenuVault">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Accent}"/>
-                <TextBlock Text="Imposta la cifratura..." Margin="10,0,0,0"/>
+                <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource AccentRing}"/>
+                <TextBlock Text="Proteggi con password…" Margin="10,0,0,0"/>
               </StackPanel>
             </Button>
             <Rectangle x:Name="MenuSep" Height="1" Fill="{DynamicResource SeparatorSoft}" Margin="8,4"/>
@@ -221,11 +221,18 @@
             <StackPanel x:Name="TitleRight" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <!-- come in Duck Printer Manager: la versione, poi lucchetto, Impostazioni e giorno/notte,
                  tre pulsanti della stessa misura (30x28) con icone da 14 -->
-              <!-- la nota e' salvata? arancio mentre ci sono modifiche da scrivere, verde quando sono su disco -->
-              <Ellipse x:Name="SaveDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,1,8,0" Fill="{DynamicResource Green}" Visibility="Collapsed"/>
+              <!-- lo stato del salvataggio in parole: «Salvataggio…», «Salvato alle 11.39»,
+                   «Salvataggio non riuscito · Riprova» (allora e' anche il pulsante che riprova) -->
+              <Button x:Name="SaveBadge" Style="{StaticResource Toolbtn}" Height="28" Padding="7,0" Margin="0,0,6,0" VerticalAlignment="Center"
+                      Visibility="Collapsed" Click="OnSaveBadge" FocusVisualStyle="{StaticResource RingFocus}" AutomationProperties.LiveSetting="Polite">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="SaveGlyph" Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="SaveText" FontSize="11.5" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
               <TextBlock x:Name="StatusRight" Style="{StaticResource TxtCaption}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <Button x:Name="BtnLock" Style="{StaticResource Toolbtn}" Width="30" Height="28" Padding="0" VerticalAlignment="Center" Margin="0,0,2,0"
-                      Click="OnLockButton" FocusVisualStyle="{StaticResource RingFocus}" AutomationProperties.Name="Blocca la nota">
+                      Click="OnLockButton" FocusVisualStyle="{StaticResource RingFocus}" AutomationProperties.Name="Blocca ora">
                 <TextBlock x:Name="LockGlyph" Text="&#xE785;" Style="{StaticResource Icon}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Button>
               <Button x:Name="BtnSettings" Style="{StaticResource Toolbtn}" Width="30" Height="28" Padding="0" VerticalAlignment="Center" Margin="0,0,2,0"

@@ -135,6 +135,25 @@ public sealed partial class HostRow : Observable
         _ => "Orange"
     };
 
+    /// <summary>
+    /// La forma dello stato, oltre al colore: pallino pieno attivo, croce spento, triangolo da
+    /// verificare. Si riconosce anche senza distinguere i colori.
+    /// </summary>
+    public string Mark => Rank switch
+    {
+        0 or 1 => "dot",
+        2 => "close",
+        _ => "warning"
+    };
+
+    /// <summary>Lo stesso segno come glifo del font di Windows (Segoe Fluent/MDL2).</summary>
+    public string MarkGlyph => Rank switch
+    {
+        0 or 1 => "\uE91F",
+        2 => "\uE711",
+        _ => "\uE7BA"
+    };
+
     public string Chip => Rank switch
     {
         0 or 1 => "ChipGreen",
