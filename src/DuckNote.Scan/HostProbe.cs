@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Net;
 using DuckNote.Scan.Probes;
 using DuckNote.Scan.Wire;
@@ -83,7 +83,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
         {
             // il ping non e' partito da qui: l'host resta da verificare, non spento
             result.Status = HostStatus.Error;
-            result.Error = "Il ping non e' partito da questo computer: riprova fra poco.";
+            result.Error = "Il ping non è partito da questo computer: riprova fra poco.";
         }
 
         // Il MAC e' un dettaglio: se la tabella ARP non si lascia leggere, quel che ha detto il
@@ -166,7 +166,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
         if (ping.Inconclusive)
         {
             result.Status = HostStatus.Error;
-            result.Error = "Il ping non e' partito da questo computer: riprova fra poco.";
+            result.Error = "Il ping non è partito da questo computer: riprova fra poco.";
         }
 
         return result;

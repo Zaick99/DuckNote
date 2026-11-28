@@ -25,6 +25,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\DuckNote.Notes\DuckNote.Notes.csproj" />
+    <ProjectReference Include="..\..\src\DuckNote.Core\DuckNote.Core.csproj" />
+  </ItemGroup>
+
+  <!-- La logica della pagina Rete che le due app condividono (come nel progetto Mac): gruppi, mappa. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\DuckNote.App\Scanning\HostRow.cs;..\..\src\DuckNote.App\Scanning\ScanSession.cs;..\..\src\DuckNote.App\Scanning\UiThread.cs;..\..\src\DuckNote.App\Scanning\MapFeed.cs;..\..\src\DuckNote.App\Scanning\GroupHosts.cs;..\..\src\DuckNote.App\Scanning\GroupViews.cs;..\..\src\DuckNote.App\Ui\Observable.cs;..\..\src\DuckNote.App\Vault\VaultSession.cs;..\..\src\DuckNote.App\Storage\IoQueue.cs" Link="Shared\%(Filename)%(Extension)" />
   </ItemGroup>
 
 

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -21,7 +21,47 @@ public static class Motion
     }
 
     public static DoubleAnimation Slide(double from, double to, int milliseconds, IEasingFunction? ease = null) =>
-        new(from, to, new Duration(TimeSpan.FromMilliseconds(milliseconds))) { EasingFunction = ease };
+        new(from, to, new Duration(TimeSpan.FromMilliseconds(Still ? 0 : milliseconds))) { EasingFunction = ease };
+
+    /// <summary>
+    /// Windows chiede meno movimento (Impostazioni > Accessibilita' > Effetti visivi > Effetti
+    /// animazione spenti; per le prove DUCKNOTE_REDUCE_MOTION=1).
+    /// </summary>
+    public static bool Still { get; private set; }
+
+    /// <summary>
+    /// All'avvio, prima di qualunque animazione: con gli effetti spenti ogni animazione di WPF
+    /// (anche quelle degli stili in XAML) va mille volte piu' veloce, cioe' arriva subito.
+    /// </summary>
+    public static void HonourSystem()
+    {
+        Still = !SystemParameters.ClientAreaAnimation || Environment.GetEnvironmentVariable("DUCKNOTE_REDUCE_MOTION") == "1";
+
+        if (!Still)
+        {
+            return;
+        }
+
+        foreach (Type type in new[]
+                 {
+                     typeof(DoubleAnimation), typeof(DoubleAnimationUsingKeyFrames), typeof(ThicknessAnimation), typeof(ColorAnimation),
+                     typeof(ColorAnimationUsingKeyFrames), typeof(PointAnimation), typeof(ObjectAnimationUsingKeyFrames), typeof(Storyboard)
+                 })
+        {
+            try
+            {
+                Timeline.SpeedRatioProperty.OverrideMetadata(type, new PropertyMetadata(1000.0));
+            }
+            catch (ArgumentException)
+            {
+                // gia' fatto per quel tipo
+            }
+            catch (InvalidOperationException)
+            {
+                // il tipo e' gia' in uso: resta la velocita' normale
+            }
+        }
+    }
 
     public static readonly DependencyProperty OffsetProperty =
         DependencyProperty.RegisterAttached(

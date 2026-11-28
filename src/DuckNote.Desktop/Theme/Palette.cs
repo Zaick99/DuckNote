@@ -97,7 +97,7 @@ public static class Palette
 
     /// <summary>
     /// Le tabelle (DataGrid di Fluent) prendono i colori Duck: righe scelte d'accento tenue,
-    /// intestazioni grigie, niente rettangolo del fuoco sulla cella. Le chiavi sono quelle del
+    /// intestazioni grigie, la cella col fuoco della tastiera bordata (3:1). Le chiavi sono quelle del
     /// tema della tabella; le risorse dell'app vengono prima di quelle degli stili.
     /// </summary>
     private static void Alias(Application app, Color hover)
@@ -112,7 +112,10 @@ public static class Palette
                      ("DataGridColumnHeaderHoveredBackgroundBrush", "BgHover"),
                      ("DataGridColumnHeaderPressedBackgroundBrush", "BgPressed"),
                      ("DataGridGridLinesBrush", "SeparatorSoft"),
-                     ("DataGridFillerColumnGridLinesBrush", "SeparatorSoft")
+                     ("DataGridFillerColumnGridLinesBrush", "SeparatorSoft"),
+                     // la cella col fuoco della tastiera si vede (prima era trasparente)
+                     ("DataGridCellFocusVisualPrimaryBrush", "AccentRing"),
+                     ("DataGridCellFocusVisualSecondaryBrush", "BgContent")
                  })
         {
             app.Resources[key] = Brush(token);
@@ -121,7 +124,7 @@ public static class Palette
         foreach (string key in new[]
                  {
                      "DataGridColumnHeaderBackgroundBrush", "DataGridRowBackgroundBrush", "DataGridCellBackgroundBrush",
-                     "DataGridCellFocusVisualPrimaryBrush", "DataGridCellFocusVisualSecondaryBrush", "DataGridCurrencyVisualPrimaryBrush"
+                     "DataGridCurrencyVisualPrimaryBrush"
                  })
         {
             app.Resources[key] = Avalonia.Media.Brushes.Transparent;

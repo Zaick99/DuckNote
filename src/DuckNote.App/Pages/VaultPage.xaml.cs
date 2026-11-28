@@ -10,12 +10,15 @@ using DuckNote.App.Dialogs;
 using DuckNote.App.Ui;
 using DuckNote.App.Vault;
 using DuckNote.Core.Crypto;
+using DuckNote.Notes.Status;
 
 namespace DuckNote.App.Pages;
 
 /// <summary>
-/// La cassaforte: senza cifratura e' una procedura in tre passi (perche', password, conferma);
-/// con la cifratura attiva mostra lo stato, il blocco automatico e i comandi.
+/// La cassaforte. In chiaro e' una scelta a due voci ben visibili («Scrivi in chiaro», «Proteggi
+/// con password») e poi due passi, password e conferma: prima di «Attiva cifratura» si dice che
+/// la password non si recupera. Cifrata e aperta mostra separati lo stato sul disco (formato,
+/// derivazione) e quello in memoria, il blocco automatico, «Blocca ora», le copie e i limiti.
 /// </summary>
 public partial class VaultPage : UserControl, IDuckPage
 {
@@ -30,17 +33,18 @@ public partial class VaultPage : UserControl, IDuckPage
 
         _wizard = new Wizard(Stepper,
         [
-            new WizardStep("Perche'", StepWhy),
+            new WizardStep("Scelta", StepChoice),
             new WizardStep("Password", StepPassword),
             new WizardStep("Conferma", StepConfirm)
         ]);
         _wizard.Changed += OnStep;
         _wizard.CanLeave = CanLeave;
 
-        CostText.Text = Passwords.Cost(KdfParameters.Default);
         SumCost.Text = Passwords.Cost(KdfParameters.Default);
 
         ws.VaultChanged += () => Dispatcher.BeginInvoke(ShowState);
+        ws.Saved += () => Dispatcher.BeginInvoke(ShowSave);
+        ws.Unsaved += () => Dispatcher.BeginInvoke(ShowSave);
         ShowState();
         _wizard.Go(0, animate: false);
     }
@@ -64,17 +68,24 @@ public partial class VaultPage : UserControl, IDuckPage
     {
         ShowState();
 
-        if (!_ws.Vault.IsOpen && _wizard.Index == 1)
+        if (!_ws.Vault.IsOpen)
         {
-            Pwd.Focus();
+            Control first = _wizard.Index switch
+            {
+                1 => Pwd,
+                2 => Understood,
+                _ => BtnProtect
+            };
+            Dispatcher.BeginInvoke(() => first.Focus(), DispatcherPriority.Input);
         }
     }
 
-    /// <summary>Il primo avvio: la procedura si propone da sola, con "Piu' tardi" per rinunciare.</summary>
+    /// <summary>Il primo avvio: la scelta si propone da sola.</summary>
     public void Offer()
     {
         ShowState();
         _wizard.Go(0, animate: false);
+        Dispatcher.BeginInvoke(() => BtnProtect.Focus(), DispatcherPriority.Input);
     }
 
     private void ShowState()
@@ -84,25 +95,46 @@ public partial class VaultPage : UserControl, IDuckPage
         PanelOn.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         PanelOff.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         HeadSub.Text = on
-            ? "La nota e' cifrata. Bloccala quando ti allontani, o lascia che lo faccia da sola."
-            : "La nota e' in chiaro su disco. Una password la chiude a chiave.";
+            ? "Cifrata e aperta: sul disco è cifrata, qui si legge finché non la blocchi."
+            : "In chiaro: la nota si legge dalla cartella dei dati. Una password la protegge.";
         SummaryChanged?.Invoke();
         LockMinutes.Text = _ws.Settings.AutoLockMinutes.ToString(CultureInfo.CurrentCulture);
+
+        if (on)
+        {
+            KdfParameters kdf = _ws.Vault.Kdf ?? KdfParameters.Default;
+            DiskText.Text = $"store.bin, formato {(kdf.Algorithm == KdfAlgorithm.LegacyDuck ? 2 : 3)}. {Passwords.Cost(kdf)}.";
+            LegacyPanel.Visibility = System.IO.File.Exists(VaultSession.LegacyCopy) ? Visibility.Visible : Visibility.Collapsed;
+            ShowSave();
+        }
+    }
+
+    /// <summary>La riga «Ultimo salvataggio»: le stesse parole dell'indicatore in alto.</summary>
+    private void ShowSave()
+    {
+        SaveStatus status = SaveStatus.Of(_ws.HasUnsaved || _ws.IsWriting, _ws.LastSaved, _ws.SaveProblem, _ws.Settings.AutosaveEnabled);
+        SaveText.Text = status.Tone == SaveTone.Failed ? $"Non riuscito. {status.Detail}" : $"{status.Text}. {status.Detail}";
     }
 
     // ------------------------------------------------------------------ procedura
 
     private void OnStep(int index)
     {
+        // nella scelta i due pulsanti sono le voci: niente Avanti sotto
+        NavBar.Visibility = index == 0 ? Visibility.Collapsed : Visibility.Visible;
         BtnBack.Visibility = index == 0 ? Visibility.Hidden : Visibility.Visible;
-        BtnLater.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TxtNext.Text = _wizard.IsLast ? "Chiudi a chiave" : "Avanti";
+        TxtNext.Text = _wizard.IsLast ? "Attiva cifratura" : "Avanti";
+        NextIcon.Text = _wizard.IsLast ? "" : "";
         Forging.Visibility = Visibility.Collapsed;
         PwdProblem.Visibility = Visibility.Collapsed;
 
         if (index == 1)
         {
             Dispatcher.BeginInvoke(() => Pwd.Focus(), DispatcherPriority.Input);
+        }
+        else if (index == 2)
+        {
+            Dispatcher.BeginInvoke(() => Understood.Focus(), DispatcherPriority.Input);
         }
     }
 
@@ -137,6 +169,7 @@ public partial class VaultPage : UserControl, IDuckPage
         PwdProblemText.Text = message;
         PwdProblem.Visibility = Visibility.Visible;
         Fx.Shake(field);
+        field.Focus();
     }
 
     private void OnPwdChanged(object sender, RoutedEventArgs e)
@@ -167,12 +200,19 @@ public partial class VaultPage : UserControl, IDuckPage
         }
     }
 
-    private void OnLater(object sender, RoutedEventArgs e)
+    private void OnProtect(object sender, RoutedEventArgs e) => _wizard.Go(1);
+
+    /// <summary>«Scrivi in chiaro»: niente cifratura, si torna al foglio col cursore nel testo.</summary>
+    private void OnPlain(object sender, RoutedEventArgs e)
     {
         _ws.Settings.SecurityPrompted = true;
         _ws.Settings.Save();
-        _ws.Say("La nota resta in chiaro. Puoi chiuderla a chiave quando vuoi, da Impostazioni > Cassaforte.");
+        _ws.Say("La nota resta in chiaro. Puoi proteggerla quando vuoi, da Impostazioni › Cassaforte.");
+        BackToSheet();
+    }
 
+    private void BackToSheet()
+    {
         if (Window.GetWindow(this) is MainWindow shell)
         {
             shell.Navigate("notes");
@@ -195,13 +235,14 @@ public partial class VaultPage : UserControl, IDuckPage
         if (Understood.IsChecked != true)
         {
             Fx.Shake(Understood);
+            Understood.Focus();
             return;
         }
 
         await Forge();
     }
 
-    /// <summary>Forgia la chiave fuori dal thread della finestra e crea la cassaforte con la nota dentro.</summary>
+    /// <summary>Ricava la chiave fuori dal thread della finestra e crea la cassaforte con la nota dentro.</summary>
     private async Task Forge()
     {
         _forging = true;
@@ -213,7 +254,7 @@ public partial class VaultPage : UserControl, IDuckPage
         Stopwatch clock = Stopwatch.StartNew();
         DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
         tick.Tick += (_, _) => ForgingText.Text = string.Create(CultureInfo.CurrentCulture,
-            $"Forgiatura della chiave, {clock.Elapsed.TotalSeconds:N1} s. {Passwords.Cost(KdfParameters.Default)}.");
+            $"Attivazione: la chiave si ricava dalla password, {clock.Elapsed.TotalSeconds:N1} s. {Passwords.Cost(KdfParameters.Default)}.");
         tick.Start();
 
         try
@@ -236,21 +277,13 @@ public partial class VaultPage : UserControl, IDuckPage
 
             Pwd.Clear();
             Pwd2.Clear();
-            _wizard.Finish(StepDone);
-            BtnLater.Visibility = Visibility.Collapsed;
-            NavBar.Visibility = Visibility.Collapsed;
-            Fx.Celebrate(DoneArt);
-            Toast.Success("Cifratura attiva", "La nota vive nel contenitore: i file in chiaro sono stati rimossi.");
+            Understood.IsChecked = false;
+            _wizard.Go(0, animate: false);
+            ShowState();
 
-            DispatcherTimer back = new() { Interval = TimeSpan.FromSeconds(2.4) };
-            back.Tick += (_, _) =>
-            {
-                back.Stop();
-                NavBar.Visibility = Visibility.Visible;
-                _wizard.Go(0, animate: false);
-                ShowState();
-            };
-            back.Start();
+            // attivata: si torna al foglio, col cursore dov'era
+            Toast.Success("Cifratura attiva", "La nota è cifrata e aperta: i file in chiaro sono stati coperti e rimossi. Per chiuderla, Blocca ora (Ctrl+L).");
+            BackToSheet();
         }
         catch (Exception problem) when (problem is CryptographicException or System.IO.IOException or UnauthorizedAccessException or OutOfMemoryException)
         {
@@ -258,7 +291,7 @@ public partial class VaultPage : UserControl, IDuckPage
             // che il lavoro continui
             tick.Stop();
             Forging.Visibility = Visibility.Collapsed;
-            DuckDialog.Error(Window.GetWindow(this), "Cifratura non riuscita",
+            DuckDialog.Error(Window.GetWindow(this), "Cifratura non attivata",
                 "La nota resta com'era, in chiaro. Dettaglio: " + problem.Message);
         }
         finally
@@ -271,7 +304,7 @@ public partial class VaultPage : UserControl, IDuckPage
         }
     }
 
-    // ------------------------------------------------------------------ cassaforte aperta
+    // ------------------------------------------------------------------ cifrata e aperta
 
     private void OnLockNow(object sender, RoutedEventArgs e) => _ws.Lock("a mano");
 
@@ -285,12 +318,37 @@ public partial class VaultPage : UserControl, IDuckPage
         try
         {
             _ws.ChangePassword(forged.Key, forged.Kdf, forged.Salt);
-            Toast.Success("Password cambiata", "La cassaforte si apre con la nuova password.");
+            Toast.Success("Password cambiata", "La cassaforte e la sua copia di sicurezza si aprono solo con la nuova password.");
+        }
+        catch (Exception problem) when (problem is CryptographicException or System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Toast.Error("Password non cambiata", "La cassaforte si apre ancora con quella di prima. Dettaglio: " + problem.Message);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(forged.Key);
         }
+    }
+
+    private void OnForgetLegacy(object sender, RoutedEventArgs e)
+    {
+        if (!DuckDialog.Confirm(Window.GetWindow(this), "Eliminare la copia del formato precedente?",
+                "store.bin.v2 serve solo per tornare a DuckNote 0.0.26 o precedenti. Viene coperta e cancellata; la cassaforte di adesso non cambia.", "Elimina la copia"))
+        {
+            return;
+        }
+
+        try
+        {
+            VaultSession.ForgetLegacyCopy();
+            Toast.Success("Copia eliminata", "Resta solo la cassaforte nel formato 3.");
+        }
+        catch (Exception problem) when (problem is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Toast.Error("Copia non eliminata", problem.Message);
+        }
+
+        ShowState();
     }
 
     private void OnDecrypt(object sender, RoutedEventArgs e)
@@ -303,13 +361,13 @@ public partial class VaultPage : UserControl, IDuckPage
 
         if (_ws.Decrypt())
         {
-            Toast.Warning("Cifratura tolta", "La nota e' di nuovo in chiaro su disco.");
+            Toast.Warning("Cifratura tolta", "La nota è di nuovo in chiaro su disco.");
             ShowState();
             _wizard.Go(0, animate: false);
             return;
         }
 
-        Toast.Error("Non riuscito", "Il contenitore resta com'era: la nota e' al sicuro.");
+        Toast.Error("Non riuscito", "Il contenitore resta com'era: la nota è al sicuro.");
     }
 
     private void OnLockMinutes(object sender, RoutedEventArgs e)

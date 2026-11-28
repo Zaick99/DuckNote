@@ -58,8 +58,9 @@ public partial class NetworkPage
     private void OnPageSize(object sender, SizeChangedEventArgs e) => Dock(e.NewSize.Width);
 
     /// <summary>
-    /// La scheda dell'host accanto alla tabella se resta posto per lei (almeno 560 punti),
-    /// altrimenti sopra, a destra, come la scheda di un apparato sulla mappa.
+    /// La scheda dell'host accanto alla tabella se resta posto per lei (almeno 560 punti per la
+    /// tabella), altrimenti al posto della tabella, con «Torna ai risultati»: mai sopra la tabella.
+    /// La tabella si nasconde e basta, quindi selezione, filtri e scorrimento restano.
     /// </summary>
     private void Dock(double width)
     {
@@ -73,12 +74,60 @@ public partial class NetworkPage
         CardGap.Width = new GridLength(docked ? 14 : 0);
         CardColumn.Width = new GridLength(docked ? 340 : 0);
         Grid.SetColumn(HostCard, docked ? 4 : 2);
-        HostCard.Width = docked ? double.NaN : 340;
-        HostCard.HorizontalAlignment = docked ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
-        HostCard.Margin = docked ? new Thickness(0) : new Thickness(0, 8, 8, 44);
+        HostCard.Width = double.NaN;
+        HostCard.HorizontalAlignment = HorizontalAlignment.Stretch;
+        HostCard.Margin = new Thickness(0);
         Panel.SetZIndex(HostCard, docked ? 0 : 5);
-        HostCard.Effect = docked ? null : new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Opacity = 0.18, Direction = 270 };
-        HostCard.Visibility = docked || _shown is not null ? Visibility.Visible : Visibility.Collapsed;
+        HostCard.Effect = null;
+        BtnBack.Visibility = docked ? Visibility.Collapsed : Visibility.Visible;
+        Place();
+    }
+
+    /// <summary>Dove sta la scheda: accanto alla tabella, o al suo posto quando c'e' un host aperto.</summary>
+    private void Place()
+    {
+        bool view = !_docked && _shown is not null;
+        bool was = TableCard.Visibility != Visibility.Visible;
+        HostCard.Visibility = _docked || _shown is not null ? Visibility.Visible : Visibility.Collapsed;
+        TableCard.Visibility = view ? Visibility.Collapsed : Visibility.Visible;
+
+        // la scheda al posto della tabella: il fuoco va con lei, cosi' Esc e Tab lavorano li'
+        if (view && !was)
+        {
+            Dispatcher.BeginInvoke(() => BtnBack.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+        }
+    }
+
+    private void OnBackToResults(object sender, RoutedEventArgs e) => BackToResults();
+
+    /// <summary>Dalla scheda alla tabella, sulla stessa riga: resta scelta, torna in vista e prende il fuoco.</summary>
+    private void BackToResults()
+    {
+        HostRow? row = _shown;
+        _shown = null;
+        CardEmpty.Visibility = Visibility.Visible;
+        Card.Visibility = Visibility.Collapsed;
+        Place();
+
+        if (row is null)
+        {
+            return;
+        }
+
+        Table.ScrollIntoView(row);
+        Dispatcher.BeginInvoke(() =>
+        {
+            Table.UpdateLayout();
+
+            if (Table.ItemContainerGenerator.ContainerFromItem(row) is DataGridRow line)
+            {
+                line.Focus();
+            }
+            else
+            {
+                Table.Focus();
+            }
+        }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     /// <summary>Le righe dei gruppi, coi numeri di adesso: si rifanno solo se i gruppi cambiano.</summary>
@@ -163,7 +212,7 @@ public partial class NetworkPage
             GroupViews.Found => "Il monitoraggio della ricerca",
             _ => $"Il monitoraggio di «{_ws.Groups.Find(id)?.Name}»"
         };
-        _ws.Say(on ? $"{name} e' acceso: i suoi host si controllano da soli." : $"{name} e' spento.");
+        _ws.Say(on ? $"{name} è acceso: i suoi host si controllano da soli." : $"{name} è spento.");
         ShowSession();
     }
 
@@ -183,7 +232,8 @@ public partial class NetworkPage
         {
             case GroupViews.All:
                 await _ws.ScanGroup(ScanGroups.Note);
-                foreach (ScanGroup group in _ws.Groups.All.Where(group => group.Targets.Count > 0))
+                // i gruppi con l'interruttore spento non sono in Tutti: non si analizzano da qui
+                foreach (ScanGroup group in _ws.Groups.All.Where(group => group.Monitor && group.Targets.Count > 0))
                 {
                     await _ws.ScanGroup(group.Id);
                 }
@@ -346,8 +396,12 @@ public partial class NetworkPage
             _updating = false;
             _ping.IsEnabled = !locked && (view.Id == GroupViews.All || monitorAll);
             _ping.ToolTip = view.Id == GroupViews.All
-                ? (view.Monitor ? "Ping: il monitoraggio e' acceso. Spegnilo per fermare tutti i controlli" : "Ping: il monitoraggio e' spento. Accendilo per controllare gli host da soli")
-                : !monitorAll ? "Il monitoraggio e' spento: accendilo da Tutti"
+                ? (view.Monitor ? "Ping: il monitoraggio è acceso. Spegnilo per fermare tutti i controlli" : "Ping: il monitoraggio è spento. Accendilo per controllare gli host da soli")
+                : !monitorAll ? "Il monitoraggio è spento: accendilo da Tutti"
+                : view.Editable
+                    ? view.Monitor
+                        ? "Acceso: il monitoraggio controlla questi host, e si vedono in Tutti e sulla mappa. Spegni per metterli da parte"
+                        : "Spento: questi host non si controllano e non compaiono in Tutti né sulla mappa. Accendi per riaverli: parte subito un'analisi"
                 : view.Monitor ? "Ping: il monitoraggio controlla questi host. Spegni per lasciarli stare" : "Ping: questi host si controllano solo a mano. Accendi per farli controllare dal monitoraggio";
 
             _chevron.Text = open ? "" : "";
@@ -380,7 +434,7 @@ public partial class NetworkPage
                 name.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
                 TextBlock side = new() { Text = row.IsUp ? row.RoundTripShort : string.Empty, FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
                 side.SetResourceReference(TextBlock.FontFamilyProperty, "FMono");
-                side.SetResourceReference(TextBlock.ForegroundProperty, "LabelQuaternary");
+                side.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
 
                 Grid line = new();
                 line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -402,7 +456,7 @@ public partial class NetworkPage
             if (members.Count > MembersShown)
             {
                 TextBlock words = new() { Text = string.Create(CultureInfo.CurrentCulture, $"e altri {members.Count - MembersShown}…"), FontSize = 11.5 };
-                words.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+                words.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
                 Button more = new() { Content = words, Height = 24, Padding = new Thickness(6, 0, 6, 0), HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Mostra tutto il gruppo nella tabella" };
                 more.SetResourceReference(StyleProperty, "Toolbtn");
                 more.Height = 24;
@@ -423,7 +477,7 @@ public partial class NetworkPage
                 _ => "Analizza"
             });
             check.IsEnabled = !locked && !_page._ws.Session.IsRunning && (!view.Editable || view.Targets.Count > 0);
-            check.ToolTip = view.Editable ? (view.Targets.Count == 0 ? "Il gruppo e' vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {string.Join(", ", view.Targets)}") : view.Hint;
+            check.ToolTip = view.Editable ? (view.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {string.Join(", ", view.Targets)}") : view.Hint;
             check.Click += async (_, _) => await _page.CheckGroup(_id);
             _actions.Children.Add(check);
 
@@ -447,9 +501,9 @@ public partial class NetworkPage
             TextBlock glyph = new() { Text = icon, FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
             glyph.SetResourceReference(StyleProperty, "Icon");
             glyph.FontSize = 10;
-            glyph.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            glyph.SetResourceReference(TextBlock.ForegroundProperty, "AccentRing");
             TextBlock words = new() { Text = text, FontSize = 11.5, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            words.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            words.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
             Button button = new() { Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { glyph, words } }, Height = 24, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 0, 4, 0) };
             button.SetResourceReference(StyleProperty, "Toolbtn");
             button.Height = 24;

@@ -340,7 +340,7 @@ public partial class SettingsPage : UserControl, IDuckPage
 
                 if (registry.Length < 100_000)
                 {
-                    throw new InvalidDataException("il file arrivato e' troppo piccolo per essere il registro IEEE");
+                    throw new InvalidDataException("il file arrivato è troppo piccolo per essere il registro IEEE");
                 }
 
                 AppPaths.Ensure();

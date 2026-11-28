@@ -34,11 +34,16 @@ public static class Secret
         return secret;
     }
 
-    /// <summary>Una casella per la password: punti al posto dei caratteri, niente menu Copia.</summary>
+    /// <summary>
+    /// Una casella per la password: punti al posto dei caratteri, niente Copia ne' Taglia, ma
+    /// Incolla si' (da tastiera e dal menu), per chi la prende da un gestore di password.
+    /// </summary>
     public static TextBox Field()
     {
         TextBox box = new() { PasswordChar = '●', Height = 36, FontSize = 14 };
-        box.ContextMenu = null;
+        MenuItem paste = new() { Header = "Incolla" };
+        paste.Click += (_, _) => box.Paste();
+        box.ContextMenu = new ContextMenu { Items = { paste } };
         box.ContextFlyout = null;
         box.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
@@ -53,12 +58,12 @@ public static class Secret
 }
 
 /// <summary>
-/// La barra della robustezza sotto la casella della password: lunghezza per alfabeto. Misura la
-/// lunghezza, non l'imprevedibilita' (lo dice la riga sotto).
+/// La barra della robustezza sotto la casella della password, col consiglio per sceglierne una
+/// migliore (<see cref="PasswordStrength.Judge"/>): parole comuni, anni e sequenze contano poco.
 /// </summary>
 public sealed class StrengthBar : StackPanel
 {
-    private const string Hint = "Quattro parole tirate a sorte valgono piu' di una parola con simboli.";
+    private const string Hint = PasswordStrength.FirstHint;
 
     private readonly Border _track = new() { Height = 5, CornerRadius = new CornerRadius(3) };
     private readonly Border _fill = new() { Height = 5, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
@@ -76,17 +81,15 @@ public sealed class StrengthBar : StackPanel
     public void Show(TextBox box)
     {
         using SecureString typed = Secret.From(box);
-        int bits = Passwords.Bits(typed);
-        (string token, string word) = PasswordStrength.Describe(bits);
+        PasswordAdvice advice = Passwords.Judge(typed);
 
-        _fill.Bind(Border.BackgroundProperty, _fill.GetResourceObservable(token));
+        _fill.Bind(Border.BackgroundProperty, _fill.GetResourceObservable(advice.Token));
         double full = Math.Max(60, _track.Bounds.Width);
         double from = double.IsNaN(_fill.Width) ? 0 : _fill.Width;
-        double to = full * Math.Min(1, bits / 110.0);
+        double to = full * Math.Min(1, advice.Bits / 90.0);
         Motion.Tween((_fill, "width"), from, to, 260, w => _fill.Width = w);
-        _words.Text = bits == 0
-            ? Hint
-            : $"{bits} bit, {word}. Misura la lunghezza, non l'imprevedibilita': usa i dadi, non l'ispirazione.";
+        _words.Text = advice.Bits == 0 ? advice.Hint : $"{char.ToUpperInvariant(advice.Word[0])}{advice.Word[1..]} (circa {advice.Bits} bit). {advice.Hint}";
+        Avalonia.Automation.AutomationProperties.SetName(this, $"Robustezza della password: {advice.Word}");
     }
 }
 
@@ -210,7 +213,7 @@ public static class PasswordDialog
             Children =
             {
                 Dialog.Heading("Cambia password"),
-                Dialog.Caption("La cassaforte si aprira' con la nuova password. La nota non si riscrive: cambia solo la chiave che apre la chiave vera."),
+                Dialog.Caption("La cassaforte si aprirà con la nuova password. La nota non si riscrive: cambia solo la chiave che apre la chiave vera."),
                 Dialog.Label("NUOVA PASSWORD"),
                 first,
                 strength,

@@ -1,23 +1,41 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
+using DuckNote.App.Theme;
 using DuckNote.Notes.Charts;
 
 namespace DuckNote.App.Editor;
 
 /// <summary>
-/// Disegna un <see cref="ChartSpec"/>: barre, linea o torta, con i colori delle serie del tema.
-/// I pennelli sono quelli vivi del tema, quindi il grafico cambia colore col tema da solo.
+/// Disegna un <see cref="ChartSpec"/> come lo impagina <see cref="ChartLayout"/> (lo stesso
+/// calcolo del Mac): colonne, barre, linea, area, torta o ciambella. Le serie prendono i colori
+/// della <see cref="ChartPalette"/> del modo (chiaro o scuro), i testi quelli del testo del
+/// tema; cambiando tema si ridisegna. Col mouse sopra una barra, un punto o una fetta compare
+/// il suo valore.
 /// </summary>
 public sealed class ChartPainter : FrameworkElement
 {
-    private const double Edge = 14;
-    private const double Label = 18;
-    private const double Caption = 22;
-    private const double Dot = 3.5;
-    private const double Legend = 112;
+    private static readonly Dictionary<string, SolidColorBrush> Tints = [];
 
+    private readonly ToolTip _tip = new() { Placement = PlacementMode.Relative, HasDropShadow = true };
     private ChartSpec _spec = ChartSpec.Read(string.Empty);
+    private ChartPicture? _picture;
+
+    public ChartPainter()
+    {
+        _tip.PlacementTarget = this;
+        Loaded += (_, _) => ThemeManager.Changed += Retheme;
+        Unloaded += (_, _) =>
+        {
+            ThemeManager.Changed -= Retheme;
+            _tip.IsOpen = false;
+        };
+        MouseMove += (_, e) => Hover(e.GetPosition(this));
+        MouseLeave += (_, _) => _tip.IsOpen = false;
+    }
 
     public ChartSpec Spec
     {
@@ -29,181 +47,300 @@ public sealed class ChartPainter : FrameworkElement
         }
     }
 
-    private static Brush Series(int i) => Palette.Of(Palette.Series[i % Palette.Series.Length]);
+    /// <summary>Il colore del foglio sotto al grafico: fa lo stacco fra le fette e l'anello dei punti.</summary>
+    public Brush? Surface { get; set; }
+
+    private void Retheme(string _) => InvalidateVisual();
 
     protected override void OnRender(DrawingContext paint)
     {
-        Rect room = new(Edge, Edge, Math.Max(0, ActualWidth - 2 * Edge), Math.Max(0, ActualHeight - 2 * Edge));
-
-        if (room.Width < 40 || room.Height < 40)
-        {
-            return;
-        }
-
+        // trasparente ma pieno: il mouse si sente anche fra una barra e l'altra
         paint.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
 
-        if (_spec.Title.Length > 0)
+        if (ActualWidth < 60 || ActualHeight < 40)
         {
-            paint.DrawText(Text(_spec.Title, Palette.Text, 12.5, FontWeights.SemiBold), room.TopLeft);
-            room = new Rect(room.X, room.Y + Caption, room.Width, Math.Max(0, room.Height - Caption));
-        }
-
-        if (_spec.Points.Count == 0)
-        {
-            paint.DrawText(Text("Scrivi una riga per ogni valore: etichetta e numero.", Palette.Tertiary, 11.5), room.TopLeft);
+            _picture = null;
             return;
         }
 
-        switch (_spec.Shape)
+        bool dark = ThemeManager.Effective == "dark";
+        _picture = ChartLayout.Build(_spec, ActualWidth, ActualHeight);
+
+        foreach (ChartMark mark in _picture.Marks)
         {
-            case ChartShape.Pie:
-                Pie(paint, room);
+            Draw(paint, mark, dark);
+        }
+    }
+
+    private void Draw(DrawingContext paint, ChartMark mark, bool dark)
+    {
+        switch (mark)
+        {
+            case ChartRule rule:
+                Rule(paint, rule);
                 break;
-            case ChartShape.Line:
-                Line(paint, room);
+            case ChartBar bar when bar.Width > 0.2 && bar.Height > 0.2:
+                paint.DrawGeometry(Ink(bar.Ink, dark), null, BarShape(bar));
                 break;
-            default:
-                Bars(paint, room);
+            case ChartArea area when area.Points.Count > 1:
+                Brush wash = Ink(area.Ink, dark).Clone();
+                wash.Opacity = area.Opacity;
+                wash.Freeze();
+                paint.DrawGeometry(wash, null, Polygon([.. area.Points, new ChartXY(area.Points[^1].X, area.Floor), new ChartXY(area.Points[0].X, area.Floor)]));
+                break;
+            case ChartLine line when line.Points.Count > 1:
+                Pen stroke = new(Ink(line.Ink, dark), line.Width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+                stroke.Freeze();
+                paint.DrawGeometry(null, stroke, Polyline(line.Points));
+                break;
+            case ChartDot dot:
+                paint.DrawEllipse(Paper(), null, new Point(dot.X, dot.Y), dot.Radius + 2, dot.Radius + 2);
+                paint.DrawEllipse(Ink(dot.Ink, dark), null, new Point(dot.X, dot.Y), dot.Radius, dot.Radius);
+                break;
+            case ChartSlice slice when slice.Sweep > 0:
+                Pen gap = new(Paper(), 2) { LineJoin = PenLineJoin.Round };
+                gap.Freeze();
+                paint.DrawGeometry(Ink(slice.Ink, dark), gap, SliceShape(slice));
+                break;
+            case ChartSwatch swatch:
+                paint.DrawRoundedRectangle(Ink(swatch.Ink, dark), null, new Rect(swatch.X, swatch.Y, swatch.Size, swatch.Size), 2.5, 2.5);
+                break;
+            case ChartText text when text.Text.Length > 0 && text.Room > 4:
+                Write(paint, text, dark);
                 break;
         }
     }
 
-    private void Bars(DrawingContext paint, Rect room)
+    // ------------------------------------------------------------------ forme
+
+    /// <summary>Le righe a filo: sul mezzo pixel, cosi' restano sottili e nette.</summary>
+    private static void Rule(DrawingContext paint, ChartRule rule)
     {
-        double floor = Floor(paint, room);
-        double step = room.Width / _spec.Points.Count;
-        double thick = Math.Min(54, step * 0.62);
-
-        for (int i = 0; i < _spec.Points.Count; i++)
-        {
-            ChartPoint point = _spec.Points[i];
-            double tall = Share(point.Value) * (floor - room.Y);
-            double middle = room.X + step * (i + 0.5);
-
-            paint.DrawRoundedRectangle(Series(i), null, new Rect(middle - thick / 2, floor - tall, thick, tall), 3, 3);
-            Under(paint, point.Label, middle, floor, step);
-            Above(paint, point.Value, middle, floor - tall);
-        }
+        Pen hair = new(rule.Ink == "axis" ? Palette.TableLine : Palette.Hairline, 1);
+        hair.Freeze();
+        bool flat = Math.Abs(rule.Y1 - rule.Y2) < 0.5;
+        double x1 = flat ? rule.X1 : Math.Round(rule.X1) + 0.5;
+        double x2 = flat ? rule.X2 : Math.Round(rule.X2) + 0.5;
+        double y1 = flat ? Math.Round(rule.Y1) + 0.5 : rule.Y1;
+        double y2 = flat ? Math.Round(rule.Y2) + 0.5 : rule.Y2;
+        paint.DrawLine(hair, new Point(x1, y1), new Point(x2, y2));
     }
 
-    private void Line(DrawingContext paint, Rect room)
+    /// <summary>La barra col capo del dato arrotondato di 4 e la base dritta.</summary>
+    private static Geometry BarShape(ChartBar bar)
     {
-        double floor = Floor(paint, room);
-        int count = _spec.Points.Count;
-        double step = count == 1 ? 0 : room.Width / (count - 1);
-        Point[] places = new Point[count];
+        StreamGeometry shape = new();
+        double x = bar.X;
+        double y = bar.Y;
+        double w = bar.Width;
+        double h = bar.Height;
 
-        for (int i = 0; i < count; i++)
+        using (StreamGeometryContext draw = shape.Open())
         {
-            double x = count == 1 ? room.X + room.Width / 2 : room.X + step * i;
-            places[i] = new Point(x, floor - Share(_spec.Points[i].Value) * (floor - room.Y));
+            if (bar.End == ChartEnd.Top)
+            {
+                double r = Math.Min(4, Math.Min(h, w / 2));
+                draw.BeginFigure(new Point(x, y + h), isFilled: true, isClosed: true);
+                draw.LineTo(new Point(x, y + r), false, false);
+                draw.ArcTo(new Point(x + r, y), new Size(r, r), 0, false, SweepDirection.Clockwise, false, false);
+                draw.LineTo(new Point(x + w - r, y), false, false);
+                draw.ArcTo(new Point(x + w, y + r), new Size(r, r), 0, false, SweepDirection.Clockwise, false, false);
+                draw.LineTo(new Point(x + w, y + h), false, false);
+            }
+            else
+            {
+                double r = Math.Min(4, Math.Min(w, h / 2));
+                draw.BeginFigure(new Point(x, y), isFilled: true, isClosed: true);
+                draw.LineTo(new Point(x + w - r, y), false, false);
+                draw.ArcTo(new Point(x + w, y + r), new Size(r, r), 0, false, SweepDirection.Clockwise, false, false);
+                draw.LineTo(new Point(x + w, y + h - r), false, false);
+                draw.ArcTo(new Point(x + w - r, y + h), new Size(r, r), 0, false, SweepDirection.Clockwise, false, false);
+                draw.LineTo(new Point(x, y + h), false, false);
+            }
         }
 
-        Pen stroke = new(Series(0), 1.8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-
-        for (int i = 1; i < count; i++)
-        {
-            paint.DrawLine(stroke, places[i - 1], places[i]);
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            paint.DrawEllipse(Series(0), null, places[i], Dot, Dot);
-            Under(paint, _spec.Points[i].Label, places[i].X, floor, room.Width / count);
-            Above(paint, _spec.Points[i].Value, places[i].X, places[i].Y - Dot);
-        }
+        shape.Freeze();
+        return shape;
     }
 
-    private void Pie(DrawingContext paint, Rect room)
+    private static Geometry SliceShape(ChartSlice slice)
     {
-        double total = _spec.Total;
+        Point centre = new(slice.X, slice.Y);
 
-        if (total <= 0)
+        if (slice.Sweep >= Math.PI * 2 - 1e-4)
         {
+            Geometry whole = new EllipseGeometry(centre, slice.Radius, slice.Radius);
+            return slice.Inner > 0
+                ? new CombinedGeometry(GeometryCombineMode.Exclude, whole, new EllipseGeometry(centre, slice.Inner, slice.Inner))
+                : whole;
+        }
+
+        StreamGeometry shape = new();
+        bool large = slice.Sweep > Math.PI;
+
+        using (StreamGeometryContext draw = shape.Open())
+        {
+            if (slice.Inner > 0)
+            {
+                draw.BeginFigure(On(centre, slice.Inner, slice.Start), true, true);
+                draw.LineTo(On(centre, slice.Radius, slice.Start), true, true);
+                draw.ArcTo(On(centre, slice.Radius, slice.Start + slice.Sweep), new Size(slice.Radius, slice.Radius), 0, large, SweepDirection.Clockwise, true, true);
+                draw.LineTo(On(centre, slice.Inner, slice.Start + slice.Sweep), true, true);
+                draw.ArcTo(On(centre, slice.Inner, slice.Start), new Size(slice.Inner, slice.Inner), 0, large, SweepDirection.Counterclockwise, true, true);
+            }
+            else
+            {
+                draw.BeginFigure(centre, true, true);
+                draw.LineTo(On(centre, slice.Radius, slice.Start), true, true);
+                draw.ArcTo(On(centre, slice.Radius, slice.Start + slice.Sweep), new Size(slice.Radius, slice.Radius), 0, large, SweepDirection.Clockwise, true, true);
+            }
+        }
+
+        shape.Freeze();
+        return shape;
+    }
+
+    /// <summary>Un punto sul cerchio: l'angolo conta in senso orario dalle ore 12.</summary>
+    private static Point On(Point centre, double radius, double angle) =>
+        new(centre.X + radius * Math.Sin(angle), centre.Y - radius * Math.Cos(angle));
+
+    private static Geometry Polyline(IReadOnlyList<ChartXY> points)
+    {
+        StreamGeometry shape = new();
+
+        using (StreamGeometryContext draw = shape.Open())
+        {
+            draw.BeginFigure(new Point(points[0].X, points[0].Y), false, false);
+
+            for (int i = 1; i < points.Count; i++)
+            {
+                draw.LineTo(new Point(points[i].X, points[i].Y), true, true);
+            }
+        }
+
+        shape.Freeze();
+        return shape;
+    }
+
+    private static Geometry Polygon(IReadOnlyList<ChartXY> points)
+    {
+        StreamGeometry shape = new();
+
+        using (StreamGeometryContext draw = shape.Open())
+        {
+            draw.BeginFigure(new Point(points[0].X, points[0].Y), true, true);
+
+            for (int i = 1; i < points.Count; i++)
+            {
+                draw.LineTo(new Point(points[i].X, points[i].Y), false, false);
+            }
+        }
+
+        shape.Freeze();
+        return shape;
+    }
+
+    private void Write(DrawingContext paint, ChartText text, bool dark)
+    {
+        FormattedText written = new(text.Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily(Doc.TextFonts), FontStyles.Normal, text.Bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal),
+            text.Size, Ink(text.Ink, dark), VisualTreeHelper.GetDpi(this).PixelsPerDip)
+        {
+            MaxTextWidth = Math.Max(4, text.Room),
+            MaxLineCount = 1,
+            Trimming = TextTrimming.CharacterEllipsis
+        };
+
+        double width = written.WidthIncludingTrailingWhitespace;
+        double x = text.Anchor switch
+        {
+            ChartAnchor.Middle => text.X - width / 2,
+            ChartAnchor.End => text.X - width,
+            _ => text.X
+        };
+
+        paint.DrawText(written, new Point(x, text.Y - written.Height / 2));
+    }
+
+    // ------------------------------------------------------------------ colori
+
+    private Brush Paper() => Surface ?? Palette.Of("BgContent");
+
+    private static Brush Ink(string key, bool dark) => key switch
+    {
+        "label" => Palette.Text,
+        "secondary" => Palette.Secondary,
+        "tertiary" => Palette.Tertiary,
+        "grid" => Palette.Hairline,
+        "axis" => Palette.TableLine,
+        _ => Tint(ChartPalette.Hex(key, dark) ?? ChartPalette.OtherLight)
+    };
+
+    private static SolidColorBrush Tint(string hex)
+    {
+        if (!Tints.TryGetValue(hex, out SolidColorBrush? brush))
+        {
+            brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            brush.Freeze();
+            Tints[hex] = brush;
+        }
+
+        return brush;
+    }
+
+    // ------------------------------------------------------------------ il valore col mouse sopra
+
+    private void Hover(Point at)
+    {
+        string tip = _picture is null ? string.Empty : TipAt(_picture, at.X, at.Y);
+
+        if (tip.Length == 0)
+        {
+            _tip.IsOpen = false;
             return;
         }
 
-        double span = Math.Max(40, Math.Min(room.Height, room.Width - Legend));
-        Point heart = new(room.X + span / 2, room.Y + room.Height / 2);
-        double radius = span / 2 - 2;
-        double from = -Math.PI / 2;
+        _tip.Content = tip;
+        _tip.HorizontalOffset = at.X + 14;
+        _tip.VerticalOffset = at.Y + 16;
+        _tip.IsOpen = true;
+    }
 
-        // la legenda sta in colonna accanto alla torta: sulle fette nessun grigio si leggerebbe
-        double top = Math.Max(room.Y, room.Y + (room.Height - _spec.Points.Count * Label) / 2);
+    private static double Distance(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
 
-        for (int i = 0; i < _spec.Points.Count; i++)
+    /// <summary>Il segno sotto al mouse (barre e punti con un margine: non si deve centrare un pixel).</summary>
+    public static string TipAt(ChartPicture picture, double x, double y)
+    {
+        for (int i = picture.Marks.Count - 1; i >= 0; i--)
         {
-            double sweep = Math.Max(0, _spec.Points[i].Value) / total * Math.PI * 2;
-            paint.DrawGeometry(Series(i), null, Slice(heart, radius, from, sweep));
-            from += sweep;
+            switch (picture.Marks[i])
+            {
+                case ChartDot dot when Distance(x - dot.X, y - dot.Y) <= Math.Max(12, dot.Radius + 6):
+                    return dot.Tip;
+                case ChartBar bar when bar.End == ChartEnd.Top
+                    && x >= bar.X - 4 && x <= bar.X + bar.Width + 4 && y >= Math.Min(bar.Y, bar.Y + bar.Height - 12) && y <= bar.Y + bar.Height:
+                    return bar.Tip;
+                case ChartBar bar when bar.End == ChartEnd.Right
+                    && y >= bar.Y - 3 && y <= bar.Y + bar.Height + 3 && x >= bar.X && x <= Math.Max(bar.X + bar.Width, bar.X + 12):
+                    return bar.Tip;
+                case ChartSlice slice:
+                    double distance = Distance(x - slice.X, y - slice.Y);
 
-            Point where = new(room.X + span + 12, top + i * Label);
-            paint.DrawRoundedRectangle(Series(i), null, new Rect(where.X, where.Y + 4, 8, 8), 2, 2);
+                    if (distance <= slice.Radius && distance >= slice.Inner)
+                    {
+                        double angle = Math.Atan2(x - slice.X, slice.Y - y);
+                        angle = angle < 0 ? angle + Math.PI * 2 : angle;
 
-            FormattedText written = Text($"{_spec.Points[i].Label}  {Number(_spec.Points[i].Value)}", Palette.Text, 11);
-            written.MaxTextWidth = Math.Max(24, room.Right - where.X - 13);
-            written.MaxLineCount = 1;
-            written.Trimming = TextTrimming.CharacterEllipsis;
-            paint.DrawText(written, new Point(where.X + 13, where.Y));
-        }
-    }
+                        if (angle >= slice.Start && angle < slice.Start + slice.Sweep)
+                        {
+                            return slice.Tip;
+                        }
+                    }
 
-    private static Geometry Slice(Point heart, double radius, double from, double sweep)
-    {
-        if (sweep >= Math.PI * 2 - 0.0001)
-        {
-            return new EllipseGeometry(heart, radius, radius);
-        }
-
-        StreamGeometry slice = new();
-
-        using (StreamGeometryContext draw = slice.Open())
-        {
-            draw.BeginFigure(heart, isFilled: true, isClosed: true);
-            draw.LineTo(On(heart, radius, from), isStroked: false, isSmoothJoin: false);
-            draw.ArcTo(On(heart, radius, from + sweep), new Size(radius, radius), 0, sweep > Math.PI,
-                SweepDirection.Clockwise, isStroked: false, isSmoothJoin: false);
+                    break;
+            }
         }
 
-        slice.Freeze();
-
-        return slice;
+        return string.Empty;
     }
-
-    private static Point On(Point heart, double radius, double angle) =>
-        new(heart.X + radius * Math.Cos(angle), heart.Y + radius * Math.Sin(angle));
-
-    /// <summary>La riga su cui poggia tutto: barre e punti sopra, etichette sotto.</summary>
-    private static double Floor(DrawingContext paint, Rect room)
-    {
-        double floor = room.Bottom - Label;
-        paint.DrawLine(new Pen(Palette.TableLine, 1), new Point(room.X, floor), new Point(room.Right, floor));
-
-        return floor;
-    }
-
-    private double Share(double value) => _spec.Tallest <= 0 ? 0 : Math.Max(0, value) / _spec.Tallest * 0.86;
-
-    private void Under(DrawingContext paint, string label, double middle, double floor, double room)
-    {
-        FormattedText written = Text(label, Palette.Text, 10.5);
-        written.MaxTextWidth = Math.Max(18, room - 4);
-        written.MaxLineCount = 1;
-        written.Trimming = TextTrimming.CharacterEllipsis;
-        paint.DrawText(written, new Point(middle - written.Width / 2, floor + 3));
-    }
-
-    private void Above(DrawingContext paint, double value, double middle, double top)
-    {
-        FormattedText written = Text(Number(value), Palette.Secondary, 10);
-        paint.DrawText(written, new Point(middle - written.Width / 2, top - written.Height - 2));
-    }
-
-    private static string Number(double value) =>
-        value.ToString(value == Math.Floor(value) ? "0" : "0.##", CultureInfo.CurrentCulture);
-
-    private FormattedText Text(string text, Brush ink, double size, FontWeight? weight = null) =>
-        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(new FontFamily(Doc.TextFonts), FontStyles.Normal, weight ?? FontWeights.Normal, FontStretches.Normal),
-            size, ink, VisualTreeHelper.GetDpi(this).PixelsPerDip);
 }

@@ -28,7 +28,7 @@
 
       <StackPanel Grid.Row="1">
         <TextBlock Style="{StaticResource GroupFooter}" Margin="2,0,0,12" TextWrapping="Wrap"
-                   Text="Reti, intervalli e indirizzi da analizzare insieme. Il gruppo si salva nella nota (e nella cassaforte, se la nota e' cifrata)."/>
+                   Text="Reti, intervalli e indirizzi da analizzare insieme. Il gruppo si salva nella nota (e nella cassaforte, se la nota è cifrata)."/>
         <TextBlock Text="NOME" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
         <TextBox x:Name="NameBox" Style="{StaticResource HintField}" Height="34" MaxLength="60" Tag="Ufficio, Server, Laboratorio..."/>
         <TextBlock Text="RETI E INDIRIZZI, UNO PER RIGA" Style="{StaticResource GroupHeader}" Margin="2,14,0,6"/>

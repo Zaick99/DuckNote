@@ -11,13 +11,17 @@ using DuckNote.App.Editor;
 namespace DuckNote.App.Pages;
 
 /// <summary>
-/// La barra di formattazione, descritta in una tabella sola (<see cref="Tools"/>): per
-/// aggiungere, togliere o spostare un comando basta toccare una riga. Dalla stessa riga nascono
-/// il pulsante, il tooltip con la scorciatoia, la scorciatoia vera e la voce nel menu "Altro".
+/// La barra del foglio, descritta in una tabella sola (<see cref="Tools"/>): per aggiungere,
+/// togliere o spostare un comando basta toccare una riga. Dalla stessa riga nascono il pulsante
+/// (o la voce di un menu a tendina), il tooltip con la scorciatoia, la scorciatoia vera e la voce
+/// nel menu "Altro".
 ///
 /// I criteri seguiti, comando per comando:
-/// - gruppi per tipo di lavoro, separati da una linea (storia, tipo di riga, segni sul testo,
-///   elenchi, blocchi, inserimenti, strumenti), nello stesso ordine di Word e Docs;
+/// - l'ordine segue quanto spesso si usa e dove si e': Cerca nel foglio (e, a barra laterale
+///   nascosta, Nuovo foglio e Cerca in tutti i fogli), Annulla e Ripeti, «Stile» (un menu col
+///   nome dello stile della riga: testo, titoli 1-3, citazione, codice, togli la formattazione),
+///   segni ed elenchi diretti, «Inserisci» (tabella, immagine, disegno, grafico, separazione) e il
+///   collegamento; in una tabella al posto di «Stile» c'e' «Tabella» (righe e colonne);
 /// - chi si accende e spegne (grassetto, titoli, elenchi...) e' un interruttore che resta
 ///   premuto finche' vale dove sta il cursore, con un aspetto diverso dal passaggio del mouse;
 /// - ogni pulsante a sola icona ha un tooltip con il nome e la scorciatoia, e ogni comando
@@ -44,27 +48,87 @@ public partial class NotesPage
 
         public Func<bool>? CanRun { get; init; }
 
-        /// <summary>Comando con sottomenu (la tabella): le voci, ognuna con la sua condizione.</summary>
+        /// <summary>Comando con sottomenu (il colore): le voci, ognuna con la sua condizione.</summary>
         public IReadOnlyList<(string Name, Action Run, Func<bool> CanRun, Func<FrameworkElement>? Icon)>? Menu { get; init; }
+
+        /// <summary>Sta in un menu a tendina della barra («Stile», «Inserisci», «Tabella») invece che da solo.</summary>
+        public string? Under { get; init; }
+
+        /// <summary>Compare solo quando serve (la tabella col cursore dentro, Nuovo foglio a barra laterale nascosta).</summary>
+        public Func<bool>? Shown { get; init; }
+
+        /// <summary>Vale anche a foglio in sola lettura (cercare).</summary>
+        public bool Always { get; init; }
     }
+
+    /// <summary>Un menu a tendina della barra: il pulsante, la sua etichetta, le voci.</summary>
+    private sealed record Folder(string Name, Button Button, TextBlock Label, List<Tool> Members);
 
     private const ModifierKeys Ctrl = ModifierKeys.Control;
     private const ModifierKeys Shift = ModifierKeys.Shift;
     private const ModifierKeys Alt = ModifierKeys.Alt;
 
     private readonly List<(Tool Tool, ButtonBase Button)> _tools = [];
+    private readonly List<Folder> _folders = [];
+    private IReadOnlyList<Tool> _table = [];
+    private bool _sidebarShown = true;
+
+    /// <summary>La barra laterale e' aperta: Nuovo foglio e Cerca nei fogli stanno li', non nella barra.</summary>
+    public bool SidebarShown
+    {
+        get => _sidebarShown;
+        set
+        {
+            _sidebarShown = value;
+            RefreshTools();
+            FitToolbar();
+        }
+    }
     private readonly List<(StackPanel Panel, Tool[] Tools)> _groups = [];
     private bool _toolsDirty;
 
     private IReadOnlyList<Tool> Tools() =>
     [
+        // con la barra laterale aperta, Nuovo foglio e la ricerca nei fogli stanno gia' li' (+ e lente)
+        new("foglio", "Nuovo foglio", () => Glyph("\uE710"), () => OnAddPage(this, new RoutedEventArgs()))
+        {
+            Keys = new(Key.N, Ctrl), Shown = () => !SidebarShown, CanRun = () => !_ws.IsLocked && !_ws.IsDamaged,
+            Hint = "Un foglio vuoto in fondo alla nota."
+        },
+        new("foglio", "Cerca nel foglio", () => Glyph("\uE721"), () => OnFindToggle(this, new RoutedEventArgs()))
+        {
+            Keys = new(Key.F, Ctrl), IsOn = () => FindBar.Visibility == Visibility.Visible, Always = true,
+            Hint = "Cerca e sostituisci nel foglio aperto. F3 va alla successiva."
+        },
+        new("foglio", "Cerca in tutti i fogli", () => Drawn("M5.5,1.5 A4,4 0 1 1 5.49,1.5 Z M8.5,8.5 L11,11 M10,13.5 H15 M12,10.5 H15", 1.4), () => ShowFilter(true))
+        {
+            Keys = new(Key.F, Ctrl | Shift), Shown = () => !SidebarShown, Always = true,
+            Hint = "Mostra nella barra laterale solo i fogli che contengono le parole cercate."
+        },
+
         new("storia", "Annulla", () => Glyph("\uE7A7"), Do(UndoStep)) { Keys = new(Key.Z, Ctrl), CanRun = () => Editor.CanUndo },
         new("storia", "Ripeti", () => Glyph("\uE7A6"), Do(RedoStep)) { Keys = new(Key.Y, Ctrl), CanRun = () => Editor.CanRedo },
 
-        LookTool("Testo normale", () => Letters("T", 13), Look.Text, new(Key.D0, Ctrl | Alt), "Toglie titolo, elenco o citazione dalla riga.", plain: true),
-        LookTool("Titolo", () => Letters("H1", 13.5), Look.Heading1, new(Key.D1, Ctrl | Alt), "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        LookTool("Sottotitolo", () => Letters("H2", 12), Look.Heading2, new(Key.D2, Ctrl | Alt), "Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        LookTool("Titolo minore", () => Letters("H3", 10.5), Look.Heading3, new(Key.D3, Ctrl | Alt), "Oppure scrivi ### e uno spazio a inizio riga."),
+        LookTool("Testo normale", () => Letters("T", 13), Look.Text, new(Key.D0, Ctrl | Alt), "Toglie titolo, citazione o codice dalla riga.", plain: true),
+        LookTool("Titolo 1", () => Letters("H1", 13.5), Look.Heading1, new(Key.D1, Ctrl | Alt), "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
+        LookTool("Titolo 2", () => Letters("H2", 12), Look.Heading2, new(Key.D2, Ctrl | Alt), "Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice dei fogli."),
+        LookTool("Titolo 3", () => Letters("H3", 10.5), Look.Heading3, new(Key.D3, Ctrl | Alt), "Oppure scrivi ### e uno spazio a inizio riga."),
+        LookTool("Citazione", () => Drawn("M2,1 V13 M6,3 H14 M6,7 H14 M6,11 H11"), Look.Quote, new(Key.Q, Ctrl | Shift),
+            "Oppure scrivi > e uno spazio a inizio riga."),
+        new("stile", "Blocco di codice", () => Glyph("\uE943"), Do(_commands.ToggleCode))
+        {
+            Under = "Stile", Shown = () => !InTable(), Keys = new(Key.C, Ctrl | Alt), IsOn = () => _commands.CurrentLook() == Look.Code,
+            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio."
+        },
+        new("stile", "Togli la formattazione", () => Drawn("M3,13 H13 M4,9 L10,2 L14,6 L9,12 M4,9 L7,12 L9,12"), Do(_commands.ClearFormatting))
+        {
+            Under = "Stile", Shown = () => !InTable(), Keys = new(Key.Space, Ctrl), Hint = "Toglie segni e tipo di riga dalla selezione."
+        },
+        // nelle celle ci sono solo righe di testo: li' al posto di «Stile» c'e' «Tabella»
+        TableTool("Aggiungi riga sotto", _tables.AddRow),
+        TableTool("Togli riga", _tables.RemoveRow),
+        TableTool("Aggiungi colonna a destra", _tables.AddColumn),
+        TableTool("Togli colonna", _tables.RemoveColumn),
 
         MarkTool("Grassetto", () => Glyph("\uE8DD"), Mark.Bold, new(Key.B, Ctrl)),
         MarkTool("Corsivo", () => Glyph("\uE8DB"), Mark.Italic, new(Key.I, Ctrl)),
@@ -85,49 +149,47 @@ public partial class NotesPage
         LookTool("Spunte", () => Glyph("\uE73A"), Look.Todo, new(Key.D9, Ctrl | Shift),
             "Clic sul quadratino per segnarla fatta. Maiusc+Invio aggiunge una spunta. Oppure scrivi [] e uno spazio."),
 
-        LookTool("Citazione", () => Drawn("M2,1 V13 M6,3 H14 M6,7 H14 M6,11 H11"), Look.Quote, new(Key.Q, Ctrl | Shift),
-            "Oppure scrivi > e uno spazio a inizio riga."),
-        new("blocchi", "Blocco di codice", () => Glyph("\uE943"), Do(_commands.ToggleCode))
+        new("inserisci", "Tabella", () => Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13"), Do(_tables.Insert))
         {
-            Keys = new(Key.C, Ctrl | Alt), IsOn = () => _commands.CurrentLook() == Look.Code,
-            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio."
+            Under = "Inserisci", CanRun = () => !InTable()
         },
-        new("blocchi", "Separazione", () => Drawn("M1,7 H15", 1.8), Do(_commands.InsertRule)) { Keys = new(Key.OemMinus, Ctrl | Shift) },
-        new("blocchi", "Tabella", () => Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13"), () => { })
+        new("inserisci", "Immagine", () => Glyph("\uE91B"), Do(() => OnPicture(this, new RoutedEventArgs()))) { Under = "Inserisci", Hint = "Anche incollando con Ctrl+V." },
+        new("inserisci", "Disegno a mano libera", () => Drawn("M1,12 C4,4 6,14 9,7 C11,3 13,6 15,3"), Do(() => OnDrawing(this, new RoutedEventArgs()))) { Under = "Inserisci" },
+        new("inserisci", "Grafico", () => Drawn("M1,14 H15 M3,14 V9 M7,14 V4 M11,14 V7 M15,14 V2", 2), Do(() => OnChart(this, new RoutedEventArgs())))
         {
-            Menu =
-            [
-                ("Inserisci tabella", _tables.Insert, () => true, null),
-                ("Aggiungi riga sotto", _tables.AddRow, InTable, null),
-                ("Togli riga", _tables.RemoveRow, InTable, null),
-                ("Aggiungi colonna a destra", _tables.AddColumn, InTable, null),
-                ("Togli colonna", _tables.RemoveColumn, InTable, null)
-            ]
+            Under = "Inserisci", Hint = "Una procedura guidata: tipo, dati, aspetto."
         },
-
+        new("inserisci", "Separazione", () => Drawn("M1,7 H15", 1.8), Do(_commands.InsertRule)) { Under = "Inserisci", Keys = new(Key.OemMinus, Ctrl | Shift) },
         new("inserisci", "Collegamento", () => Glyph("\uE71B"), Do(_commands.Link))
         {
             Keys = new(Key.K, Ctrl), IsOn = () => TextCommands.LinkAt(Editor.Selection.Start) is not null,
             Hint = "Sul testo selezionato, o sul collegamento dove sta il cursore per cambiarlo."
-        },
-        new("inserisci", "Immagine", () => Glyph("\uE91B"), Do(() => OnPicture(this, new RoutedEventArgs()))) { Hint = "Anche incollando con Ctrl+V." },
-        new("inserisci", "Disegno a mano libera", () => Drawn("M1,12 C4,4 6,14 9,7 C11,3 13,6 15,3"), Do(() => OnDrawing(this, new RoutedEventArgs()))),
-        new("inserisci", "Grafico", () => Drawn("M1,14 H15 M3,14 V9 M7,14 V4 M11,14 V7 M15,14 V2", 2), Do(() => OnChart(this, new RoutedEventArgs()))),
-
-        new("strumenti", "Togli la formattazione", () => Drawn("M3,13 H13 M4,9 L10,2 L14,6 L9,12 M4,9 L7,12 L9,12"), Do(_commands.ClearFormatting))
-        {
-            Keys = new(Key.Space, Ctrl), Hint = "Toglie segni e tipo di riga dalla selezione."
-        },
-        new("strumenti", "Cerca e sostituisci", () => Glyph("\uE721"), () => OnFindToggle(this, new RoutedEventArgs()))
-        {
-            Keys = new(Key.F, Ctrl), IsOn = () => FindBar.Visibility == Visibility.Visible
         }
     ];
+
+    private Tool TableTool(string name, Action work) =>
+        new("stile", name, () => Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13"), Do(work))
+        {
+            Under = "Tabella", Shown = InTable, CanRun = InTable
+        };
+
+    /// <summary>Il nome breve dello stile della riga, sul pulsante «Stile».</summary>
+    private string StyleName() => _commands.CurrentLook() switch
+    {
+        Look.Heading1 => "Titolo 1",
+        Look.Heading2 => "Titolo 2",
+        Look.Heading3 => "Titolo 3",
+        Look.Quote => "Citazione",
+        Look.Code => "Codice",
+        _ => "Testo"
+    };
 
     private Tool LookTool(string name, Func<FrameworkElement> face, Look look, KeyGesture keys, string? hint = null, bool plain = false) =>
         new(Group(look), name, face, Do(plain ? _commands.Plain : () => _commands.SetLook(look)))
         {
-            Keys = keys, Hint = hint, IsOn = () => _commands.CurrentLook() == look
+            Keys = keys, Hint = hint, IsOn = () => _commands.CurrentLook() == look,
+            Under = Group(look) == "stile" ? "Stile" : null,
+            Shown = Group(look) == "stile" ? () => !InTable() : null
         };
 
     private Tool MarkTool(string name, Func<FrameworkElement> face, Mark mark, KeyGesture keys) =>
@@ -140,8 +202,7 @@ public partial class NotesPage
     private static string Group(Look look) => look switch
     {
         Look.Bullet or Look.Number or Look.Todo => "elenchi",
-        Look.Quote or Look.Code => "blocchi",
-        _ => "riga"
+        _ => "stile"
     };
 
     /// <summary>Ogni comando lavora sul testo: il fuoco torna sempre nel foglio.</summary>
@@ -160,8 +221,9 @@ public partial class NotesPage
         string? group = null;
         StackPanel? panel = null;
         List<Tool> members = [];
+        _table = Tools();
 
-        foreach (Tool tool in Tools())
+        foreach (Tool tool in _table)
         {
             if (tool.Group != group)
             {
@@ -182,6 +244,23 @@ public partial class NotesPage
                 members = [];
             }
 
+            members.Add(tool);
+
+            if (tool.Under is { } under)
+            {
+                // le voci di un menu a tendina: il pulsante nasce con la prima
+                if (_folders.FirstOrDefault(folder => folder.Name == under) is { } known)
+                {
+                    known.Members.Add(tool);
+                    continue;
+                }
+
+                Folder folder = MakeFolder(under, tool);
+                _folders.Add(folder);
+                panel!.Children.Add(folder.Button);
+                continue;
+            }
+
             ButtonBase button = tool.IsOn is null
                 ? new Button { Style = (Style)FindResource("FmtBtn") }
                 : new ToggleButton { Style = (Style)FindResource("FmtToggle") };
@@ -191,7 +270,6 @@ public partial class NotesPage
             button.Click += (_, _) => Fire(tool, button);
             panel!.Children.Add(button);
             _tools.Add((tool, button));
-            members.Add(tool);
         }
 
         if (panel is not null)
@@ -206,6 +284,78 @@ public partial class NotesPage
         RefreshTools();
     }
 
+    /// <summary>Un menu a tendina: etichetta (lo stile della riga, o il nome) e la freccetta.</summary>
+    private Folder MakeFolder(string name, Tool first)
+    {
+        TextBlock label = new() { Text = name == "Stile" ? "Testo" : name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        StackPanel face = new() { Orientation = Orientation.Horizontal };
+
+        if (name != "Stile")
+        {
+            FrameworkElement icon = name == "Tabella" ? Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13") : Glyph("\uE710");
+            icon.Margin = new Thickness(0, 0, 6, 0);
+            face.Children.Add(icon);
+        }
+
+        face.Children.Add(label);
+        face.Children.Add(new TextBlock { Text = "\uE70D", Style = (Style)FindResource("FmtGlyph"), FontSize = 8, Margin = new Thickness(6, 1, 0, 0), Opacity = 0.7 });
+
+        // «Stile» e «Tabella» hanno la stessa larghezza fissa: cambiando riga il pulsante non salta
+        Button button = new()
+        {
+            Style = (Style)FindResource("Toolbtn"),
+            Content = face,
+            MinWidth = name is "Stile" or "Tabella" ? 88 : 0,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            FocusVisualStyle = (Style)FindResource("FmtFocus")
+        };
+        Folder folder = new(name, button, label, [first]);
+        button.Click += (_, _) => OpenFolder(folder);
+
+        string tip = name switch
+        {
+            "Stile" => "Stile della riga: testo, titoli, citazione, codice",
+            "Inserisci" => "Inserisci tabella, immagine, disegno, grafico o separazione",
+            _ => "Tabella: aggiungi o togli righe e colonne"
+        };
+        button.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(button, name);
+        System.Windows.Automation.AutomationProperties.SetHelpText(button, tip);
+        return folder;
+    }
+
+    private void OpenFolder(Folder folder)
+    {
+        ContextMenu menu = new() { PlacementTarget = folder.Button, Placement = PlacementMode.Bottom };
+        bool writable = !Editor.IsReadOnly;
+
+        foreach (Tool tool in folder.Members)
+        {
+            MenuItem item = new()
+            {
+                Header = tool.Name,
+                Icon = tool.Face(),
+                InputGestureText = tool.Keys is { } keys ? Shortcut(keys) : string.Empty,
+                IsEnabled = (writable || tool.Always) && (tool.CanRun?.Invoke() ?? true),
+                IsChecked = writable && (tool.IsOn?.Invoke() ?? false)
+            };
+            item.Click += (_, _) =>
+            {
+                tool.Run();
+                RefreshTools();
+            };
+            menu.Items.Add(item);
+
+            // nel menu «Stile» il togliere la formattazione sta da solo, in fondo
+            if (folder.Name == "Stile" && tool.Name == "Blocco di codice")
+            {
+                menu.Items.Add(new Separator());
+            }
+        }
+
+        menu.IsOpen = true;
+    }
+
     private void Fire(Tool tool, ButtonBase button)
     {
         if (tool.Menu is { } items)
@@ -217,11 +367,6 @@ public partial class NotesPage
                 MenuItem item = new() { Header = name, IsEnabled = !Editor.IsReadOnly && canRun(), Icon = icon?.Invoke() };
                 item.Click += (_, _) => Do(run)();
                 menu.Items.Add(item);
-
-                if (name == "Inserisci tabella")
-                {
-                    menu.Items.Add(new Separator());
-                }
             }
 
             menu.IsOpen = true;
@@ -302,15 +447,49 @@ public partial class NotesPage
     {
         _toolsDirty = false;
         bool writable = !Editor.IsReadOnly;
+        bool reshaped = false;
 
         foreach ((Tool tool, ButtonBase button) in _tools)
         {
-            button.IsEnabled = writable && (tool.CanRun?.Invoke() ?? true);
+            button.IsEnabled = (writable || tool.Always) && (tool.CanRun?.Invoke() ?? true);
 
             if (button is ToggleButton toggle)
             {
                 toggle.IsChecked = writable && tool.IsOn!();
             }
+
+            Visibility visible = tool.Shown?.Invoke() ?? true ? Visibility.Visible : Visibility.Collapsed;
+
+            if (button.Visibility != visible)
+            {
+                button.Visibility = visible;
+                reshaped = true;
+            }
+        }
+
+        foreach (Folder folder in _folders)
+        {
+            folder.Button.IsEnabled = writable;
+
+            if (folder.Name == "Stile")
+            {
+                folder.Label.Text = StyleName();
+                System.Windows.Automation.AutomationProperties.SetName(folder.Button, $"Stile: {folder.Label.Text}");
+            }
+
+            // «Tabella» c'e' solo col cursore in una tabella, e li' «Stile» no
+            Visibility visible = folder.Members[0].Shown?.Invoke() ?? true ? Visibility.Visible : Visibility.Collapsed;
+
+            if (folder.Button.Visibility != visible)
+            {
+                folder.Button.Visibility = visible;
+                reshaped = true;
+            }
+        }
+
+        if (reshaped && IsLoaded)
+        {
+            FitToolbar();
         }
     }
 
@@ -367,12 +546,17 @@ public partial class NotesPage
 
             foreach (Tool tool in tools)
             {
+                if (tool.Shown is { } shown && !shown())
+                {
+                    continue;
+                }
+
                 MenuItem item = new()
                 {
                     Header = tool.Name,
                     Icon = tool.Face(),
                     InputGestureText = tool.Keys is { } keys ? Shortcut(keys) : string.Empty,
-                    IsEnabled = writable && (tool.CanRun?.Invoke() ?? true),
+                    IsEnabled = (writable || tool.Always) && (tool.CanRun?.Invoke() ?? true),
                     IsCheckable = false,
                     IsChecked = writable && (tool.IsOn?.Invoke() ?? false)
                 };
@@ -428,12 +612,13 @@ public partial class NotesPage
             return true;
         }
 
-        foreach ((Tool tool, ButtonBase button) in _tools)
+        // tutta la tabella, anche i comandi che stanno in un menu a tendina: le scorciatoie restano
+        foreach (Tool tool in _table)
         {
             if (tool.Keys is { } keys && keys.Key == key && keys.Modifiers == mods && tool.Menu is null)
             {
                 // lo stato del pulsante si aggiorna a riposo: qui si chiede quello vero di adesso
-                if (!Editor.IsReadOnly && (tool.CanRun?.Invoke() ?? true))
+                if ((!Editor.IsReadOnly || tool.Always) && (tool.CanRun?.Invoke() ?? true))
                 {
                     tool.Run();
                     RefreshTools();
@@ -504,7 +689,8 @@ public partial class NotesPage
 
     /// <summary>Alt+F10, come in Word e negli editor web: il primo pulsante attivo prende il fuoco.</summary>
     private void FocusToolbar() =>
-        _tools.Select(pair => pair.Button).FirstOrDefault(button => button.IsEnabled && button.IsVisible)?.Focus();
+        ToolStrip.Children.OfType<StackPanel>().SelectMany(panel => panel.Children.OfType<ButtonBase>())
+            .FirstOrDefault(button => button.IsEnabled && button.IsVisible)?.Focus();
 
     private void OnToolKey(object sender, KeyEventArgs e)
     {

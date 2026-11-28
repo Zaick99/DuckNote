@@ -3,8 +3,93 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ed="clr-namespace:DuckNote.App.Editor"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
-        Width="820" Height="520" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Width="940" Height="620" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         FontFamily="{StaticResource FText}" FontSize="12.5" Title="Grafico">
+  <!-- il wizard del grafico: tre passi (tipo, dati, aspetto) a sinistra, il grafico vero a destra -->
+  <Window.Resources>
+    <!-- la tessera di un tipo di grafico -->
+    <Style x:Key="ShapeTile" TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="bd" Background="{DynamicResource BgField}" BorderBrush="{DynamicResource Separator}"
+                    BorderThickness="1.5" CornerRadius="12" Padding="12,10">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LabelQuaternary}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- il numero e il nome di un passo, in alto a destra -->
+    <Style x:Key="StepPill" TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+      <Setter Property="Margin" Value="4,0,0,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="bd" CornerRadius="14" Padding="4,3,12,3" Background="Transparent">
+              <StackPanel Orientation="Horizontal">
+                <Border x:Name="dot" Width="20" Height="20" CornerRadius="10" Background="{DynamicResource BgFieldAlt}">
+                  <TextBlock x:Name="num" Text="{TemplateBinding Tag}" FontSize="11" FontWeight="SemiBold"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource LabelSecondary}"/>
+                </Border>
+                <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource BgHover}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="dot" Property="Background" Value="{DynamicResource AccentFill}"/>
+                <Setter TargetName="num" Property="Foreground" Value="{DynamicResource AccentText}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- un colore della serie: un pallino, scelto ha l'anello -->
+    <Style x:Key="ColorDot" TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,8,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid Width="30" Height="30">
+              <Ellipse x:Name="ring" Stroke="{DynamicResource Accent}" StrokeThickness="2" Opacity="0"/>
+              <Ellipse Width="20" Height="20" Fill="{TemplateBinding Background}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="ring" Property="Opacity" Value="0.45"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="ring" Property="Opacity" Value="1"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
   <Border x:Name="Root" Margin="18" Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource Separator}"
           BorderThickness="1" CornerRadius="{StaticResource RPanel}" Opacity="0" RenderTransformOrigin="0.5,0.5">
     <Border.RenderTransform>
@@ -19,33 +104,47 @@
         <RowDefinition Height="*"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="280"/>
-        <ColumnDefinition Width="16"/>
-        <ColumnDefinition Width="*"/>
-      </Grid.ColumnDefinitions>
 
-      <StackPanel Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,0,0,14">
+      <Grid Margin="0,0,0,16">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
         <Image Source="/Assets/art/chart.png" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="Grafico" Style="{StaticResource TxtSub}"/>
-          <TextBlock Style="{StaticResource TxtCaption}"
-                     Text="tipo: barre, linea o torta · titolo: il nome · poi una riga per valore: etichetta e numero"/>
+        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+          <TextBlock x:Name="Head" Text="Nuovo grafico" Style="{StaticResource TxtSub}"/>
+          <TextBlock Style="{StaticResource TxtCaption}" Text="Scegli il tipo, metti i numeri, dagli un titolo: il grafico a destra è quello che va nella nota."/>
         </StackPanel>
-      </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <RadioButton x:Name="StepType" Style="{StaticResource StepPill}" GroupName="step" Tag="1" Content="Tipo" Checked="OnStep"/>
+          <RadioButton x:Name="StepData" Style="{StaticResource StepPill}" GroupName="step" Tag="2" Content="Dati" Checked="OnStep"/>
+          <RadioButton x:Name="StepLook" Style="{StaticResource StepPill}" GroupName="step" Tag="3" Content="Aspetto" Checked="OnStep"/>
+        </StackPanel>
+      </Grid>
 
-      <TextBox x:Name="Written" Grid.Row="1" Style="{StaticResource HintArea}" FontFamily="{StaticResource FMono}"
-               AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" Tag="gateway 3"
-               TextChanged="OnWritten"/>
+      <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="390"/>
+          <ColumnDefinition Width="20"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <ContentControl x:Name="StepHost" Focusable="False"/>
+        <Border Grid.Column="2" Background="{DynamicResource BgContent}" BorderBrush="{DynamicResource Separator}"
+                BorderThickness="1" CornerRadius="12" Padding="6">
+          <ed:ChartPainter x:Name="Preview"/>
+        </Border>
+      </Grid>
 
-      <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource WellBox}" Padding="4">
-        <ed:ChartPainter x:Name="Preview"/>
-      </Border>
-
-      <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-        <Button Style="{StaticResource QuietBtn}" Content="Annulla" Margin="0,0,8,0" IsCancel="True" Click="OnCancel"/>
-        <Button Style="{StaticResource PrimaryBtn}" Content="Salva il grafico" Click="OnSave"/>
-      </StackPanel>
+      <Grid Grid.Row="2" Margin="0,16,0,0">
+        <TextBlock x:Name="Hint" Style="{StaticResource GroupFooter}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="2,0,320,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Style="{StaticResource QuietBtn}" Content="Annulla" Margin="0,0,8,0" IsCancel="True" Click="OnCancel"/>
+          <Button x:Name="BtnBack" Style="{StaticResource SoftBtn}" Content="Indietro" Margin="0,0,8,0" Click="OnBack"/>
+          <Button x:Name="BtnNext" Style="{StaticResource SoftBtn}" Content="Avanti" Margin="0,0,8,0" Click="OnNext"/>
+          <Button x:Name="BtnSave" Style="{StaticResource PrimaryBtn}" Content="Inserisci il grafico" Click="OnSave"/>
+        </StackPanel>
+      </Grid>
     </Grid>
   </Border>
 </Window>

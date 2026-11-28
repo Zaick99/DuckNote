@@ -43,7 +43,7 @@ public sealed partial class NotesPage
         Grid head = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), Margin = new Thickness(20, 10, 12, 2) };
         TextBlock title = new() { Text = "Fogli", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("LabelTertiary"));
-        _count.Bind(TextBlock.ForegroundProperty, _count.GetResourceObservable("LabelQuaternary"));
+        _count.Bind(TextBlock.ForegroundProperty, _count.GetResourceObservable("LabelTertiary"));
 
         _findSheets.Theme = Find("ToolToggle");
         _findSheets.Content = new Glyph { Kind = "search", Width = 12, Height = 12 };
@@ -88,7 +88,15 @@ public sealed partial class NotesPage
         {
             SidebarWanted?.Invoke();
             _filter.IsVisible = true;
+
+            // aperta da tastiera mentre si scrive: l'editor lascia il cursore, il fuoco di Avalonia
+            // passa dal foglio alla casella (cosi' il WebView lo perde davvero e rilascia la
+            // tastiera) e sul Mac la vista di Avalonia torna first responder. Altrimenti quel che
+            // si scrive finirebbe nel foglio.
+            Call("dn.blur && dn.blur()");
+            _web.Focus();
             _filter.Focus();
+            NativeFocus.Take(TopLevel.GetTopLevel(this));
             _filter.SelectAll();
             return;
         }
@@ -170,7 +178,7 @@ public sealed partial class NotesPage
             Border level = new() { Width = 22, Height = 15, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
             level.Bind(Border.BackgroundProperty, level.GetResourceObservable("AccentSoft"));
             TextBlock code = new() { Text = row.Level == 1 ? "H1" : "H2", FontSize = 9, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            code.Bind(TextBlock.ForegroundProperty, code.GetResourceObservable("Accent"));
+            code.Bind(TextBlock.ForegroundProperty, code.GetResourceObservable("AccentInk"));
             level.Child = code;
             label.Children.Add(level);
         }
@@ -221,7 +229,7 @@ public sealed partial class NotesPage
             Border badge = new() { Classes = { "badge" } };
             badge.Bind(Border.BackgroundProperty, badge.GetResourceObservable("AccentSoft"));
             TextBlock hits = new() { Text = row.Hits.ToString(CultureInfo.CurrentCulture) };
-            hits.Bind(TextBlock.ForegroundProperty, hits.GetResourceObservable("Accent"));
+            hits.Bind(TextBlock.ForegroundProperty, hits.GetResourceObservable("AccentInk"));
             badge.Child = hits;
             right.Children.Add(badge);
         }
@@ -384,7 +392,7 @@ public sealed partial class NotesPage
         }
 
         bool sure = await Views.Message.Ask(TopLevel.GetTopLevel(this) as Window, "Eliminare il foglio?",
-            $"\"{sheet.Title}\" e tutto quello che c'e' scritto se ne vanno dalla nota.", "Elimina", danger: true);
+            $"\"{sheet.Title}\" e tutto quello che c'è scritto se ne vanno dalla nota.", "Elimina", danger: true);
 
         if (!sure)
         {

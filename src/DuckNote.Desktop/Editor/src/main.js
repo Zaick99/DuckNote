@@ -306,6 +306,8 @@ function appKey(event) {
   if (key === 'F9' && !mod && !event.altKey) name = 'sidebar';
   else if (mod && (key === '\\' || event.code === 'Backslash' || event.code === 'IntlBackslash')) name = 'sidebar';
   else if (mod && !event.shiftKey && (key === 'l' || key === 'L')) name = 'lock';
+  else if (mod && !event.shiftKey && !event.altKey && (key === 's' || key === 'S')) name = 'save';
+  else if (mod && !event.shiftKey && !event.altKey && (key === 'n' || key === 'N')) name = 'newSheet';
   else if (mod && event.shiftKey && (key === 'f' || key === 'F')) name = 'searchSheets';
   else if (mod && !event.shiftKey && (key === 'f' || key === 'F')) { findBar.open(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, ' ')); event.preventDefault(); return true; }
   else if (key === 'F3') { if (findBar.isOpen) findBar.hop(event.shiftKey ? -1 : 1); else findBar.open(''); event.preventDefault(); return true; }
@@ -483,6 +485,13 @@ window.dn = {
   },
 
   focus() { view?.focus(); },
+
+  /** La tastiera va altrove (la ricerca nei fogli): l'editor lascia il cursore. */
+  blur() {
+    view?.dom.blur();
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    return true;
+  },
 
   /** La pagina torna in primo piano; fade: entra con una dissolvenza breve. */
   shown(fade = false) {

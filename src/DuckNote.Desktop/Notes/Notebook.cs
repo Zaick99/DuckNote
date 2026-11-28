@@ -223,10 +223,10 @@ public static class Welcome
         (LineKind.Text, string.Empty));
 
     public static SheetDoc Damaged() => Doc(
-        (LineKind.Heading1, "Il contenitore non si e' lasciato leggere"),
-        (LineKind.Text, "La verifica di integrita' non torna: il file e' stato troncato, alterato, o scritto da una versione diversa."),
-        (LineKind.Text, "La nota NON viene sovrascritta e il salvataggio resta sospeso, cosi' quel che c'e' dentro non va perso."),
-        (LineKind.Text, "Accanto al contenitore c'e' una copia di poco precedente:"),
+        (LineKind.Heading1, "Il contenitore non si è lasciato leggere"),
+        (LineKind.Text, "La verifica di integrità non torna: il file è stato troncato, alterato, o scritto da una versione diversa."),
+        (LineKind.Text, "La nota NON viene sovrascritta e il salvataggio resta sospeso, così quel che c'è dentro non va perso."),
+        (LineKind.Text, "Accanto al contenitore c'è una copia di poco precedente:"),
         (LineKind.Code, Path.Combine(DuckNote.Notes.Settings.AppPaths.Folder, "store.bin.bak")),
         (LineKind.Text, "Chiudi DuckNote, rinominala in store.bin e riapri."));
 

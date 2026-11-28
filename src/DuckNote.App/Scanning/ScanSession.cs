@@ -80,7 +80,7 @@ public sealed class ScanSession : Observable
             }
         }
 
-        Say($"{host} non verra' piu' analizzato.");
+        Say($"{host} non verrà più analizzato.");
 
         return true;
     }

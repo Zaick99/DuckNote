@@ -4,4 +4,9 @@
     <RootNamespace>DuckNote.Core</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Argon2id RFC 9106 dei contenitori nuovi: un'implementazione mantenuta e verificata -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+  </ItemGroup>
+
 </Project>

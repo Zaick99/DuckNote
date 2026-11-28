@@ -47,7 +47,7 @@ public static class Palette
     /// </summary>
     private static readonly string[] Tinted =
     [
-        "Label", "LabelSecondary", "LabelTertiary", "LabelQuaternary", "CodeFg", "CodeBg", "Highlight", "HighlightFg",
+        "Label", "LabelSecondary", "LabelTertiary", "LabelQuaternary", "AccentInk", "AccentRing", "CodeFg", "CodeBg", "Highlight", "HighlightFg",
         "TableHeaderBg", "TableBorder", "Separator", "Blue", "Green", "Red", "Orange", "Purple", "Teal", "Accent",
         "Pink", "Yellow", "Indigo"
     ];

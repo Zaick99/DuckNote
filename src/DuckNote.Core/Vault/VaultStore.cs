@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using DuckNote.Core.Crypto;
 
 namespace DuckNote.Core.Vault;
@@ -39,10 +39,21 @@ public sealed class VaultStore : IDisposable
 
     public string BackupPath => _path + ".bak";
 
+    /// <summary>La derivazione con cui il contenitore e' scritto (e con cui si riscrivera').</summary>
+    public KdfParameters Kdf => _kdf;
+
+    /// <summary>La copia del formato 2 lasciata dalla migrazione: le versioni fino alla 0.0.26 la aprono.</summary>
+    public string LegacyCopyPath => _path + ".v2";
+
     public bool IsDamaged { get; private set; }
 
     public static bool Exists(string path) => File.Exists(path);
 
+    /// <summary>
+    /// Un contenitore nuovo, solo in memoria: sul disco arriva col primo <see cref="Save"/>, gia'
+    /// con le sue sezioni. Un'interruzione prima lascia le cose come stavano (la nota in chiaro),
+    /// mai un contenitore vuoto al posto della nota.
+    /// </summary>
     public static VaultStore Create(string path, byte[] keyEncryptionKey, KdfParameters kdf, byte[]? salt = null)
     {
         ArgumentNullException.ThrowIfNull(keyEncryptionKey);
@@ -52,9 +63,7 @@ public sealed class VaultStore : IDisposable
         byte[] dataKey = RandomNumberGenerator.GetBytes(DataKeyLength);
         byte[] wrapped = Wrap(dataKey, keyEncryptionKey);
 
-        VaultStore store = new(path, SecretKey.Adopt(dataKey), kdf, actualSalt, wrapped, damaged: false);
-        store.Save();
-        return store;
+        return new VaultStore(path, SecretKey.Adopt(dataKey), kdf, actualSalt, wrapped, damaged: false);
     }
 
     public static VaultStore? Open(string path, byte[] keyEncryptionKey)
@@ -68,6 +77,17 @@ public sealed class VaultStore : IDisposable
         }
 
         return OpenWith(path, header, keyEncryptionKey);
+    }
+
+    /// <summary>
+    /// Apre un contenitore tenuto in memoria (una copia di recupero), come se fosse il file in
+    /// <paramref name="path"/>. Null se la chiave non lo apre.
+    /// </summary>
+    public static VaultStore? OpenImage(string path, byte[] image, byte[] keyEncryptionKey)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(keyEncryptionKey);
+        return VaultHeader.Parse(image) is { } header ? OpenWith(path, header, keyEncryptionKey) : null;
     }
 
     public static VaultHeader? ReadHeader(string path)
@@ -159,14 +179,55 @@ public sealed class VaultStore : IDisposable
         _lastRotation = now;
     }
 
-    public void Save(TimeProvider? clock = null)
+    public void Save(TimeProvider? clock = null) => Save(clock, backup: true);
+
+    /// <summary>
+    /// Il contenitore com'e' in memoria, cifrato e intero come lo scriverebbe <see cref="Save"/>,
+    /// ma senza scriverlo: la copia di recupero quando il disco non accetta la scrittura. Si apre
+    /// solo con la password, come il file.
+    /// </summary>
+    public byte[] Image()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        byte[] serialised = _sections.Serialise();
+
+        try
+        {
+            return new VaultHeader(_kdf, _salt, _wrapped, Seal(serialised)).Serialise();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(serialised);
+        }
+    }
+
+    /// <summary>Prende tutte le sezioni di un altro contenitore (una copia di recupero piu' nuova) al posto delle sue.</summary>
+    public void TakeContent(VaultStore other)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(other);
+        _sections.Clear();
+
+        foreach (byte id in other._sections.Ids.ToArray())
+        {
+            byte[]? content = other._sections.Get((VaultSectionId)id);
+            _sections.Set((VaultSectionId)id, content);
+
+            if (content is not null)
+            {
+                CryptographicOperations.ZeroMemory(content);
+            }
+        }
+    }
+
+    private void Save(TimeProvider? clock, bool backup)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (IsDamaged)
         {
             throw new InvalidOperationException(
-                "Il contenitore e' danneggiato: recupera da store.bin.bak prima di salvare.");
+                "Il contenitore è danneggiato: recupera da store.bin.bak prima di salvare.");
         }
 
         byte[] serialised = _sections.Serialise();
@@ -180,16 +241,47 @@ public sealed class VaultStore : IDisposable
             CryptographicOperations.ZeroMemory(serialised);
         }
 
-        Backup(clock);
+        if (backup)
+        {
+            Backup(clock);
+        }
+
         SecureFile.WriteAtomically(_path, new VaultHeader(_kdf, _salt, _wrapped, payload).Serialise());
     }
 
-    public void ChangeKeyEncryptionKey(byte[] keyEncryptionKey, KdfParameters kdf, byte[] salt)
+    /// <summary>
+    /// Lo stesso contenuto di un altro contenitore: tutte le sezioni, byte per byte. Serve a
+    /// controllare una copia appena scritta riaprendola dal disco.
+    /// </summary>
+    public bool SameContent(VaultStore other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        byte[] mine = _sections.Serialise();
+        byte[] theirs = other._sections.Serialise();
+
+        try
+        {
+            return mine.AsSpan().SequenceEqual(theirs);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(mine);
+            CryptographicOperations.ZeroMemory(theirs);
+        }
+    }
+
+    /// <summary>
+    /// Riavvolge la chiave dei dati con un'altra chiave (un'altra derivazione o un'altra
+    /// password) senza scrivere: la chiave dei dati e il contenuto restano quelli. Torna come
+    /// era avvolta prima, per <see cref="Unwrap"/>.
+    /// </summary>
+    public Wrapping Rewrap(byte[] keyEncryptionKey, KdfParameters kdf, byte[] salt)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(keyEncryptionKey);
-
+        Wrapping before = new(_kdf, _salt, _wrapped);
         byte[] dataKey = _key.Reveal();
+
         try
         {
             _wrapped = Wrap(dataKey, keyEncryptionKey);
@@ -201,7 +293,122 @@ public sealed class VaultStore : IDisposable
 
         _kdf = kdf;
         _salt = salt;
-        Save();
+        return before;
+    }
+
+    /// <summary>Rimette la chiave dei dati avvolta come prima di <see cref="Rewrap"/> (senza scrivere).</summary>
+    public void Unwrap(Wrapping before)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _kdf = before.Kdf;
+        _salt = before.Salt;
+        _wrapped = before.Wrapped;
+    }
+
+    /// <summary>Come era avvolta la chiave dei dati: derivazione, salt e involucro.</summary>
+    public sealed record Wrapping(KdfParameters Kdf, byte[] Salt, byte[] Wrapped);
+
+    /// <summary>
+    /// Cambia la password, e con lei la chiave dei dati: il contenuto si riscrive cifrato con una
+    /// chiave nuova, avvolta dalla password nuova. Cosi' chi conosceva la vecchia password e ha una
+    /// copia vecchia del file non apre comunque i file nuovi. La copia di sicurezza (.bak) passa
+    /// anche lei alla chiave nuova, col contenuto che aveva; se non si riesce a riscriverla si
+    /// toglie, perche' resterebbe apribile con la vecchia password. Le copie gia' portate fuori da
+    /// DuckNote restano come sono: le controlla chi le ha.
+    /// Se la scrittura del contenitore non riesce, resta tutto com'era (chiave e password vecchie).
+    /// </summary>
+    public void ChangePassword(byte[] keyEncryptionKey, KdfParameters kdf, byte[] salt)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(keyEncryptionKey);
+        ArgumentNullException.ThrowIfNull(kdf);
+
+        if (IsDamaged)
+        {
+            throw new InvalidOperationException("Il contenitore è danneggiato: prima si recupera dalla copia.");
+        }
+
+        SecretKey previous = _key;
+        Wrapping before = new(_kdf, _salt, _wrapped);
+        byte[] fresh = RandomNumberGenerator.GetBytes(DataKeyLength);
+        byte[] wrapped = Wrap(fresh, keyEncryptionKey);
+        _key = SecretKey.Adopt(fresh);
+        _wrapped = wrapped;
+        _kdf = kdf;
+        _salt = salt;
+
+        try
+        {
+            // niente copia di sicurezza qui: copierebbe il file con la password vecchia
+            Save(clock: null, backup: false);
+        }
+        catch
+        {
+            _key.Dispose();
+            _key = previous;
+            Unwrap(before);
+            throw;
+        }
+
+        try
+        {
+            Reseal(BackupPath, previous);
+        }
+        finally
+        {
+            previous.Dispose();
+        }
+    }
+
+    /// <summary>Lo stesso di <see cref="ChangePassword"/> (il nome di prima).</summary>
+    public void ChangeKeyEncryptionKey(byte[] keyEncryptionKey, KdfParameters kdf, byte[] salt) =>
+        ChangePassword(keyEncryptionKey, kdf, salt);
+
+    /// <summary>
+    /// Una copia di questo contenitore (il .bak, una copia di recupero) riaperta con la chiave dei
+    /// dati di prima e riscritta con quella di adesso. Una copia che non e' di questo contenitore
+    /// resta com'e'; una che non si riesce a riscrivere si toglie.
+    /// </summary>
+    public void Reseal(string path, SecretKey previous)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        byte[] encryption = previous.Derive(EncryptionLabel);
+        byte[] authentication = previous.Derive(AuthenticationLabel);
+
+        try
+        {
+            VaultHeader? header = VaultHeader.Parse(File.ReadAllBytes(path));
+            byte[]? plain = header is null ? null : SealedBlob.Open(header.Payload, encryption, authentication);
+
+            if (plain is null)
+            {
+                return;
+            }
+
+            try
+            {
+                SecureFile.WriteAtomically(path, new VaultHeader(_kdf, _salt, _wrapped, Seal(plain)).Serialise());
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+            }
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            SecureFile.Shred(path);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(encryption);
+            CryptographicOperations.ZeroMemory(authentication);
+        }
     }
 
     private void Backup(TimeProvider? clock)

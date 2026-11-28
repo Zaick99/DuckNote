@@ -30,7 +30,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
 
         if (Inside() is not null)
         {
-            Refused?.Invoke("Il cursore e' dentro una tabella: escine per crearne un'altra.");
+            Refused?.Invoke("Il cursore è dentro una tabella: escine per crearne un'altra.");
             return;
         }
 

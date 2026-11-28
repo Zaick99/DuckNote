@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using DuckNote.App.Theme;
 using DuckNote.App.Ui;
 using DuckNote.App.Vault;
+using DuckNote.Core.Crypto;
 
 namespace DuckNote.App.Views;
 
@@ -47,6 +48,10 @@ public partial class LockScreen : UserControl
         Loading.Visibility = Visibility.Collapsed;
         PwdLabel.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
         Pwd.Clear();
+        string notice = _ws?.LockNotice ?? string.Empty;
+        Notice.Text = notice;
+        Notice.Visibility = notice.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Notice.SetResourceReference(TextBlock.ForegroundProperty, notice.Contains("copia di recupero", StringComparison.Ordinal) ? "Orange" : "LabelTertiary");
 
         BeginAnimation(OpacityProperty, Motion.Slide(0, 1, 240, Motion.Ease()));
         Fx.Entrance(Stage);
@@ -78,7 +83,7 @@ public partial class LockScreen : UserControl
 
         if (VaultSession.Header() is not { } header)
         {
-            Fail("store.bin non e' una cassaforte di DuckNote: potrebbe essere troncato o di un'altra versione. Accanto c'e' store.bin.bak.");
+            Fail("store.bin non è una cassaforte che questa versione sa leggere: potrebbe essere troncato o di una versione più nuova di DuckNote. Non è stato scritto né cancellato niente; accanto c'è la copia store.bin.bak.");
             return;
         }
 
@@ -95,19 +100,32 @@ public partial class LockScreen : UserControl
         try
         {
             byte[] key = await VaultSession.DeriveAsync(password, header.Salt, header.Kdf);
-            bool opened;
+            UnlockResult result;
 
             try
             {
-                opened = _ws.Unlock(key);
+                result = _ws.Unlock(key);
             }
             finally
             {
                 CryptographicOperations.ZeroMemory(key);
             }
 
-            if (opened)
+            if (result == UnlockResult.Damaged)
             {
+                tick.Stop();
+                await OfferBackup(password);
+                return;
+            }
+
+            if (result != UnlockResult.WrongPassword)
+            {
+                // il formato 2 passa al 3 dopo lo sblocco, con calma: la nota si apre subito
+                if (_ws.Vault.NeedsUpgrade)
+                {
+                    _ = _ws.UpgradeVaultAsync(PasswordBytes.FromSecureString(password), PasswordBytes.FromSecureString(password));
+                }
+
                 Welcome();
                 return;
             }
@@ -115,7 +133,13 @@ public partial class LockScreen : UserControl
             Spin(false);
             Deny();
         }
-        catch (Exception problem) when (problem is CryptographicException or OutOfMemoryException or System.IO.IOException)
+        catch (OutOfMemoryException)
+        {
+            Spin(false);
+            Fail(string.Create(CultureInfo.CurrentCulture,
+                $"Memoria insufficiente: per aprire la cassaforte servono circa {header.Kdf.MemoryKib / 1024} MiB liberi. Chiudi qualche programma e riprova."));
+        }
+        catch (Exception problem) when (problem is CryptographicException or System.IO.IOException)
         {
             Spin(false);
             Fail("Apertura non riuscita: " + problem.Message);
@@ -124,6 +148,56 @@ public partial class LockScreen : UserControl
         {
             tick.Stop();
             _working = false;
+        }
+    }
+
+    /// <summary>
+    /// La password e' giusta ma il contenuto non supera il controllo di integrita': si propone la
+    /// copia di sicurezza (store.bin.bak). Il contenitore danneggiato non si cancella mai.
+    /// </summary>
+    private async Task OfferBackup(SecureString password)
+    {
+        Spin(false);
+
+        if (_ws is null || VaultSession.BackupHeader() is not { } header)
+        {
+            Fail("La password è giusta, ma il contenuto della cassaforte è danneggiato e non c'è una copia di sicurezza da cui ripristinarlo. Non è stato scritto né cancellato niente: conserva una copia della cartella dei dati.");
+            return;
+        }
+
+        if (!Dialogs.DuckDialog.Confirm(Window.GetWindow(this), "Contenuto danneggiato",
+                "La password è giusta, ma il contenuto della cassaforte non supera il controllo di integrità. C'è una copia di sicurezza (store.bin.bak), la versione di prima dell'ultimo salvataggio: vuoi ripristinarla? Il contenitore danneggiato non si cancella, resta accanto come store.bin.danneggiato.",
+                "Ripristina la copia"))
+        {
+            Fail("Non è stato scritto né cancellato niente. Puoi riprovare quando vuoi.");
+            return;
+        }
+
+        Spin(true);
+        Work.Text = "Apertura della copia di sicurezza...";
+
+        try
+        {
+            byte[] key = await VaultSession.DeriveAsync(password, header.Salt, header.Kdf);
+
+            if (!_ws.RestoreBackup(key))
+            {
+                Spin(false);
+                Fail("Anche la copia di sicurezza non si apre (danneggiata, o di un'altra password). Non è stato scritto né cancellato niente.");
+                return;
+            }
+
+            if (_ws.Vault.NeedsUpgrade)
+            {
+                _ = _ws.UpgradeVaultAsync(PasswordBytes.FromSecureString(password), PasswordBytes.FromSecureString(password));
+            }
+
+            Welcome();
+        }
+        catch (Exception problem) when (problem is System.IO.IOException or UnauthorizedAccessException or CryptographicException or OutOfMemoryException)
+        {
+            Spin(false);
+            Fail("Ripristino non riuscito: " + problem.Message + " Il contenitore danneggiato resta com'era.");
         }
     }
 

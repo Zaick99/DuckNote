@@ -4,9 +4,9 @@
              xmlns:ui="clr-namespace:DuckNote.App.Ui"
              xmlns:views="clr-namespace:DuckNote.App.Views">
   <!-- Vive come scheda delle Impostazioni (Embedded: senza intestazione e senza margini) e ne
-       segue lo schema: a cifratura attiva due colonne che stanno senza scorrere, ogni riga con
-       il testo a sinistra e il controllo a destra (SetRow); i passi della procedura stanno in
-       una colonna centrata, con l'illustrazione sopra al contenuto. -->
+       segue lo schema: a cifratura attiva due colonne, ogni riga con il testo a sinistra e il
+       controllo a destra (SetRow). Senza cifratura: una scelta a due voci ben visibili («Scrivi
+       in chiaro», «Proteggi con password»), poi password e conferma, con «Attiva cifratura». -->
   <Grid x:Name="Root" Margin="20,2,20,16">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>
@@ -25,13 +25,13 @@
       </Grid.ColumnDefinitions>
       <Image x:Name="HeadArt" Source="/Assets/art/vault.png" Width="60" Height="60" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
       <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
-        <TextBlock Text="PROTEZIONE DELLA NOTA" Style="{StaticResource TxtOverline}" Foreground="{DynamicResource Accent}"/>
+        <TextBlock Text="PROTEZIONE DELLA NOTA" Style="{StaticResource TxtOverline}" Foreground="{DynamicResource AccentInk}"/>
         <TextBlock Text="Cassaforte" Style="{StaticResource PageTitle}"/>
         <TextBlock x:Name="HeadSub" Style="{StaticResource PageSub}" TextWrapping="Wrap"/>
       </StackPanel>
     </Grid>
 
-    <!-- ===================== cifratura attiva ===================== -->
+    <!-- ===================== cifrata e aperta ===================== -->
     <ScrollViewer x:Name="PanelOn" Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
       <Grid Margin="0,0,4,8">
         <Grid.ColumnDefinitions>
@@ -43,38 +43,65 @@
             <TextBlock Text="STATO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
             <Border Style="{StaticResource GroupCard}">
               <StackPanel Margin="0,4">
+                <!-- lo stato in una riga, poi disco e memoria separati -->
                 <DockPanel Style="{StaticResource SetRow}">
                   <Border DockPanel.Dock="Right" Style="{StaticResource ChipGreen}" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <TextBlock Text="ATTIVA, APERTA" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Green}"/>
+                    <TextBlock Text="CIFRATA E APERTA" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Green}"/>
                   </Border>
                   <StackPanel Style="{StaticResource SetText}">
-                    <TextBlock Style="{StaticResource SetLabel}" Text="Cifratura"/>
-                    <TextBlock Style="{StaticResource SetNote}" Text="La nota e tutto quello che le sta intorno vivono in store.bin."/>
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Cifrata e aperta"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Sul disco la nota è sempre cifrata; aperta vuol dire che la chiave è in memoria e qui si legge."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource ChipGreen}" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBlock Text="CIFRATA" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Green}"/>
+                  </Border>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Sul disco"/>
+                    <TextBlock x:Name="DiskText" Style="{StaticResource SetNote}"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource ChipOrange}" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBlock Text="APERTA" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Orange}"/>
+                  </Border>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="In memoria"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="La chiave resta finché non blocchi: allora la nota esce dalla memoria e per riaprirla serve la password."/>
                   </StackPanel>
                 </DockPanel>
                 <Rectangle Style="{StaticResource SetSep}"/>
                 <DockPanel Style="{StaticResource SetRow}">
                   <StackPanel Style="{StaticResource SetText}">
-                    <TextBlock Style="{StaticResource SetLabel}" Text="Chiave"/>
-                    <TextBlock x:Name="CostText" Style="{StaticResource SetNote}"/>
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Ultimo salvataggio"/>
+                    <TextBlock x:Name="SaveText" Style="{StaticResource SetNote}"/>
                   </StackPanel>
                 </DockPanel>
-                <Rectangle Style="{StaticResource SetSep}"/>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="BLOCCO" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
                 <DockPanel Style="{StaticResource SetRow}">
                   <TextBox x:Name="LockMinutes" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="70" TextAlignment="Right" Tag="15"
-                           VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnLockMinutes"/>
+                           VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnLockMinutes"
+                           AutomationProperties.Name="Blocca dopo quanti minuti di inattività"/>
                   <StackPanel Style="{StaticResource SetText}">
-                    <TextBlock Style="{StaticResource SetLabel}" Text="Blocca dopo (minuti di inattivita')"/>
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Blocca dopo (minuti di inattività)"/>
                     <TextBlock Style="{StaticResource SetNote}" Text="0 non blocca mai. Ctrl+L blocca subito."/>
                   </StackPanel>
                 </DockPanel>
                 <Rectangle Style="{StaticResource SetSep}"/>
                 <StackPanel Margin="16,12">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Chiudi la cassaforte"/>
-                  <TextBlock Style="{StaticResource SetNote}" Text="La nota si salva, la chiave lascia la memoria e serve di nuovo la password."/>
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Blocca ora"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="La nota si salva, la chiave lascia la memoria e per riaprirla serve di nuovo la password."/>
                   <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                    <Button Style="{StaticResource PrimaryBtn}" Height="32" Click="OnLockNow">
-                      <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="12"/><TextBlock Text="Blocca adesso" Margin="7,0,0,0"/></StackPanel>
+                    <Button Style="{StaticResource PrimaryBtn}" Height="32" Click="OnLockNow" ToolTip="Blocca ora (Ctrl+L)">
+                      <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="12"/><TextBlock Text="Blocca ora" Margin="7,0,0,0"/></StackPanel>
                     </Button>
                     <Button Style="{StaticResource SoftBtn}" Height="32" Margin="8,0,0,0" Click="OnChangePassword">
                       <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="12"/><TextBlock Text="Cambia password" Margin="7,0,0,0"/></StackPanel>
@@ -83,14 +110,29 @@
                 </StackPanel>
               </StackPanel>
             </Border>
+
+            <!-- la copia lasciata dalla migrazione al formato 3, finche' c'e' -->
+            <StackPanel x:Name="LegacyPanel" Visibility="Collapsed">
+              <TextBlock Text="COPIA DEL FORMATO PRECEDENTE" Style="{StaticResource SetHeader}"/>
+              <Border Style="{StaticResource GroupCard}">
+                <StackPanel Margin="16,12">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="store.bin.v2"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="La cassaforte com'era prima di passare al formato 3, con la stessa password. La aprono solo DuckNote 0.0.26 e precedenti: per tornare a una di quelle versioni rinominala in store.bin (le modifiche fatte da allora non ci sono). Questa versione e le prossime usano store.bin."/>
+                  <Button Style="{StaticResource SoftBtn}" Height="32" Margin="0,10,0,0" HorizontalAlignment="Left" Click="OnForgetLegacy">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12"/><TextBlock Text="Elimina la copia" Margin="7,0,0,0"/></StackPanel>
+                  </Button>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
             <TextBlock Text="ZONA PERICOLOSA" Style="{StaticResource SetHeader}"/>
             <Border Style="{StaticResource GroupCard}" BorderBrush="{DynamicResource RedBorder}">
               <StackPanel Margin="0,4">
                 <DockPanel Style="{StaticResource SetRow}">
-                  <Button DockPanel.Dock="Right" Style="{StaticResource DangerBtn}" Content="Togli la cifratura..." VerticalAlignment="Center" Margin="16,0,0,0" Click="OnDecrypt"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource DangerBtn}" Content="Togli la cifratura…" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnDecrypt"/>
                   <StackPanel Style="{StaticResource SetText}">
                     <TextBlock Style="{StaticResource SetLabel}" Text="Togli la cifratura"/>
-                    <TextBlock Style="{StaticResource SetNote}" Text="La nota torna in chiaro su disco e il contenitore viene distrutto."/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="La nota torna in chiaro su disco e il contenitore viene coperto e rimosso."/>
                   </StackPanel>
                 </DockPanel>
               </StackPanel>
@@ -102,7 +144,7 @@
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Green}" VerticalAlignment="Top" Margin="2,2,12,0"/>
                 <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Label}" LineHeight="19"
-                           Text="Nota, nota precedente, ultima scansione e host messi da parte stanno tutti in store.bin, cifrati con AES-256 e autenticati con HMAC-SHA256. Il contenuto e' riempito a passi di 4 KiB, cosi' la misura del file non dice quanto hai scritto. Mentre la cassaforte esiste nulla viene scritto in chiaro."/>
+                           Text="Nota, nota precedente, ultima scansione, host messi da parte e impostazioni riservate (ultimo intervallo, community SNMP, server DNS) stanno in store.bin, cifrati con AES-256 e autenticati con HMAC-SHA256. Il contenuto è riempito a passi di 4 KiB, così la misura del file non dice quanto hai scritto. Mentre la cassaforte esiste niente viene scritto in chiaro, nemmeno le copie di recupero."/>
               </DockPanel>
             </Border>
 
@@ -111,14 +153,23 @@
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Red}" VerticalAlignment="Top" Margin="2,2,12,0"/>
                 <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Label}" LineHeight="19"
-                           Text="Un keylogger o un malware nel tuo account, un debugger su DuckNote aperto, un eseguibile sostituito, lo schermo guardato, e le copie in chiaro fatte prima di attivare la cifratura (copie shadow, cronologia file, cartelle sincronizzate). Se perdi la password la nota e' persa: non c'e' recupero."/>
+                           Text="La sessione aperta: finché la nota è aperta, chi usa il computer la legge (per questo c'è il blocco). Quello che copi negli appunti. I file che esporti (CSV, SVG, PNG): sono copie in chiaro fuori dalla cassaforte. Le copie in chiaro fatte prima di attivarla (copie shadow, cronologia file, cartelle sincronizzate). Un malware o un keylogger nel tuo account, un eseguibile sostituito, lo schermo guardato. Se perdi la password la nota è persa: non c'è recupero."/>
+              </DockPanel>
+            </Border>
+
+            <TextBlock Text="COPIE DI SICUREZZA" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource WellBox}" Padding="14,12">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE946;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Blue}" VerticalAlignment="Top" Margin="2,2,12,0"/>
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Label}" LineHeight="19"
+                           Text="store.bin.bak è la versione di prima dell'ultimo salvataggio, cifrata come la nota: se il contenitore si rovina, la schermata di sblocco propone di ripristinarla. Cambiando password anche la copia passa alla nuova, e la chiave dei dati cambia: la vecchia password non apre più niente di quello che DuckNote tiene."/>
               </DockPanel>
             </Border>
         </StackPanel>
       </Grid>
     </ScrollViewer>
 
-    <!-- ===================== procedura per attivare la cifratura ===================== -->
+    <!-- ===================== in chiaro: la scelta e la procedura ===================== -->
     <Grid x:Name="PanelOff" Grid.Row="1" Grid.Column="1" MaxWidth="780">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
@@ -131,45 +182,51 @@
       </Border>
 
       <Grid x:Name="StepHost" Grid.Row="1" ClipToBounds="True">
-        <!-- 1. perche' -->
-        <ScrollViewer x:Name="StepWhy" VerticalScrollBarVisibility="Auto">
+        <!-- 1. la scelta: due voci, tutte e due visibili -->
+        <ScrollViewer x:Name="StepChoice" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="0,0,6,8">
             <DockPanel Margin="4,0,0,4">
               <Image DockPanel.Dock="Left" Source="/Assets/art/lock.png" Width="72" Height="72" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
               <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="Chiudi la nota a chiave" Style="{StaticResource StepTitle}"/>
-                <TextBlock Style="{StaticResource StepText}"
-                           Text="Una password trasforma nota, copia precedente, ultima scansione e host messi da parte in un solo contenitore cifrato."/>
+                <TextBlock Text="Come vuoi tenere la nota?" Style="{StaticResource StepTitle}" AutomationProperties.HeadingLevel="Level2"/>
+                <TextBlock Style="{StaticResource StepText}" Text="Puoi cambiare idea quando vuoi, da Impostazioni › Cassaforte."/>
               </StackPanel>
             </DockPanel>
-            <TextBlock Text="COME FUNZIONA" Style="{StaticResource SetHeader}"/>
-            <Border Style="{StaticResource GroupCard}">
-              <StackPanel Margin="0,4">
-                <DockPanel Style="{StaticResource SetRow}">
-                  <TextBlock DockPanel.Dock="Left" Text="&#xE8D7;" Style="{StaticResource Icon}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                  <StackPanel Style="{StaticResource SetText}">
-                    <TextBlock Style="{StaticResource SetLabel}" Text="La password non diventa la chiave"/>
-                    <TextBlock Style="{StaticResource SetNote}" Text="Argon2id (256 MiB) e PBKDF2 ne ricavano una chiave che apre soltanto la chiave vera, casuale. Cambiare password riscrive cento byte, non la nota."/>
+            <Grid Margin="0,8,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Border Style="{StaticResource Card}" Padding="18,16">
+                <DockPanel LastChildFill="False">
+                  <Button DockPanel.Dock="Bottom" Style="{StaticResource SoftBtn}" Height="34" HorizontalAlignment="Left" Click="OnPlain"
+                          AutomationProperties.HelpText="Nessuna password: la nota resta un file leggibile nella cartella dei dati.">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE785;" Style="{StaticResource Icon}" FontSize="12"/><TextBlock Text="Scrivi in chiaro" Margin="7,0,0,0"/></StackPanel>
+                  </Button>
+                  <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="&#xE785;" Style="{StaticResource Icon}" FontSize="20" Foreground="{DynamicResource LabelSecondary}" HorizontalAlignment="Left"/>
+                    <TextBlock Text="In chiaro" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Label}" Margin="0,10,0,0"/>
+                    <TextBlock Style="{StaticResource TxtMuted}" TextWrapping="Wrap" LineHeight="18" Margin="0,4,0,14"
+                               Text="Nessuna password. La nota è un file leggibile nella cartella dei dati: comodo, ma chi usa questo computer, o ne apre i backup, la può leggere."/>
                   </StackPanel>
                 </DockPanel>
-                <Rectangle Style="{StaticResource SetSep}"/>
-                <DockPanel Style="{StaticResource SetRow}">
-                  <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                  <StackPanel Style="{StaticResource SetText}">
-                    <TextBlock Style="{StaticResource SetLabel}" Text="La chiave non resta in giro"/>
-                    <TextBlock Style="{StaticResource SetNote}" Text="In memoria sta fuori dal garbage collector, bloccata fuori dal file di paging e cifrata quando non serve. Dopo 15 minuti fermi se ne va."/>
+              </Border>
+              <Border Grid.Column="2" Style="{StaticResource Card}" Padding="18,16">
+                <DockPanel LastChildFill="False">
+                  <Button x:Name="BtnProtect" DockPanel.Dock="Bottom" Style="{StaticResource PrimaryBtn}" Height="34" HorizontalAlignment="Left" Click="OnProtect"
+                          AutomationProperties.HelpText="La nota va in un contenitore cifrato: a ogni apertura serve la password, e se la perdi non si recupera.">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="12"/><TextBlock Text="Proteggi con password" Margin="7,0,0,0"/></StackPanel>
+                  </Button>
+                  <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="20" Foreground="{DynamicResource AccentRing}" HorizontalAlignment="Left"/>
+                    <TextBlock Text="Cifrata, con una password" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Label}" Margin="0,10,0,0"/>
+                    <TextBlock Style="{StaticResource TxtMuted}" TextWrapping="Wrap" LineHeight="18" Margin="0,4,0,14"
+                               Text="Nota, ultima scansione, host messi da parte e impostazioni riservate in un solo contenitore cifrato. A ogni apertura serve la password, e se la perdi la nota non si recupera."/>
                   </StackPanel>
                 </DockPanel>
-                <Rectangle Style="{StaticResource SetSep}"/>
-                <DockPanel Style="{StaticResource SetRow}">
-                  <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="16" Foreground="{DynamicResource Red}" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                  <StackPanel Style="{StaticResource SetText}">
-                    <TextBlock Style="{StaticResource SetLabel}" Text="Nessun recupero" Foreground="{DynamicResource Red}"/>
-                    <TextBlock Style="{StaticResource SetNote}" Text="Non c'e' una chiave di riserva ne' una porta di servizio: e' proprio questo il punto. Se perdi la password, la nota e' persa."/>
-                  </StackPanel>
-                </DockPanel>
-              </StackPanel>
-            </Border>
+              </Border>
+            </Grid>
           </StackPanel>
         </ScrollViewer>
 
@@ -179,42 +236,68 @@
             <DockPanel Margin="4,0,0,4">
               <Image DockPanel.Dock="Left" Source="/Assets/art/password.png" Width="72" Height="72" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
               <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="Scegli la password" Style="{StaticResource StepTitle}"/>
+                <TextBlock Text="Scegli la password" Style="{StaticResource StepTitle}" AutomationProperties.HeadingLevel="Level2"/>
                 <TextBlock Style="{StaticResource StepText}"
-                           Text="Almeno otto caratteri. Contro cento GPU da datacenter quattro parole tirate a sorte reggono secoli; 'Estate2026!' qualche minuto."/>
+                           Text="Almeno otto caratteri. Quattro parole a caso reggono secoli contro chi prova a indovinare; «Estate2026!» qualche minuto. Puoi incollarla da un gestore di password."/>
               </StackPanel>
             </DockPanel>
             <TextBlock Text="PASSWORD" Style="{StaticResource SetHeader}"/>
             <Border Style="{StaticResource GroupCard}">
               <StackPanel Margin="16,14">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Nuova password"/>
-                <PasswordBox x:Name="Pwd" Style="{StaticResource PwdField}" Height="36" Margin="0,8,0,0" PasswordChanged="OnPwdChanged"/>
+                <PasswordBox x:Name="Pwd" Style="{StaticResource PwdField}" Height="36" Margin="0,8,0,0" PasswordChanged="OnPwdChanged"
+                             AutomationProperties.Name="Nuova password"/>
                 <views:StrengthBar x:Name="Strength" Margin="2,8,0,0"/>
                 <Rectangle Style="{StaticResource SetSep}" Margin="0,14"/>
                 <TextBlock Style="{StaticResource SetLabel}" Text="Ripeti la password"/>
-                <PasswordBox x:Name="Pwd2" Style="{StaticResource PwdField}" Height="36" Margin="0,8,0,0" KeyDown="OnPwdKey"/>
+                <PasswordBox x:Name="Pwd2" Style="{StaticResource PwdField}" Height="36" Margin="0,8,0,0" KeyDown="OnPwdKey"
+                             AutomationProperties.Name="Ripeti la password"/>
               </StackPanel>
             </Border>
             <Border x:Name="PwdProblem" Style="{StaticResource ErrorBox}" Margin="0,12,0,0" Visibility="Collapsed">
-              <TextBlock x:Name="PwdProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Red}"/>
+              <TextBlock x:Name="PwdProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Red}" AutomationProperties.LiveSetting="Assertive"/>
             </Border>
           </StackPanel>
         </ScrollViewer>
 
-        <!-- 3. riepilogo e forgiatura -->
+        <!-- 3. conferma: prima che la password non si recupera, poi «Attiva cifratura» -->
         <ScrollViewer x:Name="StepConfirm" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
           <StackPanel Margin="0,0,6,8">
             <DockPanel Margin="4,0,0,4">
               <Image DockPanel.Dock="Left" Source="/Assets/art/vault.png" Width="72" Height="72" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
               <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="Pronto" Style="{StaticResource StepTitle}"/>
+                <TextBlock Text="Attiva la cifratura" Style="{StaticResource StepTitle}" AutomationProperties.HeadingLevel="Level2"/>
                 <TextBlock Style="{StaticResource StepText}"
-                           Text="La chiave si forgia in qualche secondo: e' lento apposta, e lo sara' per chiunque provi a indovinare."/>
+                           Text="La chiave si ricava dalla password in un paio di secondi: è lento apposta, e lo sarà per chiunque provi a indovinarla."/>
               </StackPanel>
             </DockPanel>
-            <TextBlock Text="RIEPILOGO" Style="{StaticResource SetHeader}"/>
+            <TextBlock Text="PRIMA DI ATTIVARE" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource ErrorBox}">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Red}" VerticalAlignment="Top" Margin="2,2,12,0"/>
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Label}" LineHeight="19"
+                           Text="Nessun recupero. Non c'è una chiave di riserva né una porta di servizio: se perdi la password, la nota e tutto quello che sta nella cassaforte sono persi. Conservala in un gestore di password."/>
+              </DockPanel>
+            </Border>
+            <TextBlock Text="COME FUNZIONA" Style="{StaticResource SetHeader}"/>
             <Border Style="{StaticResource GroupCard}">
               <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE8D7;" Style="{StaticResource Icon}" FontSize="16" Foreground="{DynamicResource AccentRing}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="La password non diventa la chiave"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Argon2id e PBKDF2 ne ricavano una chiave che apre soltanto la chiave vera, casuale."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="16" Foreground="{DynamicResource AccentRing}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="La chiave non resta in giro"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Resta in memoria finché la nota è aperta; «Blocca ora» o il blocco automatico la tolgono."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
                 <DockPanel Style="{StaticResource SetRow}">
                   <StackPanel Style="{StaticResource SetText}">
                     <TextBlock Style="{StaticResource SetLabel}" Text="Derivazione"/>
@@ -228,16 +311,18 @@
                     <TextBlock Style="{StaticResource SetLabel}" Text="Contenuto"/>
                   </StackPanel>
                 </DockPanel>
-                <Rectangle Style="{StaticResource SetSep}"/>
-                <DockPanel Style="{StaticResource SetRow}">
-                  <CheckBox x:Name="Understood" Style="{StaticResource SwitchDanger}" VerticalAlignment="Center">
-                    <StackPanel Style="{StaticResource SetText}">
-                      <TextBlock Style="{StaticResource SetLabel}" Text="Ho capito: se perdo la password la nota e' persa"/>
-                      <TextBlock Style="{StaticResource SetNote}" Text="Serve la conferma per continuare."/>
-                    </StackPanel>
-                  </CheckBox>
-                </DockPanel>
               </StackPanel>
+            </Border>
+            <Border Style="{StaticResource GroupCard}" Margin="0,12,0,0">
+              <DockPanel Style="{StaticResource SetRow}">
+                <CheckBox x:Name="Understood" Style="{StaticResource SwitchDanger}" VerticalAlignment="Center"
+                          AutomationProperties.Name="Ho capito: se perdo la password la nota è persa">
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Ho capito: se perdo la password la nota è persa"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Serve la conferma per attivare."/>
+                  </StackPanel>
+                </CheckBox>
+              </DockPanel>
             </Border>
             <StackPanel x:Name="Forging" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0" Visibility="Collapsed">
               <ui:Spinner Width="26" Height="26"/>
@@ -245,28 +330,15 @@
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
-
-        <!-- fatto -->
-        <Grid x:Name="StepDone" Visibility="Collapsed">
-          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-            <Image x:Name="DoneArt" Source="/Assets/art/done.png" Width="160" Height="160" RenderOptions.BitmapScalingMode="HighQuality"/>
-            <TextBlock Text="La nota e' chiusa a chiave" Style="{StaticResource StepTitle}" FontSize="24" HorizontalAlignment="Center" Margin="0,16,0,0"/>
-            <TextBlock Style="{StaticResource StepText}" TextAlignment="Center" MaxWidth="520" HorizontalAlignment="Center"
-                       Text="Da ora nulla viene scritto in chiaro, e i file in chiaro di prima sono stati coperti e rimossi. Ogni avvio passera' dalla schermata di sblocco."/>
-          </StackPanel>
-        </Grid>
       </Grid>
 
-      <Grid x:Name="NavBar" Grid.Row="2" Margin="0,14,0,0">
+      <Grid x:Name="NavBar" Grid.Row="2" Margin="0,14,0,0" Visibility="Collapsed">
         <Button x:Name="BtnBack" Style="{StaticResource QuietBtn}" Height="34" HorizontalAlignment="Left" Click="OnBack">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE76B;" Style="{StaticResource Icon}" FontSize="11"/><TextBlock Text="Indietro" Margin="6,0,0,0"/></StackPanel>
         </Button>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button x:Name="BtnLater" Style="{StaticResource GhostBtn}" Height="34" Content="Piu' tardi" Margin="0,0,8,0" Click="OnLater"/>
-          <Button x:Name="BtnNext" Style="{StaticResource PrimaryBtn}" Height="34" Click="OnNext">
-            <StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtNext" Text="Avanti"/><TextBlock Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="11" Margin="7,0,0,0"/></StackPanel>
-          </Button>
-        </StackPanel>
+        <Button x:Name="BtnNext" Style="{StaticResource PrimaryBtn}" Height="34" HorizontalAlignment="Right" Click="OnNext">
+          <StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtNext" Text="Avanti"/><TextBlock x:Name="NextIcon" Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="11" Margin="7,0,0,0"/></StackPanel>
+        </Button>
       </Grid>
     </Grid>
   </Grid>

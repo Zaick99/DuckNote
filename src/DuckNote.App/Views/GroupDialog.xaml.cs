@@ -115,7 +115,7 @@ public partial class GroupDialog : Window
             || title.Equals("Tutti i gruppi", StringComparison.OrdinalIgnoreCase)
             || _others.Any(other => other.Id != _group?.Id && other.Name.Equals(title, StringComparison.OrdinalIgnoreCase)))
         {
-            Complain($"C'e' gia' un gruppo che si chiama «{title}».", NameBox);
+            Complain($"C'è già un gruppo che si chiama «{title}».", NameBox);
             return;
         }
 
@@ -132,7 +132,7 @@ public partial class GroupDialog : Window
     private void OnRemove(object sender, RoutedEventArgs e)
     {
         if (_group is null || !DuckDialog.Confirm(this, $"Eliminare «{_group.Name}»?",
-                "Il gruppo sparisce dalla nota e dalla mappa; gli host gia' trovati restano in tabella.", "Elimina", danger: true))
+                "Il gruppo sparisce dalla nota e dalla mappa; gli host già trovati restano in tabella.", "Elimina", danger: true))
         {
             return;
         }
@@ -156,7 +156,7 @@ public partial class GroupDialog : Window
     {
         if (targets.Count == 0)
         {
-            return "Ancora vuoto: si puo' creare e riempire dopo.";
+            return "Ancora vuoto: si può creare e riempire dopo.";
         }
 
         CultureInfo culture = CultureInfo.CurrentCulture;
@@ -178,7 +178,7 @@ public partial class GroupDialog : Window
         string text = string.Join(" · ", parts);
 
         return matcher.Addresses + matcher.Singles.Count > MostScanned
-            ? text + string.Create(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti piu' strette.")
+            ? text + string.Create(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti più strette.")
             : text + ".";
     }
 }

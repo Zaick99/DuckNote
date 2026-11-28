@@ -92,6 +92,7 @@ public partial class MainWindow
 
         _ws.Unsaved += () => Dispatcher.BeginInvoke(ShowSaved);
         _ws.Saved += () => Dispatcher.BeginInvoke(ShowSaved);
+        _ws.Saving += () => Dispatcher.BeginInvoke(ShowSaved);
     }
 
     // ---------------------------------------------------------------- la sidebar
@@ -134,6 +135,11 @@ public partial class MainWindow
         bool docked = wanted == Side.Docked;
         bool shown = wanted != Side.Hidden;
         bool over = wanted == Side.Peek;
+
+        if (Page("notes") is DuckNote.App.Pages.NotesPage notes)
+        {
+            notes.SidebarShown = docked;
+        }
         int ms = animate ? SideMs : 0;
         IEasingFunction ease = Fx.Smooth();
 
@@ -430,33 +436,58 @@ public partial class MainWindow
     // ---------------------------------------------------------------- salvata?
 
     /// <summary>
-    /// Il pallino accanto alla versione: arancio finche' ci sono modifiche da scrivere, verde
-    /// quando sono su disco. Il salvataggio lavora in secondo piano: questo e' il suo segno.
+    /// Lo stato del salvataggio, in parole accanto alla versione: «Salvataggio…», «Salvato alle
+    /// 11.39», «Salvataggio non riuscito · Riprova». L'errore resta finche' una scrittura non
+    /// riesce, ed e' anche il pulsante che riprova (Ctrl+S fa lo stesso); si legge senza colori.
     /// </summary>
     private void ShowSaved()
     {
         if (_ws.IsLocked)
         {
-            SaveDot.Visibility = Visibility.Collapsed;
+            SaveBadge.Visibility = Visibility.Collapsed;
+            SaveBadge.Tag = null;
             return;
         }
 
-        bool pending = _ws.HasUnsaved;
-        string token = pending ? "Orange" : "Green";
-
-        SaveDot.ToolTip = pending
-            ? (_ws.Settings.AutosaveEnabled ? "Modifiche da salvare: si scrivono da sole appena ti fermi" : "Modifiche da salvare")
-            : _ws.LastSaved is { } at ? $"Nota salvata alle {at:HH:mm:ss}" : "Nota salvata";
-
-        if (SaveDot.Visibility == Visibility.Visible && Equals(SaveDot.Tag, token))
+        DuckNote.Notes.Status.SaveStatus status = DuckNote.Notes.Status.SaveStatus.Of(
+            _ws.HasUnsaved || _ws.IsWriting, _ws.LastSaved, _ws.SaveProblem, _ws.Settings.AutosaveEnabled);
+        (string glyph, string tone) = status.Tone switch
         {
-            return;
-        }
+            DuckNote.Notes.Status.SaveTone.Failed => ("\uE7BA", "Red"),
+            DuckNote.Notes.Status.SaveTone.Working => ("\uE895", "LabelSecondary"),
+            DuckNote.Notes.Status.SaveTone.Saved => ("\uE73E", "Green"),
+            _ => ("\uE73E", "LabelSecondary")
+        };
 
-        SaveDot.Tag = token;
-        SaveDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, token);
-        SaveDot.Visibility = Visibility.Visible;
-        Glide(SaveDot, OpacityProperty, 0.25, 1, 320);
+        SaveText.Text = status.Text;
+        SaveText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, status.CanRetry ? "Red" : "LabelSecondary");
+        SaveGlyph.Text = glyph;
+        SaveGlyph.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, tone);
+        SaveBadge.ToolTip = status.CanRetry ? status.Detail + " (Ctrl+S)" : status.Detail;
+        System.Windows.Automation.AutomationProperties.SetName(SaveBadge, status.Spoken);
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(SaveBadge, status.CanRetry
+            ? System.Windows.Automation.AutomationLiveSetting.Assertive
+            : System.Windows.Automation.AutomationLiveSetting.Polite);
+        // riprovare si puo' anche da tastiera: con l'errore il pulsante prende il fuoco col Tab
+        SaveBadge.Focusable = status.CanRetry;
+        SaveBadge.Cursor = status.CanRetry ? Cursors.Hand : Cursors.Arrow;
+
+        bool changed = !Equals(SaveBadge.Tag, status.Tone);
+        SaveBadge.Tag = status.Tone;
+
+        if (SaveBadge.Visibility != Visibility.Visible || changed)
+        {
+            SaveBadge.Visibility = Visibility.Visible;
+            Glide(SaveBadge, OpacityProperty, 0.35, 1, 260);
+        }
+    }
+
+    private void OnSaveBadge(object sender, RoutedEventArgs e)
+    {
+        if (_ws.SaveProblem is not null && !_ws.IsLocked)
+        {
+            _ws.SaveNow();
+        }
     }
 
     // ---------------------------------------------------------------- movimento

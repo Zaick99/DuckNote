@@ -25,7 +25,7 @@
       </Grid.ColumnDefinitions>
       <Image x:Name="SectionArt" Source="/Assets/art/settings.png" Width="52" Height="52" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
       <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
-        <TextBlock x:Name="SectionTitle" Style="{StaticResource TxtOverline}" Foreground="{DynamicResource Accent}"/>
+        <TextBlock x:Name="SectionTitle" Style="{StaticResource TxtOverline}" Foreground="{DynamicResource AccentInk}"/>
         <TextBlock Text="Impostazioni" Style="{StaticResource PageTitle}"/>
         <TextBlock x:Name="SectionSub" Style="{StaticResource PageSub}"/>
       </StackPanel>
@@ -93,7 +93,7 @@
               <TextBox x:Name="DuckOpacity" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="4"
                        VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnDuckNumbers"/>
               <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Intensita' (%)"/>
+                <TextBlock Style="{StaticResource SetLabel}" Text="Intensità (%)"/>
                 <TextBlock Style="{StaticResource SetNote}" Text="Al 4% sono forti quanto una filigrana."/>
               </StackPanel>
             </DockPanel>
@@ -141,7 +141,7 @@
                        VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
               <StackPanel Style="{StaticResource SetText}">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Una parola diventa host dopo (ms)"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="L'indirizzo sotto il cursore e' una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa."/>
+                <TextBlock Style="{StaticResource SetNote}" Text="L'indirizzo sotto il cursore è una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa."/>
               </StackPanel>
             </DockPanel>
           </StackPanel>
@@ -191,7 +191,7 @@
               <CheckBox x:Name="DeadHosts" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
                 <StackPanel Style="{StaticResource SetText}">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Analizza anche chi non risponde al ping"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Molti firewall scartano il ping ma rispondono sulle porte: piu' lento, piu' completo."/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Molti firewall scartano il ping ma rispondono sulle porte: più lento, più completo."/>
               </StackPanel>
               </CheckBox>
             </DockPanel>
@@ -200,7 +200,7 @@
               <CheckBox x:Name="OfflinePorts" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
                 <StackPanel Style="{StaticResource SetText}">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Verifica le porte degli host offline"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: e' acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio."/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: è acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio."/>
               </StackPanel>
               </CheckBox>
             </DockPanel>
@@ -354,7 +354,7 @@
               <CheckBox x:Name="Shares" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
                 <StackPanel Style="{StaticResource SetText}">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Condivisioni SMB"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Piu' lento."/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Più lento."/>
               </StackPanel>
               </CheckBox>
             </DockPanel>
@@ -414,7 +414,7 @@
               <CheckBox x:Name="CheckUpdates" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
                 <StackPanel Style="{StaticResource SetText}">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Controlla all'avvio"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Una richiesta anonima a GitHub per sapere se c'e' una versione nuova: se c'e', si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer."/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Una richiesta anonima a GitHub per sapere se c'è una versione nuova: se c'è, si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer."/>
               </StackPanel>
               </CheckBox>
             </DockPanel>

@@ -29,6 +29,75 @@ internal static class NativeFocus
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern void Act(IntPtr receiver, IntPtr selector, IntPtr sender);
 
+    /// <summary>
+    /// Il contrario di <see cref="Give"/>: la tastiera torna ad Avalonia (la casella di ricerca dei
+    /// fogli, aperta da tastiera). Sul Mac la vista di Avalonia ridiventa first responder; con X11
+    /// il fuoco d'ingresso torna alla finestra di Avalonia. Senza, il fuoco di Avalonia cambierebbe
+    /// ma i tasti continuerebbero ad arrivare all'editor.
+    /// </summary>
+    public static void Take(TopLevel? top)
+    {
+        if (top?.TryGetPlatformHandle() is not { } handle)
+        {
+            return;
+        }
+
+        try
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                if (handle is IMacOSTopLevelPlatformHandle mac && mac.NSView != IntPtr.Zero && mac.NSWindow != IntPtr.Zero)
+                {
+                    Send(mac.NSWindow, Selector("makeFirstResponder:"), mac.NSView);
+                }
+
+                return;
+            }
+
+            if (OperatingSystem.IsLinux() && handle.HandleDescriptor == "XID" && handle.Handle != IntPtr.Zero)
+            {
+                X11Focus(handle.Handle);
+            }
+        }
+        catch (Exception problem) when (problem is DllNotFoundException or EntryPointNotFoundException or MarshalDirectiveException)
+        {
+            // niente sistema raggiungibile: resta il fuoco di Avalonia, un clic nella casella basta
+        }
+    }
+
+    [DllImport("libX11.so.6")]
+    private static extern IntPtr XOpenDisplay(IntPtr name);
+
+    [DllImport("libX11.so.6")]
+    private static extern int XSetInputFocus(IntPtr display, IntPtr window, int revertTo, IntPtr time);
+
+    [DllImport("libX11.so.6")]
+    private static extern int XFlush(IntPtr display);
+
+    [DllImport("libX11.so.6")]
+    private static extern int XCloseDisplay(IntPtr display);
+
+    private static void X11Focus(IntPtr window)
+    {
+        IntPtr display = XOpenDisplay(IntPtr.Zero);
+
+        if (display == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            // RevertToParent (2), CurrentTime (0)
+            XSetInputFocus(display, window, 2, IntPtr.Zero);
+            XFlush(display);
+        }
+        finally
+        {
+            XCloseDisplay(display);
+        }
+    }
+
     public static void Give(NativeWebView web)
     {
         if (View(web) is not { } view)

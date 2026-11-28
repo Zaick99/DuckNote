@@ -100,7 +100,7 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
             if (!UpdateFeed.IsNewer(latest, Current))
             {
                 Available = null;
-                Say($"DuckNote {UpdateFeed.Describe(Current)} e' l'ultima versione.");
+                Say($"DuckNote {UpdateFeed.Describe(Current)} è l'ultima versione.");
                 return;
             }
 
@@ -109,7 +109,7 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
 
             if (installer.Target is not { } target)
             {
-                Say($"E' uscita DuckNote {version}. {installer.Blocker}");
+                Say($"È uscita DuckNote {version}. {installer.Blocker}");
                 return;
             }
 
@@ -122,7 +122,7 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
 
             if (UpdateFeed.AssetFor(latest, target) is not { } asset)
             {
-                Say($"E' uscita DuckNote {version}, ma non c'e' il file per questo sistema: si scarica dalla pagina della release.");
+                Say($"È uscita DuckNote {version}, ma non c'è il file per questo sistema: si scarica dalla pagina della release.");
                 return;
             }
 
@@ -136,14 +136,14 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
                 _failed = latest.Version;
                 string why = installer.Failure is { Length: > 0 } reason ? $" ({reason})" : string.Empty;
                 _failure = installer.OpenHint is { } hint
-                    ? $"DuckNote {version} non si e' installata da sola{why}: {hint}."
-                    : $"DuckNote {version} non si e' potuta preparare{why}: si scarica dalla pagina della release.";
+                    ? $"DuckNote {version} non si è installata da sola{why}: {hint}."
+                    : $"DuckNote {version} non si è potuta preparare{why}: si scarica dalla pagina della release.";
                 Say(_failure);
                 return;
             }
 
             IsReady = true;
-            Say($"DuckNote {version} e' pronta: si installa quando chiudi DuckNote.");
+            Say($"DuckNote {version} è pronta: si installa quando chiudi DuckNote.");
         }
         catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or IOException
                                             or UnauthorizedAccessException or InvalidDataException)
@@ -187,7 +187,7 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
 
         if (!_installed)
         {
-            Say("L'installazione non e' partita: si scarica dalla pagina della release.");
+            Say("L'installazione non è partita: si scarica dalla pagina della release.");
         }
     }
 

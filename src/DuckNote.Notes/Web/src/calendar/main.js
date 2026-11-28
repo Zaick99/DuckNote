@@ -106,7 +106,7 @@ const actions = {
   ignore: (host) => {
     if (change({ op: 'ignore', host, on: true })) {
       back();
-      toast(`I certificati di ${host} non compaiono piu'`, () => change({ op: 'ignore', host, on: false }));
+      toast(`I certificati di ${host} non compaiono più`, () => change({ op: 'ignore', host, on: false }));
     }
   },
   unignore: (host) => {

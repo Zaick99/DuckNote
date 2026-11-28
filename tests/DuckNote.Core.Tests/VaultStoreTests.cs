@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DuckNote.Core.Crypto;
@@ -21,8 +21,9 @@ public sealed class VaultStoreTests : IDisposable
             File.ReadAllText(Path.Combine(FixtureDirectory, "vault-atteso.json")))
         ?? throw new InvalidOperationException("Fixture illeggibile.");
 
+    // la fixture e' un contenitore del formato 2: derivazione storica
     private static KdfParameters Parameters =>
-        new(Expected.Memory, Expected.Passes, Expected.Lanes, Expected.Iterations);
+        new(Expected.Memory, Expected.Passes, Expected.Lanes, Expected.Iterations, KdfAlgorithm.LegacyDuck);
 
     private static byte[] Kek() => Convert.FromBase64String(Expected.Kek);
 
@@ -138,13 +139,34 @@ public sealed class VaultStoreTests : IDisposable
     }
 
     [Fact]
-    public void Creating_a_container_writes_it_before_anything_is_saved()
+    public void Creating_a_container_writes_nothing_until_it_is_saved_with_its_content()
     {
+        // prima il contenitore vuoto arrivava sul disco subito: un'interruzione lasciava un
+        // contenitore senza nota, e lo sblocco dopo toglieva la nota in chiaro
         string path = Scratch("subito.bin");
 
         using VaultStore created = VaultStore.Create(path, Kek(), Parameters);
+        Assert.False(File.Exists(path));
 
-        Assert.True(File.Exists(path));
+        created.SetSection(VaultSectionId.Note, "la nota"u8.ToArray());
+        created.Save();
+        using VaultStore? reopened = VaultStore.Open(path, Kek());
+        Assert.Equal("la nota"u8.ToArray(), reopened!.GetSection(VaultSectionId.Note));
+    }
+
+    [Fact]
+    public void The_sealed_image_opens_only_with_the_password_and_holds_the_latest_content()
+    {
+        string path = Scratch("immagine.bin");
+        using VaultStore store = VaultStore.Create(path, Kek(), Parameters);
+        store.SetSection(VaultSectionId.Note, "mai scritta sul disco"u8.ToArray());
+
+        byte[] image = store.Image();
+
+        Assert.False(File.Exists(path));
+        using VaultStore? copy = VaultStore.OpenImage(path, image, Kek());
+        Assert.True(copy!.SameContent(store));
+        Assert.Null(VaultStore.OpenImage(path, image, RandomNumberGenerator.GetBytes(64)));
     }
 
     [Fact]
@@ -257,6 +279,7 @@ public sealed class VaultStoreTests : IDisposable
         string path = Scratch("orologio.bin");
 
         using VaultStore created = VaultStore.Create(path, Kek(), Parameters);
+        created.Save();
 
         Assert.Equal(new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), File.GetLastWriteTimeUtc(path));
     }

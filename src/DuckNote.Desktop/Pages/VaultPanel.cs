@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security;
 using System.Security.Cryptography;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -11,19 +12,23 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using DuckNote.App.Vault;
 using DuckNote.Core.Crypto;
+using DuckNote.Core.Vault;
 using DuckNote.Desktop.Ui;
 using DuckNote.Desktop.Views;
+using DuckNote.Notes.Status;
 
 namespace DuckNote.Desktop.Pages;
 
 /// <summary>
-/// La cassaforte, scheda delle Impostazioni come nella versione WPF: senza cifratura e' una
-/// procedura in tre passi (perche', password, conferma); con la cifratura attiva mostra lo stato,
-/// il blocco automatico e i comandi.
+/// La cassaforte, scheda delle Impostazioni. Senza cifratura e' una scelta a due voci ben visibili
+/// («Scrivi in chiaro», «Proteggi con password») e poi due passi: password e conferma, con la
+/// spiegazione che la password non si recupera prima di «Attiva cifratura». Con la cifratura
+/// attiva mostra separati lo stato sul disco (cifrata, formato, derivazione) e quello in memoria
+/// (aperta finche' non la blocchi), il blocco automatico, «Blocca ora» e i limiti.
 /// </summary>
 public sealed class VaultPanel : UserControl
 {
-    private static readonly string[] StepNames = ["Perche'", "Password", "Conferma"];
+    private static readonly string[] StepNames = ["Scelta", "Password", "Conferma"];
 
     private readonly Workspace _ws;
     private readonly Func<Task> _flush;
@@ -36,7 +41,6 @@ public sealed class VaultPanel : UserControl
     private readonly Grid _off;
     private readonly StackPanel _stepper = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     private readonly Control[] _steps;
-    private readonly Control _done;
     private int _index;
 
     private readonly TextBox _pwd = Secret.Field();
@@ -49,9 +53,10 @@ public sealed class VaultPanel : UserControl
     private readonly TextBlock _forgingText = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 };
     private readonly Grid _nav;
     private readonly Button _back;
-    private readonly Button _laterButton;
     private readonly Button _next;
+    private readonly Button _protect;
     private readonly TextBlock _nextText = new() { Text = "Avanti", VerticalAlignment = VerticalAlignment.Center };
+    private readonly Glyph _nextGlyph = new() { Kind = "right", Width = 11, Height = 11, VerticalAlignment = VerticalAlignment.Center };
     private bool _working;
 
     public VaultPanel(Workspace ws, Func<Task> flush, Func<Task> lockNow, Action later)
@@ -70,36 +75,9 @@ public sealed class VaultPanel : UserControl
                 OnLockMinutes();
             }
         };
+        AutomationProperties.SetName(_lockMinutes, "Blocca dopo quanti minuti di inattività");
 
-        Button lockButton = Kit.Labelled("Primary", "lock", "Blocca adesso");
-        lockButton.Click += async (_, _) => await _lock();
-        Button change = Kit.Labelled("Soft", "key", "Cambia password");
-        change.Margin = new Thickness(8, 0, 0, 0);
-        change.Click += async (_, _) => await OnChangePassword();
-        Button decrypt = new() { Theme = Themes.Of("Danger"), Content = "Togli la cifratura..." };
-        decrypt.Click += async (_, _) => await OnDecrypt();
-
-        string lockKey = OperatingSystem.IsMacOS() ? "Cmd+L" : "Ctrl+L";
-        StackPanel left = Kit.Stack(
-            Kit.Header("Stato", first: true),
-            Kit.Group(
-                Kit.Row("Cifratura", "La nota e tutto quello che le sta intorno vivono in store.bin.", Kit.Chip("ATTIVA, APERTA", "Green")),
-                Kit.Row("Chiave", Passwords.Cost(KdfParameters.Default), null),
-                Kit.Row("Blocca dopo (minuti di inattivita')", $"0 non blocca mai. {lockKey} blocca subito.", _lockMinutes),
-                Kit.Block("Chiudi la cassaforte", "La nota si salva, la chiave lascia la memoria e serve di nuovo la password.",
-                    new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0), Children = { lockButton, change } })),
-            Kit.Header("Zona pericolosa"),
-            Danger(Kit.Group(Kit.Row("Togli la cifratura", "La nota torna in chiaro su disco e il contenitore viene distrutto.", decrypt))));
-
-        StackPanel right = Kit.Stack(
-            Kit.Header("Cosa protegge", first: true),
-            Kit.Box("shield", "Green",
-                "Nota, nota precedente, ultima scansione e host messi da parte stanno tutti in store.bin, cifrati con AES-256 e autenticati con HMAC-SHA256. Il contenuto e' riempito a passi di 4 KiB, cosi' la misura del file non dice quanto hai scritto. Mentre la cassaforte esiste nulla viene scritto in chiaro."),
-            Kit.Header("Cosa non protegge"),
-            Kit.Box("warning", "Red",
-                "Un keylogger o un malware nel tuo account, un debugger su DuckNote aperto, un eseguibile sostituito, lo schermo guardato, e le copie in chiaro fatte prima di attivare la cifratura (istantanee di Time Machine o del disco, cartelle sincronizzate). Se perdi la password la nota e' persa: non c'e' recupero."));
-
-        _on = new ScrollViewer { Content = Kit.Columns(left, right), IsVisible = false };
+        _on = new ScrollViewer { IsVisible = false };
 
         // ------------------------------------------------------------ procedura
         _pwd.TextChanged += (_, _) =>
@@ -122,12 +100,16 @@ public sealed class VaultPanel : UserControl
                 await OnNext();
             }
         };
+        AutomationProperties.SetName(_pwd, "Nuova password");
+        AutomationProperties.SetName(_pwd2, "Ripeti la password");
 
         _pwdProblemText.Bind(TextBlock.ForegroundProperty, _pwdProblemText.GetResourceObservable("Red"));
+        AutomationProperties.SetLiveSetting(_pwdProblemText, AutomationLiveSetting.Assertive);
         _pwdProblem = new Border { Child = _pwdProblemText, Padding = new Thickness(14, 10), CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 12, 0, 0), IsVisible = false };
         _pwdProblem.Bind(Border.BackgroundProperty, _pwdProblem.GetResourceObservable("RedSoft"));
 
         _understood = Kit.Switch(false, _ => { });
+        AutomationProperties.SetName(_understood, "Ho capito: se perdo la password la nota è persa");
         _forgingText.Classes.Add("muted");
         _forging = new StackPanel
         {
@@ -139,19 +121,24 @@ public sealed class VaultPanel : UserControl
             Children = { new WaitRing { Width = 26, Height = 26, Thickness = 3.5, VerticalAlignment = VerticalAlignment.Center }, _forgingText }
         };
 
-        Control why = Step("art/lock.png", "Chiudi la nota a chiave",
-            "Una password trasforma nota, copia precedente, ultima scansione e host messi da parte in un solo contenitore cifrato.",
-            Kit.Header("Come funziona"),
-            Kit.Group(
-                Kit.IconRow("key", "Accent", "La password non diventa la chiave",
-                    "Argon2id (256 MiB) e PBKDF2 ne ricavano una chiave che apre soltanto la chiave vera, casuale. Cambiare password riscrive cento byte, non la nota."),
-                Kit.IconRow("lock", "Accent", "La chiave non resta in giro",
-                    "In memoria sta fuori dal garbage collector, bloccata fuori dallo swap e cifrata quando non serve. Dopo 15 minuti fermi se ne va."),
-                Kit.IconRow("warning", "Red", "Nessun recupero",
-                    "Non c'e' una chiave di riserva ne' una porta di servizio: e' proprio questo il punto. Se perdi la password, la nota e' persa.", "Red")));
+        // 1. la scelta: due voci, tutte e due visibili, nessuna nascosta dietro a "Piu' tardi"
+        Button plain = Kit.Labelled("Soft", "unlock", "Scrivi in chiaro", 34);
+        plain.Click += (_, _) => OnPlain();
+        _protect = Kit.Labelled("Primary", "lock", "Proteggi con password", 34);
+        _protect.Click += (_, _) => Go(1);
+
+        Control choice = Step("art/lock.png", "Come vuoi tenere la nota?",
+            "Puoi cambiare idea quando vuoi, da Impostazioni › Cassaforte.",
+            Choices(
+                Option("unlock", "LabelSecondary", VaultWords.Plain,
+                    "Nessuna password. La nota è un file leggibile nella cartella dei dati: comodo, ma chi usa questo computer, o ne apre i backup, la può leggere.",
+                    plain),
+                Option("lock", "Accent", "Cifrata, con una password",
+                    "Nota, ultima scansione, host messi da parte e impostazioni riservate in un solo contenitore cifrato. A ogni apertura serve la password, e se la perdi la nota non si recupera.",
+                    _protect)));
 
         Control password = Step("art/password.png", "Scegli la password",
-            "Almeno otto caratteri. Contro cento GPU da datacenter quattro parole tirate a sorte reggono secoli; 'Estate2026!' qualche minuto.",
+            "Almeno otto caratteri. Quattro parole a caso reggono secoli contro chi prova a indovinare; «Estate2026!» qualche minuto. Puoi incollarla da un gestore di password.",
             Kit.Header("Password"),
             Kit.Group(new StackPanel
             {
@@ -170,39 +157,25 @@ public sealed class VaultPanel : UserControl
 
         TextBlock cipher = new() { Text = "AES-256 + HMAC-SHA256", FontFamily = Mono, FontSize = 11.5 };
         cipher.Classes.Add("caption");
-        Control confirm = Step("art/vault.png", "Pronto",
-            "La chiave si forgia in qualche secondo: e' lento apposta, e lo sara' per chiunque provi a indovinare.",
-            Kit.Header("Riepilogo"),
+        Control confirm = Step("art/vault.png", "Attiva la cifratura",
+            "La chiave si ricava dalla password in un paio di secondi: è lento apposta, e lo sarà per chiunque provi a indovinarla.",
+            Kit.Header("Prima di attivare", first: true),
+            Kit.Box("warning", "Red",
+                "Nessun recupero. Non c'è una chiave di riserva né una porta di servizio: se perdi la password, la nota e tutto quello che sta nella cassaforte sono persi. Conservala in un gestore di password."),
+            Kit.Header("Come funziona"),
             Kit.Group(
+                Kit.IconRow("key", "Accent", "La password non diventa la chiave",
+                    "Argon2id e PBKDF2 ne ricavano una chiave che apre soltanto la chiave vera, casuale."),
+                Kit.IconRow("lock", "Accent", "La chiave non resta in giro",
+                    "Resta in memoria finché la nota è aperta; «Blocca ora» o il blocco automatico la tolgono."),
                 Kit.Row("Derivazione", Passwords.Cost(KdfParameters.Default), null),
-                Kit.Row("Contenuto", null, cipher),
-                Kit.Row("Ho capito: se perdo la password la nota e' persa", "Serve la conferma per continuare.", _understood, "Red")),
+                Kit.Row("Contenuto", null, cipher)),
+            Spaced(Kit.Group(Kit.Row("Ho capito: se perdo la password la nota è persa", "Serve la conferma per attivare.", _understood, "Red")), 12),
             _forging);
 
-        TextBlock doneTitle = new() { Text = "La nota e' chiusa a chiave", FontSize = 24, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
-        doneTitle.Bind(TextBlock.ForegroundProperty, doneTitle.GetResourceObservable("Label"));
-        TextBlock doneText = new()
-        {
-            Text = "Da ora nulla viene scritto in chiaro, e i file in chiaro di prima sono stati coperti e rimossi. Ogni avvio passera' dalla schermata di sblocco.",
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center,
-            MaxWidth = 520,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 6, 0, 0)
-        };
-        doneText.Classes.Add("muted");
-        _done = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            IsVisible = false,
-            Children = { Art.Picture("art/done.png", 160), doneTitle, doneText }
-        };
-
-        _steps = [why, password, confirm];
+        _steps = [choice, password, confirm];
         Grid stepHost = new() { ClipToBounds = true };
         stepHost.Children.AddRange(_steps);
-        stepHost.Children.Add(_done);
 
         _back = Kit.Labelled("Quiet", "left", "Indietro", 34);
         _back.HorizontalAlignment = HorizontalAlignment.Left;
@@ -213,19 +186,17 @@ public sealed class VaultPanel : UserControl
                 Go(_index - 1);
             }
         };
-        _laterButton = new Button { Theme = Themes.Of("Quiet"), Height = 34, Content = "Piu' tardi", Margin = new Thickness(0, 0, 8, 0) };
-        _laterButton.Click += (_, _) => OnLater();
         _next = new Button
         {
             Theme = Themes.Of("Primary"),
             Height = 34,
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _nextText, new Glyph { Kind = "right", Width = 11, Height = 11, VerticalAlignment = VerticalAlignment.Center } } }
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _nextText, _nextGlyph } }
         };
         _next.Click += async (_, _) => await OnNext();
 
         _nav = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         _nav.Children.Add(_back);
-        _nav.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { _laterButton, _next } });
+        _nav.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { _next } });
 
         Border stepperWell = new() { Padding = new Thickness(14, 8), Margin = new Thickness(0, 6, 0, 16), HorizontalAlignment = HorizontalAlignment.Center, Child = _stepper };
         stepperWell.Classes.Add("well");
@@ -240,6 +211,8 @@ public sealed class VaultPanel : UserControl
         Content = new Grid { Children = { _on, _off } };
 
         ws.VaultChanged += () => Dispatcher.UIThread.Post(ShowState);
+        ws.Saved += () => Dispatcher.UIThread.Post(ShowSaveRow);
+        ws.Unsaved += () => Dispatcher.UIThread.Post(ShowSaveRow);
         ShowState();
         Go(0, animate: false);
     }
@@ -253,18 +226,21 @@ public sealed class VaultPanel : UserControl
     {
         ShowState();
 
-        if (!_ws.Vault.IsOpen && _index == 1)
+        if (!_ws.Vault.IsOpen)
         {
-            Dispatcher.UIThread.Post(() => _pwd.Focus(), DispatcherPriority.Input);
+            Dispatcher.UIThread.Post(() => (_index == 1 ? _pwd : _index == 0 ? _protect : (Control)_understood).Focus(), DispatcherPriority.Input);
         }
     }
 
-    /// <summary>Il primo avvio: la procedura si propone da sola, con "Piu' tardi" per rinunciare.</summary>
+    /// <summary>Il primo avvio: la scelta si propone da sola.</summary>
     public void Offer()
     {
         ShowState();
         Go(0, animate: false);
+        Dispatcher.UIThread.Post(() => _protect.Focus(), DispatcherPriority.Input);
     }
+
+    private TextBlock? _saveRow;
 
     private void ShowState()
     {
@@ -272,10 +248,104 @@ public sealed class VaultPanel : UserControl
         _on.IsVisible = on;
         _off.IsVisible = !on;
         Summary = on
-            ? "La nota e' cifrata. Bloccala quando ti allontani, o lascia che lo faccia da sola."
-            : "La nota e' in chiaro su disco. Una password la chiude a chiave.";
+            ? "Cifrata e aperta: sul disco è cifrata, qui si legge finché non la blocchi."
+            : "In chiaro: la nota si legge dalla cartella dei dati. Una password la protegge.";
         SummaryChanged?.Invoke();
         _lockMinutes.Text = _ws.Settings.AutoLockMinutes.ToString(CultureInfo.CurrentCulture);
+
+        if (on)
+        {
+            _on.Content = OpenPanel();
+        }
+    }
+
+    /// <summary>La cassaforte aperta: stato (disco e memoria separati), blocco, copie, limiti.</summary>
+    private Control OpenPanel()
+    {
+        KdfParameters kdf = _ws.Vault.Kdf ?? KdfParameters.Default;
+        bool legacy = kdf.Algorithm == KdfAlgorithm.LegacyDuck;
+        string lockKey = OperatingSystem.IsMacOS() ? "⌘L" : "Ctrl+L";
+
+        Button lockButton = Kit.Labelled("Primary", "lock", "Blocca ora", 32);
+        ToolTip.SetTip(lockButton, $"Blocca ora ({lockKey})");
+        lockButton.Click += async (_, _) => await _lock();
+        Button change = Kit.Labelled("Soft", "key", "Cambia password");
+        change.Margin = new Thickness(8, 0, 0, 0);
+        change.Click += async (_, _) => await OnChangePassword();
+        Button decrypt = new() { Theme = Themes.Of("Danger"), Content = "Togli la cifratura…" };
+        decrypt.Click += async (_, _) => await OnDecrypt();
+
+        _saveRow = Kit.Note(string.Empty);
+        ShowSaveRow();
+
+        // la casella dei minuti e' sempre la stessa: la scheda si ricostruisce, lei si stacca
+        // dalla riga di prima (un controllo ha un solo genitore)
+        if (_lockMinutes.Parent is Panel previous)
+        {
+            previous.Children.Remove(_lockMinutes);
+        }
+
+        List<Control> left =
+        [
+            Kit.Header("Stato", first: true),
+            Kit.Group(
+                Kit.Row(VaultWords.Open, "Sul disco la nota è sempre cifrata; aperta vuol dire che la chiave è in memoria e qui si legge.", Kit.Chip(VaultWords.Open.ToUpperInvariant(), "Green")),
+                Kit.Row("Sul disco", $"store.bin, formato {(legacy ? 2 : 3)}. {Passwords.Cost(kdf)}.", Kit.Chip("CIFRATA", "Green")),
+                Kit.Row("In memoria", "La chiave resta finché non blocchi: allora la nota esce dalla memoria e per riaprirla serve la password.", Kit.Chip("APERTA", "Orange")),
+                Row("Ultimo salvataggio", _saveRow)),
+            Kit.Header("Blocco"),
+            Kit.Group(
+                Kit.Row("Blocca dopo (minuti di inattività)", $"0 non blocca mai. {lockKey} blocca subito.", _lockMinutes),
+                Kit.Block("Blocca ora", "La nota si salva, la chiave lascia la memoria e per riaprirla serve di nuovo la password.",
+                    new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0), Children = { lockButton, change } }))
+        ];
+
+        if (File.Exists(VaultSession.LegacyCopy))
+        {
+            Button forget = Kit.Labelled("Soft", "trash", "Elimina la copia");
+            forget.Click += async (_, _) => await OnForgetLegacy();
+            left.Add(Kit.Header("Copia del formato precedente"));
+            left.Add(Kit.Group(Kit.Block("store.bin.v2",
+                "La cassaforte com'era prima di passare al formato 3, con la stessa password. La aprono solo DuckNote 0.0.26 e precedenti: per tornare a una di quelle versioni rinominala in store.bin (le modifiche fatte da allora non ci sono). Questa versione e le prossime usano store.bin.",
+                new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0), Children = { forget } })));
+        }
+
+        left.Add(Kit.Header("Zona pericolosa"));
+        left.Add(Danger(Kit.Group(Kit.Row("Togli la cifratura", "La nota torna in chiaro su disco e il contenitore viene coperto e rimosso.", decrypt))));
+
+        StackPanel right = Kit.Stack(
+            Kit.Header("Cosa protegge", first: true),
+            Kit.Box("shield", "Green",
+                "Nota, nota precedente, ultima scansione, host messi da parte e impostazioni riservate (ultimo intervallo, community SNMP, server DNS) stanno in store.bin, cifrati con AES-256 e autenticati con HMAC-SHA256. Il contenuto è riempito a passi di 4 KiB, così la misura del file non dice quanto hai scritto. Mentre la cassaforte esiste niente viene scritto in chiaro, nemmeno le copie di recupero."),
+            Kit.Header("Cosa non protegge"),
+            Kit.Box("warning", "Red",
+                "La sessione aperta: finché la nota è aperta, chi usa il computer la legge (per questo c'è il blocco). Quello che copi negli appunti. I file che esporti (CSV, SVG, PNG): sono copie in chiaro fuori dalla cassaforte. Le copie in chiaro fatte prima di attivarla (istantanee di Time Machine o del disco, cartelle sincronizzate). Un malware o un keylogger nel tuo account, un eseguibile sostituito, lo schermo guardato. Se perdi la password la nota è persa: non c'è recupero."),
+            Kit.Header("Copie di sicurezza"),
+            Kit.Box("info", "Blue",
+                "store.bin.bak è la versione di prima dell'ultimo salvataggio, cifrata come la nota: se il contenitore si rovina, la schermata di sblocco propone di ripristinarla. Cambiando password anche la copia passa alla nuova, e la chiave dei dati cambia: la vecchia password non apre più niente di quello che DuckNote tiene."));
+
+        return Kit.Columns(Kit.Stack([.. left]), right);
+    }
+
+    /// <summary>La riga «Ultimo salvataggio»: le stesse parole dell'indicatore in alto.</summary>
+    private void ShowSaveRow()
+    {
+        if (_saveRow is null)
+        {
+            return;
+        }
+
+        SaveStatus status = SaveStatus.Of(_ws.HasUnsaved || _ws.IsWriting, _ws.LastSaved, _ws.SaveProblem, _ws.Settings.AutosaveEnabled, OperatingSystem.IsMacOS() ? "⌘S" : "Ctrl+S");
+        _saveRow.Text = status.Tone == SaveTone.Failed ? $"Non riuscito. {status.Detail}" : $"{status.Text}. {status.Detail}";
+    }
+
+    private static Grid Row(string label, Control under)
+    {
+        StackPanel texts = Kit.Texts(label, null);
+        texts.Children.Add(under);
+        Grid row = new() { Margin = new Thickness(16, 11) };
+        row.Children.Add(texts);
+        return row;
     }
 
     // ------------------------------------------------------------------ procedura
@@ -290,17 +360,18 @@ public sealed class VaultPanel : UserControl
             _steps[i].IsVisible = i == index;
         }
 
-        _done.IsVisible = false;
-
         if (animate && from != index)
         {
             Motion.Show(_steps[index], rise: 0, ms: 240);
             Slide(_steps[index], index > from ? 26 : -26);
         }
 
+        // nella scelta i due pulsanti sono le voci: niente Avanti sotto
+        _nav.IsVisible = index > 0;
         _back.IsVisible = index > 0;
-        _laterButton.IsVisible = index == 0;
-        _nextText.Text = index == _steps.Length - 1 ? "Chiudi a chiave" : "Avanti";
+        bool last = index == _steps.Length - 1;
+        _nextText.Text = last ? "Attiva cifratura" : "Avanti";
+        _nextGlyph.Kind = last ? "lock" : "right";
         _forging.IsVisible = false;
         _pwdProblem.IsVisible = false;
         ShowStepper();
@@ -308,6 +379,10 @@ public sealed class VaultPanel : UserControl
         if (index == 1)
         {
             Dispatcher.UIThread.Post(() => _pwd.Focus(), DispatcherPriority.Input);
+        }
+        else if (index == 2)
+        {
+            Dispatcher.UIThread.Post(() => _understood.Focus(), DispatcherPriority.Input);
         }
     }
 
@@ -322,6 +397,7 @@ public sealed class VaultPanel : UserControl
     private void ShowStepper()
     {
         _stepper.Children.Clear();
+        AutomationProperties.SetName(_stepper, $"Passo {_index + 1} di {StepNames.Length}: {StepNames[_index]}");
 
         for (int i = 0; i < StepNames.Length; i++)
         {
@@ -346,14 +422,14 @@ public sealed class VaultPanel : UserControl
             }
             else if (mark is TextBlock number)
             {
-                number.Bind(TextBlock.ForegroundProperty, number.GetResourceObservable(current ? "AccentText" : "LabelTertiary"));
+                number.Bind(TextBlock.ForegroundProperty, number.GetResourceObservable(current ? "AccentText" : "LabelSecondary"));
             }
 
             Border dot = new() { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Child = mark };
             dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(done ? "GreenSoft" : current ? "Accent" : "BgPressed"));
 
             TextBlock name = new() { Text = StepNames[i], FontSize = 12, FontWeight = current ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center };
-            name.Bind(TextBlock.ForegroundProperty, name.GetResourceObservable(current ? "Label" : tone == "Green" ? "LabelSecondary" : "LabelTertiary"));
+            name.Bind(TextBlock.ForegroundProperty, name.GetResourceObservable(current ? "Label" : tone == "Green" ? "LabelSecondary" : "LabelSecondary"));
 
             _stepper.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { dot, name } });
         }
@@ -393,11 +469,12 @@ public sealed class VaultPanel : UserControl
         field.Focus();
     }
 
-    private void OnLater()
+    /// <summary>«Scrivi in chiaro»: niente cifratura, si torna al foglio col cursore nel testo.</summary>
+    private void OnPlain()
     {
         _ws.Settings.SecurityPrompted = true;
         _ws.Settings.Save();
-        _ws.Say("La nota resta in chiaro. Puoi chiuderla a chiave quando vuoi, da Impostazioni > Cassaforte.");
+        _ws.Say("La nota resta in chiaro. Puoi proteggerla quando vuoi, da Impostazioni › Cassaforte.");
         _later();
     }
 
@@ -421,13 +498,14 @@ public sealed class VaultPanel : UserControl
         if (_understood.IsChecked != true)
         {
             Kit.Shake(_understood);
+            _understood.Focus();
             return;
         }
 
         await Forge();
     }
 
-    /// <summary>Forgia la chiave fuori dal thread della finestra e crea la cassaforte con la nota dentro.</summary>
+    /// <summary>Ricava la chiave fuori dal thread della finestra e crea la cassaforte con la nota dentro.</summary>
     private async Task Forge()
     {
         _working = true;
@@ -439,7 +517,7 @@ public sealed class VaultPanel : UserControl
         Stopwatch clock = Stopwatch.StartNew();
         DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
         tick.Tick += (_, _) => _forgingText.Text = string.Create(CultureInfo.CurrentCulture,
-            $"Forgiatura della chiave, {clock.Elapsed.TotalSeconds:N1} s. {Passwords.Cost(KdfParameters.Default)}.");
+            $"Attivazione: la chiave si ricava dalla password, {clock.Elapsed.TotalSeconds:N1} s. {Passwords.Cost(KdfParameters.Default)}.");
         tick.Start();
 
         try
@@ -465,26 +543,13 @@ public sealed class VaultPanel : UserControl
             _pwd.Text = string.Empty;
             _pwd2.Text = string.Empty;
             _understood.IsChecked = false;
+            Go(0, animate: false);
+            ShowState();
 
-            foreach (Control step in _steps)
-            {
-                step.IsVisible = false;
-            }
-
-            _done.IsVisible = true;
-            _nav.IsVisible = false;
-            Motion.Show(_done, rise: 14, ms: 360);
-            Notices.Current?.Success("Cifratura attiva", "La nota vive nel contenitore: i file in chiaro sono stati rimossi.");
-
-            DispatcherTimer back = new() { Interval = TimeSpan.FromSeconds(2.4) };
-            back.Tick += (_, _) =>
-            {
-                back.Stop();
-                _nav.IsVisible = true;
-                Go(0, animate: false);
-                ShowState();
-            };
-            back.Start();
+            // attivata: si torna al foglio, col cursore dov'era
+            string lockKey = OperatingSystem.IsMacOS() ? "⌘L" : "Ctrl+L";
+            Notices.Current?.Success("Cifratura attiva", $"La nota è cifrata e aperta: i file in chiaro sono stati coperti e rimossi. Per chiuderla, Blocca ora ({lockKey}).");
+            _later();
         }
         catch (Exception problem) when (problem is CryptographicException or IOException or UnauthorizedAccessException or OutOfMemoryException)
         {
@@ -495,7 +560,7 @@ public sealed class VaultPanel : UserControl
 
             if (TopLevel.GetTopLevel(this) is Window owner)
             {
-                await Message.Tell(owner, "Cifratura non riuscita", "La nota resta com'era, in chiaro. Dettaglio: " + problem.Message);
+                await Message.Tell(owner, "Cifratura non attivata", "La nota resta com'era, in chiaro. Dettaglio: " + problem.Message);
             }
         }
         finally
@@ -520,9 +585,9 @@ public sealed class VaultPanel : UserControl
         try
         {
             _ws.ChangePassword(forged.Key, forged.Kdf, forged.Salt);
-            Notices.Current?.Success("Password cambiata", "La cassaforte si apre con la nuova password.");
+            Notices.Current?.Success("Password cambiata", "La cassaforte e la sua copia di sicurezza si aprono solo con la nuova password.");
         }
-        catch (Exception problem) when (problem is CryptographicException or IOException or UnauthorizedAccessException)
+        catch (Exception problem) when (problem is CryptographicException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             Notices.Current?.Error("Password non cambiata", "La cassaforte si apre ancora con quella di prima. Dettaglio: " + problem.Message);
         }
@@ -530,6 +595,28 @@ public sealed class VaultPanel : UserControl
         {
             CryptographicOperations.ZeroMemory(forged.Key);
         }
+    }
+
+    private async Task OnForgetLegacy()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner
+            || !await Message.Ask(owner, "Eliminare la copia del formato precedente?",
+                "store.bin.v2 serve solo per tornare a DuckNote 0.0.26 o precedenti. Viene coperta e cancellata; la cassaforte di adesso non cambia.", "Elimina la copia"))
+        {
+            return;
+        }
+
+        try
+        {
+            VaultSession.ForgetLegacyCopy();
+            Notices.Current?.Success("Copia eliminata", "Resta solo la cassaforte nel formato 3.");
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Notices.Current?.Error("Copia non eliminata", problem.Message);
+        }
+
+        ShowState();
     }
 
     private async Task OnDecrypt()
@@ -544,13 +631,13 @@ public sealed class VaultPanel : UserControl
 
         if (_ws.Decrypt())
         {
-            Notices.Current?.Warning("Cifratura tolta", "La nota e' di nuovo in chiaro su disco.");
+            Notices.Current?.Warning("Cifratura tolta", "La nota è di nuovo in chiaro su disco.");
             ShowState();
             Go(0, animate: false);
             return;
         }
 
-        Notices.Current?.Error("Non riuscito", "Il contenitore resta com'era: la nota e' al sicuro.");
+        Notices.Current?.Error("Non riuscito", "Il contenitore resta com'era: la nota è al sicuro.");
     }
 
     private void OnLockMinutes()
@@ -572,10 +659,45 @@ public sealed class VaultPanel : UserControl
 
     // ------------------------------------------------------------------ pezzi
 
+    /// <summary>Le due voci della scelta, una accanto all'altra (una sotto l'altra se manca spazio).</summary>
+    private static Control Choices(Control first, Control second)
+    {
+        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*,14,*"), Margin = new Thickness(0, 8, 0, 0) };
+        grid.Children.Add(first);
+        Grid.SetColumn(second, 2);
+        grid.Children.Add(second);
+        return grid;
+    }
+
+    /// <summary>Una voce della scelta: icona, titolo, che cosa comporta, e il pulsante che la sceglie.</summary>
+    private static Border Option(string icon, string tone, string title, string text, Button button)
+    {
+        Glyph glyph = new() { Kind = icon, Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left };
+        glyph.Bind(Glyph.ForegroundProperty, glyph.GetResourceObservable(tone));
+        TextBlock heading = new() { Text = title, FontSize = 15, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap };
+        heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("Label"));
+        TextBlock words = new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 14), LineHeight = 18 };
+        words.Classes.Add("muted");
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetHelpText(button, text);
+
+        DockPanel inside = new() { LastChildFill = false };
+        DockPanel.SetDock(button, Dock.Bottom);
+        inside.Children.Add(button);
+        StackPanel top = new() { Children = { glyph, heading, words } };
+        DockPanel.SetDock(top, Dock.Top);
+        inside.Children.Add(top);
+
+        Border card = new() { Child = inside, Padding = new Thickness(18, 16) };
+        card.Classes.Add("card");
+        return card;
+    }
+
     private static Control Step(string art, string title, string text, params Control[] body)
     {
         TextBlock heading = new() { Text = title, FontSize = 19, FontWeight = FontWeight.Bold };
         heading.Bind(TextBlock.ForegroundProperty, heading.GetResourceObservable("Label"));
+        AutomationProperties.SetHeadingLevel(heading, 2);
         TextBlock words = new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         words.Classes.Add("muted");
 

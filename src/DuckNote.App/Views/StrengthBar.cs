@@ -8,8 +8,8 @@ using DuckNote.Notes.Security;
 namespace DuckNote.App.Views;
 
 /// <summary>
-/// La barra della robustezza sotto la casella della password: lunghezza per alfabeto. Misura la
-/// lunghezza, non l'imprevedibilita' (lo dice la riga sotto).
+/// La barra della robustezza sotto la casella della password, col consiglio per sceglierne una
+/// migliore (<see cref="PasswordStrength.Judge"/>): parole comuni, anni e sequenze contano poco.
 /// </summary>
 public sealed class StrengthBar : StackPanel
 {
@@ -23,7 +23,8 @@ public sealed class StrengthBar : StackPanel
         _track.Child = _fill;
         _words.Style = (Style)Application.Current.FindResource("TxtCaption");
         _words.Margin = new Thickness(0, 5, 0, 0);
-        _words.Text = "Quattro parole tirate a sorte valgono piu' di una parola con simboli.";
+        _words.Text = PasswordStrength.FirstHint;
+        _words.TextWrapping = TextWrapping.Wrap;
 
         Children.Add(_track);
         Children.Add(_words);
@@ -31,14 +32,12 @@ public sealed class StrengthBar : StackPanel
 
     public void Show(SecureString password)
     {
-        int bits = Passwords.Bits(password);
-        (string token, string word) = PasswordStrength.Describe(bits);
+        PasswordAdvice advice = Passwords.Judge(password);
 
-        _fill.SetResourceReference(Border.BackgroundProperty, token);
+        _fill.SetResourceReference(Border.BackgroundProperty, advice.Token);
         double full = Math.Max(60, _track.ActualWidth);
-        _fill.BeginAnimation(WidthProperty, Motion.Slide(_fill.ActualWidth, full * Math.Min(1, bits / 110.0), 260, Motion.Ease()));
-        _words.Text = bits == 0
-            ? "Quattro parole tirate a sorte valgono piu' di una parola con simboli."
-            : $"{bits} bit, {word}. Misura la lunghezza, non l'imprevedibilita': usa i dadi, non l'ispirazione.";
+        _fill.BeginAnimation(WidthProperty, Motion.Slide(_fill.ActualWidth, full * Math.Min(1, advice.Bits / 90.0), 260, Motion.Ease()));
+        _words.Text = advice.Bits == 0 ? advice.Hint : $"{char.ToUpperInvariant(advice.Word[0])}{advice.Word[1..]} (circa {advice.Bits} bit). {advice.Hint}";
+        System.Windows.Automation.AutomationProperties.SetName(this, $"Robustezza della password: {advice.Word}");
     }
 }

@@ -263,19 +263,11 @@ public partial class NotesPage : UserControl, IDuckPage
             string.Create(CultureInfo.CurrentCulture, $"pagina {place} di {_ws.Book.Sheets.Count}")
         ];
 
-        if (_ws.LastSaved is { } saved)
-        {
-            meta.Add(string.Create(CultureInfo.CurrentCulture, $"salvata alle {saved:HH:mm}"));
-        }
-
+        // salvataggio e cassaforte hanno i loro indicatori (in alto e nella barra laterale): qui
+        // solo il foglio, cosi' «salvato», «cifrata» e «bloccata» non si confondono
         if (_ws.Settings.EditorZoom != 100)
         {
             meta.Add(string.Create(CultureInfo.CurrentCulture, $"zoom {_ws.Settings.EditorZoom}%"));
-        }
-
-        if (_ws.Vault.IsOpen)
-        {
-            meta.Add("cifrata");
         }
 
         Meta.Text = string.Join("  ·  ", meta);

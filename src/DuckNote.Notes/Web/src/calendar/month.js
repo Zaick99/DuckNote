@@ -4,7 +4,7 @@
 
 import { h, icon, fill, toggleClass } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
-import { KIND, WEEKDAYS_SHORT, addDays, partsOf, makeDay, weekday, occurrences } from './model.js';
+import { KIND, WEEKDAYS_SHORT, addDays, partsOf, makeDay, weekday, occurrences, longDay } from './model.js';
 
 const PILL = 19;
 const HEAD = 27;
@@ -46,13 +46,26 @@ export class Month {
   select(day) {
     const target = this.grid.querySelector(`.dc-cell[data-day="${day}"]`);
     if (!target) return false;
+    const focused = this.grid.contains(document.activeElement);
     for (const cell of this.grid.querySelectorAll('.dc-cell.selected')) {
       cell.classList.remove('selected');
       cell.setAttribute('aria-selected', 'false');
+      cell.tabIndex = -1;
     }
     target.classList.add('selected');
     target.setAttribute('aria-selected', 'true');
+    target.tabIndex = 0;
+    // da tastiera il fuoco segue il giorno: il lettore di schermo legge data e voci
+    if (focused) target.focus();
     return true;
+  }
+
+  /** Il nome di una cella per chi non la vede: la data intera, oggi, le voci (le prime tre). */
+  static label(day, list, today) {
+    const head = `${longDay(day)}${day === today ? ', oggi' : ''}`;
+    if (!list.length) return `${head}, nessuna voce`;
+    const named = list.slice(0, 3).map((o) => `${o.item.time ? `${o.item.time} ` : ''}${o.item.title || 'Senza titolo'}${o.done ? ' (fatta)' : ''}`);
+    return `${head}, ${list.length === 1 ? '1 voce' : `${list.length} voci`}: ${named.join('; ')}${list.length > 3 ? `; e altre ${list.length - 3}` : ''}`;
   }
 
   /** Quante voci entrano in un giorno, con la misura di adesso. */
@@ -90,8 +103,9 @@ export class Month {
         class: 'dc-cell',
         role: 'gridcell',
         dataset: { day },
-        'aria-label': `${d}`,
+        'aria-label': Month.label(day, list, state.today),
         'aria-selected': String(day === state.selected),
+        tabindex: day === state.selected ? '0' : '-1',
       },
       h('div', { class: 'dc-cell-head' }, h('span', { class: 'dc-num' }, String(d))),
       h('div', { class: 'dc-items' },
@@ -104,7 +118,10 @@ export class Month {
       toggleClass(cell, 'past', day < state.today);
       cells.push(cell);
     }
+    const focused = this.grid.contains(document.activeElement);
     fill(this.grid, cells);
+    // dopo un cambio di mese da tastiera il fuoco resta sul giorno scelto
+    if (focused) this.grid.querySelector('.dc-cell.selected')?.focus();
   }
 
   pill(occurrence) {

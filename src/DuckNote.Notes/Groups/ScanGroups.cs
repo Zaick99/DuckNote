@@ -182,19 +182,19 @@ public static class ScanGroups
             return IPAddress.TryParse(parts[0], out IPAddress? network) && network.AddressFamily == AddressFamily.InterNetwork
                    && int.TryParse(parts[1], out int prefix) && prefix is >= 8 and <= 32
                 ? null
-                : $"\"{text}\" non e' una rete IPv4 (da /8 a /32), per esempio 192.168.1.0/24.";
+                : $"\"{text}\" non è una rete IPv4 (da /8 a /32), per esempio 192.168.1.0/24.";
         }
 
         if (text.Contains('-') && IPAddress.TryParse(text.Split('-', 2)[0], out _))
         {
             return TargetMatcher.Range(text) is { } range && range.To >= range.From
                 ? null
-                : $"\"{text}\" non e' un intervallo: si scrive 192.168.1.10-50 oppure 192.168.1.10-192.168.2.20.";
+                : $"\"{text}\" non è un intervallo: si scrive 192.168.1.10-50 oppure 192.168.1.10-192.168.2.20.";
         }
 
         return IPAddress.TryParse(text, out _) || HostTokens.Only(text) is not null
             ? null
-            : $"\"{text}\" non e' un indirizzo, una rete o un nome.";
+            : $"\"{text}\" non è un indirizzo, una rete o un nome.";
     }
 
     public static string NewId() => "g" + Convert.ToHexString(RandomNumberGenerator.GetBytes(5)).ToLowerInvariant();

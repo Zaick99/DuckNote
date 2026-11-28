@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace DuckNote.Core.Crypto;
@@ -32,7 +32,7 @@ public sealed class SecretKey : IDisposable
     {
         if (material is null || material.Length == 0)
         {
-            throw new ArgumentException("La chiave non puo' essere vuota.", nameof(material));
+            throw new ArgumentException("La chiave non può essere vuota.", nameof(material));
         }
 
         SecretKey key = new(material.Length);

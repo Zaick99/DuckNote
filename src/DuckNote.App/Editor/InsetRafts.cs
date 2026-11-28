@@ -78,7 +78,7 @@ public static class InsetRafts
 
                 if (bytesOf(address) is not { } bytes)
                 {
-                    Run lost = new($"[{address.Title.ToLowerInvariant()} non piu' nella nota]") { FontStyle = FontStyles.Italic };
+                    Run lost = new($"[{address.Title.ToLowerInvariant()} non più nella nota]") { FontStyle = FontStyles.Italic };
                     lost.SetResourceReference(TextElement.ForegroundProperty, "LabelTertiary");
                     row.Inlines.InsertBefore(mark, lost);
                     row.Inlines.Remove(mark);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -63,6 +64,55 @@ public static class Motion
 
     private static readonly Dictionary<object, Run> Running = [];
 
+    private static bool? _still;
+    private static DateTime _asked;
+
+    /// <summary>
+    /// Il sistema chiede meno movimento (macOS: Accessibilita' > Schermo > Riduci movimento; per
+    /// le prove DUCKNOTE_REDUCE_MOTION=1): le animazioni arrivano subito alla fine. Si richiede
+    /// al sistema ogni pochi secondi, cosi' cambiarlo con l'app aperta vale.
+    /// </summary>
+    public static bool Still
+    {
+        get
+        {
+            if (_still is { } known && DateTime.UtcNow - _asked < TimeSpan.FromSeconds(5))
+            {
+                return known;
+            }
+
+            _asked = DateTime.UtcNow;
+            _still = Environment.GetEnvironmentVariable("DUCKNOTE_REDUCE_MOTION") == "1" || (OperatingSystem.IsMacOS() && MacReduceMotion());
+            return _still.Value;
+        }
+    }
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_getClass")]
+    private static extern IntPtr ObjClass(string name);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName")]
+    private static extern IntPtr ObjSelector(string name);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr ObjSend(IntPtr receiver, IntPtr selector);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool ObjSendBool(IntPtr receiver, IntPtr selector);
+
+    private static bool MacReduceMotion()
+    {
+        try
+        {
+            IntPtr workspace = ObjSend(ObjClass("NSWorkspace"), ObjSelector("sharedWorkspace"));
+            return workspace != IntPtr.Zero && ObjSendBool(workspace, ObjSelector("accessibilityDisplayShouldReduceMotion"));
+        }
+        catch (Exception problem) when (problem is DllNotFoundException or EntryPointNotFoundException or MarshalDirectiveException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>C'e' una tween in corso con questa chiave.</summary>
     public static bool IsRunning(object key) => Running.ContainsKey(key);
 
@@ -85,7 +135,8 @@ public static class Motion
     {
         Stop(key);
 
-        if (ms <= 0 || Math.Abs(from - to) < 0.0001)
+        // «riduci movimento» del sistema: si arriva subito, senza strada
+        if (ms <= 0 || Math.Abs(from - to) < 0.0001 || Still)
         {
             step(to);
             done?.Invoke();

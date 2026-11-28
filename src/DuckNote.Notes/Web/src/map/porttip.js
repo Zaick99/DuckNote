@@ -4,15 +4,11 @@
 // se la presa e' nella meta' destra del pannello; sparisce appena si preme, si trascina o si zooma.
 
 import { h, fill } from '../common/dom.js';
-import { parseVlans } from './model.js';
+import { mapVlans } from './model.js';
 
-/** Il nome di ogni VLAN: quello della zona che la porta. */
+/** Il nome di ogni VLAN: quello scelto nella scheda VLAN, o quello della zona che la porta. */
 function vlanNames(map) {
-  const names = new Map();
-  for (const zone of map.zones) {
-    for (const id of parseVlans(zone.vlan).ids) if (!names.has(id) && zone.name) names.set(id, zone.name);
-  }
-  return names;
+  return new Map(mapVlans(map).filter((vlan) => vlan.name).map((vlan) => [vlan.id, vlan.name]));
 }
 
 export class PortTip {

@@ -546,24 +546,49 @@ The calendar is saved inside the note, encrypted with it when the vault is on.
 
 ## Encryption
 
-Offered at the first start, and any time later from **Impostazioni ›
-Cassaforte** (vault), the padlock or the user menu.
+The first start asks how to keep the note, with two visible choices:
+**Scrivi in chiaro** (plain file, no password) or **Proteggi con password**.
+The second explains that a lost password cannot be recovered before the final
+**Attiva cifratura**, then goes back to the sheet with the cursor where it was.
+Later: **Impostazioni › Cassaforte** (vault), the padlock or the user menu. The
+vault has three states, named the same everywhere: **In chiaro**, **Cifrata e
+aperta** (encrypted on disk, key in memory), **Bloccata**.
 
-- **The password never becomes the key**: Argon2id (256 MiB, 3 passes, 4
-  lanes) then PBKDF2-HMAC-SHA512 (600,000 iterations) produce a key that only
-  unwraps the random 256-bit key the data is encrypted with — changing the
-  password rewrites a hundred bytes, not the note.
+- **The password never becomes the key**: Argon2id as in RFC 9106 (256 MiB, 3
+  passes, 4 lanes, maintained BouncyCastle implementation, checked against the
+  reference C code) then PBKDF2-HMAC-SHA512 (600,000 iterations) produce a key
+  that only unwraps the random 256-bit key the data is encrypted with.
+  Changing the password also changes that data key and moves the backup copy
+  to the new password: the old password opens nothing DuckNote keeps.
+- **Container format 3** carries the derivation in its header. Vaults written
+  by 0.0.26 and earlier (format 2, a historical Argon2id variant that is kept
+  only to read them) open as before and move to format 3 right after the
+  unlock: first a verified copy `store.bin.v2`, then an atomic write, then the
+  new file is reopened and compared; on any problem the old file comes back.
+  `store.bin.v2` opens only with DuckNote 0.0.26 or earlier — rename it to
+  `store.bin` to go back to one of them — and can be deleted from the vault
+  page.
 - **Content**: AES-256-CBC with HMAC-SHA256, encrypt-then-MAC, fresh IV per
   write, MAC verified before decrypting, padded to 4 KiB steps.
 - **Everything in one container**, `store.bin`: the sheets, the maps, the
-  previous note, the last scan, the hosts set aside, the last range. While it
-  exists, nothing is written in the clear.
+  previous note, the last scan, the hosts set aside and the reserved settings
+  (last range, SNMP community, DNS server), which leave `settings.json`. While
+  it exists, nothing is written in the clear.
+- **Saving tells the truth**: the bar shows **Salvataggio…**, **Salvato alle
+  11.39** or **Salvataggio non riuscito · Riprova**, which stays until a write
+  succeeds and retries by itself. If the disk refuses the last edit when the
+  vault locks, it goes into an encrypted recovery copy and comes back at the
+  next unlock. A damaged container is never written over: the lock screen
+  offers the backup copy and keeps the damaged file aside.
 - **Locking**: the padlock, `Ctrl+L` (`⌘L` on the Mac), or 15 idle minutes
   (configurable). The key leaves memory, and the sheet and the map are wiped
   from the page.
-- **Not covered**: malware or a keylogger in your account, a debugger on an
-  unlocked instance, a replaced executable, your screen, and cleartext copies
-  made before encryption was turned on.
+- **Not covered**: the unlocked session (whoever uses the computer reads the
+  note — hence the lock), what you copy to the clipboard, the files you export
+  (CSV, SVG, PNG are cleartext copies outside the vault, and the save dialog
+  says so), cleartext copies made before encryption was turned on (snapshots,
+  synced folders), malware or a keylogger in your account, a replaced
+  executable, your screen.
 
 **If you lose the password, the note is gone.** There is no recovery key.
 
@@ -577,6 +602,8 @@ On the Mac, `⌘` takes the place of `Ctrl`.
 |---|---|
 | `F9` or `Ctrl+\` | hide the sidebar (the page takes the whole window) / show it again |
 | `Ctrl+L` | lock now |
+| `Ctrl+S` | save now (and retry after a failed write) |
+| `Ctrl+N` | new sheet |
 | `Ctrl+F`, `F3`, `Shift+F3`, `Esc` | find in the sheet, next, previous, close |
 | `Ctrl+Shift+F` | search the sheets in the sidebar (it peeks out if it is hidden) |
 | `Ctrl+Alt+0` / `1` / `2` / `3` | normal text, title H1, H2, H3 |
@@ -603,7 +630,8 @@ On the map:
 | arrows, `Shift`+arrows | move the selection by 1 or 16 pixels |
 | `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+D` | select all, copy, cut, paste, duplicate |
 | `Ctrl+Z`, `Ctrl+Shift+Z` (`Ctrl+Y` on Windows) | undo, redo |
-| `Ctrl+F`, `Enter` | search the map, next match |
+| `Ctrl+F`, arrows, `Enter` | search the map: the matches with name, state and address, then go to one |
+| `Esc` twice | close the matches, then back to the whole map |
 | `Ctrl+plus`, `Ctrl+minus`, `Ctrl+0` | zoom in, zoom out, fit the map to the window |
 | `F2` or `Enter` | rename the selected device |
 | `Space`+drag, middle button | pan |
@@ -637,7 +665,9 @@ executable.
 | `note.xaml.bak` | the previous version, refreshed at most every 15 minutes |
 | `settings.json` | the settings |
 | `lastscan.json` | the last scan, so states are found again on reopening |
-| `store.bin`, `store.bin.bak` | with encryption on: everything above except the settings |
+| `store.bin`, `store.bin.bak` | with encryption on: everything above except the harmless settings |
+| `store.bin.v2` | after the move to format 3: the vault as it was, readable by 0.0.26 and earlier |
+| `store.bin.recupero` | only after a failed write at lock time: the last edit, encrypted; it goes away at the next unlock |
 
 On Windows the web engine of the map and of the calendar keeps its working files in
 `%LOCALAPPDATA%\duck\DuckNote\WebView2`. It runs in private mode: nothing of the

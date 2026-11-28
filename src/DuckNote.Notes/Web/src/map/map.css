@@ -77,6 +77,57 @@
   overflow: hidden;
 }
 .no-library .dm-library { display: none; }
+/* le due linguette della libreria: gli apparati e gli host, le VLAN della mappa */
+.dm-library-tabs { display: flex; width: 100%; margin: 0 0 8px; }
+.dm-library-tabs .dm-segment-item { flex: 1; justify-content: center; }
+.dm-library-page { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; }
+
+/* la scheda VLAN: una riga per VLAN, col colore a sinistra come le reti della vista */
+.dm-vlan-panel { margin-top: 0; }
+.dm-vlan-create { align-self: stretch; justify-content: center; }
+.dm-vlans { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; margin: 2px -4px 0; padding: 2px 4px 6px; }
+.dm-vlan { --net: var(--c-Blue); flex: none; display: flex; flex-direction: column; border: 1px solid var(--c-Separator); border-radius: 8px; background: var(--c-BgContent); overflow: hidden; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.dm-vlan:hover, .dm-vlan.open { border-color: color-mix(in srgb, var(--net) 55%, var(--c-Separator)); }
+.dm-vlan.lit { box-shadow: inset 0 0 0 1px var(--net); border-color: var(--net); }
+.dm-vlan-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 9px 0 0; border: 0; background: transparent; color: var(--c-Label); text-align: left; cursor: default; }
+.dm-vlan-head > .dm-icon { flex: none; color: var(--c-LabelTertiary); }
+.dm-vlan-stripe { flex: none; align-self: stretch; width: 4px; background: var(--net); }
+.dm-vlan-id { flex: none; min-width: 30px; color: var(--net); font: 700 12px var(--font-mono); letter-spacing: 0.02em; }
+.dm-vlan-text { display: flex; flex-direction: column; min-width: 0; flex: 1; padding: 5px 0; }
+.dm-vlan-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.dm-vlan-name.none { color: var(--c-LabelTertiary); font-weight: 400; font-style: italic; }
+.dm-vlan-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-LabelTertiary); font: 10.5px var(--font-mono); }
+.dm-vlan-sub:empty { display: none; }
+.dm-vlan-edit { display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 10px 14px; border-top: 1px solid var(--c-Separator); background: color-mix(in srgb, var(--net) 5%, var(--c-BgContent)); }
+.dm-vlan-edit .dm-tones { gap: 4px; }
+.dm-vlan-edit .dm-tone { width: 17px; height: 17px; }
+.dm-vlan-fields { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding-top: 6px; }
+.dm-vlan-fields .dm-field { min-width: 0; }
+.dm-vlan-actions { display: flex; align-items: center; gap: 6px; }
+.dm-vlan-actions .dm-link-button { white-space: nowrap; }
+.dm-link-button.danger { color: var(--c-Red); }
+.dm-link-button.danger:hover { background: var(--t-Red-soft); }
+.dm-vlan-edit .dm-pop-error, .dm-vlan-new .dm-pop-error { padding: 0; }
+.dm-vlan-new { width: 290px; }
+.dm-vlan-new .dm-vlan-fields { grid-template-columns: 72px 1fr; padding: 2px 0 4px; }
+
+/* il campo VLAN di cavi e zone: i gettoni delle VLAN scelte e il menu a tendina */
+.dm-vlan-pick { display: flex; flex-direction: column; gap: 6px; }
+.dm-vlan-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.dm-vlan-chip { --net: var(--c-LabelTertiary); display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px; padding: 0 4px 0 8px; border: 1px solid color-mix(in srgb, var(--net) 45%, var(--c-Separator)); border-radius: 7px; background: color-mix(in srgb, var(--net) 10%, var(--c-BgField)); font-size: 12px; }
+.dm-vlan-chip-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--net); }
+.dm-vlan-chip-id { flex: none; font: 700 11.5px var(--font-mono); color: var(--c-Label); }
+.dm-vlan-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-LabelSecondary); }
+.dm-vlan-chip.all .dm-vlan-chip-id { font-family: inherit; font-weight: 600; }
+.dm-vlan-x { flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--c-LabelTertiary); cursor: default; }
+.dm-vlan-x:hover { background: var(--c-BgHover); color: var(--c-Label); }
+.dm-vlan-add { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 1px dashed var(--c-Separator); border-radius: 7px; background: transparent; color: var(--c-LabelSecondary); font-size: 12px; font-weight: 600; cursor: default; }
+.dm-vlan-add:hover:not(:disabled), .dm-vlan-add.open { border-style: solid; border-color: var(--c-AccentBorder); background: var(--c-AccentSoft); color: var(--c-Label); }
+.dm-vlan-add:disabled { opacity: 0.4; }
+.dm-vlan-pick.empty .dm-vlan-add { border-style: solid; background: var(--c-BgField); }
+.viewing .dm-inspector .dm-vlan-add, .viewing .dm-inspector .dm-vlan-x { display: none; }
+.viewing .dm-inspector .dm-row:has(.dm-vlan-pick.empty) { display: none; }
+.viewing .dm-inspector .dm-vlan-chip { padding-right: 8px; }
 .dm-section { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .dm-section.grow { flex: 1; margin-top: 10px; }
 .dm-section-title { display: flex; align-items: center; min-height: 22px; padding: 0 4px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
@@ -118,7 +169,7 @@
 }
 .dm-group-pick:hover { border-color: var(--c-BorderControl); background: var(--c-BgField); }
 .dm-group-pick.open { border-color: var(--c-Accent); }
-.dm-group-pick.chosen > .dm-icon:first-child { color: var(--c-Accent); }
+.dm-group-pick.chosen > .dm-icon:first-child { color: var(--c-AccentInk); }
 .dm-group-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-Label); font-weight: 500; }
 
 .dm-hosts { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 4px; }
@@ -233,6 +284,10 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-jack.plug-from > g > rect:first-child { stroke: var(--vt-in); stroke-width: 2.4; }
 .dm-jack.plug-ok > g > rect:first-child { stroke: var(--vt-ok); stroke-width: 2.4; }
 .dm-jack.plug-busy > g > rect:first-child { stroke: var(--vt-crit); stroke-width: 2.4; }
+/* le due porte appena collegate: un lampo, poi restano accese */
+.dm-jack.plug-done > g > rect:first-child { stroke: var(--vt-ok); stroke-width: 2.6; animation: dm-plugged 1.6s ease-out; }
+@keyframes dm-plugged { 0%, 30% { stroke-width: 4; } 100% { stroke-width: 2.6; } }
+@media (prefers-reduced-motion: reduce) { .dm-jack.plug-done > g > rect:first-child { animation: none; } }
 .dm-status-pass { font-weight: 600; }
 .dm-status-pass.ok { color: var(--vt-ok-text); }
 .dm-status-pass.crit { color: var(--vt-crit-text); }
@@ -283,7 +338,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-statusline { position: absolute; right: 16px; bottom: 16px; justify-content: flex-end; display: flex; align-items: center; gap: 12px; color: var(--c-LabelTertiary); font-size: 11.5px; pointer-events: none; max-width: calc(100% - 260px); white-space: nowrap; overflow: hidden; }
 .dm-statusline > * { display: inline-flex; align-items: center; gap: 6px; }
 .dm-status-down { color: var(--c-Red); font-weight: 600; }
-.dm-status-hint { color: var(--c-Accent); }
+.dm-status-hint { color: var(--c-AccentInk); }
 
 .dm-empty { position: absolute; left: 50%; top: 46%; width: 380px; max-width: calc(100% - 40px); transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; pointer-events: none; }
 .dm-empty > * { pointer-events: auto; }
@@ -336,6 +391,15 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-cell.on.k-wifi, .dm-port-cell.on.k-vpn { border-color: var(--t-Purple-border); background: var(--t-Purple-soft); }
 .dm-port-cell.on:hover { border-color: var(--c-Accent); }
 .dm-port-cell.sfp { border-style: dashed; }
+/* i tipi di cavo: lo stesso colore sul cavo, nei pulsanti "Tipo" della scheda e nella legenda */
+.dm-app { --k-eth: #b4682f; --k-fiber: var(--c-Teal); --k-wifi: var(--c-Purple); --k-vpn: var(--c-Blue); --k-wan: #c99400; }
+:root[data-theme="dark"] .dm-app { --k-eth: #dc9a63; --k-wan: #ffc94d; }
+.dm-choice.k-eth .dm-choice-line, .dm-cable.k-eth .dm-cable-line { border-color: var(--k-eth); }
+.dm-choice.k-fiber .dm-choice-line, .dm-cable.k-fiber .dm-cable-line { border-color: var(--k-fiber); }
+.dm-choice.k-wifi .dm-choice-line, .dm-cable.k-wifi .dm-cable-line { border-top-style: dashed; border-color: var(--k-wifi); }
+.dm-choice.k-vpn .dm-choice-line, .dm-cable.k-vpn .dm-cable-line { border-top-style: dotted; border-color: var(--k-vpn); }
+.dm-choice.k-wan .dm-choice-line, .dm-cable.k-wan .dm-cable-line { border-top-style: dotted; border-color: var(--k-wan); }
+.dm-choice-line, .dm-cable-line { border-top-width: 3px !important; }
 /* i servizi VPN: il colore principale del logo (nel tema scuro una tinta che si legge sul nero) */
 .dm-app {
   --vpn-tailscale: #242424; --vpn-netbird: #f68330; --vpn-meshnet: #4687ff; --vpn-zerotier: #e0960f;
@@ -353,10 +417,21 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .viewing .dm-inspector .dm-vpns { grid-template-columns: 1fr; }
 .dm-legend-vpn { display: inline-flex; align-items: center; gap: 4px; }
 .dm-link-badge { pointer-events: none; }
+/* le maniglie dei tratti del cavo scelto, come su draw.io */
+.dm-bend { cursor: move; }
+.dm-bend.h { cursor: ns-resize; }
+.dm-bend.v { cursor: ew-resize; }
+.dm-bend-shape { transform: scale(var(--inv, 1)); }
+.dm-bend-hit { fill: transparent; }
+.dm-bend-dot { fill: var(--vt-panel); stroke: var(--vt-in); stroke-width: 1.6; }
+.dm-bend:hover .dm-bend-dot { fill: var(--vt-in); }
+.bending, .bending * { cursor: grabbing !important; }
+.viewing .dm-bends, .lod-tiny .dm-bends { display: none; }
+.dm-route { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .dm-port-cell.sfp.on { border-style: solid; }
 /* il numero di porte: il campo e le scelte rapide del tipo */
-.dm-count { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
-.dm-count .dm-field { width: 64px; flex: none; }
+.dm-port-count { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.dm-port-count .dm-field { width: 64px; flex: none; }
 .dm-picks { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
 .dm-pick { min-width: 26px; height: 22px; padding: 0 6px; border: 1px solid var(--c-Separator); border-radius: 6px; background: var(--c-BgFieldAlt); color: var(--c-LabelSecondary); font: 600 11px var(--font-mono); cursor: pointer; }
 .dm-pick:hover { border-color: var(--c-AccentBorder); color: var(--c-Label); }
@@ -383,7 +458,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-picker .dm-pop-title { padding: 2px 4px 8px; }
 .dm-kind-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 .dm-kind-grid .dm-kind-tile { cursor: default; }
-.dm-kind-grid .dm-kind-tile:focus { outline: none; border-color: var(--c-Accent); }
+.dm-kind-grid .dm-kind-tile:focus { outline: none; border-color: var(--c-AccentRing); }
 
 /* ------------------------------------------------------------------ le schede delle mappe */
 
@@ -501,3 +576,14 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 @media (max-width: 720px) {
   .dm-overview { display: none; }
 }
+
+/* i risultati della ricerca: un elenco sotto la casella, da scorrere con le frecce */
+.dm-search-box { position: relative; }
+.dm-search-results {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 260px; max-width: 360px; max-height: 320px; overflow: auto;
+  padding: 4px; border: 1px solid var(--c-Separator); border-radius: 10px; background: var(--c-BgElevated); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+.dm-search-results[hidden] { display: none; }
+.dm-search-hit { padding: 6px 9px; border-radius: 6px; font-size: 12px; color: var(--c-Label); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-search-hit:hover { background: var(--c-BgHover); }
+.dm-search-hit.on { background: var(--c-AccentSoft); color: var(--c-Label); box-shadow: inset 0 0 0 1.5px var(--c-AccentRing); }

@@ -65,7 +65,7 @@ body {
   caret-color: var(--c-Accent);
 }
 
-.dn-title::placeholder { color: var(--c-LabelQuaternary); opacity: 1; }
+.dn-title::placeholder { color: var(--c-LabelTertiary); opacity: 1; }
 
 .dn-meta {
   margin: 4px 0 0 4px;
@@ -204,7 +204,7 @@ code.dn-mono {
 
 /* la ricerca */
 .dn-found { background: var(--c-AccentSoft); border-radius: 2px; }
-.dn-found-current { outline: 1.5px solid var(--c-Accent); outline-offset: 0; }
+.dn-found-current { outline: 1.5px solid var(--c-AccentRing); outline-offset: 0; }
 
 ::selection { background: rgba(255, 140, 0, 0.28); }
 :root[data-theme="dark"] ::selection { background: rgba(255, 159, 10, 0.36); }
@@ -255,7 +255,7 @@ code.dn-mono {
 }
 
 .dn-inset:hover { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08); }
-.dn-inset-selected { outline: 2px solid var(--c-Accent); outline-offset: 1px; }
+.dn-inset-selected { outline: 2px solid var(--c-AccentRing); outline-offset: 1px; }
 
 .dn-inset-bar {
   display: flex;
@@ -284,7 +284,7 @@ code.dn-mono {
 }
 
 .dn-inset-tools button:hover { background: var(--c-BgHover); color: var(--c-Label); }
-.dn-inset-tools button.dn-on { background: var(--c-AccentSoft); color: var(--c-Accent); }
+.dn-inset-tools button.dn-on { background: var(--c-AccentSoft); color: var(--c-AccentInk); }
 .dn-inset-tools .dn-inset-drop:hover { color: var(--c-Red); }
 
 .dn-inset-tools .dn-ink {
@@ -310,13 +310,30 @@ code.dn-mono {
 .dn-inset-body img { width: 100%; height: 100%; object-fit: contain; }
 .dn-inset-body svg { width: 100%; height: 100%; }
 .dn-inset-live .dn-drawing { cursor: crosshair; background: var(--c-BgFieldAlt); }
+.dn-inset-live .dn-drawing.dn-erasing { cursor: cell; }
+/* mentre si disegna la barra e' tutta degli strumenti: il titolo lascia il posto */
+.dn-inset-live .dn-inset-title { display: none; }
+.dn-inset-live .dn-inset-tools { gap: 2px; overflow: hidden; }
+.dn-inset-tools .dn-tool { min-width: 24px; font-size: 13px; line-height: 1; }
+.dn-inset-tools button:disabled { opacity: 0.35; cursor: default; }
+.dn-inset-tools .dn-nib { min-width: 24px; display: inline-flex; align-items: center; justify-content: center; }
+.dn-inset-tools .dn-nib span { display: block; width: 14px; height: var(--nib); border-radius: 4px; background: currentColor; }
 .dn-inset-note { padding: 12px; color: var(--c-LabelTertiary); text-align: center; font-size: 11.5px; }
 
-.dn-chart-title { font: 600 12.5px var(--font-text); fill: var(--c-Label); }
-.dn-chart-label { font: 11px var(--font-text); fill: var(--c-LabelSecondary); }
-.dn-chart-value { font: 600 10.5px var(--font-text); fill: var(--c-LabelSecondary); }
-.dn-chart-empty { font: 12px var(--font-text); fill: var(--c-LabelTertiary); }
-.dn-chart-axis { stroke: var(--c-Separator); stroke-width: 1; }
+/* i grafici: le serie nei colori dei grafici (ChartPalette.cs, validati per chiaro e scuro), i
+   testi nei colori del testo, la griglia a filo */
+:root { --chart-s1: #2E6BE6; --chart-s2: #DE7900; --chart-s3: #D6337A; --chart-s4: #C28B02; --chart-s5: #6D5FD6; --chart-s6: #1F9D45; --chart-other: #8D949C; }
+:root[data-theme="dark"] { --chart-s1: #5B8DEF; --chart-s2: #D88003; --chart-s3: #E9609E; --chart-s4: #C09000; --chart-s5: #9385F0; --chart-s6: #44B262; --chart-other: #7B8188; }
+.dn-chart { font-family: var(--font-text); }
+.dn-chart text { font-family: var(--font-text); }
+.dn-chart-label { fill: var(--c-Label); }
+.dn-chart-secondary { fill: var(--c-LabelSecondary); }
+.dn-chart-tertiary { fill: var(--c-LabelTertiary); }
+.dn-chart-grid { stroke: var(--c-Separator); stroke-width: 1; }
+.dn-chart-axis { stroke: var(--c-TableBorder, var(--c-Separator)); stroke-width: 1; }
+.dn-chart-ring { fill: var(--c-BgElevated); }
+.dn-chart-slice { stroke: var(--c-BgElevated); stroke-width: 2; stroke-linejoin: round; }
+.dn-chart-mark:hover { opacity: 0.85; }
 
 .dn-inset-grip { position: absolute; z-index: 2; }
 .dn-grip-e { top: 26px; right: 0; bottom: 10px; width: 8px; cursor: ew-resize; }
@@ -398,7 +415,7 @@ code.dn-mono {
 }
 
 .dn-find-btn:hover, .dn-find-text:hover { background: var(--c-BgHover); color: var(--c-Label); }
-.dn-find-toggle[aria-pressed="true"] { background: var(--c-AccentSoft); color: var(--c-Accent); }
+.dn-find-toggle[aria-pressed="true"] { background: var(--c-AccentSoft); color: var(--c-AccentInk); }
 .dn-find-text { padding: 0 10px; border: 1px solid var(--c-Separator); }
 
 /* ------------------------------------------------------------------ pagina vuota */

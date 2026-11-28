@@ -81,6 +81,16 @@ public sealed class AppSettings
         DefaultIgnoreCondition = JsonIgnoreCondition.Never
     };
 
+    /// <summary>
+    /// C'e' la cassaforte: i valori riservati (<see cref="ReservedSettings"/>) non si scrivono in
+    /// settings.json, che e' in chiaro. Stanno nel contenitore.
+    /// </summary>
+    [JsonIgnore]
+    public bool KeepReservedOut { get; set; }
+
+    /// <summary>Dopo ogni salvataggio riuscito: chi tiene i valori riservati altrove li aggiorna li'.</summary>
+    public event Action? Saved;
+
     /// <summary>Preferenza di tema per ThemeManager: system, light o dark.</summary>
     [JsonIgnore]
     public string ThemePreference => FollowSystemTheme ? "system" : Theme == "dark" ? "dark" : "light";
@@ -115,8 +125,18 @@ public sealed class AppSettings
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             string temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(this, Format));
+            AppSettings written = this;
+
+            if (KeepReservedOut)
+            {
+                // anche il .tmp, che passa dal disco, nasce senza i valori riservati
+                written = (AppSettings)MemberwiseClone();
+                ReservedSettings.Clear(written);
+            }
+
+            File.WriteAllText(temp, JsonSerializer.Serialize(written, Format));
             File.Move(temp, path, overwrite: true);
+            Saved?.Invoke();
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

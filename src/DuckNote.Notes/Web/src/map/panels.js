@@ -5,6 +5,7 @@ import { h, icon, fill, shortcut } from '../common/dom.js';
 import { ui as uiIcons, kinds as kindIcons } from '../common/icons.js';
 import { KINDS, CARD_W, CARD_H, TAB_RAISE, hostKey, kindFromScan, nameFromScan } from './model.js';
 import { segments } from '../common/segments.js';
+import { VlanPanel } from './vlans.js';
 
 // ------------------------------------------------------------------ pulsanti
 
@@ -89,7 +90,7 @@ export function inGroup(host, group) {
 export class Library {
   /**
    * actions: { addKind(kind, clientX?, clientY?), addHost(host, clientX?, clientY?), addAll(hosts),
-   *            reveal(nodeId), openNetwork() }
+   *            reveal(nodeId), openNetwork(), vlan(), pickVlan(id) }
    */
   constructor(store, canvas, actions, popups) {
     this.store = store;
@@ -141,7 +142,9 @@ export class Library {
       this.emptyText,
       h('button', { class: 'dm-button small dm-press', type: 'button', onclick: () => actions.openNetwork() }, icon(uiIcons.network, 13), h('span', {}, 'Analizza la rete')));
 
-    this.el = h('aside', { class: 'dm-library', 'aria-label': 'Libreria' },
+    // due linguette: gli apparati e gli host (la libreria) e le VLAN della mappa
+    this.vlans = new VlanPanel(store, popups, { vlan: () => actions.vlan?.() ?? null, pickVlan: (id) => actions.pickVlan?.(id) });
+    this.books = h('div', { class: 'dm-library-page' },
       h('div', { class: 'dm-section' }, h('div', { class: 'dm-section-title' }, 'Apparati'), kinds),
       h('div', { class: 'dm-section grow' },
         h('div', { class: 'dm-section-title' }, h('span', {}, 'Dalla rete'), this.count, h('span', { class: 'dm-spacer' }), this.allButton),
@@ -149,6 +152,27 @@ export class Library {
         this.search,
         this.list,
         this.empty));
+    this.vlanPage = h('div', { class: 'dm-library-page', hidden: true }, this.vlans.el);
+    this.tabs = segments([
+      { id: 'library', label: 'Libreria', icon: uiIcons.library, title: 'Gli apparati e gli host da mettere sulla mappa' },
+      { id: 'vlans', label: 'VLAN', icon: uiIcons.network, title: 'Le VLAN della mappa: crearle, darle un nome e un colore' },
+    ], (value) => this.showTab(value));
+    this.tabs.el.classList.add('dm-library-tabs');
+    this.tabs.set('library', true);
+    this.el = h('aside', { class: 'dm-library', 'aria-label': 'Libreria' }, this.tabs.el, this.books, this.vlanPage);
+  }
+
+  /** La linguetta: 'library' (apparati e host) o 'vlans' (le VLAN della mappa). */
+  showTab(value) {
+    this.tab = value;
+    this.tabs.set(value);
+    this.books.hidden = value !== 'library';
+    this.vlanPage.hidden = value !== 'vlans';
+    if (value === 'vlans') this.vlans.render();
+  }
+
+  renderVlans() {
+    if (this.tab === 'vlans') this.vlans.render();
   }
 
   /** Gli host del gruppo scelto. */
@@ -218,7 +242,7 @@ export class Library {
       const row = h('div', {
         class: `dm-host${node ? ' placed' : ''}`,
         role: 'listitem',
-        title: node ? `${title}: e' gia' sulla mappa (clic per trovarlo)` : `${title} (${STATE_LABEL[state] ?? state}): trascinalo sulla mappa`,
+        title: node ? `${title}: è già sulla mappa (clic per trovarlo)` : `${title} (${STATE_LABEL[state] ?? state}): trascinalo sulla mappa`,
       },
       h('span', { class: `dm-dot st-${state}` }),
       h('span', { class: 'dm-host-text' }, h('span', { class: 'dm-host-name' }, title), sub ? h('span', { class: 'dm-host-sub' }, sub) : null),

@@ -1,0 +1,74 @@
+{
+  "generatore": "argon2-cffi 25.1.0 (argon2-cffi-bindings 26.2.0, codice C di riferimento phc-winner-argon2), Argon2id versione 0x13",
+  "nota": "Argon2id standard (RFC 9106) senza segreto ne' dati associati. 'pbkdf2' e' PBKDF2-HMAC-SHA512 (64 byte) dell'uscita, col salt, per le iterazioni indicate: la chiave che apre la chiave nei contenitori DuckNote.",
+  "vettori": [
+    {
+      "nome": "fixture-powershell",
+      "password": "YW5hdHJhLW5lbC1jYXNzZXR0bw==",
+      "salt": "ZGVmZ2hpamtsbW5vcHFycw==",
+      "memoriaKib": 8192,
+      "passaggi": 1,
+      "corsie": 1,
+      "lunghezza": 64,
+      "argon2id": "41a67770d22051040c5062d2ee9fc1e0f0d57e0bef9a7dbc3a09221b7d82031e62e0cdb46efce2cfbb3de816b9008cd73b1facb1bfb0c3546fccaa99a02ab649",
+      "secondiRiferimento": 0.013,
+      "pbkdf2Iterazioni": 1000,
+      "pbkdf2": "b13d0f7cfa61f741d0a4a9e23da14f9a97b49d9bc96fc087110e316388443867146889fd301907c20d25db94298ee8f20b71b9ee6f64a5c3ada92f6b058a99a7"
+    },
+    {
+      "nome": "segmenti-64-quattro-corsie",
+      "password": "cGFzc3dvcmQgbHVuZ2EgcGVyIHNlZ21lbnRp",
+      "salt": "c2FsdHNhbHRzYWx0c2FsdA==",
+      "memoriaKib": 1024,
+      "passaggi": 3,
+      "corsie": 4,
+      "lunghezza": 64,
+      "argon2id": "43b32da641075752e67fd5bcda244c4d3b10c6c0e1dde1628aebe621b2a7b37f25abbc3d1cfb6f18177d4f014f93f5b4cce7f80b0e21ce7c891d0a564c0c7204",
+      "secondiRiferimento": 0.003
+    },
+    {
+      "nome": "segmenti-512-due-corsie",
+      "password": "RHVja05vdGU=",
+      "salt": "MDEyMzQ1Njc4OWFiY2RlZg==",
+      "memoriaKib": 4096,
+      "passaggi": 2,
+      "corsie": 2,
+      "lunghezza": 64,
+      "argon2id": "53dec0c3cc66080edca5bcd6692aef39fbf0ca8921c822450e9d2187b3aef01e1836d630d0a85d5113af30703828caaf92b7a01c0bbaf087f870800866e2ab44",
+      "secondiRiferimento": 0.005
+    },
+    {
+      "nome": "segmenti-16384-una-corsia",
+      "password": "dW5hIHNvbGEgY29yc2lh",
+      "salt": "ZmVkY2JhOTg3NjU0MzIxMA==",
+      "memoriaKib": 65536,
+      "passaggi": 1,
+      "corsie": 1,
+      "lunghezza": 64,
+      "argon2id": "b3bbc31c7e0088815ffc0c7ab24ab789c3a05d752a8c2f4186e43167f876fbeec6ed3d3f99f897f80cb56ecaa02177472dfc9787aee70a0c95bfd03431622dab",
+      "secondiRiferimento": 0.084
+    },
+    {
+      "nome": "memoria-non-multipla",
+      "password": "YXJyb3RvbmRhbWVudG8=",
+      "salt": "c2FsZS1kaS1zZWRpY2ktYg==",
+      "memoriaKib": 1000,
+      "passaggi": 2,
+      "corsie": 3,
+      "lunghezza": 64,
+      "argon2id": "7567f334f0a6896d45be3b1c1f6b3a56590dc82902dcb974a91d6c9bac7d4b450edb86271a0dd8c2d7c836683fa200427a4e0774fe6ee7676c5b26235c68783b",
+      "secondiRiferimento": 0.002
+    },
+    {
+      "nome": "produzione-256mib-3-4",
+      "password": "cGFzc3BocmFzZSBkaSBwcm92YSBwZXIgaSBwYXJhbWV0cmkgZGkgcHJvZHV6aW9uZQ==",
+      "salt": "c2FsdC1kaS1wcm9kdXotMzItYnl0ZS1wZXItZGF2diE=",
+      "memoriaKib": 262144,
+      "passaggi": 3,
+      "corsie": 4,
+      "lunghezza": 64,
+      "argon2id": "405b737a285edc17ea738fae09b2e1ff7d680f5d96943a9726c1b740b1e785c00662257b85479b56a1ffe225e14765925d5c04fce951cfca2299e82d18809824",
+      "secondiRiferimento": 0.278
+    }
+  ]
+}

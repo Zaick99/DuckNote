@@ -39,7 +39,7 @@ public sealed partial class NetworkPage
         // la testata come quella dei fogli: il nome piccolo, quanti sono, il "+"
         TextBlock title = new() { Text = "Gruppi", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("LabelTertiary"));
-        _groupCount.Bind(TextBlock.ForegroundProperty, _groupCount.GetResourceObservable("LabelQuaternary"));
+        _groupCount.Bind(TextBlock.ForegroundProperty, _groupCount.GetResourceObservable("LabelTertiary"));
 
         Button add = new() { Theme = Themes.Of("Tool"), Width = 26, Height = 26, MinWidth = 26, Content = Icon("add", 12) };
         ToolTip.SetTip(add, "Nuovo gruppo: reti, intervalli e indirizzi da analizzare e controllare insieme");
@@ -144,7 +144,7 @@ public sealed partial class NetworkPage
             GroupViews.Found => "Il monitoraggio della ricerca",
             _ => $"Il monitoraggio di «{_ws.Groups.Find(id)?.Name}»"
         };
-        _ws.Say(on ? $"{name} e' acceso: i suoi host si controllano da soli." : $"{name} e' spento.");
+        _ws.Say(on ? $"{name} è acceso: i suoi host si controllano da soli." : $"{name} è spento.");
         Later();
     }
 
@@ -164,7 +164,8 @@ public sealed partial class NetworkPage
         {
             case GroupViews.All:
                 await _ws.ScanGroup(ScanGroups.Note);
-                foreach (ScanGroup group in _ws.Groups.All.Where(group => group.Targets.Count > 0))
+                // i gruppi con l'interruttore spento non sono in Tutti: non si analizzano da qui
+                foreach (ScanGroup group in _ws.Groups.All.Where(group => group.Monitor && group.Targets.Count > 0))
                 {
                     await _ws.ScanGroup(group.Id);
                 }
@@ -300,8 +301,12 @@ public sealed partial class NetworkPage
             _updating = false;
             _ping.IsEnabled = !locked && (view.Id == GroupViews.All || monitorAll);
             ToolTip.SetTip(_ping, view.Id == GroupViews.All
-                ? (view.Monitor ? "Ping: il monitoraggio e' acceso. Spegnilo per fermare tutti i controlli" : "Ping: il monitoraggio e' spento. Accendilo per controllare gli host da soli")
-                : !monitorAll ? "Il monitoraggio e' spento: accendilo da Tutti"
+                ? (view.Monitor ? "Ping: il monitoraggio è acceso. Spegnilo per fermare tutti i controlli" : "Ping: il monitoraggio è spento. Accendilo per controllare gli host da soli")
+                : !monitorAll ? "Il monitoraggio è spento: accendilo da Tutti"
+                : view.Editable
+                    ? view.Monitor
+                        ? "Acceso: il monitoraggio controlla questi host, e si vedono in Tutti e sulla mappa. Spegni per metterli da parte"
+                        : "Spento: questi host non si controllano e non compaiono in Tutti né sulla mappa. Accendi per riaverli: parte subito un'analisi"
                 : view.Monitor ? "Ping: il monitoraggio controlla questi host. Spegni per lasciarli stare" : "Ping: questi host si controllano solo a mano. Accendi per farli controllare dal monitoraggio");
 
             _chevron.Kind = open ? "down" : "right";
@@ -333,7 +338,7 @@ public sealed partial class NetworkPage
                 TextBlock name = new() { Text = row.Name.Length > 0 ? row.Name : row.IP, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 name.Bind(TextBlock.ForegroundProperty, name.GetResourceObservable("LabelSecondary"));
                 TextBlock side = new() { Text = row.IsUp ? row.RoundTripShort : string.Empty, FontSize = 10.5, FontFamily = Mono, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
-                side.Bind(TextBlock.ForegroundProperty, side.GetResourceObservable("LabelQuaternary"));
+                side.Bind(TextBlock.ForegroundProperty, side.GetResourceObservable("LabelTertiary"));
 
                 Grid line = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
                 line.Children.Add(dot);
@@ -350,7 +355,7 @@ public sealed partial class NetworkPage
             if (members.Count > MembersShown)
             {
                 Button more = new() { Theme = Themes.Of("MenuRow"), Height = 24, Padding = new Thickness(6, 0), Content = new TextBlock { Text = string.Create(CultureInfo.CurrentCulture, $"e altri {members.Count - MembersShown}…"), FontSize = 11.5 } };
-                ((TextBlock)more.Content).Bind(TextBlock.ForegroundProperty, ((TextBlock)more.Content).GetResourceObservable("Accent"));
+                ((TextBlock)more.Content).Bind(TextBlock.ForegroundProperty, ((TextBlock)more.Content).GetResourceObservable("AccentInk"));
                 ToolTip.SetTip(more, "Mostra tutto il gruppo nella tabella");
                 more.Click += (_, _) => _page.PickGroup(_id);
                 _members.Children.Add(more);
@@ -369,7 +374,7 @@ public sealed partial class NetworkPage
                 _ => "Analizza"
             });
             check.IsEnabled = !locked && !_page._ws.Session.IsRunning && (!view.Editable || view.Targets.Count > 0);
-            ToolTip.SetTip(check, view.Editable ? (view.Targets.Count == 0 ? "Il gruppo e' vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {string.Join(", ", view.Targets)}") : view.Hint);
+            ToolTip.SetTip(check, view.Editable ? (view.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {string.Join(", ", view.Targets)}") : view.Hint);
             check.Click += async (_, _) => await _page.CheckGroup(_id);
             _actions.Children.Add(check);
 
@@ -391,9 +396,9 @@ public sealed partial class NetworkPage
         private static Button Link(string icon, string text)
         {
             Glyph glyph = new() { Kind = icon, Width = 10, Height = 10 };
-            glyph.Bind(Glyph.ForegroundProperty, glyph.GetResourceObservable("Accent"));
+            glyph.Bind(Glyph.ForegroundProperty, glyph.GetResourceObservable("AccentRing"));
             TextBlock words = new() { Text = text, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
-            words.Bind(TextBlock.ForegroundProperty, words.GetResourceObservable("Accent"));
+            words.Bind(TextBlock.ForegroundProperty, words.GetResourceObservable("AccentInk"));
             return new Button
             {
                 Theme = Themes.Of("MenuRow"),
