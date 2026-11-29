@@ -84,6 +84,26 @@ public class SheetFormatTests
     }
 
     [Fact]
+    public void A_full_width_inset_goes_through_the_editor_and_back()
+    {
+        string wide = Wpf.Replace("h=200&amp;w=300", "h=200&amp;w=300&amp;f=1", StringComparison.Ordinal);
+        SheetDoc doc = SheetXaml.Read(Encoding.UTF8.GetBytes(wide));
+        Assert.True(Assert.Single(doc.Insets()).Full);
+
+        JsonObject json = SheetJson.ToJson(doc);
+        Assert.Contains("\"full\":true", json.ToJsonString(), StringComparison.Ordinal);
+
+        SheetDoc back = SheetJson.FromJson(JsonNode.Parse(json.ToJsonString()));
+        InsetAddress inset = Assert.Single(back.Insets());
+        Assert.True(inset.Full);
+        Assert.Equal(300, inset.Width);
+        Assert.Contains("f=1", Encoding.UTF8.GetString(SheetXaml.Write(back)), StringComparison.Ordinal);
+
+        // nella stessa riga, quelli di prima restano di fianco al testo
+        Assert.False(Assert.Single(SheetXaml.Read(Encoding.UTF8.GetBytes(Wpf)).Insets()).Full);
+    }
+
+    [Fact]
     public void Writing_and_reading_again_changes_nothing()
     {
         SheetDoc first = SheetXaml.Read(Encoding.UTF8.GetBytes(Wpf));

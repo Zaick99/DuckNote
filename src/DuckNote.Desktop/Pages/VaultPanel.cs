@@ -242,11 +242,30 @@ public sealed class VaultPanel : UserControl
 
     private TextBlock? _saveRow;
 
+    /// <summary>Lo stato mostrato l'ultima volta: quando cambia (cifratura attivata o tolta) il pannello cambia animato.</summary>
+    private bool? _shownOn;
+
     private void ShowState()
     {
         bool on = _ws.Vault.IsOpen;
-        _on.IsVisible = on;
-        _off.IsVisible = !on;
+        bool changed = _shownOn is { } before && before != on && TopLevel.GetTopLevel(this) is not null;
+        _shownOn = on;
+
+        if (changed)
+        {
+            // il pannello di prima esce scendendo, quello nuovo entra salendo un poco
+            Control leaving = on ? _off : _on;
+            Control coming = on ? _on : _off;
+            Motion.Hide(leaving, fall: 8, ms: 160, done: () => Motion.Show(coming, rise: 14, ms: 320));
+        }
+        else
+        {
+            Motion.Settle(_on);
+            Motion.Settle(_off);
+            _on.IsVisible = on;
+            _off.IsVisible = !on;
+        }
+
         Summary = on
             ? "Cifrata e aperta: sul disco è cifrata, qui si legge finché non la blocchi."
             : "In chiaro: la nota si legge dalla cartella dei dati. Una password la protegge.";
@@ -355,15 +374,25 @@ public sealed class VaultPanel : UserControl
         int from = _index;
         _index = index;
 
+        bool slide = animate && from != index && from >= 0 && from < _steps.Length;
+
         for (int i = 0; i < _steps.Length; i++)
         {
-            _steps[i].IsVisible = i == index;
+            // il passo che lascia resta in vista finche' non e' scivolato via
+            if (!(slide && i == from))
+            {
+                if (!slide)
+                {
+                    Motion.Settle(_steps[i]);
+                }
+
+                _steps[i].IsVisible = i == index;
+            }
         }
 
-        if (animate && from != index)
+        if (slide)
         {
-            Motion.Show(_steps[index], rise: 0, ms: 240);
-            Slide(_steps[index], index > from ? 26 : -26);
+            Motion.Carousel(_steps[from], _steps[index], index > from ? 1 : -1);
         }
 
         // nella scelta i due pulsanti sono le voci: niente Avanti sotto
@@ -374,7 +403,7 @@ public sealed class VaultPanel : UserControl
         _nextGlyph.Kind = last ? "lock" : "right";
         _forging.IsVisible = false;
         _pwdProblem.IsVisible = false;
-        ShowStepper();
+        ShowStepper(slide ? index - from : 0);
 
         if (index == 1)
         {
@@ -386,15 +415,12 @@ public sealed class VaultPanel : UserControl
         }
     }
 
-    private static void Slide(Control step, double from)
-    {
-        TranslateTransform shift = step.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        step.RenderTransform = shift;
-        Motion.Tween((step, "slide"), from, 0, 260, x => shift.X = x, null, Curves.CubicOut);
-    }
-
-    /// <summary>I passi in alto: fatti in verde con la spunta, il corrente d'accento, i prossimi grigi.</summary>
-    private void ShowStepper()
+    /// <summary>
+    /// I passi in alto: fatti in verde con la spunta, il corrente d'accento, i prossimi grigi.
+    /// moved: di quanti passi ci si e' spostati (0: niente animazione); andando avanti il tratto
+    /// verso il passo nuovo si riempie, e il pallino del passo corrente si accende con un rimbalzo.
+    /// </summary>
+    private void ShowStepper(int moved = 0)
     {
         _stepper.Children.Clear();
         AutomationProperties.SetName(_stepper, $"Passo {_index + 1} di {StepNames.Length}: {StepNames[_index]}");
@@ -406,6 +432,11 @@ public sealed class VaultPanel : UserControl
                 Border line = new() { Width = 26, Height = 2, CornerRadius = new CornerRadius(1), VerticalAlignment = VerticalAlignment.Center };
                 line.Bind(Border.BackgroundProperty, line.GetResourceObservable(i <= _index ? "Accent" : "Separator"));
                 _stepper.Children.Add(line);
+
+                if (moved > 0 && i == _index)
+                {
+                    Motion.Fill(line);
+                }
             }
 
             bool done = i < _index;
@@ -432,6 +463,11 @@ public sealed class VaultPanel : UserControl
             name.Bind(TextBlock.ForegroundProperty, name.GetResourceObservable(current ? "Label" : tone == "Green" ? "LabelSecondary" : "LabelSecondary"));
 
             _stepper.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { dot, name } });
+
+            if (moved != 0 && current)
+            {
+                Motion.Pop(dot);
+            }
         }
     }
 
@@ -464,7 +500,7 @@ public sealed class VaultPanel : UserControl
     private void Problem(string message, TextBox field)
     {
         _pwdProblemText.Text = message;
-        _pwdProblem.IsVisible = true;
+        Motion.Show(_pwdProblem, rise: 6, ms: 220);
         Kit.Shake(field);
         field.Focus();
     }
@@ -511,7 +547,7 @@ public sealed class VaultPanel : UserControl
         _working = true;
         _next.IsEnabled = false;
         _back.IsEnabled = false;
-        _forging.IsVisible = true;
+        Motion.Show(_forging, rise: 6, ms: 240);
 
         byte[] salt = VaultSession.FreshSalt();
         Stopwatch clock = Stopwatch.StartNew();

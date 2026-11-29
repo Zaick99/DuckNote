@@ -10,6 +10,11 @@ namespace DuckNote.App.Editor;
 /// l'indirizzo di un collegamento si'). La cornice galleggia su una zattera (Floater) larga
 /// quanto il riquadro, col testo che le gira attorno; due zattere nella stessa riga stanno in
 /// fila, allineate. Lo scambio e' reversibile: un salvataggio non disturba chi sta disegnando.
+/// <para>
+/// A tutta larghezza la zattera non ha una larghezza sua e si stira (Stretch): WPF le da' la
+/// colonna intera, la mette solo dove la colonna e' tutta libera e per Stretch non fa girare il
+/// testo da nessun lato (FloaterParagraph.WrapDirection). Segue la finestra da sola.
+/// </para>
 /// </summary>
 public static class InsetRafts
 {
@@ -22,14 +27,39 @@ public static class InsetRafts
            select (InsetFrame)holder.Child
     ];
 
-    public static Floater Raft(InsetFrame frame) =>
-        new(new BlockUIContainer(frame) { Margin = Doc.Flush })
+    public static Floater Raft(InsetFrame frame)
+    {
+        Floater raft = new(new BlockUIContainer(frame) { Margin = Doc.Flush }) { Padding = Doc.Flush };
+
+        if (frame.Inset.Address.Full)
         {
-            Width = frame.Inset.Address.Width,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 2, InsetFrame.Apart, 2),
-            Padding = Doc.Flush
-        };
+            Fill(raft);
+        }
+        else
+        {
+            Float(raft, frame.Inset.Address.Width);
+        }
+
+        return raft;
+    }
+
+    public static bool IsFull(Floater raft) => raft.HorizontalAlignment == HorizontalAlignment.Stretch;
+
+    /// <summary>A tutta larghezza: la colonna intera, nessun testo accanto.</summary>
+    public static void Fill(Floater raft)
+    {
+        raft.HorizontalAlignment = HorizontalAlignment.Stretch;
+        raft.Width = double.NaN;
+        raft.Margin = new Thickness(0, 2, 0, 2);
+    }
+
+    /// <summary>Di fianco al testo, a sinistra, largo cosi'.</summary>
+    public static void Float(Floater raft, double width)
+    {
+        raft.HorizontalAlignment = HorizontalAlignment.Left;
+        raft.Width = width;
+        raft.Margin = new Thickness(0, 2, InsetFrame.Apart, 2);
+    }
 
     /// <summary>
     /// Mette i segnaposti al posto delle cornici e raccoglie i riquadri da salvare. Chiudendo il
@@ -99,11 +129,12 @@ public static class InsetRafts
 
     /// <summary>
     /// Piu' riquadri nella stessa riga si spartiscono la larghezza in parti uguali, allineati.
-    /// Ognuno porta il suo stacco a destra, quindi lo stacco si toglie da ciascuno.
+    /// Ognuno porta il suo stacco a destra, quindi lo stacco si toglie da ciascuno. Quelli a tutta
+    /// larghezza stanno per conto loro, sopra o sotto.
     /// </summary>
     public static void Share(Paragraph row, double column)
     {
-        Floater[] side = [.. row.Inlines.OfType<Floater>()];
+        Floater[] side = [.. row.Inlines.OfType<Floater>().Where(raft => !IsFull(raft))];
 
         if (side.Length < 2)
         {

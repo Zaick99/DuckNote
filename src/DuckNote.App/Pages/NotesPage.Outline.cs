@@ -4,10 +4,12 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using DuckNote.App.Dialogs;
 using DuckNote.App.Editor;
 using DuckNote.App.Theme;
+using DuckNote.App.Ui;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Outline;
 
@@ -373,7 +375,16 @@ public partial class NotesPage
         if (_outline.FirstOrDefault(item => item.Row.IsPage && item.Row.PageId == sheet.Id) is { } fresh)
         {
             OutlineList.SelectedItem = fresh;
-            Dispatcher.BeginInvoke(() => OnRenamePage(this, new RoutedEventArgs()), DispatcherPriority.Loaded);
+            Dispatcher.BeginInvoke(() =>
+            {
+                // la pagina nuova entra scivolando, come le voci di un elenco nuovo
+                if (!Motion.Still && OutlineList.ItemContainerGenerator.ContainerFromItem(fresh) is ListBoxItem row)
+                {
+                    Fx.Arrive(row);
+                }
+
+                OnRenamePage(this, new RoutedEventArgs());
+            }, DispatcherPriority.Loaded);
         }
     }
 
@@ -495,25 +506,83 @@ public partial class NotesPage
 
         string title = sheet.Title;
 
-        if (!_ws.Book.Remove(sheet))
+        // prima l'animazione nell'elenco, poi la pagina se ne va davvero
+        Leave(sheet.Id, () =>
         {
+            if (_ws.Book.Sheets.Count == 1 || !_ws.Book.Remove(sheet))
+            {
+                RefreshOutline();
+                return;
+            }
+
+            _ws.Touch();
+            _ws.SaveNote();
+
+            if (ReferenceEquals(sheet, _sheet))
+            {
+                Show(_ws.Book.Sheets[0]);
+            }
+            else
+            {
+                RefreshOutline();
+            }
+
+            _ws.SyncHosts(settled: true);
+            _ws.Say($"Pagina \"{title}\" eliminata.");
+        });
+    }
+
+    /// <summary>
+    /// Le righe di una pagina che se ne va (la pagina e i suoi titoli): scivolano a sinistra
+    /// sfumando, poi si chiudono e quelle sotto salgono al loro posto; alla fine done. Con le
+    /// animazioni di Windows spente se ne vanno e basta.
+    /// </summary>
+    private void Leave(string pageId, Action done)
+    {
+        List<ListBoxItem> going = [];
+
+        foreach (OutlineItem item in _outline)
+        {
+            if (item.Row.PageId == pageId && OutlineList.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row)
+            {
+                going.Add(row);
+            }
+        }
+
+        if (going.Count == 0 || Motion.Still)
+        {
+            done();
             return;
         }
 
-        _ws.Touch();
-        _ws.SaveNote();
+        int left = going.Count;
+        IEasingFunction away = Motion.Ease("Cubic", EasingMode.EaseOut);
+        IEasingFunction close = Motion.Ease("Cubic", EasingMode.EaseInOut);
 
-        if (ReferenceEquals(sheet, _sheet))
+        foreach (ListBoxItem row in going)
         {
-            Show(_ws.Book.Sheets[0]);
-        }
-        else
-        {
-            RefreshOutline();
-        }
+            row.IsHitTestVisible = false;
+            TranslateTransform shift = new();
+            row.RenderTransform = shift;
+            row.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = away });
+            shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, -26, TimeSpan.FromMilliseconds(180)) { EasingFunction = away });
 
-        _ws.SyncHosts(settled: true);
-        _ws.Say($"Pagina \"{title}\" eliminata.");
+            DoubleAnimation shut = new(row.ActualHeight, 0, TimeSpan.FromMilliseconds(220))
+            {
+                BeginTime = TimeSpan.FromMilliseconds(100),
+                EasingFunction = close
+            };
+
+            shut.Completed += (_, _) =>
+            {
+                if (--left == 0)
+                {
+                    done();
+                }
+            };
+
+            row.BeginAnimation(HeightProperty, shut);
+        }
     }
 
     private TextBox? Field(OutlineItem item) =>

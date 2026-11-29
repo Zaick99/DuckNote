@@ -2,7 +2,7 @@
 // un cavo, allargare una zona, selezionare col rettangolo, scorrere la vista. Sul vuoto si
 // trascina la vista; con Maiuscole si seleziona col rettangolo.
 
-import { GRID, centerOf, rectOf, sizeOf, membersOf, inside, portCell, linkAtPort, freePort, portLabel, portOf, zeroBased } from './model.js';
+import { GRID, centerOf, rectOf, bodyOf, sizeOf, membersOf, inside, portCell, linkAtPort, freePort, portLabel, portOf, zeroBased } from './model.js';
 
 /** La presa a un capo di un cavo (null se quel capo non nomina una presa). */
 function linkAtPortOf(map, linkId, end) {
@@ -18,6 +18,9 @@ const SNAP_GUIDE = 6;
 const CLICK = 3;
 
 const snap = (value) => Math.round(value / GRID) * GRID;
+
+/** I lati di una scheda detti a parole, per i messaggi. */
+const SIDE_WORDS = { top: 'da sopra', bottom: 'da sotto', left: 'da sinistra', right: 'da destra' };
 
 export class Pointer {
   /**
@@ -108,6 +111,12 @@ export class Pointer {
     const hit = this.hit(event);
     const additive = event.shiftKey || modKey(event);
 
+    // lo strumento Zona: il prossimo trascinamento disegna una zona, ovunque parta
+    if (this.ui.mode() === 'zone' && event.button === 0 && !this.space && !this.store.readonly) {
+      this.start(event, { type: 'zone', from: world, moved: false });
+      return;
+    }
+
     if (event.button === 1 || this.space || (hit.type === 'empty' && !event.shiftKey)) {
       this.start(event, { type: 'pan', x: event.clientX, y: event.clientY, view: { ...this.scene.view }, moved: false, clear: hit.type === 'empty' && event.button === 0 && !this.space });
       return;
@@ -133,6 +142,17 @@ export class Pointer {
     if (hit.type === 'node' && (hit.part === 'handle' || this.ui.mode() === 'connect')) {
       if (this.store.readonly) return;
       this.start(event, { type: 'connect', from: hit.id, at: world, moved: false });
+      return;
+    }
+
+    // un capo del cavo scelto, come su draw.io: si porta su un'altra presa, un altro lato o un
+    // altro apparato
+    if (hit.type === 'end' && !this.store.readonly && (hit.part === 'a' || hit.part === 'b')) {
+      const link = this.store.find(hit.id);
+      if (link) {
+        this.start(event, { type: 'reend', id: link.id, end: hit.part, from: link[hit.part], existing: { link, end: hit.part }, at: world, moved: false });
+        this.scene.host.classList.add('plugging');
+      }
       return;
     }
 
@@ -234,11 +254,24 @@ export class Pointer {
         if (!drag.moved && Math.hypot(world.x - drag.at.x, world.y - drag.at.y) * k < CLICK) return;
         drag.moved = true;
         const source = this.store.node(drag.from);
-        const over = this.nodeAt(event.clientX, event.clientY);
-        const target = over && over !== drag.from ? over : null;
-        this.scene.setTarget(target);
-        const end = target ? centerOf(this.store.node(target)) : world;
+        const aim = this.show(drag, event);
+        const end = this.aimPoint(aim, world);
         this.scene.wire(edgeToward(source, end), end);
+        break;
+      }
+      case 'reend': {
+        if (!drag.moved && Math.hypot(world.x - drag.at.x, world.y - drag.at.y) * k < CLICK) return;
+        drag.moved = true;
+        const aim = this.show(drag, event);
+        const entry = this.scene.layout?.entries.find((one) => one.link.id === drag.id);
+        const far = entry?.route?.ends?.[drag.end === 'a' ? 'b' : 'a']?.point;
+        if (far) this.scene.wire(far, this.aimPoint(aim, world));
+        break;
+      }
+      case 'zone': {
+        if (!drag.moved && Math.hypot(world.x - drag.from.x, world.y - drag.from.y) * k < CLICK) return;
+        drag.moved = true;
+        this.scene.marquee(normalizeRect(snap(drag.from.x), snap(drag.from.y), snap(world.x), snap(world.y)), 'zone');
         break;
       }
       case 'plug': {
@@ -247,12 +280,9 @@ export class Pointer {
           drag.moved = true;
           this.scene.host.classList.add('plugging');
         }
-        const aim = this.aim(drag, event.clientX, event.clientY);
-        this.scene.setTarget(aim.node);
-        this.mark(aim.jack, aim.busy ? 'plug-busy' : 'plug-ok');
+        const aim = this.show(drag, event);
         const start = this.jackPoint(drag.from, drag.port) ?? centerOf(this.store.node(drag.from));
-        const end = aim.port ? this.jackPoint(aim.node, aim.port) : aim.node ? centerOf(this.store.node(aim.node)) : world;
-        this.scene.wire(start, end);
+        this.scene.wire(start, this.aimPoint(aim, world));
         break;
       }
       case 'bend': {
@@ -367,22 +397,119 @@ export class Pointer {
   }
 
   /**
-   * Dove andrebbe il cavo se si lasciasse qui: l'apparato sotto il puntatore (non quello di
-   * partenza), la sua presa se si e' sopra una presa, e se quella presa e' gia' occupata da un
-   * altro cavo.
+   * Dove andrebbe il capo se si lasciasse qui: l'apparato sotto il puntatore (non quello di
+   * partenza), la sua presa se si e' sopra una presa (e se e' gia' occupata da un altro cavo),
+   * altrimenti il lato vicino al puntatore, come i punti di aggancio di draw.io: sul bordo il
+   * capo si fissa a quel lato, nel mezzo della scheda resta libero e va sul lato rivolto
+   * all'altro apparato.
    */
   aim(drag, clientX, clientY) {
+    const none = { node: null, jack: null, port: null, busy: false, side: null };
     const under = document.elementFromPoint(clientX, clientY);
     const nodeEl = under?.closest?.('[data-type="node"]');
     const node = nodeEl && this.scene.host.contains(nodeEl) ? nodeEl.dataset.id : null;
     const other = drag.existing ? drag.existing.link[drag.existing.end === 'a' ? 'b' : 'a'] : null;
     // un cavo nuovo va verso un altro apparato; uno gia' collegato puo' cambiare porta anche sullo stesso
-    if (!node || (node === drag.from && !drag.existing) || node === other) return { node: null, jack: null, port: null, busy: false };
+    if (!node || (node === drag.from && !drag.existing) || node === other) return none;
     const jack = under.closest('.dm-jack');
-    if (!jack || !nodeEl.contains(jack)) return { node, jack: null, port: null, busy: false };
+    if (!jack || !nodeEl.contains(jack)) return { ...none, node, side: this.sideAt(node, clientX, clientY) };
     const port = { kind: jack.dataset.kind, n: Number(jack.dataset.port) };
     const taken = linkAtPort(this.store.map, node, port.kind, port.n);
-    return { node, jack, port, busy: !!taken && taken.link.id !== drag.existing?.link.id };
+    return { ...none, node, jack, port, busy: !!taken && taken.link.id !== drag.existing?.link.id };
+  }
+
+  /** Il lato della scheda vicino al puntatore, entro una fascia lungo il bordo; nel mezzo, nessuno. */
+  sideAt(id, clientX, clientY) {
+    const node = this.store.node(id);
+    if (!node) return null;
+    const body = bodyOf(node);
+    const at = this.scene.toWorld(clientX, clientY);
+    const band = Math.min(26 / this.scene.view.k, body.w / 3, body.h / 3);
+    const near = [['top', at.y - body.y], ['bottom', body.y + body.h - at.y], ['left', at.x - body.x], ['right', body.x + body.w - at.x]]
+      .sort((p, q) => p[1] - q[1])[0];
+    return near[1] <= band ? near[0] : null;
+  }
+
+  /** Mentre si tira un capo: l'apparato d'arrivo, la sua presa (libera o no) o il suo lato. */
+  show(drag, event) {
+    const aim = this.aim(drag, event.clientX, event.clientY);
+    this.scene.setTarget(aim.node);
+    this.mark(aim.jack, aim.busy ? 'plug-busy' : 'plug-ok');
+    this.scene.side(aim.node, aim.side);
+    return aim;
+  }
+
+  /** Il punto dove arriverebbe il capo: la presa, il mezzo del lato, il centro dell'apparato o il puntatore. */
+  aimPoint(aim, world) {
+    if (aim.port) return this.jackPoint(aim.node, aim.port) ?? world;
+    const node = aim.node ? this.store.node(aim.node) : null;
+    if (!node) return world;
+    if (!aim.side) return centerOf(node);
+    const body = bodyOf(node);
+    return {
+      top: { x: body.x + body.w / 2, y: body.y },
+      bottom: { x: body.x + body.w / 2, y: body.y + body.h },
+      left: { x: body.x, y: body.y + body.h / 2 },
+      right: { x: body.x + body.w, y: body.y + body.h / 2 },
+    }[aim.side];
+  }
+
+  /**
+   * Lasciato il cavo tirato da un apparato (dalla maniglia, o nel modo Collega): su una presa il
+   * capo occupa quella porta, sul bordo si fissa a quel lato, nel mezzo resta libero e va sul
+   * lato rivolto all'altro apparato. Vale per tutti, anche per la nuvola di Internet.
+   */
+  connect(drag, aim) {
+    const map = this.store.map;
+    const source = this.store.node(drag.from);
+    const target = this.store.node(aim.node);
+    if (!source || !target) return;
+    if (aim.busy) {
+      this.ui.hint(`${aim.port.kind === 'cage' ? 'La SFP' : 'La porta'} ${aim.port.n} di ${target.name || 'quell\'apparato'} è già occupata: ogni porta tiene un cavo.`, 'crit');
+      return;
+    }
+    const extra = aim.port ? { pb: portLabel(map, target, aim.port.kind, aim.port.n) } : { sb: aim.side ?? '' };
+    const link = this.store.addLink(drag.from, aim.node, extra);
+    if (!link) return;
+    this.store.select([link.id]);
+    if (aim.port) {
+      this.flash([[aim.node, aim.port]]);
+      this.ui.hint(`Collegati: ${source.name || 'un apparato'} e ${aim.port.kind === 'cage' ? 'la SFP' : 'la porta'} ${aim.port.n} di ${target.name || 'un apparato'}.`, 'ok');
+    } else if (aim.side) {
+      this.ui.hint(`Collegati: il cavo entra in ${target.name || 'quell\'apparato'} ${SIDE_WORDS[aim.side]}, e ci resta.`, 'ok');
+    }
+  }
+
+  /**
+   * Lasciato il capo di un cavo scelto, come su draw.io: su una presa occupa quella porta, sul
+   * bordo di un apparato si fissa a quel lato, nel mezzo torna libero (lato rivolto all'altro
+   * apparato). Nel vuoto resta dov'era.
+   */
+  reend(drag, aim) {
+    const link = this.store.find(drag.id);
+    if (!link || !aim.node) return;
+    const target = this.store.node(aim.node);
+    if (aim.busy) {
+      this.ui.hint(`${aim.port.kind === 'cage' ? 'La SFP' : 'La porta'} ${aim.port.n} di ${target.name || 'quell\'apparato'} è già occupata: ogni porta tiene un cavo.`, 'crit');
+      return;
+    }
+    const end = drag.end;
+    const same = aim.node === link[end];
+    const patch = { [end]: aim.node, [end === 'a' ? 'sa' : 'sb']: aim.side ?? '' };
+    if (aim.port) patch[end === 'a' ? 'pa' : 'pb'] = portLabel(this.store.map, target, aim.port.kind, aim.port.n);
+    else if (!same) patch[end === 'a' ? 'pa' : 'pb'] = '';
+    // su un altro apparato il percorso disegnato a mano non vale piu'
+    if (!same && link.points?.length) patch.points = [];
+    this.store.update(link.id, patch);
+    this.store.select([link.id]);
+    if (aim.port) {
+      this.flash([[aim.node, aim.port]]);
+      this.ui.hint(`Cavo su ${aim.port.kind === 'cage' ? 'la SFP' : 'la porta'} ${aim.port.n} di ${target.name || 'un apparato'}.`, 'ok');
+    } else if (aim.side) {
+      this.ui.hint(`Il capo resta ${SIDE_WORDS[aim.side]} di ${target.name || 'quell\'apparato'}, anche se gli apparati si spostano.`, 'ok');
+    } else {
+      this.ui.hint(`Capo libero: esce dal lato di ${target.name || 'quell\'apparato'} rivolto all'altro apparato.`, 'ok');
+    }
   }
 
   /** Lasciato il cavo tirato da una presa: collega, ricollega o dice perche' no. */
@@ -422,8 +549,8 @@ export class Pointer {
     if (drag.existing) {
       // il cavo si stacca da questa porta e va nell'altra (anche dello stesso apparato)
       const { link, end } = drag.existing;
-      if (aim.node === drag.from && (!port || (port.kind === drag.port.kind && port.n === drag.port.n))) return;
-      this.store.update(link.id, end === 'a' ? { a: aim.node, pa: there } : { b: aim.node, pb: there });
+      if (aim.node === drag.from && !aim.side && (!port || (port.kind === drag.port.kind && port.n === drag.port.n))) return;
+      this.store.update(link.id, end === 'a' ? { a: aim.node, pa: there, sa: aim.side ?? '' } : { b: aim.node, pb: there, sb: aim.side ?? '' });
       this.store.select([link.id]);
       const far = end === 'a' ? 'b' : 'a';
       const farNode = this.store.find(link.id)?.[far];
@@ -434,7 +561,7 @@ export class Pointer {
     }
 
     const here = portLabel(map, source, drag.port.kind, drag.port.n);
-    const link = this.store.addLink(drag.from, aim.node, { pa: here, pb: there });
+    const link = this.store.addLink(drag.from, aim.node, { pa: here, pb: there, sb: aim.side ?? '' });
     if (link) {
       this.store.select([link.id]);
       this.flash([[drag.from, drag.port], [aim.node, port]]);
@@ -483,11 +610,13 @@ export class Pointer {
       case 'connect': {
         this.scene.wire(null);
         this.scene.setTarget(null);
-        const target = this.nodeAt(event.clientX, event.clientY);
-        if (target && target !== drag.from) {
-          const link = this.store.addLink(drag.from, target);
-          if (link) this.store.select([link.id]);
-        } else if (drag.moved && !target) {
+        this.scene.side(null);
+        this.mark(null);
+        const aim = this.aim(drag, event.clientX, event.clientY);
+        const target = aim.node;
+        if (target) {
+          this.connect(drag, aim);
+        } else if (drag.moved && !this.nodeAt(event.clientX, event.clientY)) {
           // un cavo lasciato nel vuoto: un apparato nuovo, gia' collegato, proprio li'
           const at = this.scene.toWorld(event.clientX, event.clientY);
           this.ui.kindPicker(event.clientX, event.clientY, (kind) => {
@@ -514,6 +643,21 @@ export class Pointer {
         // un clic su una porta: se ha il suo cavo sceglie il cavo, altrimenti l'apparato
         else this.store.select([drag.existing ? drag.existing.link.id : drag.from]);
         break;
+      case 'reend':
+        this.scene.host.classList.remove('plugging');
+        this.mark(null);
+        this.scene.wire(null);
+        this.scene.setTarget(null);
+        this.scene.side(null);
+        if (drag.moved) this.reend(drag, this.aim(drag, event.clientX, event.clientY));
+        break;
+      case 'zone': {
+        this.scene.marquee(null);
+        const at = this.scene.toWorld(event.clientX, event.clientY);
+        const rect = drag.moved ? normalizeRect(snap(drag.from.x), snap(drag.from.y), snap(at.x), snap(at.y)) : null;
+        this.ui.zoneDrawn(rect, at);
+        break;
+      }
       case 'bend':
         this.scene.host.classList.remove('bending');
         if (drag.moved) this.store.cut();
@@ -546,6 +690,7 @@ export class Pointer {
     for (const el of this.scene.host.querySelectorAll('.plug-from')) el.classList.remove('plug-from');
     this.scene.wire(null);
     this.scene.setTarget(null);
+    this.scene.side(null);
     this.scene.marquee(null);
     this.scene.guides(null);
     if (clear && (drag.type === 'move' || drag.type === 'resize') && drag.moved) this.store.cut();

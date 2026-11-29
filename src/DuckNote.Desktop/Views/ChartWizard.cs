@@ -49,7 +49,11 @@ public static class ChartDialog
     {
         private readonly ChartDraft _draft;
         private readonly bool _fresh;
-        private readonly ContentControl _host = new();
+        // due posti per i passi, uno sopra l'altro: al cambio di passo il vecchio scivola via e il
+        // nuovo arriva dal lato verso cui si va (Motion.Carousel)
+        private readonly Grid _host = new() { ClipToBounds = true };
+        private readonly ContentControl[] _slots = [new(), new() { IsVisible = false }];
+        private int _front;
         private readonly ChartPreview _preview = new();
         private readonly TextBlock _hint = Dialog.Tinted(new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, "LabelTertiary");
         private readonly Button _back;
@@ -106,6 +110,7 @@ public static class ChartDialog
             card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("Separator"));
 
             Grid body = new() { ColumnDefinitions = new ColumnDefinitions("390,20,*") };
+            _host.Children.AddRange(_slots);
             body.Children.Add(_host);
             Grid.SetColumn(card, 2);
             body.Children.Add(card);
@@ -156,6 +161,7 @@ public static class ChartDialog
                 return;
             }
 
+            int dir = _step < 0 ? 0 : step > _step ? 1 : -1;
             _step = step;
 
             for (int i = 0; i < _pills.Count; i++)
@@ -163,15 +169,42 @@ public static class ChartDialog
                 Shade(_pills[i], i == step);
             }
 
-            _host.Content = step switch
+            // il pallino del passo nuovo si accende con un piccolo rimbalzo
+            if (dir != 0 && _pills[step].Child is StackPanel inside && inside.Children.Count > 0 && inside.Children[0] is Border dot)
+            {
+                Motion.Pop(dot);
+            }
+
+            Place(step switch
             {
                 0 => TypeStep(),
                 1 => DataStep(),
                 _ => LookStep()
-            };
+            }, dir);
             _back.IsVisible = step > 0;
             _next.IsVisible = step < 2;
             Refresh();
+        }
+
+        /// <summary>
+        /// Mette un passo in vista: dir 1 (avanti) e -1 (indietro) scorrono come un carosello, 0
+        /// lo cambia sul posto (lo stesso passo rifatto, o il primo all'apertura).
+        /// </summary>
+        private void Place(Control content, int dir)
+        {
+            if (dir == 0)
+            {
+                _slots[_front].Content = content;
+                Motion.Settle(_slots[_front]);
+                _slots[_front].IsVisible = true;
+                return;
+            }
+
+            ContentControl leaving = _slots[_front];
+            _front = 1 - _front;
+            ContentControl coming = _slots[_front];
+            coming.Content = content;
+            Motion.Carousel(leaving, coming, dir);
         }
 
         private void Save()
@@ -370,7 +403,7 @@ public static class ChartDialog
             tools.Children.Add(Small(_asText ? "Righe" : "Testo", _asText ? "Torna alle righe" : "Scrivi il grafico come testo", () =>
             {
                 _asText = !_asText;
-                _host.Content = DataStep();
+                Place(DataStep(), 0);
             }));
             Grid.SetColumn(tools, 1);
             head.Children.Add(tools);
@@ -557,7 +590,7 @@ public static class ChartDialog
             if (_asText)
             {
                 _asText = false;
-                _host.Content = DataStep();
+                Place(DataStep(), 0);
             }
             else
             {

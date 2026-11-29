@@ -85,6 +85,8 @@ public sealed class Wizard
         if (!animate || old is null)
         {
             if (old is not null) old.Visibility = Visibility.Collapsed;
+            // un pannello uscito con il carosello ha l'opacita' tenuta a zero: si rimette a posto
+            Fx.Reset(panel);
             panel.Visibility = Visibility.Visible;
             return;
         }

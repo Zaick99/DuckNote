@@ -489,6 +489,12 @@ export function editorKeys(actions) {
     [`${mod}Alt-h`]: toggle(m.highlight),
     [`${mod}e`]: toggle(m.code),
     [`${mod}Space`]: clearFormatting,
+    // sul Mac Cmd+Spazio, Cmd+Alt+H e Cmd+Maiusc+Q li tiene il sistema (Spotlight, Nascondi
+    // altri, Esci) e Cmd+barra rovesciata e' la barra laterale: le stesse cose anche con
+    // Cmd+Maiusc+Spazio, Cmd+Maiusc+H e Cmd+Alt+4, che non dipendono dalla tastiera
+    [`${mod}Shift-Space`]: clearFormatting,
+    [`${mod}Shift-h`]: toggle(m.highlight),
+    [`${mod}Alt-4`]: setLook('quote'),
 
     [`${mod}Alt-0`]: setLook('text'),
     [`${mod}Alt-1`]: setLook('h1'),

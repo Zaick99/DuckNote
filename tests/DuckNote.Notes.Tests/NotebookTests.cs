@@ -64,6 +64,20 @@ public class NotebookTests
     }
 
     [Fact]
+    public void A_full_width_inset_keeps_its_flag_and_its_last_width()
+    {
+        InsetAddress inset = new("abc123", InsetKind.Picture, 400, 880, Full: true);
+        Uri written = inset.ToUri();
+        InsetAddress back = InsetAddress.Parse(written)!;
+
+        Assert.True(back.Full);
+        Assert.Equal(880, back.Width);
+        Assert.Contains("f=1", written.Query);
+        Assert.DoesNotContain("f=", new InsetAddress("abc123", InsetKind.Chart, 230, 360).ToUri().Query);
+        Assert.False(InsetAddress.Parse(new Uri("ducknote://riquadro/0a1b2c3d4e5f?t=disegno&h=230&w=360"))!.Full);
+    }
+
+    [Fact]
     public void A_real_link_is_not_an_inset() => Assert.Null(InsetAddress.Parse(new Uri("https://example.com/x")));
 
     [Fact]

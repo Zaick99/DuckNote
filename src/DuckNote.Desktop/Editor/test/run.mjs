@@ -262,6 +262,67 @@ await check('2000 righe: si apre e si scrive senza fermarsi', async () => {
   assert(load < 4000 && typing < 3000, `troppo lento: ${load} / ${typing}`);
 });
 
+await check('le scorciatoie sicure anche sul Mac: evidenzia, citazione, togli formattazione', async () => {
+  await reset();
+  await page.keyboard.type('una riga da sistemare');
+  await page.keyboard.press(`${mod}+A`);
+  await page.keyboard.press(`${mod}+Shift+H`);
+  let d = await doc();
+  assert(JSON.stringify(d).includes('"highlight"'), 'Mod+Maiusc+H non evidenzia');
+  await page.keyboard.press(`${mod}+Alt+4`);
+  assert((await types())[0] === 'quote', `Mod+Alt+4: ${await types()}`);
+  await page.keyboard.press(`${mod}+A`);
+  await page.keyboard.press(`${mod}+Shift+Space`);
+  d = await doc();
+  assert(!JSON.stringify(d).includes('"highlight"') && (await types())[0] === 'paragraph', `Mod+Maiusc+Spazio non toglie tutto: ${JSON.stringify(d)}`);
+});
+
+await check('un riquadro portato fino in fondo va a tutta larghezza, senza testo accanto, e torna indietro', async () => {
+  await reset({ type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'inset', attrs: { id: 'aaaaaaaa', kind: 'chart', width: 300, height: 200 } },
+    { type: 'text', text: 'testo che di solito gira accanto al riquadro e qui invece deve stare sotto, tutto quanto quanto' },
+  ] }] });
+  const column = () => page.evaluate(() => document.querySelector('.ProseMirror').clientWidth);
+  const inset = () => page.$eval('.dn-inset', (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, w: r.width }; });
+  const firstText = () => page.evaluate(() => {
+    const walk = document.createTreeWalker(document.querySelector('.ProseMirror p'), NodeFilter.SHOW_TEXT);
+    let node = walk.nextNode();
+    while (node && node.parentElement.closest('.dn-inset')) node = walk.nextNode();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const r = range.getClientRects()[0];
+    return { top: r.top, left: r.left };
+  });
+  const drag = async (dx) => {
+    const g = await (await page.$('.dn-inset .dn-grip-e')).boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2 + dx, g.y + g.height / 2, { steps: 10 });
+    await page.mouse.up();
+  };
+
+  const beside = await firstText();
+  assert(beside.left > (await inset()).right - 1, `prima il testo sta accanto: ${JSON.stringify(beside)}`);
+  await drag(await column());
+  let attrs = (await doc()).content[0].content[0].attrs;
+  assert(attrs.full === true && attrs.width === await column(), JSON.stringify(attrs));
+  let box = await inset();
+  assert(Math.abs(box.w - await column()) <= 1, `larga ${box.w} invece di ${await column()}`);
+  assert((await firstText()).top >= box.bottom - 1, 'il testo sta ancora accanto al riquadro');
+
+  // la finestra si stringe: resta tutta la colonna
+  await page.setViewportSize({ width: 700, height: 700 });
+  box = await inset();
+  assert(Math.abs(box.w - await column()) <= 1, `dopo il cambio di finestra larga ${box.w} invece di ${await column()}`);
+  await page.setViewportSize({ width: 900, height: 700 });
+
+  // indietro: si stacca e il testo torna accanto
+  await drag(-420);
+  attrs = (await doc()).content[0].content[0].attrs;
+  assert(attrs.full === false && attrs.width < await column() - 200, JSON.stringify(attrs));
+  assert((await firstText()).left > (await inset()).right - 1, 'il testo non e tornato accanto');
+});
+
 await page.evaluate(() => dn.load({ type: 'doc', content: [
   { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'DuckNote' }] },
   { type: 'paragraph', content: [{ type: 'text', text: 'Il gateway 192.168.1.1, il NAS nas.casa.lan, ' }, { type: 'text', text: 'grassetto', marks: [{ type: 'bold' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'evidenziato', marks: [{ type: 'highlight' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'codice', marks: [{ type: 'code' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'rosso', marks: [{ type: 'colour', attrs: { token: 'Red' } }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'un link', marks: [{ type: 'link', attrs: { href: 'https://example.com' } }] }] },

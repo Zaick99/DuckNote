@@ -254,6 +254,10 @@ code.dn-mono {
   transition: box-shadow 160ms ease;
 }
 
+/* a tutta larghezza: la colonna intera, con il testo sopra e sotto e mai accanto (anche quando
+   la finestra cambia misura) */
+.dn-inset.dn-inset-full { float: none; clear: both; width: 100%; margin: 4px 0 8px; }
+
 .dn-inset:hover { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08); }
 .dn-inset-selected { outline: 2px solid var(--c-AccentRing); outline-offset: 1px; }
 

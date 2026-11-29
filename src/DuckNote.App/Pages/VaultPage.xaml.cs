@@ -88,12 +88,26 @@ public partial class VaultPage : UserControl, IDuckPage
         Dispatcher.BeginInvoke(() => BtnProtect.Focus(), DispatcherPriority.Input);
     }
 
+    /// <summary>Lo stato mostrato l'ultima volta: quando cambia (cifratura attivata o tolta) i pannelli si danno il cambio animati.</summary>
+    private bool? _shownOn;
+
     private void ShowState()
     {
         bool on = _ws.Vault.IsOpen;
+        bool changed = _shownOn is { } before && before != on && IsLoaded;
+        _shownOn = on;
 
-        PanelOn.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        PanelOff.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (changed)
+        {
+            // stessa cella: quello di prima scivola via, quello nuovo arriva
+            Fx.Carousel(on ? PanelOff : PanelOn, on ? PanelOn : PanelOff, forward: on);
+        }
+        else
+        {
+            Fx.Reset(on ? PanelOn : PanelOff);
+            PanelOn.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            PanelOff.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        }
         HeadSub.Text = on
             ? "Cifrata e aperta: sul disco è cifrata, qui si legge finché non la blocchi."
             : "In chiaro: la nota si legge dalla cartella dei dati. Una password la protegge.";
@@ -168,6 +182,7 @@ public partial class VaultPage : UserControl, IDuckPage
     {
         PwdProblemText.Text = message;
         PwdProblem.Visibility = Visibility.Visible;
+        Fx.Arrive(PwdProblem);
         Fx.Shake(field);
         field.Focus();
     }
@@ -249,6 +264,7 @@ public partial class VaultPage : UserControl, IDuckPage
         BtnNext.IsEnabled = false;
         BtnBack.IsEnabled = false;
         Forging.Visibility = Visibility.Visible;
+        Fx.Arrive(Forging);
 
         byte[] salt = VaultSession.FreshSalt();
         Stopwatch clock = Stopwatch.StartNew();

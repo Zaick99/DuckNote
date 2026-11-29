@@ -2,6 +2,75 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.28] - 2026-11-29
+
+**Pictures, charts and drawings at full width, map cables that attach like
+draw.io connectors and plug straight into a port, a Zona tool, tidier map
+panels, and wizards and sheets that move.**
+
+### Added
+
+- **Insets at full width**: drag the right edge of a picture, chart or drawing
+  to the end and it takes the whole column, with the text above and below and
+  never beside it, also when the window changes size. A picture grows to fill
+  the width with its own proportions; dragging back puts it beside the text
+  again. Older versions show it as wide as it was.
+- **Cable ends like draw.io**: an end is free (it leaves from the side facing
+  the other device, and changes side when devices move) or fixed to the side
+  where it was dropped, which it keeps. The ends of a selected cable can be
+  dragged to another side, port or device; the cable panel shows each end and
+  frees it again.
+- **Internet and any device plug straight into a port**: drag from a device's
+  handle, the Internet cloud included, onto a jack.
+- **Collega a…** in the device card: the other devices of the map in a list to
+  search (name, kind, address); pick one and the cable is there, on the first
+  free ports when both have them. Handy on big maps.
+- **Collega tutti a…**: with several devices selected, one cable from each to
+  the device picked from the list, on its free ports from left to right as they
+  sit on the map; one **Annulla** takes them all back. In the cable card the
+  name of each end leads to its device.
+- **Completa dalla rete**: when the scan knows more about a device than its
+  card (MAC, make and model, kind, name), the card says so and fills the empty
+  fields in one click; what was written by hand is never touched, and **Annulla**
+  takes it back.
+- **Ports picked on the panel**: in the cable card, a button beside each port
+  opens the panel of that device; a free port is one click away, a taken one
+  says where it goes, and the cable's own is lit.
+- **Open a device from its map card**: the web page, the shares, SSH or the
+  remote desktop that the scan found open, as on the **Rete** page, one click
+  each. The page only names what to open; the app opens what it found itself.
+- **Analizza la rete** in the card of a zone with a subnet: the scan of that
+  subnet starts from there, keeping what the table already knows, and the hosts
+  it finds are one click away in the same card (from /16 up; bigger networks
+  are scanned from **Rete**).
+- **The Zona tool**: press it (or `Z`) and drag on the map to draw one zone;
+  it switches off after each zone. **Raggruppa in una zona** still puts a zone
+  around the selected devices.
+- **Wizards that move**: the steps of the vault and chart wizards slide like a
+  carousel, the current step marker pops and the vault page changes with a
+  transition. A deleted sheet slides out and the list closes up; a new one
+  slides in.
+
+### Changed
+
+- **Map panels in groups**, with the labels beside the fields: a device has
+  Rete, Apparato, Porte and Note, a type button with names instead of fourteen
+  icons, and its commands always at the bottom; cables and zones follow the
+  same layout. The panel is a little wider.
+- **The map in narrow windows**: under 960 points the library opens over the
+  map when asked for, instead of taking room from it.
+- **Export and map menus** all have their icons.
+- **Mac shortcuts that macOS keeps for itself** have their own in the editor:
+  highlight `⇧⌘H`, quote `⌥⌘4`, clear formatting `⇧⌘Space`.
+- Cables between devices close together or overlapping stay visible.
+
+### Fixed
+
+- On Windows a vault wizard step could show empty when coming back to
+  **Impostazioni › Cassaforte**: an animation had left it transparent.
+- On the Mac, clear formatting (`⌘Space`) opened Spotlight, highlight
+  (`⌥⌘H`) hid the other apps and quote (`⇧⌘Q`) asked to log out.
+
 ## [0.0.27] - 2026-11-28
 
 **A safer vault (standard Argon2id, verified migration, honest saving), a

@@ -338,6 +338,18 @@ public sealed class MapPage : UserControl, IDuckPage
                 _ws.Say($"Controllo di {host}...");
                 break;
 
+            // la sottorete di una zona: si analizza tenendo quello che la tabella sa gia'
+            case "scan" when message["range"]?.GetValue<string>() is { Length: > 0 } range && DuckNote.App.Scanning.MapFeed.IsSubnet(range):
+                _ = _ws.Scan(range.Trim(), keep: true);
+                _ws.Say($"Analisi di {range.Trim()}: gli host trovati arrivano nella libreria della mappa.");
+                break;
+
+            // un'apertura della scheda dell'apparato: si apre solo quella che la tabella conosce
+            case "open" when message["host"]?.GetValue<string>() is { Length: > 0 } host
+                             && message["kind"]?.GetValue<string>() is { Length: > 0 } kind:
+                _ = OpenDoor(host, kind, message["label"]?.GetValue<string>() ?? string.Empty);
+                break;
+
             case "export":
                 _ = Export(message);
                 break;
@@ -425,5 +437,34 @@ public sealed class MapPage : UserControl, IDuckPage
         {
             Notices.Current?.Error("Esportazione non riuscita", problem.Message);
         }
+    }
+
+    /// <summary>
+    /// Apre l'apertura chiesta dalla scheda dell'apparato (pagina web, Finder, Terminale), come la
+    /// pagina Rete; l'indirizzo lo ricalcola la tabella, non arriva dalla pagina.
+    /// </summary>
+    private async Task OpenDoor(string host, string kind, string label)
+    {
+        if (DuckNote.App.Scanning.MapFeed.Door(_ws.Session, host, kind, label) is not { } door)
+        {
+            _ws.Say($"{host}: niente da aprire finché un controllo non trova le sue porte.");
+            return;
+        }
+
+        bool opened = false;
+
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+            {
+                opened = await launcher.LaunchUriAsync(new Uri(door.Target));
+            }
+        }
+        catch (Exception problem) when (problem is UriFormatException or InvalidOperationException)
+        {
+            opened = false;
+        }
+
+        _ws.Say(opened ? $"Aperto {door.Label}." : $"Non si è aperto {door.Label}: nessuna app lo sa aprire.");
     }
 }

@@ -77,6 +77,10 @@
   overflow: hidden;
 }
 .no-library .dm-library { display: none; }
+/* finestre strette: la libreria si apre sopra la mappa, solo quando la si chiede */
+.narrow .dm-main { position: relative; }
+.narrow .dm-library { display: none; position: absolute; z-index: 25; top: 0; bottom: 0; left: 0; box-shadow: 10px 0 28px var(--c-Shadow); }
+.narrow.library-open .dm-library { display: flex; }
 /* le due linguette della libreria: gli apparati e gli host, le VLAN della mappa */
 .dm-library-tabs { display: flex; width: 100%; margin: 0 0 8px; }
 .dm-library-tabs .dm-segment-item { flex: 1; justify-content: center; }
@@ -235,6 +239,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-canvas.grab, .dm-canvas.grab * { cursor: grab !important; }
 .dm-canvas.panning, .dm-canvas.panning * { cursor: grabbing !important; }
 .connecting .dm-canvas .dm-node { cursor: crosshair; }
+/* lo strumento Zona: si disegna ovunque, anche sopra gli apparati */
+.zoning .dm-canvas, .zoning .dm-canvas * { cursor: crosshair !important; }
+.zoning .dm-handles, .zoning .dm-bends { display: none; }
 .dm-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; color: var(--vt-ink); }
 
 /* le zone: come le cornici di Vantage, col bordo di sopra colorato e la linguetta del nome */
@@ -353,7 +360,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 288px;
+  width: 320px;
   max-height: calc(100% - 68px);
   overflow-y: auto;
   border: 1px solid var(--c-Separator);
@@ -372,6 +379,109 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-insp-tile.line { background: var(--c-BgFieldAlt); color: var(--c-LabelSecondary); }
 .dm-insp-tile.zone { background: var(--c-BgFieldAlt); color: var(--tone); }
 .dm-status { display: flex; align-items: center; gap: 4px; min-height: 26px; }
+
+/* la scheda dell'apparato: nome e tipo in alto, poi gruppi con un titolo piccolo e righe con
+   l'etichetta a sinistra, i comandi in fondo sempre a portata */
+.dm-insp-name { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.dm-insp-name .dm-field.big { height: 30px; }
+.dm-kind-button {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 24px; padding: 0 7px 0 4px;
+  border: 1px solid var(--c-Separator); border-radius: 7px; background: var(--c-BgFieldAlt);
+  color: var(--c-LabelSecondary); font: 500 11.5px var(--font-text); cursor: pointer;
+}
+.dm-kind-button:hover:not(:disabled) { border-color: var(--tone, var(--c-AccentBorder)); color: var(--c-Label); }
+.dm-kind-button-icon { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--tone-soft); color: var(--tone); }
+.dm-kind-button-icon .dm-icon { stroke-width: 1.7; }
+.dm-kind-chevron { display: grid; place-items: center; color: var(--c-LabelTertiary); }
+.dm-kind-grid .dm-kind-tile.on { border-color: var(--tone); background: var(--tone-soft); color: var(--c-Label); }
+.viewing .dm-inspector .dm-kind-button, .dm-inspector .dm-kind-button:disabled { pointer-events: none; border-color: transparent; background: none; padding-left: 0; }
+.viewing .dm-inspector .dm-kind-chevron, .dm-inspector .dm-kind-button:disabled .dm-kind-chevron { display: none; }
+.dm-inspector .dm-kind-button:disabled { opacity: 1; }
+
+.dm-sect, .dm-cables:not(:empty) { display: flex; flex-direction: column; gap: 6px; padding-top: 11px; border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); }
+.dm-sect[hidden] { display: none; }
+.dm-sect-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 1px; color: var(--c-LabelSecondary); font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.dm-sect-aside { color: var(--c-LabelTertiary); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.dm-frow { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 4px; min-height: 30px; }
+.dm-flabel { color: var(--c-LabelSecondary); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-frow > .dm-field { min-width: 0; height: 28px; }
+.dm-fbelow { grid-column: 2; min-width: 0; }
+.dm-fbelow .dm-status { min-height: 22px; }
+.dm-frow .dm-port-count { gap: 5px; }
+.dm-frow .dm-port-count .dm-field { width: 52px; height: 26px; padding-right: 2px; }
+.dm-frow .dm-picks { gap: 2px; flex-wrap: nowrap; }
+.dm-frow .dm-pick { min-width: 22px; padding: 0 5px; }
+.dm-sect .dm-field.notes { min-height: 64px; resize: vertical; }
+.dm-sect .dm-ports { margin-top: 2px; }
+
+/* i comandi in fondo alla scheda, fermi anche quando la scheda scorre */
+.dm-inspector .dm-insp-actions {
+  position: sticky; bottom: -14px; z-index: 1; margin: 0 -14px -14px; padding: 10px 14px 12px;
+  border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); background: var(--c-BgContent);
+  flex-wrap: wrap; align-items: center;
+}
+.dm-inspector .dm-insp-actions .dm-button.danger { margin-left: auto; }
+
+/* sotto la sottorete: quanti indirizzi, e Analizza la rete */
+.dm-subnet-below { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.dm-subnet-below .dm-button[hidden] { display: none; }
+
+/* «Collega a…»: l'elenco degli altri apparati, da cercare */
+.dm-cables-aside { display: inline-flex; align-items: center; gap: 8px; }
+.dm-connect-pop { width: 300px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.dm-connect-pop .dm-pop-title { padding: 2px 4px 2px; }
+.dm-connect-list { display: flex; flex-direction: column; gap: 1px; max-height: 260px; overflow-y: auto; }
+.dm-connect-item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 4px; border: 0; border-radius: 7px; background: transparent; color: var(--c-Label); font: 12px var(--font-text); text-align: left; cursor: pointer; }
+.dm-connect-item:hover { background: var(--c-BgHover); }
+.dm-connect-item.on { background: var(--c-AccentSoft); box-shadow: inset 0 0 0 1.5px var(--c-AccentRing); }
+.dm-connect-icon { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--tone-soft); color: var(--tone); }
+.dm-connect-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.dm-connect-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; color: var(--c-LabelTertiary); font: 11px var(--font-mono); }
+.dm-connect-none { padding: 8px; }
+
+/* la scansione sa di piu': una riga che propone di completare i campi vuoti */
+.dm-offer { display: flex; align-items: center; gap: 7px; padding: 6px 6px 6px 9px; border-radius: 8px; background: var(--c-BgFieldAlt); color: var(--c-LabelSecondary); font-size: 11.5px; }
+.dm-offer[hidden], .viewing .dm-inspector .dm-offer { display: none; }
+.dm-offer .dm-icon { flex: none; color: var(--c-Accent); }
+.dm-offer-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-offer .dm-button { flex: none; height: 24px; }
+
+/* le aperture dell'host: pagina web, condivisioni, SSH, desktop remoto */
+.dm-frow[hidden] { display: none; }
+.dm-doors { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.dm-door { display: inline-flex; align-items: center; gap: 5px; height: 24px; max-width: 100%; padding: 0 8px; border: 1px solid var(--c-AccentBorder, var(--c-Separator)); border-radius: 7px; background: var(--c-AccentSoft); color: var(--c-AccentInk); font: 600 11.5px var(--font-text); cursor: pointer; }
+.dm-door > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-door:hover { border-color: var(--c-Accent); color: var(--c-Label); }
+
+/* la porta di un capo: scritta, o scelta sul pannello dell'apparato */
+.dm-port-pick { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.dm-port-pick .dm-field { flex: 1; min-width: 0; }
+.dm-port-pick .dm-tool[hidden] { display: none; }
+.dm-port-pop { width: 316px; padding: 8px 10px 10px; }
+.dm-port-pop .dm-pop-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 2px 2px 8px; }
+.dm-pop-sub { color: var(--c-LabelTertiary); font-size: 11px; font-weight: 500; }
+.dm-port-pop .dm-port-cell { height: 24px; font-size: 10.5px; cursor: pointer; }
+.dm-port-pop .dm-port-cell:not(:disabled):hover, .dm-port-pop .dm-port-cell:focus-visible { border-color: var(--c-Accent); color: var(--c-Label); outline: none; }
+.dm-port-pop .dm-port-cell.here { border-color: var(--c-Accent); background: var(--c-AccentSoft); color: var(--c-AccentInk); font-weight: 700; box-shadow: inset 0 0 0 1px var(--c-Accent); }
+.dm-port-pop .dm-port-cell.taken { cursor: not-allowed; opacity: 0.6; }
+
+/* i capi di un cavo: il nome dell'apparato, il lato (libero o fissato) e la porta */
+.dm-end-block { display: flex; flex-direction: column; gap: 4px; padding: 7px 8px; border: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); border-radius: 9px; background: var(--c-BgFieldAlt); }
+.dm-end-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.dm-end-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: 600 12px var(--font-text); color: var(--c-Label); text-align: left; cursor: pointer; }
+.dm-end-name:hover { color: var(--c-AccentInk); text-decoration: underline; text-underline-offset: 2px; }
+.dm-side-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--c-BgField); color: var(--c-LabelTertiary); font-size: 11px; }
+.dm-side-chip.fixed { padding-right: 3px; background: var(--c-AccentSoft); color: var(--c-AccentInk); font-weight: 600; }
+.dm-side-free { display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.dm-side-free:hover { background: var(--c-BgField); }
+.dm-end-block .dm-frow { min-height: 28px; }
+.dm-sect-head .dm-button { height: 22px; padding: 0 8px; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.dm-frow .dm-chips, .dm-frow .dm-vpns, .dm-frow .dm-tones { min-width: 0; }
+.viewing .dm-inspector .dm-side-free { display: none; }
+
+/* in vista: i gruppi e le righe senza niente scritto non si mostrano */
+.viewing .dm-inspector .dm-sect.blank { display: none; }
+.viewing .dm-inspector .dm-frow:has(> .dm-field:placeholder-shown) { display: none; }
 
 .dm-kind-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .dm-kind-dot { display: grid; place-items: center; height: 30px; border: 1px solid transparent; border-radius: 7px; background: var(--c-BgFieldAlt); color: var(--c-LabelTertiary); cursor: default; padding: 0; }
@@ -426,6 +536,21 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-bend-dot { fill: var(--vt-panel); stroke: var(--vt-in); stroke-width: 1.6; }
 .dm-bend:hover .dm-bend-dot { fill: var(--vt-in); }
 .bending, .bending * { cursor: grabbing !important; }
+/* i capi del cavo scelto, come su draw.io: pieni se fissati a un lato, vuoti se liberi */
+.dm-end { cursor: move; }
+.dm-end-shape { transform: scale(var(--inv, 1)); }
+.dm-end-hit { fill: transparent; }
+.dm-end-dot { fill: var(--vt-panel); stroke: var(--vt-in); stroke-width: 1.8; }
+.dm-end.fixed .dm-end-dot { fill: var(--vt-in); stroke: var(--vt-panel); stroke-width: 1.4; }
+.dm-end:hover .dm-end-dot { fill: var(--vt-in); }
+.plugging .dm-end, .plugging .dm-bend { pointer-events: none; }
+
+/* il lato a cui si fissa il capo che si sta tirando */
+.dm-side { stroke: var(--vt-in); stroke-linecap: round; opacity: 0.85; pointer-events: none; }
+
+/* la zona che lo strumento Zona sta disegnando */
+.dm-marquee.dm-marquee-zone { fill: var(--c-AccentSoft, rgba(255, 162, 33, 0.12)); stroke: var(--c-Accent); stroke-dasharray: 6 4; }
+
 .viewing .dm-bends, .lod-tiny .dm-bends { display: none; }
 .dm-route { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .dm-port-cell.sfp.on { border-style: solid; }

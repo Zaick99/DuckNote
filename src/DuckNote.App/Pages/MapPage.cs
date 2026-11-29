@@ -431,6 +431,26 @@ public sealed class MapPage : UserControl, IDuckPage
                 _ws.Say($"Controllo di {host}...");
                 break;
 
+            // la sottorete di una zona: si analizza tenendo quello che la tabella sa gia'
+            case "scan" when message["range"]?.GetValue<string>() is { Length: > 0 } range && MapFeed.IsSubnet(range):
+                _ = _ws.Scan(range.Trim(), keep: true);
+                _ws.Say($"Analisi di {range.Trim()}: gli host trovati arrivano nella libreria della mappa.");
+                break;
+
+            // un'apertura della scheda dell'apparato: si apre solo quella che la tabella conosce
+            case "open" when message["host"]?.GetValue<string>() is { Length: > 0 } host
+                             && message["kind"]?.GetValue<string>() is { Length: > 0 } kind:
+                if (MapFeed.Door(_ws.Session, host, kind, message["label"]?.GetValue<string>() ?? string.Empty) is { } door)
+                {
+                    DoorLauncher.Open(door, _ws.Say);
+                }
+                else
+                {
+                    _ws.Say($"{host}: niente da aprire finché un controllo non trova le sue porte.");
+                }
+
+                break;
+
             case "export":
                 Export(message);
                 break;

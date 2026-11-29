@@ -96,6 +96,9 @@ export const CABLE = Object.fromEntries(CABLES.map((cable) => [cable.id, cable])
 
 export const SPEEDS = ['', '10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
 
+/** I lati di una scheda a cui si fissa il capo di un cavo; senza lato il capo va su quello rivolto all'altro apparato. */
+export const SIDES = ['top', 'right', 'bottom', 'left'];
+
 export const TONES = ['Blue', 'Teal', 'Green', 'Yellow', 'Purple', 'Pink', 'Red', 'Gray'];
 /** I colori di una VLAN che non ne ha scelto uno: il rosso dice "spento", il grigio "non si sa". */
 export const FREE_TONES = TONES.filter((tone) => tone !== 'Red' && tone !== 'Gray');
@@ -222,6 +225,10 @@ export function normalizeLink(raw, fresh = (id, prefix) => (typeof id === 'strin
     speed: SPEEDS.includes(o.speed) ? o.speed : '',
     pa: str(o.pa, 40),
     pb: str(o.pb, 40),
+    // il lato fissato a mano per ciascun capo, come i punti di aggancio di draw.io; vuoto: il capo
+    // e' libero e va sul lato rivolto all'altro apparato (si sposta con lui)
+    sa: SIDES.includes(o.sa) ? o.sa : '',
+    sb: SIDES.includes(o.sb) ? o.sb : '',
     vlan: str(o.vlan, 120),
     // il servizio di un collegamento VPN (tailscale, netbird, wireguard...): vpn.js li conosce
     vpn: typeof o.vpn === 'string' && /^[a-z][a-z0-9-]{1,23}$/.test(o.vpn) ? o.vpn : '',

@@ -99,7 +99,7 @@ public sealed partial class NotesPage
         StyleTool("Titolo 1", "H1", 13, "h1", $"{Mod}{Alt}1", "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
         StyleTool("Titolo 2", "H2", 11.5, "h2", $"{Mod}{Alt}2", "Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice dei fogli."),
         StyleTool("Titolo 3", "H3", 10, "h3", $"{Mod}{Alt}3", "Oppure scrivi ### e uno spazio a inizio riga."),
-        StyleTool("Citazione", "quote", 0, "quote", $"{Mod}{Shift}Q", "Oppure scrivi > e uno spazio a inizio riga."),
+        StyleTool("Citazione", "quote", 0, "quote", OperatingSystem.IsMacOS() ? "⌥⌘4" : $"{Mod}{Shift}Q", "Oppure scrivi > e uno spazio a inizio riga."),
         new("stile", "Blocco di codice", () => Icon("code"), () => Command("codeBlock"))
         {
             Under = "Stile", Keys = $"{Mod}{Alt}C", IsOn = s => Text(s, "look") == "code", Shown = s => !Flag(s, "inTable"),
@@ -107,7 +107,7 @@ public sealed partial class NotesPage
         },
         new("stile", "Togli la formattazione", () => Icon("clear"), () => Command("clear"))
         {
-            Under = "Stile", Keys = $"{Mod}Spazio", Shown = s => !Flag(s, "inTable"), Hint = "Toglie segni e tipo di riga dalla selezione."
+            Under = "Stile", Keys = OperatingSystem.IsMacOS() ? "⇧⌘Spazio" : $"{Mod}Spazio", Shown = s => !Flag(s, "inTable"), Hint = "Toglie segni e tipo di riga dalla selezione."
         },
         // nelle celle ci sono solo righe di testo: li' al posto di «Stile» c'e' «Tabella»
         TableTool("Aggiungi riga sotto", "addRow"),
@@ -119,7 +119,7 @@ public sealed partial class NotesPage
         MarkTool("Corsivo", () => Letters("I", 13.5, FontWeight.SemiBold, FontStyle.Italic), "italic", $"{Mod}I"),
         MarkTool("Sottolineato", () => Letters("U", 13, FontWeight.SemiBold, decorations: TextDecorations.Underline), "underline", $"{Mod}U"),
         MarkTool("Barrato", () => Letters("S", 13, FontWeight.SemiBold, decorations: TextDecorations.Strikethrough), "strike", $"{Mod}{Shift}X"),
-        MarkTool("Evidenziato", () => Marker(), "highlight", $"{Mod}{Alt}H"),
+        MarkTool("Evidenziato", () => Marker(), "highlight", OperatingSystem.IsMacOS() ? "⇧⌘H" : $"{Mod}{Alt}H"),
         new("segni", "Colore del testo", () => Coloured(), () => { })
         {
             Hint = "Sulla selezione, sulla parola sotto il cursore o su quel che scrivi dopo. Segue il tema chiaro o scuro.",

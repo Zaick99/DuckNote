@@ -81,7 +81,8 @@ export const schema = new Schema({
       inline: true,
       atom: true,
       draggable: true,
-      attrs: { id: {}, kind: { default: 'chart' }, width: { default: 360 }, height: { default: 230 } },
+      // full: a tutta larghezza, la colonna intera e il testo sopra e sotto, mai accanto
+      attrs: { id: {}, kind: { default: 'chart' }, width: { default: 360 }, height: { default: 230 }, full: { default: false } },
       parseDOM: [{
         tag: 'span.dn-inset[data-id]',
         getAttrs: (dom) => ({
@@ -89,14 +90,16 @@ export const schema = new Schema({
           kind: dom.getAttribute('data-kind') || 'chart',
           width: Number(dom.getAttribute('data-width')) || 360,
           height: Number(dom.getAttribute('data-height')) || 230,
+          full: dom.getAttribute('data-full') === '1',
         }),
       }],
       toDOM: (node) => ['span', {
-        class: 'dn-inset',
+        class: node.attrs.full ? 'dn-inset dn-inset-full' : 'dn-inset',
         'data-id': node.attrs.id,
         'data-kind': node.attrs.kind,
         'data-width': node.attrs.width,
         'data-height': node.attrs.height,
+        'data-full': node.attrs.full ? '1' : null,
       }],
     },
   },

@@ -1,10 +1,12 @@
-// Dove passano i cavi: ad angolo retto, da lato a lato delle schede. Un cavo esce dal lato
-// rivolto verso l'altro apparato; su uno switch (router, firewall) con le porte esce dalla
-// colonna della sua porta, sugli altri apparati i cavi dello stesso lato si dividono il lato in
-// ordine, perche' non si incrocino appena usciti. Il gomito gira a meta' strada, o dove non
-// attraversa altre schede e non corre sopra a un altro cavo.
+// Dove passano i cavi: ad angolo retto, da lato a lato delle schede. Come i collegamenti di
+// draw.io, un capo e' libero (esce dal lato rivolto verso l'altro apparato, e cambia lato se
+// gli apparati si spostano) o fissato a un lato scelto a mano, dove resta. Su uno switch
+// (router, firewall) con le porte il cavo esce dalla colonna della sua porta; sugli altri
+// apparati i cavi dello stesso lato si dividono il lato in ordine, perche' non si incrocino
+// appena usciti. Il gomito gira a meta' strada, o dove non attraversa altre schede e non corre
+// sopra a un altro cavo; due lati che non si guardano si raggiungono girando attorno.
 
-import { rectOf, bodyOf, portCell, portOf, zeroBased, physical } from './model.js';
+import { rectOf, bodyOf, portCell, portOf, zeroBased, physical, SIDES } from './model.js';
 
 /** Quanto stanno lontani dagli angoli i capi distribuiti su un lato. */
 const EDGE_PAD = 14;
@@ -136,13 +138,68 @@ export function moveSegment(points, i, at, sides = null) {
   return simplify([...before, ...middle, ...after]);
 }
 
-/** I lati da cui un cavo esce da a e entra in b; null se le due schede si toccano. */
-function sidesOf(ra, rb) {
-  if (rb.y >= ra.y + ra.h + 10) return ['bottom', 'top'];
-  if (rb.y + rb.h <= ra.y - 10) return ['top', 'bottom'];
-  if (rb.x >= ra.x + ra.w + 10) return ['right', 'left'];
-  if (rb.x + rb.w <= ra.x - 10) return ['left', 'right'];
-  return null;
+/**
+ * Il lato di una scheda rivolto verso l'altra, come un capo libero di draw.io: quello sull'asse
+ * dove le due schede sono piu' lontane (a parita', sopra o sotto: le mappe vanno dall'alto in
+ * basso). Un capo su una porta esce da sopra o da sotto appena c'e' posto, perche' li' il cavo
+ * parte dalla colonna della sua presa. Schede che si toccano o si sovrappongono: decidono i
+ * centri, e il cavo si vede lo stesso.
+ */
+export function nearestSide(r, o, port = false) {
+  const gx = Math.max(o.x - (r.x + r.w), r.x - (o.x + o.w));
+  const gy = Math.max(o.y - (r.y + r.h), r.y - (o.y + o.h));
+  const dx = o.x + o.w / 2 - (r.x + r.w / 2);
+  const dy = o.y + o.h / 2 - (r.y + r.h / 2);
+  let down;
+  if (port && gy >= 24) down = true;
+  else if (gx <= 0 && gy <= 0) down = Math.abs(dy) * (r.w + o.w) >= Math.abs(dx) * (r.h + o.h);
+  else down = gy >= gx;
+  return down ? (dy >= 0 ? 'bottom' : 'top') : (dx >= 0 ? 'right' : 'left');
+}
+
+const OPPOSITE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+
+/** I due lati si guardano: opposti, e l'altro capo sta davanti al primo. */
+const facing = (pa, sideA, pb, sideB) => OPPOSITE[sideA] === sideB && outside(pb, pa, sideA) > 0;
+
+/** Un tratto ad angolo retto passa dentro un rettangolo (il bordo non conta). */
+function cuts(p, q, r) {
+  return Math.min(p.x, q.x) < r.x + r.w - 0.5 && Math.max(p.x, q.x) > r.x + 0.5
+    && Math.min(p.y, q.y) < r.y + r.h - 0.5 && Math.max(p.y, q.y) > r.y + 0.5;
+}
+
+/**
+ * La strada fra due lati che non si guardano (fissati a mano, o schede di traverso): si esce di
+ * un pezzetto da ciascun lato e si prende la spezzata piu' corta, con meno gomiti, che non
+ * rientra nelle due schede, girando loro attorno se serve. Come i connettori ortogonali di draw.io.
+ * ra e rb sono i corpi; wa e wb le schede intere, linguetta compresa, che il cavo evita anche
+ * lei (tranne nel tratto che esce dalla sua scheda).
+ */
+export function detour(pa, sideA, pb, sideB, ra, rb, wa = ra, wb = rb) {
+  const reach = 22;
+  const step = (p, side) => ({ x: p.x + OUTWARD[side].x * reach, y: p.y + OUTWARD[side].y * reach });
+  const s = step(pa, sideA);
+  const t = step(pb, sideB);
+  const xs = [s.x, t.x, (s.x + t.x) / 2, Math.min(wa.x, wb.x) - reach, Math.max(wa.x + wa.w, wb.x + wb.w) + reach];
+  const ys = [s.y, t.y, (s.y + t.y) / 2, Math.min(wa.y, wb.y) - reach, Math.max(wa.y + wa.h, wb.y + wb.h) + reach];
+  const middles = [[{ x: s.x, y: t.y }], [{ x: t.x, y: s.y }]];
+  for (const y of ys) middles.push([{ x: s.x, y }, { x: t.x, y }]);
+  for (const x of xs) middles.push([{ x, y: s.y }, { x, y: t.y }]);
+  let best = null;
+  for (const middle of middles) {
+    const points = simplify([pa, s, ...middle, t, pb]);
+    let cost = (points.length - 2) * 30;
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i - 1];
+      const q = points[i];
+      cost += Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+      if (cuts(p, q, ra) || cuts(p, q, rb)) cost += 100000;
+      // sopra la linguetta o l'intestazione di una scheda: meglio di no
+      if ((i > 1 && cuts(p, q, wa)) || (i < points.length - 1 && cuts(p, q, wb))) cost += 2000;
+    }
+    if (!best || cost < best.cost) best = { points, cost };
+  }
+  return best.points;
 }
 
 const vertical = (side) => side === 'top' || side === 'bottom';
@@ -268,8 +325,8 @@ export function segmentsOf(points) {
 /**
  * Le strade di tutti i cavi della mappa. tabEnd(node): fin dove arriva la linguetta (i cavi
  * dall'alto entrano a destra di lei). quick: durante un trascinamento i gomiti stanno a meta'
- * strada, senza cercare posto. Torna, per cavo, { points, segs, ends } (null se le schede si
- * sovrappongono): ends.a e ends.b dicono lato, punto e porta di ciascun capo.
+ * strada, senza cercare posto. Torna, per cavo, { points, segs, ends } (null solo se manca un
+ * capo): ends.a e ends.b dicono lato, se e' fissato a mano (fixed), punto e porta di ciascun capo.
  */
 export function cableRoutes(map, { tabEnd = () => 0, quick = false } = {}) {
   const nodes = new Map(map.nodes.map((node) => [node.id, node]));
@@ -287,18 +344,15 @@ export function cableRoutes(map, { tabEnd = () => 0, quick = false } = {}) {
       routes.set(link.id, null);
       continue;
     }
-    const ra = bodies.get(a.id);
-    const rb = bodies.get(b.id);
-    const sides = sidesOf(ra, rb);
-    if (!sides) {
-      routes.set(link.id, null);
-      continue;
-    }
-    const entry = { link, a, b, ends: { a: { node: a, side: sides[0], point: null, port: null, anchored: false }, b: { node: b, side: sides[1], point: null, port: null, anchored: false } } };
-    for (const [end, node, other, label] of [['a', a, b, link.pa], ['b', b, a, link.pb]]) {
-      const info = entry.ends[end];
+    const entry = { link, a, b, ends: {} };
+    for (const [end, node, other, label, chosen] of [['a', a, b, link.pa, link.sa], ['b', b, a, link.pb, link.sb]]) {
       const named = physical(link) ? portOf(node, label, zero.get(node.id)) : null;
       const cell = named ? portCell(node, named.n, named.kind) : null;
+      // il lato fissato a mano resta; un capo libero va sul lato rivolto all'altro apparato
+      const fixed = SIDES.includes(chosen);
+      const side = fixed ? chosen : nearestSide(bodies.get(node.id), bodies.get(other.id), !!cell);
+      const info = { node, side, fixed, point: null, port: null, anchored: false };
+      entry.ends[end] = info;
       // la porta si accende comunque sul pannello; il cavo ci si attacca se esce da sopra o da sotto
       if (cell) info.port = { number: named.n, kind: named.kind, key: cell.key, cell };
       if (cell && vertical(info.side)) {
@@ -356,6 +410,9 @@ export function cableRoutes(map, { tabEnd = () => 0, quick = false } = {}) {
       // disegnato a mano: i suoi punti, ad angolo retto, attaccati ai capi dove sono adesso
       points = orthogonal([pa, ...drawn, pb], ends.a.side, ends.b.side);
       entry.manual = true;
+    } else if (!facing(pa, ends.a.side, pb, ends.b.side)) {
+      // lati che non si guardano: si gira attorno alle schede
+      points = detour(pa, ends.a.side, pb, ends.b.side, bodies.get(a.id), bodies.get(b.id), rectOf(a), rectOf(b));
     } else if (down ? Math.abs(pa.x - pb.x) < 0.5 : Math.abs(pa.y - pb.y) < 0.5) {
       points = [pa, pb];
     } else {

@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using DuckNote.App.Theme;
+using DuckNote.App.Ui;
 using DuckNote.Notes.Charts;
 
 namespace DuckNote.App.Views;
@@ -38,6 +39,14 @@ public partial class ChartDialog : Window
     private ChartDialog(string? written)
     {
         InitializeComponent();
+
+        // due posti per i passi, uno sopra l'altro: al cambio di passo il vecchio scivola via e il
+        // nuovo arriva dal lato verso cui si va (Fx.Carousel, come la procedura della cassaforte)
+        Grid stage = new() { ClipToBounds = true };
+        stage.Children.Add(_slots[0]);
+        stage.Children.Add(_slots[1]);
+        _slots[1].Visibility = Visibility.Collapsed;
+        StepHost.Content = stage;
         _fresh = string.IsNullOrWhiteSpace(written);
         _draft = _fresh ? ChartDraft.Blank() : ChartDraft.From(written);
         Head.Text = _fresh ? "Nuovo grafico" : "Modifica il grafico";
@@ -99,19 +108,44 @@ public partial class ChartDialog : Window
             return;
         }
 
+        int dir = _step < 0 ? 0 : step > _step ? 1 : -1;
         _step = step;
         StepType.IsChecked = step == 0;
         StepData.IsChecked = step == 1;
         StepLook.IsChecked = step == 2;
-        StepHost.Content = step switch
+        Place(step switch
         {
             0 => TypeStep(),
             1 => DataStep(),
             _ => LookStep()
-        };
+        }, dir);
         BtnBack.Visibility = step > 0 ? Visibility.Visible : Visibility.Collapsed;
         BtnNext.Visibility = step < 2 ? Visibility.Visible : Visibility.Collapsed;
         Refresh();
+    }
+
+    private readonly ContentControl[] _slots = [new() { Focusable = false }, new() { Focusable = false }];
+    private int _front;
+
+    /// <summary>
+    /// Mette un passo in vista: dir 1 (avanti) e -1 (indietro) scorrono come un carosello, 0 lo
+    /// cambia sul posto (lo stesso passo rifatto, o il primo all'apertura).
+    /// </summary>
+    private void Place(UIElement content, int dir)
+    {
+        if (dir == 0)
+        {
+            _slots[_front].Content = content;
+            Fx.Reset(_slots[_front]);
+            _slots[_front].Visibility = Visibility.Visible;
+            return;
+        }
+
+        ContentControl leaving = _slots[_front];
+        _front = 1 - _front;
+        ContentControl coming = _slots[_front];
+        coming.Content = content;
+        Fx.Carousel(leaving, coming, dir > 0);
     }
 
     private void OnStep(object sender, RoutedEventArgs e) => Go(sender == StepType ? 0 : sender == StepData ? 1 : 2);
@@ -278,7 +312,7 @@ public partial class ChartDialog : Window
         tools.Children.Add(Small(_asText ? "" : "", _asText ? "Righe" : "Testo", _asText ? "Torna alle righe" : "Scrivi il grafico come testo", () =>
         {
             _asText = !_asText;
-            StepHost.Content = DataStep();
+            Place(DataStep(), 0);
         }));
         head.Children.Add(tools);
         DockPanel.SetDock(head, Dock.Top);
@@ -449,7 +483,7 @@ public partial class ChartDialog : Window
         if (_asText)
         {
             _asText = false;
-            StepHost.Content = DataStep();
+            Place(DataStep(), 0);
         }
         else
         {
