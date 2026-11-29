@@ -2,6 +2,29 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.30] - 2026-11-29
+
+**Nota on the Rete page shows what is written in the sheets, no host turns up
+in Ricerca by itself, and the Internet cloud keeps its colour.**
+
+### Changed
+
+- **Nota** on the **Rete** page holds only the addresses written in the
+  sheets; the devices of the maps are in **Mappa** (the switch of **Nota**
+  still covers both). In the table a pencil marks what is written in a sheet
+  and a small map what is drawn on a map. **Nota** in the library of the map
+  follows.
+- **The Internet cloud** on the map is outlined in its colour (blue; red when
+  the line does not answer, dashed without an address), also under the mouse.
+
+### Fixed
+
+- An address checked while it was being typed (in a sheet or in a map card)
+  and then changed or deleted came back in **Ricerca** when its check ended.
+- **Ricontrolla** and **Analizza adesso** on a host found on the fly moved it
+  into **Nota**, and on the Mac it could then vanish from the table; it now
+  stays where it is.
+
 ## [0.0.29] - 2026-11-29
 
 **Virtualization, UPSes, system logos, line speeds and Internet exposure on

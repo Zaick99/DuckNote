@@ -1530,10 +1530,17 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
                 Glyph note = new() { Kind = "note", Width = 11, Height = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 note.Bind(Glyph.ForegroundProperty, note.GetResourceObservable("AccentRing"));
-                note.Bind(IsVisibleProperty, new Binding(nameof(HostRow.FromNote)));
+                // la matita: scritto in un foglio della nota (gli apparati delle mappe stanno nel gruppo Mappa)
+                note.Bind(IsVisibleProperty, new Binding(nameof(HostRow.InSheets)));
                 ToolTip.SetTip(note, "Scritto nella nota");
 
-                return new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { dot, text, note } };
+                // il segno della mappa: un apparato disegnato su una mappa della nota
+                Glyph map = new() { Kind = "map", Width = 11, Height = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                map.Bind(Glyph.ForegroundProperty, map.GetResourceObservable("Teal"));
+                map.Bind(IsVisibleProperty, new Binding(nameof(HostRow.OnMap)));
+                ToolTip.SetTip(map, "Su una mappa della nota");
+
+                return new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { dot, text, note, map } };
             }, supportsRecycling: true)
         };
         grid.Columns.Add(address);

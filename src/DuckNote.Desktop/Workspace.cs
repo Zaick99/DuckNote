@@ -125,6 +125,7 @@ public sealed class Workspace
 
         Session.Finished += _ =>
         {
+            Session.MarkInSheets(SheetHosts());
             Session.MarkOnMap(MapHosts());
             KeepLastScan();
             LearnCertificates();
@@ -330,6 +331,7 @@ public sealed class Workspace
 
         _dirty = fresh || Book.NeedsRewrite;
         _noteHosts = null;
+        _sheetHosts = null;
         _agenda = null;
         CurrentSheet = null;
         NoteReplaced?.Invoke();
@@ -432,6 +434,7 @@ public sealed class Workspace
         }
 
         _noteHosts = null;
+        _sheetHosts = null;
         _save.Interval = TimeSpan.FromMilliseconds(Settings.AutosaveEnabled ? Settings.AutosaveDebounceMs : 4000);
 
         if (Settings.AutosaveEnabled)
@@ -582,6 +585,14 @@ public sealed class Workspace
     // ------------------------------------------------------------------ host della nota
 
     private List<string>? _noteHosts;
+    private List<string>? _sheetHosts;
+
+    /// <summary>Gli indirizzi scritti nei fogli (non quelli delle mappe), senza quelli messi da parte: il gruppo «Nota».</summary>
+    public IReadOnlyList<string> SheetHosts()
+    {
+        _sheetHosts ??= Sheets();
+        return [.. _sheetHosts.Where(host => !Session.IsHidden(host))];
+    }
 
     /// <summary>Gli indirizzi scritti in tutti i fogli (non nel codice) e quelli degli apparati della mappa, senza quelli messi da parte.</summary>
     public IReadOnlyList<string> NoteHosts()
@@ -594,6 +605,25 @@ public sealed class Workspace
     public int NoteHostCount => NoteHosts().Count;
 
     private List<string> Written()
+    {
+        _sheetHosts ??= Sheets();
+        List<string> hosts = [.. _sheetHosts];
+        HashSet<string> seen = new(hosts, StringComparer.OrdinalIgnoreCase);
+
+        // gli apparati della mappa si controllano come gli indirizzi scritti
+        foreach (string host in MapHosts())
+        {
+            if (seen.Add(host))
+            {
+                hosts.Add(host);
+            }
+        }
+
+        return hosts;
+    }
+
+    /// <summary>Gli indirizzi scritti nei fogli (non nel codice), una volta ciascuno, nell'ordine in cui stanno.</summary>
+    private List<string> Sheets()
     {
         List<string> hosts = [];
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
@@ -617,15 +647,6 @@ public sealed class Workspace
                         }
                     }
                 }
-            }
-        }
-
-        // gli apparati della mappa si controllano come gli indirizzi scritti
-        foreach (string host in MapHosts())
-        {
-            if (seen.Add(host))
-            {
-                hosts.Add(host);
             }
         }
 
@@ -653,6 +674,7 @@ public sealed class Workspace
         }
 
         Session.MarkWritten(NoteHosts());
+        Session.MarkInSheets(SheetHosts());
         Session.MarkOnMap(MapHosts());
         RaiseHosts();
     }
@@ -1004,7 +1026,8 @@ public sealed class Workspace
             KeepHidden();
         }
 
-        Session.EnsurePending([host]);
+        // un controllo chiesto a mano non lega l'host alla nota: uno trovato al volo resta nella Ricerca
+        Session.EnsurePending([host], bind: false);
         await Scan(host, keep: true, force: true);
     }
 
@@ -1344,6 +1367,7 @@ public sealed class Workspace
         Session.Clear();
         IsLocked = true;
         _noteHosts = null;
+        _sheetHosts = null;
         _groupHosts = null;
         _agenda = null;
         _reminders.Stop();

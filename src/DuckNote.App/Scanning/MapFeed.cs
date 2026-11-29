@@ -35,7 +35,14 @@ public static class MapFeed
 
             List<string> member = [.. groups.GroupsOf(row)];
 
-            if (row.FromNote)
+            // «Nota» come nella pagina Rete: gli indirizzi scritti nei fogli; quelli delle mappe hanno
+            // il segno della Mappa (cosi' non passano per la Ricerca, che e' chi non ha segni)
+            if (row.OnMap)
+            {
+                member.Insert(0, GroupViews.Mapped);
+            }
+
+            if (row.InSheets)
             {
                 member.Insert(0, ScanGroups.Note);
             }

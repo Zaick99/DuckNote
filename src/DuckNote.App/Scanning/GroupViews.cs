@@ -72,7 +72,7 @@ public static class GroupViews
     public static bool InGroup(string id, HostRow row, GroupHosts groups) => id switch
     {
         All => !groups.Silenced(row),
-        ScanGroups.Note => row.FromNote,
+        ScanGroups.Note => row.InSheets,
         Mapped => row.OnMap,
         Found => Passing(row, groups),
         _ => groups.Find(id) is { } group && groups.Contains(group, row)
@@ -106,7 +106,7 @@ public static class GroupViews
         List<GroupView> views =
         [
             View(All, "Tutti", "network", "Gli host della nota, dei gruppi accesi e della ricerca", rows.Where(row => !groups.Silenced(row)), monitorAll, editable: false, [], groups),
-            View(ScanGroups.Note, "Nota", "note", "Gli indirizzi scritti nei fogli e sulla mappa", rows.Where(row => row.FromNote), flags.NoteMonitor, editable: false, [], groups),
+            View(ScanGroups.Note, "Nota", "note", "Gli indirizzi scritti nei fogli della nota (quelli delle mappe sono in Mappa; il suo interruttore vale per tutti e due)", rows.Where(row => row.InSheets), flags.NoteMonitor, editable: false, [], groups),
         ];
 
         if (map || rows.Any(row => row.OnMap))

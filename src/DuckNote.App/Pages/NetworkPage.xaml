@@ -162,6 +162,11 @@
                     <TextBlock Text="{Binding Address}" FontFamily="{StaticResource FMono}" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="10" Margin="6,0,0,0" Foreground="{DynamicResource AccentRing}"
                                Visibility="{Binding NoteVis}" ToolTip="Scritto nella nota"/>
+                    <!-- il segno della mappa: un apparato disegnato su una mappa della nota (lo stesso disegno della voce Mappa) -->
+                    <Path Data="M2.5,2.5 H6 V6 H2.5 Z M10,2.5 H13.5 V6 H10 Z M6.25,10 H9.75 V13.5 H6.25 Z M6,4.25 H10 M4.25,6 L7,10 M11.75,6 L9,10"
+                          Width="10" Height="10" Stretch="Uniform" Margin="6,0,0,0" VerticalAlignment="Center"
+                          Stroke="{DynamicResource Teal}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Visibility="{Binding MapVis}" ToolTip="Su una mappa della nota"/>
                   </StackPanel>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
