@@ -21,6 +21,11 @@
     </FluentTheme>
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
 
+    <!-- le tabelle scelgono righe intere: un clic evidenzia la riga e basta, niente riquadro sulla
+         cella. Il bordo della cella torna solo per chi arriva nella tabella con la tastiera (Tab) -->
+    <Style Selector="DataGridCell:focus /template/ :is(Control)#FocusVisual"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="DataGridCell:focus-visible /template/ :is(Control)#FocusVisual"><Setter Property="IsVisible" Value="True"/></Style>
+
     <!-- testi -->
     <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="11.5"/><Setter Property="Foreground" Value="{DynamicResource LabelTertiary}"/></Style>
     <Style Selector="TextBlock.muted"><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/></Style>
@@ -57,6 +62,13 @@
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style Selector="Rectangle.sep"><Setter Property="Height" Value="1"/><Setter Property="Fill" Value="{DynamicResource SeparatorSoft}"/></Style>
+
+    <!-- un campo della scheda di un host: si accende al passaggio, un clic lo copia e per un attimo
+         la riga e il nome diventano verdi («Copiato») -->
+    <Style Selector="Border.copyline"><Setter Property="Background" Value="Transparent"/></Style>
+    <Style Selector="Border.copyline:pointerover"><Setter Property="Background" Value="{DynamicResource BgHover}"/></Style>
+    <Style Selector="Border.copyline.copied"><Setter Property="Background" Value="{DynamicResource GreenSoft}"/></Style>
+    <Style Selector="Border.copyline.copied TextBlock.caption"><Setter Property="Foreground" Value="{DynamicResource Green}"/></Style>
 
     <!-- le icone prendono il colore del testo del pulsante -->
     <Style Selector="ToolTip">

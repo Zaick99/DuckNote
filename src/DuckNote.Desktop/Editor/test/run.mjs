@@ -323,6 +323,33 @@ await check('un riquadro portato fino in fondo va a tutta larghezza, senza testo
   assert((await firstText()).left > (await inset()).right - 1, 'il testo non e tornato accanto');
 });
 
+await check('un clic sotto l\'ultima riga porta il cursore in fondo alla nota', async () => {
+  await reset({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'prima riga' }] },
+    { type: 'bullet', content: [{ type: 'text', text: 'ultima voce' }] },
+  ] });
+  // dentro il foglio (l'editor e' alto almeno 60vh) ma sotto il testo
+  await page.click('.ProseMirror', { position: { x: 300, y: 380 } });
+  await page.keyboard.type('!');
+  assert((await texts()).join('|') === 'prima riga|ultima voce!', (await texts()).join('|'));
+  // fuori dall'editor, nel margine in fondo al foglio
+  await page.click('.ProseMirror p', { position: { x: 4, y: 4 } });
+  await page.mouse.click(600, 690);
+  await page.keyboard.type('?');
+  assert((await texts()).join('|') === 'prima riga|ultima voce!?', (await texts()).join('|'));
+  // con Maiusc la selezione arriva fin li'
+  await page.click('.ProseMirror p', { position: { x: 4, y: 4 } });
+  await page.keyboard.down('Shift');
+  await page.mouse.click(600, 690);
+  await page.keyboard.up('Shift');
+  const chosen = await page.evaluate(() => window.getSelection().toString());
+  assert(chosen.includes('ultima voce!?'), JSON.stringify(chosen));
+  // sul testo il clic resta dov'e'
+  await page.click('.ProseMirror p', { position: { x: 4, y: 4 } });
+  await page.keyboard.type('>');
+  assert((await texts())[0].startsWith('>'), (await texts()).join('|'));
+});
+
 await page.evaluate(() => dn.load({ type: 'doc', content: [
   { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'DuckNote' }] },
   { type: 'paragraph', content: [{ type: 'text', text: 'Il gateway 192.168.1.1, il NAS nas.casa.lan, ' }, { type: 'text', text: 'grassetto', marks: [{ type: 'bold' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'evidenziato', marks: [{ type: 'highlight' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'codice', marks: [{ type: 'code' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'rosso', marks: [{ type: 'colour', attrs: { token: 'Red' } }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'un link', marks: [{ type: 'link', attrs: { href: 'https://example.com' } }] }] },

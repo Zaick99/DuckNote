@@ -1,7 +1,7 @@
 // L'editor della nota dentro il WebView di DuckNote. Tutto quello che la finestra chiede passa
 // da window.dn (chiamato dal C# con InvokeScript); tutto quello che l'editor dice alla finestra
 // passa da send() (invokeCSharpAction del WebView, un messaggio JSON per volta).
-import { EditorState, Plugin, NodeSelection, TextSelection } from 'prosemirror-state';
+import { EditorState, Plugin, NodeSelection, TextSelection, Selection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap } from 'prosemirror-commands';
@@ -276,13 +276,35 @@ function create(doc) {
         activity();
         return appKey(event);
       },
-      mousedown() { activity(); return false; },
+      mousedown(editorView, event) { activity(); return endOfNote(event); },
     },
   });
   findBar = new FindBar(view, document.querySelector('.dn-overlay'));
   showEmpty();
   reportState();
 }
+
+// Un clic nello spazio vuoto sotto l'ultima riga (nel foglio o nel margine in fondo) porta il
+// cursore in fondo alla nota, come su un foglio di carta; con Maiusc la selezione arriva fin li'.
+// L'ultimo blocco e' sempre una riga di testo (tidyPlugin), quindi il cursore ha dove stare.
+function endOfNote(event) {
+  if (!view || readonly || event.button !== 0 || event.detail > 1) return false;
+  if (event.target.closest?.('.dn-header, .dn-overlay, .dn-inset, button, input, a, table')) return false;
+  const last = view.dom.lastElementChild;
+  if (!last || event.clientY <= last.getBoundingClientRect().bottom) return false;
+  event.preventDefault();
+  const { state } = view;
+  const end = Selection.atEnd(state.doc);
+  const selection = event.shiftKey ? TextSelection.create(state.doc, state.selection.anchor, end.head) : end;
+  view.focus();
+  view.dispatch(state.tr.setSelection(selection).scrollIntoView());
+  return true;
+}
+
+// fuori dal testo (il margine in fondo al foglio): ProseMirror non lo vede, lo si prende qui
+document.addEventListener('mousedown', (event) => {
+  if (view && !view.dom.contains(event.target)) endOfNote(event);
+});
 
 // il blocco eliminabile col destro: tabella, separazione, codice, citazione
 function blockAt(state, pos) {

@@ -4,14 +4,14 @@
 
 import { h, icon, fill, typingIn, modKey, isMac, shortcut } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
-import { GRID, KIND, PORTED, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan, freePort, portLabel, physical, linkAtPort } from './model.js';
+import { GRID, KIND, PORTED, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan, freePort, portLabel, physical, linkAtPort, hostKey } from './model.js';
 import { Store, snap } from './store.js';
 import { Scene } from './scene.js';
 import { Pointer } from './interact.js';
 import { Popups } from '../common/popups.js';
 import { kindPicker } from './picker.js';
 import { Library, segments, toolButton, textButton } from './panels.js';
-import { Inspector } from './inspector.js';
+import { Inspector, fromNetwork } from './inspector.js';
 import { Overview } from './overview.js';
 import { PortTip } from './porttip.js';
 import { arrange } from './layout.js';
@@ -137,6 +137,9 @@ const inspector = new Inspector(store, {
   check: (host) => send({ t: 'check', host }),
   reveal: (host) => send({ t: 'reveal', host }),
   open: (host, kind, label) => send({ t: 'open', host, kind, label }),
+  // l'indirizzo pubblico di un apparato esposto: l'app lo ricontrolla (solo http e https) e lo apre
+  openUrl: (href) => send({ t: 'url', href }),
+  autofill: (id) => autofill(id),
   scan: (range) => send({ t: 'scan', range }),
   duplicate: () => duplicate(),
   remove: () => removeSelection(),
@@ -227,6 +230,7 @@ store.on((what) => {
     scene.invalidate();
   } else if (what === 'hosts') {
     scene.invalidate();
+    fillPending();
   } else if (what === 'doc') {
     showChrome();
   }
@@ -550,6 +554,49 @@ function connectMany(ids, target) {
   const ports = links.map((link) => link.pb).filter(Boolean);
   const many = links.length === 1 ? '1 apparato collegato' : `${links.length} apparati collegati`;
   hint(`${many} a ${hub.name || 'un apparato'}${ports.length ? ` (${ports.length === 1 ? `porta ${ports[0]}` : `porte ${ports[0]}–${ports[ports.length - 1]}`})` : ''}.`, 'ok');
+}
+
+// ------------------------------------------------------------------ completare dall'indirizzo
+
+/**
+ * Scritto l'indirizzo di un apparato, quello che la rete sa (MAC, marca e modello, tipo, sistema,
+ * nome) entra da solo nei campi vuoti, mai sopra a quello scritto a mano. Se la rete non lo
+ * conosce ancora, l'app lo controlla e i campi si riempiono quando arriva la risposta (entro
+ * due minuti; la MAC a volte arriva una tornata dopo il ping).
+ */
+const pendingFill = new Map();
+
+function autofill(id) {
+  const node = store.node(id);
+  if (!node?.host || store.readonly) return;
+  const known = store.hostOf(node);
+  if (known && (fillFrom(node, known) || known.mac)) return;
+  pendingFill.set(id, { host: hostKey(node.host), until: Date.now() + 120000 });
+  send({ t: 'check', host: node.host });
+}
+
+function fillFrom(node, host) {
+  const more = fromNetwork(node, host);
+  if (!more) return false;
+  store.update(node.id, more.patch);
+  store.cut();
+  hint(`${node.name || 'Apparato'}: dalla rete ${more.said.join(', ')}.`, 'ok');
+  return true;
+}
+
+function fillPending() {
+  for (const [id, wait] of pendingFill) {
+    const node = store.node(id);
+    if (!node || hostKey(node.host) !== wait.host || Date.now() > wait.until || store.readonly) {
+      pendingFill.delete(id);
+      continue;
+    }
+    const known = store.hostOf(node);
+    if (!known) continue;
+    fillFrom(node, known);
+    // si smette di aspettare quando si sa la MAC, o l'host ha risposto (o no) senza dirla
+    if (known.mac || known.state === 'down' || (known.state === 'up' && known.type)) pendingFill.delete(id);
+  }
 }
 
 function connectSelected() {

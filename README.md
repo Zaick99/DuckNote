@@ -156,7 +156,9 @@ place; only the version and day/night stay on top.
 no strip below. Its title is written at the top and renames it; under the title
 the words, the page number, the time of the last save, the zoom and whether the
 note is encrypted. Title and margins **scroll away with the text**, so two
-turns of the wheel leave the whole height to what you are writing.
+turns of the wheel leave the whole height to what you are writing. A click in
+the empty space under the last line puts the cursor at the end of the sheet,
+as on paper (`Shift`+click selects up to there).
 
 **The bar formats, the keyboard too.** Every command of the formatting bar is a
 row in one table, with its icon, name, shortcut and state:
@@ -215,7 +217,7 @@ later), copy it.
 | **Controlla la nota** | keep in the list only the hosts of the note (sheets and map), and check them now |
 | **Controlla «gruppo»** | with a group chosen, the same button scans all of it: its networks, ranges and addresses |
 | **Esporta** ▾ | what is shown, into the sheet as a table (**Tabella nella nota**) or to a CSV file that Excel opens as is |
-| **Gruppi** (left) | **Tutti**, **Nota**, your scan groups, **Ricerca** (found by a range scan outside every group): a click chooses the group the table shows; the arrow opens it, with its hosts and its commands; the switch is its **Ping**; **+** makes a new one |
+| **Gruppi** (left) | **Tutti**, **Nota**, **Mappa** (the devices drawn on the maps), your scan groups, **Ricerca** (what a scan from the top bar found outside the note and every group: it stays until DuckNote closes, **Svuota** clears it): a click chooses the group the table shows; the arrow opens it, with its hosts and its commands; the switch is its **Ping**; **+** makes a new one |
 | **Tutti · Attivi · Spenti · Da controllare** | all, up, down, to check — counted and filtered inside the chosen group |
 | search box | free text, or by field: `ip:` `nome:` `mac:` `porta:` `os:` `tipo:` `produttore:` `gruppo:` `web:` `nota:` `stato:` — inside the chosen group too |
 | **Messi da parte** | hosts set aside, one click (or a right-click on the table) to take them back |
@@ -228,7 +230,9 @@ everything the scan collected: names, MAC and vendor, response time, the
 operating system and the kind of device with **what they were recognised
 from**, the model when the device says it, open ports and services, the
 services it announces over mDNS, HTTP/SSH/FTP/SMTP banners, TLS certificate,
-SNMP, UPnP, SMB shares, WMI inventory.
+SNMP, UPnP, SMB shares, WMI inventory. A click on a field copies it; the row
+says **Copiato** for a moment. A click in the table highlights the whole row,
+without a box around the cell.
 
 **Devices are recognised from many clues, not from one.** The time-to-live of
 the answer tells the family (64: Linux, macOS, iOS, Android; 128: Windows;
@@ -287,7 +291,8 @@ says how many addresses a group covers and points at the first line written
 wrong.
 
 **The groups are a list on the left, like the items of the sidebar.** One row
-per group — **Tutti** first, then **Nota**, your groups and **Ricerca** — with
+per group — **Tutti** first, then **Nota**, **Mappa**, your groups and
+**Ricerca** — with
 its coloured tile, its name, the red pill of the hosts down and the green one
 of the hosts up, and its **Ping** switch. A click chooses the group: the table
 shows its hosts, and **Tutti · Attivi · Spenti · Da controllare** and the
@@ -321,7 +326,14 @@ under it, indented like the headings under a sheet (a click opens one), and
   by a range scan shows up in its group by itself;
 - the hosts of a monitored group do not get the pencil of the note: the pencil
   stays for what is written in the sheets;
-- groups are saved inside the note, encrypted with it when the vault is on.
+- groups are saved inside the note, encrypted with it when the vault is on;
+- **Mappa** holds only the devices drawn on the maps of the note, with
+  **Controlla la mappa**; it is part of **Nota** and follows its switch;
+- **Ricerca is temporary**: what a scan from the top bar (or **Analizza la
+  rete** in a zone of the map) finds outside the note and every group stays
+  while DuckNote is open, is not saved with the last scan and adds nothing to
+  the calendar; **Svuota** clears it. Drag a host onto a map, write it in a
+  sheet or put it in a group to keep it.
 
 ---
 
@@ -361,7 +373,7 @@ the view.
 | Where | What is there |
 |---|---|
 | top bar | the map menu; **Sposta · Collega** (move, connect); **Zona**; undo and redo; the **VLAN** filter; the search; **Disponi** (lay out); **Esporta** (export) |
-| left, **Apparati** | 14 kinds of device — Internet, firewall, router, switch, access point, server, NAS, PC, laptop, phone, printer, camera, IoT, other. Drag one onto the map, or click it to drop it in the middle |
+| left, **Apparati** | 18 kinds of device — Internet, firewall, router, switch, access point, server, NAS, PC, laptop, phone, printer, camera, IoT, UPS, virtualizer, virtual machine, container, other. Drag one onto the map, or click it to drop it in the middle |
 | left, **Dalla rete** | the hosts DuckNote knows — written in the sheets or found by a scan — with their state, group by group: **Tutti i gruppi**, **Nota**, a scan group, **Ricerca**. Dragged onto the map, a host arrives with its name, address, MAC, vendor and the kind of device the scan recognised. **Aggiungi tutti** brings in those of the chosen group still missing, each into the zone of its subnet |
 | right | the card of what is selected: a device, a cable, a zone, or several of them |
 | bottom | how many devices, cables and zones, how many devices are down; the zoom |
@@ -371,7 +383,12 @@ and the state — **UP**, **DOWN**, **?** to check —; the top border takes the
 colour of its kind (red when it is down), and a device without an address has
 a dashed border. On the card, the icon, the model, the address and what is
 known now: the response time and the system, *non risponde*, the place.
-Internet is a cloud.
+Computers, phones, servers, NAS, VMs and IoT devices carry the logo of their
+system on a corner of the icon (Windows, macOS, iOS, Android, Linux, Ubuntu,
+Debian, Raspberry Pi OS, FreeBSD). Internet is a cloud, with the speed of the
+line and its provider; a UPS says its power and how long it lasts. Typing an
+address the scan already knows fills the empty fields of the card at once —
+MAC, make and model, kind, name, system.
 
 **The ports are on the card, as on the real thing.** Every device but
 Internet can have ports — copper and, apart, **SFP** cages — chosen with one
@@ -420,6 +437,19 @@ is drawn in the main colour of that service's logo, with the logo on the
 link by the device it reaches (red and dashed only when an end is down). The
 ends are interfaces (`wg0`, `tailscale0`), not jacks: they light no port. The
 legend gets one row per service, with its logo.
+
+**Virtualization has its own pieces.** A **virtualizer** says its platform —
+Proxmox VE, VMware ESXi, Hyper-V, Docker, Kubernetes, QEMU / KVM, VirtualBox,
+Nutanix, LXC / Incus, Podman, TrueNAS — and shows its logo instead of the icon;
+**virtual machines** and **containers** hang from it by a **virtual** link,
+drawn with the platform's logo and lighting no port.
+
+**What faces the Internet is marked.** In the card of a device, **Esposto su
+Internet** switches on the exposed ports (`443, 8443/tcp, 51820/udp`, ranges
+too) and the public URL, which opens in the browser with one click — only
+`http` and `https`, checked again by the app. An exposed device gets an orange
+globe on its card and its exposed ports on the card's last line; the legend
+counts them.
 
 <div align="center">
 
@@ -737,7 +767,7 @@ repository, so building them needs no Node.js:
 
 After changing one, `npm ci && node build.mjs` rebuilds it and `npm test`
 tests it in Chromium with Playwright (mouse and keyboard as a person uses
-them: 39 scenarios for the map, 22 for the calendar, 19 for the editor).
+them: 56 scenarios for the map, 23 for the calendar, 22 for the editor).
 
 On Linux the solution builds and the tests run with
 `-p:EnableWindowsTargeting=true`; the WPF window needs Windows, the Avalonia one
@@ -790,7 +820,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               322 tests, including the fixtures written by the
+tests/               459 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

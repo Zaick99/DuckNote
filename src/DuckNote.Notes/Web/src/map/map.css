@@ -501,6 +501,28 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-cell.on.k-wifi, .dm-port-cell.on.k-vpn { border-color: var(--t-Purple-border); background: var(--t-Purple-soft); }
 .dm-port-cell.on:hover { border-color: var(--c-Accent); }
 .dm-port-cell.sfp { border-style: dashed; }
+/* le piattaforme di virtualizzazione e i sistemi operativi: il colore principale del logo
+   (nel tema scuro una tinta che si legge sul nero); Apple, Linux e LXC prendono l'inchiostro */
+.dm-app {
+  --k-virt: var(--c-Indigo);
+  --plat-proxmox: #e57000; --plat-vmware: #607078; --plat-hyperv: #0078d4; --plat-docker: #1d63ed;
+  --plat-kubernetes: #326ce5; --plat-qemu: #ff6600; --plat-virtualbox: #2f61b4; --plat-nutanix: #024da1;
+  --plat-lxc: var(--vt-ink); --plat-podman: #892ca0; --plat-truenas: #0095d5; --plat-other: var(--c-Indigo);
+  --os-windows: #0078d4; --os-macos: var(--vt-ink); --os-ios: var(--vt-ink); --os-android: #1e9e5a;
+  --os-linux: var(--vt-ink); --os-ubuntu: #e95420; --os-debian: #a81d33; --os-raspberrypi: #a22846; --os-freebsd: #ab2b28;
+}
+:root[data-theme="dark"] .dm-app {
+  --plat-vmware: #9aa8b0; --plat-nutanix: #4d8fe0; --plat-virtualbox: #6f9be8; --plat-podman: #c27ad6; --plat-docker: #5a8cff;
+  --os-debian: #e0536a; --os-raspberrypi: #e0607d; --os-freebsd: #e06460; --os-windows: #4ca3ff; --os-android: #3ddc84;
+}
+.dm-choice.k-virt .dm-choice-line, .dm-cable.k-virt .dm-cable-line { border-top-style: dashed; border-color: var(--k-virt); }
+/* le griglie dei loghi nella scheda (piattaforme, sistemi) e i campi con l'unita' */
+.dm-brands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dm-brands .dm-vpn { padding: 0 6px; gap: 5px; }
+.dm-unit { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dm-unit .dm-field { width: 96px; flex: none; }
+.dm-unit > span { color: var(--c-LabelTertiary); font-size: 11.5px; }
+
 /* i tipi di cavo: lo stesso colore sul cavo, nei pulsanti "Tipo" della scheda e nella legenda */
 .dm-app { --k-eth: #b4682f; --k-fiber: var(--c-Teal); --k-wifi: var(--c-Purple); --k-vpn: var(--c-Blue); --k-wan: #c99400; }
 :root[data-theme="dark"] .dm-app { --k-eth: #dc9a63; --k-wan: #ffc94d; }
@@ -712,3 +734,15 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-search-hit { padding: 6px 9px; border-radius: 6px; font-size: 12px; color: var(--c-Label); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dm-search-hit:hover { background: var(--c-BgHover); }
 .dm-search-hit.on { background: var(--c-AccentSoft); color: var(--c-Label); box-shadow: inset 0 0 0 1.5px var(--c-AccentRing); }
+
+/* l'interruttore della scheda (Esposto su Internet): come quelli delle app, arancio da acceso */
+.dm-switch { position: relative; flex: none; align-self: center; width: 34px; height: 20px; padding: 0; border: 0; border-radius: 10px; background: var(--c-Separator); cursor: pointer; transition: background-color 160ms ease; }
+.dm-switch-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.dm-switch.on { background: var(--c-Accent); }
+.dm-switch.on .dm-switch-knob { transform: translateX(14px); }
+.dm-switch:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: 2px; }
+.dm-switch:disabled { opacity: 0.5; cursor: default; }
+.dm-sect-head .dm-switch { margin: -3px 0; }
+.dm-expose .dm-unit .dm-field { flex: 1; min-width: 0; height: 28px; }
+.dm-expose .dm-unit .dm-tool:disabled { opacity: 0.4; }
+@media (prefers-reduced-motion: reduce) { .dm-switch, .dm-switch-knob { transition: none; } }

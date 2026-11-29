@@ -113,7 +113,8 @@ public static class Palette
                      ("DataGridColumnHeaderPressedBackgroundBrush", "BgPressed"),
                      ("DataGridGridLinesBrush", "SeparatorSoft"),
                      ("DataGridFillerColumnGridLinesBrush", "SeparatorSoft"),
-                     // la cella col fuoco della tastiera si vede (prima era trasparente)
+                     // la cella col fuoco della tastiera si vede (prima era trasparente); solo
+                     // arrivandoci con Tab: col clic resta la riga evidenziata (App.axaml)
                      ("DataGridCellFocusVisualPrimaryBrush", "AccentRing"),
                      ("DataGridCellFocusVisualSecondaryBrush", "BgContent")
                  })

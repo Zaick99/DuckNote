@@ -162,7 +162,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             }
         };
         _note = Labelled("Soft", _noteIcon, _noteText, "Controlla adesso gli indirizzi scritti nella nota e sulle sue mappe");
-        _note.Click += async (_, _) => await _ws.ScanGroup(_ws.Groups.Find(_group)?.Id ?? ScanGroups.Note);
+        _note.Click += async (_, _) => await _ws.ScanGroup(CheckTarget());
 
         // portare fuori gli host mostrati: nella nota come tabella, o in un file
         _export = new Button
@@ -759,16 +759,54 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         foreach ((string label, string value) in shown)
         {
-            Grid line = new() { Margin = new Thickness(0, 0, 0, 5), ColumnDefinitions = new ColumnDefinitions("110,*") };
+            Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("110,*") };
 
             TextBlock name = new() { Text = label, TextWrapping = TextWrapping.Wrap };
             name.Classes.Add("caption");
-            SelectableTextBlock content = new() { Text = value, TextWrapping = TextWrapping.Wrap, FontSize = 11.5 };
+            TextBlock content = new() { Text = value, TextWrapping = TextWrapping.Wrap, FontSize = 11.5 };
             content.Bind(TextBlock.ForegroundProperty, content.GetResourceObservable("Label"));
 
-            line.Children.Add(name);
-            line.Children.Add(Cell(content, 1));
+            grid.Children.Add(name);
+            grid.Children.Add(Cell(content, 1));
+
+            // un clic sul campo copia il suo valore: la riga si accende al passaggio e per un
+            // attimo dice «Copiato» al posto del nome
+            Border line = new() { Child = grid, Padding = new Thickness(6, 2), Margin = new Thickness(-6, 0, -6, 3), CornerRadius = new CornerRadius(6), Cursor = new Cursor(StandardCursorType.Hand) };
+            line.Classes.Add("copyline");
+            ToolTip.SetTip(line, $"Clic per copiare: {Short(value, 80)}");
+            line.PointerReleased += async (_, e) =>
+            {
+                if (e.InitialPressMouseButton == MouseButton.Left)
+                {
+                    await CopyField(line, name, label, value);
+                }
+            };
             _cardBody.Children.Add(line);
+        }
+    }
+
+    /// <summary>Il valore di un campo della scheda negli appunti, col segno sulla riga per un attimo.</summary>
+    private async Task CopyField(Border line, TextBlock name, string label, string value)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+        {
+            return;
+        }
+
+        await clipboard.SetTextAsync(value);
+
+        int stamp = (line.Tag is int previous ? previous : 0) + 1;
+        line.Tag = stamp;
+        name.Text = "Copiato";
+        line.Classes.Set("copied", true);
+
+        await Task.Delay(1200);
+
+        // un altro clic nel frattempo ricomincia il conto: lo rimette a posto lui
+        if (line.Tag is int last && last == stamp)
+        {
+            name.Text = label;
+            line.Classes.Set("copied", false);
         }
     }
 
@@ -1295,17 +1333,24 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     {
         ScanGroup? group = _ws.Groups.Find(_group);
 
-        if (group is null && _group is not (AllGroups or NoGroup or ScanGroups.Note))
+        if (group is null && _group is not (AllGroups or NoGroup or ScanGroups.Note or GroupViews.Mapped))
         {
             _group = AllGroups;
         }
 
-        _noteIcon.Kind = group is null ? "check" : "group";
-        _noteText.Text = group is null ? "Controlla la nota" : $"Controlla «{Short(group.Name, 22)}»";
-        ToolTip.SetTip(_note, group is null
+        bool map = _group == GroupViews.Mapped;
+        _noteIcon.Kind = map ? "map" : group is null ? "check" : "group";
+        _noteText.Text = map ? "Controlla la mappa" : group is null ? "Controlla la nota" : $"Controlla «{Short(group.Name, 22)}»";
+        ToolTip.SetTip(_note, map
+            ? "Solo gli indirizzi degli apparati sulle mappe della nota"
+            : group is null
             ? "Solo gli indirizzi scritti nelle pagine della nota"
             : group.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {Short(string.Join(", ", group.Targets), 120)}");
     }
+
+    /// <summary>Cosa analizza il secondo comando: la mappa, il gruppo scelto o la nota.</summary>
+    private string CheckTarget() =>
+        _group == GroupViews.Mapped ? GroupViews.Mapped : _ws.Groups.Find(_group)?.Id ?? ScanGroups.Note;
 
     /// <summary>
     /// Crea (con <paramref name="group"/> null) o modifica un gruppo; il nuovo diventa quello

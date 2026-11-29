@@ -61,6 +61,10 @@ export const KINDS = [
   { id: 'printer', label: 'Stampante', tone: 'Yellow' },
   { id: 'camera', label: 'Telecamera', tone: 'Yellow' },
   { id: 'iot', label: 'IoT', tone: 'Teal' },
+  { id: 'ups', label: 'UPS', tone: 'Green' },
+  { id: 'hypervisor', label: 'Virtualizzatore', tone: 'Orange' },
+  { id: 'vm', label: 'Macchina virtuale', tone: 'Indigo' },
+  { id: 'container', label: 'Container', tone: 'Blue' },
   { id: 'other', label: 'Altro', tone: 'Gray' },
 ];
 export const KIND = Object.fromEntries(KINDS.map((kind) => [kind.id, kind]));
@@ -82,6 +86,10 @@ export const PORT_PRESETS = {
   printer: { ports: [1], sfp: [] },
   camera: { ports: [1], sfp: [] },
   iot: { ports: [1], sfp: [] },
+  ups: { ports: [1], sfp: [] },
+  hypervisor: { ports: [1, 2, 4], sfp: [2] },
+  vm: { ports: [1], sfp: [] },
+  container: { ports: [], sfp: [] },
   other: { ports: [1, 2, 4, 8], sfp: [2] },
 };
 
@@ -91,6 +99,8 @@ export const CABLES = [
   { id: 'wifi', label: 'Wi-Fi' },
   { id: 'vpn', label: 'VPN' },
   { id: 'wan', label: 'WAN' },
+  // fra un virtualizzatore e le sue VM o i suoi container: non passa da una presa
+  { id: 'virt', label: 'Virtuale' },
 ];
 export const CABLE = Object.fromEntries(CABLES.map((cable) => [cable.id, cable]));
 
@@ -212,7 +222,57 @@ export function normalizeNode(raw, fresh = (id, prefix) => (typeof id === 'strin
     notes: str(o.notes, LIMITS.notes),
     ports: Math.round(num(o.ports, 0, 128, 0)),
     sfp: Math.round(num(o.sfp, 0, 16, 0)),
+    // la piattaforma di un virtualizzatore (proxmox, vmware, docker...) e il sistema operativo di
+    // computer, telefoni, server e VM: i loro loghi (brands.js)
+    platform: typeof o.platform === 'string' && /^[a-z0-9]{2,16}$/.test(o.platform) ? o.platform : '',
+    os: typeof o.os === 'string' && /^[a-z0-9]{2,16}$/.test(o.os) ? o.os : '',
+    // la linea di Internet (Mbit/s, e chi la da') e i dati di un UPS (VA, minuti di autonomia)
+    down: Math.round(num(o.down, 0, 100000, 0)),
+    up: Math.round(num(o.up, 0, 100000, 0)),
+    isp: str(o.isp, 60),
+    va: Math.round(num(o.va, 0, 100000, 0)),
+    runtime: Math.round(num(o.runtime, 0, 10000, 0)),
+    // esposto su Internet: le porte aperte verso fuori (443, 8443/tcp, 1000-2000/udp) e
+    // l'indirizzo pubblico con cui ci si arriva
+    exposed: o.exposed === true,
+    expose: exposedPorts(o.expose),
+    url: str(o.url, 200),
   };
+}
+
+/**
+ * Le porte esposte scritte a mano, in ordine e senza doppioni: numeri da 1 a 65535, intervalli
+ * (1000-2000) e il protocollo se si vuole (/tcp, /udp). Il resto non entra.
+ */
+export function exposedPorts(text) {
+  const out = [];
+  for (const token of String(text ?? '').toLowerCase().split(/[\s,;]+/)) {
+    const match = /^(\d{1,5})(?:-(\d{1,5}))?(?:\/(tcp|udp))?$/.exec(token);
+    if (!match) continue;
+    const from = Number(match[1]);
+    const to = match[2] ? Number(match[2]) : null;
+    if (from < 1 || from > 65535 || (to !== null && (to <= from || to > 65535))) continue;
+    const key = `${from}${to !== null ? `-${to}` : ''}${match[3] ? `/${match[3]}` : ''}`;
+    if (!out.includes(key)) out.push(key);
+    if (out.length >= 24) break;
+  }
+  return out.join(', ');
+}
+
+/**
+ * L'indirizzo pubblico da aprire: una pagina web (http o https; senza schema vale https), senza
+ * nome utente o password dentro. '' se non lo e': l'app lo ricontrolla comunque prima di aprirlo.
+ */
+export function publicUrl(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw || /\s/.test(raw)) return '';
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname || url.username || url.password) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
 }
 
 export function normalizeLink(raw, fresh = (id, prefix) => (typeof id === 'string' && ID.test(id) ? id : uid(prefix))) {
@@ -243,7 +303,7 @@ export function normalizeLink(raw, fresh = (id, prefix) => (typeof id === 'strin
 }
 
 /** I collegamenti che passano da una presa vera: non il Wi-Fi e non le VPN (wg0 non e' una porta). */
-export const physical = (link) => link?.kind !== 'wifi' && link?.kind !== 'vpn';
+export const physical = (link) => link?.kind !== 'wifi' && link?.kind !== 'vpn' && link?.kind !== 'virt';
 
 export function normalizeZone(raw, fresh = (id, prefix) => (typeof id === 'string' && ID.test(id) ? id : uid(prefix))) {
   const o = raw && typeof raw === 'object' ? raw : {};
@@ -742,7 +802,10 @@ export function kindFromScan(host) {
   if (/\btv\b|chromecast|altoparlante|homepod|apple tv|amazon|console/.test(type)) return 'iot';
   if (type.includes('iot')) return 'iot';
   if (type.includes('server windows')) return 'server';
-  if (/proxmox|virtualizzazione|media server|linux|raspberry|home assistant|macchina virtuale/.test(type)) return 'server';
+  if (/proxmox|virtualizzazione|esxi|hyper-v/.test(type)) return 'hypervisor';
+  if (type.includes('macchina virtuale')) return 'vm';
+  if (/american power|schneider|eaton|cyber ?power|riello|vertiv|liebert/.test(vendor) || /\bups\b/.test(type)) return 'ups';
+  if (/media server|linux|raspberry|home assistant/.test(type)) return 'server';
   if (type.includes('windows') || os.includes('windows')) return /laptop-/.test(name) ? 'laptop' : 'pc';
   if (/ubiquiti|aruba|ruckus|tp-link eap|unifi/.test(vendor) && /\bap\b|access point|unifi/.test(`${type} ${vendor}`)) return 'ap';
   if (/apple|samsung|xiaomi|huawei|oneplus|google/.test(vendor)) return 'phone';

@@ -313,7 +313,10 @@
     </Setter>
   </Style>
 
+  <!-- la riga scelta e' gia' evidenziata (accento tenue e barra a sinistra): niente rettangolo
+       tratteggiato del fuoco sopra, ne' sulla riga ne' sulla cella -->
   <Style x:Key="GridRow" TargetType="DataGridRow">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
     <Setter Property="Height" Value="32"/>
@@ -351,6 +354,17 @@
     <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     <Setter Property="ToolTipService.InitialShowDelay" Value="500"/>
   </Style>
+  <!-- un campo della scheda di un host: si accende al passaggio; un clic lo copia (il verde di
+       «Copiato» lo mette il codice, per un attimo) -->
+  <Style x:Key="CopyLine" TargetType="Border">
+    <Setter Property="Background" Value="Transparent"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource BgHover}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="GridCell" TargetType="DataGridCell">
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="BorderThickness" Value="0"/>

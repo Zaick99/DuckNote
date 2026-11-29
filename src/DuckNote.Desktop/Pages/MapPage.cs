@@ -350,6 +350,11 @@ public sealed class MapPage : UserControl, IDuckPage
                 _ = OpenDoor(host, kind, message["label"]?.GetValue<string>() ?? string.Empty);
                 break;
 
+            // l'URL pubblico di un apparato esposto: solo una pagina web, aperta dal browser
+            case "url" when DuckNote.App.Scanning.MapFeed.PublicUrl(message["href"]?.GetValue<string>()) is { } address:
+                _ = OpenUrl(address);
+                break;
+
             case "export":
                 _ = Export(message);
                 break;
@@ -443,6 +448,25 @@ public sealed class MapPage : UserControl, IDuckPage
     /// Apre l'apertura chiesta dalla scheda dell'apparato (pagina web, Finder, Terminale), come la
     /// pagina Rete; l'indirizzo lo ricalcola la tabella, non arriva dalla pagina.
     /// </summary>
+    private async Task OpenUrl(Uri address)
+    {
+        bool opened = false;
+
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+            {
+                opened = await launcher.LaunchUriAsync(address);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            opened = false;
+        }
+
+        _ws.Say(opened ? $"Aperto {address.Host}." : $"Non si è aperto {address.Host}: nessun browser lo sa aprire.");
+    }
+
     private async Task OpenDoor(string host, string kind, string label)
     {
         if (DuckNote.App.Scanning.MapFeed.Door(_ws.Session, host, kind, label) is not { } door)

@@ -24,6 +24,9 @@ export const VPN = Object.fromEntries(VPNS.map((vpn) => [vpn.id, vpn]));
 /** Il colore del servizio (variabile CSS). */
 export const vpnColor = (id) => `var(--vpn-${id})`;
 
+/** Il colore di un logo: quello suo (le piattaforme di virtualizzazione) o quello del servizio VPN. */
+export const brandColor = (brand) => brand.color ?? vpnColor(brand.id);
+
 /** Il servizio di un collegamento: solo per i collegamenti VPN, e solo se e' uno di quelli conosciuti. */
 export const vpnOf = (link) => (link?.kind === 'vpn' && VPN[link.vpn] ? VPN[link.vpn] : null);
 
@@ -36,7 +39,7 @@ export function logoMarkup(vpn, x, y, size) {
   const k = size / Math.max(vw, vh);
   const ox = x + (size - vw * k) / 2;
   const oy = y + (size - vh * k) / 2;
-  const paths = vpn.paths.map((path) => `<path d="${path.d}" fill="${path.fill ?? vpnColor(vpn.id)}" fill-rule="evenodd"/>`).join('');
+  const paths = vpn.paths.map((path) => `<path d="${path.d}" fill="${path.fill ?? brandColor(vpn)}" fill-rule="evenodd"/>`).join('');
   return `<g transform="translate(${ox.toFixed(2)} ${oy.toFixed(2)}) scale(${k.toFixed(4)})">${paths}</g>`;
 }
 
@@ -58,7 +61,7 @@ export const BADGE = 22;
 export function badgeMarkup(vpn, cx, cy, down = false) {
   const x = cx - BADGE / 2;
   const y = cy - BADGE / 2;
-  return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${BADGE}" height="${BADGE}" rx="6" fill="var(--vt-panel)" stroke="${down ? 'var(--vt-crit)' : vpnColor(vpn.id)}" stroke-width="1.5"/>`
+  return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${BADGE}" height="${BADGE}" rx="6" fill="var(--vt-panel)" stroke="${down ? 'var(--vt-crit)' : brandColor(vpn)}" stroke-width="1.5"/>`
     + logoMarkup(vpn, x + 4, y + 4, BADGE - 8);
 }
 
