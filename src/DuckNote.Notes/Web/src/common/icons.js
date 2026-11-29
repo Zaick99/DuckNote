@@ -3,6 +3,11 @@
 
 export const ui = {
   add: 'M8,3 V13 M3,8 H13',
+  // un'immagine (cornice con monte e sole) e una tabella: le voci di Esporta
+  image: 'M2.5,3.5 H13.5 V12.5 H2.5 Z M2.5,11 L6,7.5 L9,10.5 L10.75,8.75 L13.5,11.5 M10.5,5.5 H10.6',
+  table: 'M2.5,3.5 H13.5 V12.5 H2.5 Z M2.5,6.5 H13.5 M2.5,9.5 H13.5 M6.5,3.5 V12.5',
+  // un terminale (finestra col prompt): l'apertura SSH
+  terminal: 'M2.5,3.5 H13.5 V12.5 H2.5 Z M5,6.5 L7,8 L5,9.5 M8.5,10 H11',
   minus: 'M3,8 H13',
   undo: 'M5,3.5 L2,6.5 L5,9.5 M2,6.5 H10 A3.5,3.5 0 0 1 10,13.5 H6.5',
   redo: 'M11,3.5 L14,6.5 L11,9.5 M14,6.5 H6 A3.5,3.5 0 0 0 6,13.5 H9.5',

@@ -12,7 +12,7 @@ namespace DuckNote.Notes.Sheets;
 ///   doc        -> (paragraph | heading{level} | quote | bullet | number | todo{done} | rule | code_block | table)*
 ///   table      -> table_row+ -> (table_header | table_cell)+ -> riga+
 ///   in linea   -> text (segni: bold italic underline strike highlight code colour{token} link{href})
-///                 | hard_break | inset{id, kind, width, height}
+///                 | hard_break | inset{id, kind, width, height, full}
 /// </summary>
 public static class SheetJson
 {
@@ -98,7 +98,8 @@ public static class SheetJson
                             ["id"] = inset.Address.Id,
                             ["kind"] = KindName(inset.Address.Kind),
                             ["width"] = Math.Round(inset.Address.Width),
-                            ["height"] = Math.Round(inset.Address.Height)
+                            ["height"] = Math.Round(inset.Address.Height),
+                            ["full"] = inset.Address.Full
                         }
                     });
                     break;
@@ -353,7 +354,8 @@ public static class SheetJson
 
         return new InsetAddress(id, kind,
             Math.Clamp(height, InsetAddress.LeastHeight, InsetAddress.MostHeight),
-            Math.Clamp(width, InsetAddress.LeastWidth, InsetAddress.MostWidth));
+            Math.Clamp(width, InsetAddress.LeastWidth, InsetAddress.MostWidth),
+            attrs["full"] is JsonValue full && full.TryGetValue(out bool wide) && wide);
     }
 
     // ------------------------------------------------------------------ nomi

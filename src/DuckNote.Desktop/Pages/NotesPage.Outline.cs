@@ -137,6 +137,66 @@ public sealed partial class NotesPage
         {
             _rows.Children.Add(Row(row));
         }
+
+        // un foglio appena creato entra scivolando, come le righe di un elenco nuovo
+        if (_arriving is { } fresh)
+        {
+            _arriving = null;
+
+            foreach (Control child in _rows.Children.Where(child => Equals(child.Tag, fresh)))
+            {
+                Motion.Arrive(child, ms: 320, slide: 18);
+            }
+        }
+    }
+
+    /// <summary>Il foglio appena creato: alla prossima costruzione dell'elenco la sua riga entra animata.</summary>
+    private string? _arriving;
+
+    /// <summary>
+    /// Le righe di un foglio che se ne va (il foglio e i suoi titoli): scivolano a sinistra
+    /// sfumando, poi si chiudono e quelle sotto salgono al loro posto. Con il movimento ridotto
+    /// del sistema se ne vanno e basta.
+    /// </summary>
+    private Task Leave(string pageId)
+    {
+        Control[] going = [.. _rows.Children.Where(child => Equals(child.Tag, pageId))];
+
+        if (going.Length == 0 || Motion.Still)
+        {
+            return Task.CompletedTask;
+        }
+
+        TaskCompletionSource done = new();
+        int left = going.Length;
+
+        foreach (Control row in going)
+        {
+            double tall = row.Bounds.Height;
+            Thickness margin = row.Margin;
+            TranslateTransform shift = row.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            row.RenderTransform = shift;
+            row.IsHitTestVisible = false;
+            row.ClipToBounds = true;
+
+            Motion.Tween((row, "leave"), 0, 1, 320, progress =>
+            {
+                double fade = Curves.CubicOut(Math.Min(1, progress / 0.55));
+                double shut = Curves.CubicInOut(Math.Clamp((progress - 0.3) / 0.7, 0, 1));
+                row.Opacity = 1 - fade;
+                shift.X = -26 * fade;
+                row.Height = Math.Max(0, tall * (1 - shut));
+                row.Margin = new Thickness(margin.Left, margin.Top * (1 - shut), margin.Right, margin.Bottom * (1 - shut));
+            }, () =>
+            {
+                if (--left == 0)
+                {
+                    done.TrySetResult();
+                }
+            }, Curves.Linear);
+        }
+
+        return done.Task;
     }
 
     private Control Row(OutlineRow row)
@@ -244,7 +304,8 @@ public sealed partial class NotesPage
         Grid.SetColumn(right, 3);
         line.Children.Add(right);
 
-        Button item = new() { Content = line, Theme = Find("MenuRow"), Padding = new Thickness(6, 0), Margin = new Thickness(0, 0, 0, 1), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        // Tag: il foglio della riga (anche per i suoi titoli), per farla uscire o entrare con garbo
+        Button item = new() { Content = line, Theme = Find("MenuRow"), Padding = new Thickness(6, 0), Margin = new Thickness(0, 0, 0, 1), HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = row.PageId };
 
         if (row.IsCurrent && row.IsPage && _front)
         {
@@ -336,6 +397,7 @@ public sealed partial class NotesPage
         Sheet sheet = _ws.Book.Add();
         _ws.Touch();
         Wanted?.Invoke();
+        _arriving = sheet.Id;
         Show(sheet);
         GiveKeyboard();
         Call("dn.focusTitle()");
@@ -396,6 +458,15 @@ public sealed partial class NotesPage
 
         if (!sure)
         {
+            return;
+        }
+
+        // prima l'animazione nell'elenco, poi il foglio se ne va davvero
+        await Leave(id);
+
+        if (_ws.Book.Sheets.Count < 2 || _ws.Book.ById(id) is null)
+        {
+            RefreshOutline();
             return;
         }
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -175,6 +176,91 @@ public static class Motion
 
         step(from);
         timer.Start();
+    }
+
+    /// <summary>
+    /// Il cambio di passo di una procedura, come un carosello: il passo che lascia scivola via
+    /// dalla parte opposta sfumando, quello nuovo arriva dal lato verso cui si va. I due stanno
+    /// nella stessa cella (una Grid con ClipToBounds), quindi per un attimo ci sono tutti e due.
+    /// dir: 1 avanti, -1 indietro. Con il movimento ridotto del sistema il cambio e' immediato.
+    /// </summary>
+    public static void Carousel(Control? leaving, Control coming, int dir)
+    {
+        coming.IsVisible = true;
+        coming.IsHitTestVisible = true;
+
+        if (leaving is not null && !ReferenceEquals(leaving, coming))
+        {
+            TranslateTransform away = leaving.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            leaving.RenderTransform = away;
+            leaving.IsHitTestVisible = false;
+            Tween((leaving, "carousel"), 0, 1, 200, t =>
+            {
+                leaving.Opacity = 1 - t;
+                away.X = -48 * dir * t;
+            }, () =>
+            {
+                leaving.IsVisible = false;
+                leaving.Opacity = 1;
+                away.X = 0;
+                leaving.IsHitTestVisible = true;
+            }, Curves.CubicIn);
+        }
+
+        TranslateTransform shift = coming.RenderTransform as TranslateTransform ?? new TranslateTransform();
+        coming.RenderTransform = shift;
+        coming.Opacity = 0;
+        shift.X = 64 * dir;
+        Tween((coming, "carousel"), 0, 1, 380, t =>
+        {
+            coming.Opacity = Math.Min(1, t * 1.5);
+            shift.X = 64 * dir * (1 - t);
+        }, () =>
+        {
+            coming.Opacity = 1;
+            shift.X = 0;
+        }, Curves.ExpoOut(), delay: 60);
+    }
+
+    /// <summary>
+    /// Ferma il carosello o la comparsa di un elemento e lo rimette com'e' a riposo (opaco, al suo
+    /// posto): per i cambi senza animazione, che non devono trovarsi un elemento trasparente o
+    /// nascosto a meta' da una tween ancora in corso.
+    /// </summary>
+    public static void Settle(Control control)
+    {
+        Stop((control, "carousel"));
+        Stop((control, "show"));
+        control.Opacity = 1;
+        control.IsHitTestVisible = true;
+
+        if (control.RenderTransform is TranslateTransform shift)
+        {
+            shift.X = 0;
+            shift.Y = 0;
+        }
+    }
+
+    /// <summary>Un segno che si accende (il passo corrente di una procedura): cresce con un piccolo rimbalzo.</summary>
+    public static void Pop(Control control, int ms = 360)
+    {
+        ScaleTransform scale = control.RenderTransform as ScaleTransform ?? new ScaleTransform();
+        control.RenderTransform = scale;
+        control.RenderTransformOrigin = RelativePoint.Center;
+        Tween((control, "pop"), 0.55, 1, ms, value =>
+        {
+            scale.ScaleX = value;
+            scale.ScaleY = value;
+        }, null, Curves.BackOut(0.5));
+    }
+
+    /// <summary>Un tratto che si riempie da sinistra (la linea fra due passi fatti).</summary>
+    public static void Fill(Control control, int ms = 320, int delay = 0)
+    {
+        ScaleTransform scale = control.RenderTransform as ScaleTransform ?? new ScaleTransform();
+        control.RenderTransform = scale;
+        control.RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative);
+        Tween((control, "fill"), 0, 1, ms, value => scale.ScaleX = value, null, Curves.CubicOut, delay);
     }
 
     /// <summary>Compare salendo un poco, in dissolvenza.</summary>

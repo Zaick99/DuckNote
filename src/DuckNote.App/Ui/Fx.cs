@@ -50,6 +50,29 @@ public static class Fx
         lastAnim.Completed += (_, _) => e.CacheMode = null;
     }
 
+    /// <summary>
+    /// Toglie a un elemento quello che le animazioni gli hanno lasciato addosso (opacita',
+    /// scala e spostamento tenuti alla fine, come dopo <see cref="Carousel"/>): serve quando lo
+    /// si rimette in vista senza animazione, altrimenti resterebbe trasparente.
+    /// </summary>
+    public static void Reset(UIElement e)
+    {
+        e.BeginAnimation(UIElement.OpacityProperty, null);
+        e.Opacity = 1;
+
+        if (e.RenderTransform is TransformGroup g && g.Children.Count == 2 && g.Children[0] is ScaleTransform s && g.Children[1] is TranslateTransform t && !g.IsFrozen)
+        {
+            s.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            s.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            t.BeginAnimation(TranslateTransform.XProperty, null);
+            t.BeginAnimation(TranslateTransform.YProperty, null);
+            s.ScaleX = 1;
+            s.ScaleY = 1;
+            t.X = 0;
+            t.Y = 0;
+        }
+    }
+
     /// <summary>Trasformazione composta scala + traslazione, riusata da tutte le animazioni.</summary>
     private static (ScaleTransform S, TranslateTransform T) Xf(UIElement e)
     {

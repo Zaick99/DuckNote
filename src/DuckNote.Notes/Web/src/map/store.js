@@ -315,17 +315,32 @@ export class Store {
     for (let i = 2; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`;
   }
 
+  /** Il tipo di un cavo nuovo fra due apparati: un access point va in Wi-Fi, Internet in WAN, il resto in rame. */
+  kindBetween(from, to) {
+    const wireless = (from.kind === 'ap') !== (to.kind === 'ap') && [from, to].some((n) => ['laptop', 'phone', 'iot', 'camera', 'printer'].includes(n.kind));
+    const wan = [from.kind, to.kind].includes('internet');
+    return wireless ? 'wifi' : wan ? 'wan' : 'eth';
+  }
+
   /** Un cavo fra due apparati: il tipo dipende da chi collega (un access point va in Wi-Fi). */
   addLink(a, b, extra = {}) {
     const from = this.node(a);
     const to = this.node(b);
     if (!from || !to || a === b || !this.begin()) return null;
-    const wireless = (from.kind === 'ap') !== (to.kind === 'ap') && [from, to].some((n) => ['laptop', 'phone', 'iot', 'camera', 'printer'].includes(n.kind));
-    const wan = [from.kind, to.kind].includes('internet');
-    const link = normalizeLink({ kind: wireless ? 'wifi' : wan ? 'wan' : 'eth', ...extra, id: uid('l'), a, b });
+    const link = normalizeLink({ kind: this.kindBetween(from, to), ...extra, id: uid('l'), a, b });
     this.map.links.push(link);
     this.emit('map');
     return link;
+  }
+
+  /** Piu' cavi in un colpo (un passo solo di Annulla): [{ a, b, extra }]. */
+  addLinks(list) {
+    const fresh = list.filter(({ a, b }) => a !== b && this.node(a) && this.node(b));
+    if (fresh.length === 0 || !this.begin()) return [];
+    const links = fresh.map(({ a, b, extra = {} }) => normalizeLink({ kind: this.kindBetween(this.node(a), this.node(b)), ...extra, id: uid('l'), a, b }));
+    this.map.links.push(...links);
+    this.emit('map');
+    return links;
   }
 
   addZone(rect, extra = {}) {
@@ -407,7 +422,7 @@ export class Store {
   swapEnds(id) {
     const link = this.map.links.find((l) => l.id === id);
     if (!link || !this.begin()) return;
-    [link.a, link.b, link.pa, link.pb] = [link.b, link.a, link.pb, link.pa];
+    [link.a, link.b, link.pa, link.pb, link.sa, link.sb] = [link.b, link.a, link.pb, link.pa, link.sb, link.sa];
     this.emit('map');
   }
 

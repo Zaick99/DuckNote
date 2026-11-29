@@ -391,13 +391,20 @@ up, red down, grey never checked; a cable to a device that is down turns red
 and dashed. The monitor pings the devices of the map together with the hosts of
 the sheets, and they count in the badges of **Rete**. From a device's card,
 one click checks it now, another opens it in **Rete**, and **Promemoria** starts
-an item of the calendar tied to the device.
+an item of the calendar tied to the device; what the scan found open on it —
+its web page, the shares, SSH, the remote desktop — opens from there too.
 
 **Cables carry what it takes to rebuild the network.** The type — copper,
 fibre, Wi-Fi, VPN, WAN — the speed, from 10M to 100G, the port at each end
 (`Gi1/0/12`, `eth0`) and the VLANs (`10`, `10,20,30-35`, `trunk`). They run
 **at right angles**, around the other cards and without running over each
-other; a cable that names a port leaves from that jack. **Thicker the
+other; a cable that names a port leaves from that jack. As with draw.io
+connectors, an end leaves from the side facing the other device and follows it
+when devices move, or stays on the side of the card it was dropped on; the
+ends of a selected cable drag to another side, port or device. From any
+device, the Internet cloud included, a cable goes straight onto a jack; from a
+device's card, **Collega a…** picks the other end from a list, and in the cable
+card each port is chosen on the panel of its device. **Thicker the
 faster**, the speed written by the end it arrives at; **green** when a device
 answers, **red and dashed** when one end is down, **in the colour of its
 VLAN** for an access port (the colour of the zone with that VLAN), dark over a
@@ -427,9 +434,11 @@ legend gets one row per service, with its logo.
 
 **Zones are subnets.** A coloured area with a name, a network
 (`192.168.10.0/24`, with its number of usable addresses) and a VLAN. Moving a
-zone moves what is inside it; **Z** draws one around the selected devices.
-Hosts of the scan that belong to the zone's network and are not on the map yet
-are one click away from its card.
+zone moves what is inside it. **Zona** (or `Z`) draws one: press it and drag on
+the map, one zone at a time; **Raggruppa in una zona** puts one around the
+selected devices.
+Its card scans the zone's network (**Analizza la rete**), and the hosts of the
+scan that belong to it and are not on the map yet are one click away there.
 
 **Find what you are looking for.** The search lights up the devices that match
 by name, address, MAC, model, place or note, and Enter jumps from one to the
@@ -596,7 +605,8 @@ aperta** (encrypted on disk, key in memory), **Bloccata**.
 
 ## Shortcuts
 
-On the Mac, `⌘` takes the place of `Ctrl`.
+On the Mac, `⌘` takes the place of `Ctrl` and `⌥` of `Alt`. Three keys that macOS keeps for
+itself have their own there: highlight `⇧⌘H`, quote `⌥⌘4`, clear formatting `⇧⌘Space`.
 
 | Keys | Action |
 |---|---|
@@ -625,7 +635,7 @@ On the map:
 |---|---|
 | `E` | **Modifica mappa** (edit) and back to looking (**Fine**) |
 | `V`, `C` | **Sposta** (move), **Collega** (connect) |
-| `Z` | a zone around the selected devices, or a new one |
+| `Z` | **Zona**: drag on the map to draw a zone (one at a time) |
 | `Delete` or `Backspace` | delete what is selected (a device takes its cables with it) |
 | arrows, `Shift`+arrows | move the selection by 1 or 16 pixels |
 | `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+D` | select all, copy, cut, paste, duplicate |

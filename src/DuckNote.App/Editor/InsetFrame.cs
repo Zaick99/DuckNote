@@ -17,7 +17,8 @@ namespace DuckNote.App.Editor;
 /// <summary>
 /// La cornice di un riquadro nel testo: il nome, i suoi attrezzi, la croce per toglierlo, e i
 /// bordi in basso e a destra da trascinare per altezza e larghezza. Dentro: un foglio da
-/// disegno, un'immagine o un grafico.
+/// disegno, un'immagine o un grafico. Il bordo destro portato fino in fondo mette il riquadro a
+/// tutta larghezza: la colonna intera, con il testo sopra e sotto e mai accanto.
 /// </summary>
 public sealed class InsetFrame : Border
 {
@@ -28,7 +29,11 @@ public sealed class InsetFrame : Border
 
     private readonly SketchPad? _pad;
     private readonly ChartPainter? _chart;
+    private Image? _picture;
+    private Grid? _bar;
     private bool _chosen;
+    private double _heightAtGrip;
+    private bool _fitted;
 
     public InsetFrame(Inset inset)
     {
@@ -51,7 +56,7 @@ public sealed class InsetFrame : Border
         {
             InsetKind.Drawing => _pad = new SketchPad(inset.Bytes),
             InsetKind.Chart => _chart = new ChartPainter { Spec = ChartSpec.Read(ChartText(inset)) },
-            _ => Picture(inset.Bytes)
+            _ => _picture = Picture(inset.Bytes)
         };
 
         if (_pad is not null)
@@ -107,7 +112,13 @@ public sealed class InsetFrame : Border
         }
     }
 
-    /// <summary>Porta nel riquadro i byte e la misura che ha adesso.</summary>
+    /// <summary>A tutta larghezza: la zattera prende la colonna intera e non lascia testo accanto.</summary>
+    public bool Full => Raft is { } raft ? InsetRafts.IsFull(raft) : Inset.Address.Full;
+
+    /// <summary>
+    /// Porta nel riquadro i byte e la misura che ha adesso. A tutta larghezza la misura scritta e'
+    /// quella vera di adesso: serve alle versioni che non conoscono la tutta larghezza.
+    /// </summary>
     public void Harvest()
     {
         if (_pad is not null)
@@ -115,11 +126,12 @@ public sealed class InsetFrame : Border
             Inset.Bytes = _pad.Save();
         }
 
-        Inset.Address = Inset.Address with
-        {
-            Height = Math.Round(Height),
-            Width = Raft is { Width: var wide } && !double.IsNaN(wide) ? Math.Round(wide) : Inset.Address.Width
-        };
+        bool full = Full;
+        double width = full
+            ? ActualWidth > 0 ? Math.Clamp(Math.Round(ActualWidth), InsetAddress.LeastWidth, InsetAddress.MostWidth) : Inset.Address.Width
+            : Raft is { Width: var wide } && !double.IsNaN(wide) ? Math.Round(wide) : Inset.Address.Width;
+
+        Inset.Address = Inset.Address with { Height = Math.Round(Height), Width = width, Full = full };
     }
 
     private Grid Header()
@@ -155,6 +167,7 @@ public sealed class InsetFrame : Border
         Grid.SetColumn(tools, 1);
         bar.Children.Add(name);
         bar.Children.Add(tools);
+        _bar = bar;
 
         return bar;
     }
@@ -208,11 +221,21 @@ public sealed class InsetFrame : Border
         return grip;
     }
 
-    /// <summary>La larghezza e' della zattera, non della cornice: e' lei che decide il posto per le parole accanto.</summary>
+    /// <summary>
+    /// La larghezza e' della zattera, non della cornice: e' lei che decide il posto per le parole
+    /// accanto. Fino in fondo (accanto resterebbe una striscia in cui il testo non si legge) la
+    /// zattera va a tutta larghezza; tornando indietro si stacca e torna di fianco al testo.
+    /// </summary>
     private Thumb Wider()
     {
-        Thumb grip = Handle(Cursors.SizeWE, "Trascina per cambiare la larghezza", wide: true);
+        Thumb grip = Handle(Cursors.SizeWE, "Trascina per cambiare la larghezza (fino in fondo: tutta la riga)", wide: true);
         grip.Width = Grip;
+
+        grip.DragStarted += (_, _) =>
+        {
+            _heightAtGrip = Height;
+            _fitted = false;
+        };
 
         grip.DragDelta += (_, drag) =>
         {
@@ -221,13 +244,36 @@ public sealed class InsetFrame : Border
                 return;
             }
 
-            double now = double.IsNaN(raft.Width) ? ActualWidth : raft.Width;
-            double most = Page() is { } page ? Math.Min(InsetAddress.MostWidth, Room(page)) : InsetAddress.MostWidth;
-            double wanted = Math.Clamp(now + drag.HorizontalChange, InsetAddress.LeastWidth, most);
+            bool wasFull = InsetRafts.IsFull(raft);
+            double now = wasFull || double.IsNaN(raft.Width) ? ActualWidth : raft.Width;
+            double line = Page() is { } page ? Line(page) : double.PositiveInfinity;
+            double wanted = now + drag.HorizontalChange;
 
-            if (Math.Abs(wanted - now) >= 0.5)
+            if (wanted + Apart + InsetAddress.LeastText > line)
             {
-                raft.Width = wanted;
+                if (!wasFull)
+                {
+                    InsetRafts.Fill(raft);
+                    FitPicture(line);
+                    Changed?.Invoke();
+                }
+
+                return;
+            }
+
+            double narrow = Math.Clamp(wanted, InsetAddress.LeastWidth, InsetAddress.MostWidth);
+
+            if (wasFull || Math.Abs(narrow - now) >= 0.5)
+            {
+                InsetRafts.Float(raft, narrow);
+
+                if (wasFull && _fitted)
+                {
+                    // la stessa presa la riporta indietro: l'altezza torna quella di prima
+                    Height = _heightAtGrip;
+                    _fitted = false;
+                }
+
                 Changed?.Invoke();
             }
         };
@@ -239,16 +285,38 @@ public sealed class InsetFrame : Border
     }
 
     /// <summary>
+    /// Un'immagine portata a tutta larghezza si allunga quanto serve per riempirla davvero, senza
+    /// le bande vuote ai lati (l'altezza torna com'era se la stessa presa la riporta indietro).
+    /// </summary>
+    private void FitPicture(double line)
+    {
+        if (_picture?.Source is not BitmapSource { PixelWidth: > 0, PixelHeight: > 0 } shown || double.IsInfinity(line))
+        {
+            return;
+        }
+
+        // la cornice (1 + 1), i margini dell'immagine (6 ai lati, 6 sotto), il titolo e la presa sotto
+        double inside = line - 2 - 12;
+        double wanted = (_bar?.ActualHeight ?? 26) + (inside * shown.PixelHeight / shown.PixelWidth) + 6 + Grip + 2;
+
+        Height = Math.Round(Math.Clamp(wanted, InsetAddress.LeastHeight, InsetAddress.MostHeight));
+        _fitted = true;
+    }
+
+    /// <summary>
     /// Quanto e' larga una riga nel controllo che mostra la nota: oltre, la cornice sborderebbe.
     /// I margini della pagina stanno nel documento, quindi si tolgono dalla larghezza visibile.
     /// </summary>
-    public static double Room(FrameworkElement page)
+    public static double Room(FrameworkElement page) => Math.Max(InsetAddress.LeastWidth * 2, Line(page) - 14);
+
+    /// <summary>La riga intera, quella che prende un riquadro a tutta larghezza.</summary>
+    public static double Line(FrameworkElement page)
     {
         double margins = page is RichTextBox { Document: { } document }
             ? document.PagePadding.Left + document.PagePadding.Right
             : 0;
 
-        return Math.Max(InsetAddress.LeastWidth * 2, (Doc.Column(page) ?? page.ActualWidth - 46) - margins - 14);
+        return (Doc.Column(page) ?? page.ActualWidth - 46) - margins;
     }
 
     private FrameworkElement? Page()

@@ -20,6 +20,13 @@ export function forgetInsets() {
 const titles = { picture: 'Immagine', chart: 'Grafico', drawing: 'Disegno' };
 const least = { width: 120, height: 90 };
 const most = { width: 1600, height: 1200 };
+// il margine a destra di un riquadro col testo accanto (editor.css) e la striscia sotto cui il
+// testo accanto non si legge piu' (qualche lettera per riga): allargato fin li', il riquadro va
+// a tutta larghezza, come su Windows (InsetAddress.LeastText)
+const gap = 14;
+const leastText = 100;
+// la barra del titolo con il suo filo, e i due fili della cornice: il resto e' il contenuto
+const chrome = 29;
 
 // ------------------------------------------------------------------ disegni
 
@@ -98,10 +105,41 @@ export class InsetView {
   }
 
   layout() {
-    this.dom.style.width = `${this.node.attrs.width}px`;
+    const full = !!this.node.attrs.full;
+    this.dom.classList.toggle('dn-inset-full', full);
+    this.dom.style.width = full ? '' : `${this.node.attrs.width}px`;
     this.dom.style.height = `${this.node.attrs.height}px`;
     this.dom.dataset.kind = this.node.attrs.kind;
     this.dom.querySelector('.dn-inset-title').textContent = titles[this.node.attrs.kind] ?? 'Riquadro';
+    this.watch(full);
+  }
+
+  /** Quanto e' largo il contenuto: la misura scritta, o quella della colonna se a tutta larghezza. */
+  span() {
+    if (!this.node.attrs.full) return this.node.attrs.width;
+    const real = Math.round(this.dom.getBoundingClientRect().width);
+    return real >= least.width ? real : this.node.attrs.width;
+  }
+
+  /**
+   * A tutta larghezza la misura la decide la colonna: quando cambia (la finestra, la barra dei
+   * fogli) grafico e disegno si ridisegnano larghi quanto lei. L'immagine si adatta da sola.
+   */
+  watch(full) {
+    if (!full || typeof ResizeObserver === 'undefined') {
+      this.observer?.disconnect();
+      this.observer = null;
+      return;
+    }
+    if (this.observer) return;
+    this.seen = 0;
+    this.observer = new ResizeObserver(() => {
+      const now = this.span();
+      if (Math.abs(now - this.seen) < 1 || this.inking || this.node.attrs.kind === 'picture') return;
+      this.seen = now;
+      this.render();
+    });
+    this.observer.observe(this.dom);
   }
 
   render() {
@@ -133,7 +171,7 @@ export class InsetView {
     if (kind === 'picture') {
       this.body.innerHTML = `<img alt="Immagine" draggable="false" src="${value.src}">`;
     } else if (kind === 'chart') {
-      this.body.innerHTML = chartSvg(value.text, this.node.attrs.width, this.node.attrs.height - 26);
+      this.body.innerHTML = chartSvg(value.text, this.span(), this.node.attrs.height - 26);
     } else {
       const drawing = value.text ? readDrawing(value.text) : { strokes: [] };
       if (!drawing) {
@@ -146,8 +184,11 @@ export class InsetView {
   }
 
   drawSvg() {
-    const w = this.node.attrs.width;
+    // a tutta larghezza il foglio da disegno e' largo quanto la colonna, sempre in punti: i tratti
+    // restano dove sono e lo spazio in piu' si puo' usare
+    const w = this.span();
     const h = this.node.attrs.height - 26;
+    this.box = w;
     // gli evidenziatori sotto, le penne sopra
     const all = (this.strokes ?? []).map((s, i) => [s, i]);
     const paths = [...all.filter(([s]) => s.h), ...all.filter(([s]) => !s.h)].map(([s, i]) => strokeSvg(s, i));
@@ -242,25 +283,48 @@ export class InsetView {
     window.addEventListener('pointerup', up);
   }
 
+  /**
+   * I bordi: a destra la larghezza, sotto l'altezza, l'angolo tutte e due. Portato fino in fondo
+   * (accanto resterebbe una striscia in cui il testo non si legge) il riquadro va a tutta
+   * larghezza: la colonna intera, con il testo sopra e sotto e mai accanto. Tornando indietro
+   * si stacca e torna di fianco al testo.
+   */
   resize(e, grip) {
     e.preventDefault();
     const startX = e.clientX;
     const startY = e.clientY;
-    const { width, height } = this.node.attrs;
-    const column = this.view.dom.clientWidth - 60;
+    const { height } = this.node.attrs;
+    const wasFull = !!this.node.attrs.full;
+    const width = this.span();
+    // la colonna del testo: il foglio non ha margini interni, li tiene la pagina
+    const column = this.view.dom.clientWidth;
+    const picture = this.node.attrs.kind === 'picture' ? this.body.querySelector('img') : null;
     let w = width;
     let h = height;
+    let full = wasFull;
     const move = (ev) => {
-      if (grip.includes('e')) w = Math.round(Math.min(Math.max(least.width, width + ev.clientX - startX), Math.min(most.width, column)));
-      if (grip.includes('s')) h = Math.round(Math.min(Math.max(least.height, height + ev.clientY - startY), most.height));
-      this.dom.style.width = `${w}px`;
+      if (grip.includes('e')) {
+        const wanted = width + ev.clientX - startX;
+        full = wanted + gap + leastText > column;
+        w = full ? column : Math.round(Math.min(Math.max(least.width, wanted), most.width));
+      }
+      if (grip.includes('s')) {
+        h = Math.round(Math.min(Math.max(least.height, height + ev.clientY - startY), most.height));
+      } else if (grip === 'e' && picture?.naturalWidth) {
+        // un'immagine portata a tutta larghezza si allunga quanto serve per riempirla davvero
+        h = full && !wasFull
+          ? Math.round(Math.min(Math.max(least.height, chrome + ((column - 2) * picture.naturalHeight) / picture.naturalWidth), most.height))
+          : height;
+      }
+      this.dom.classList.toggle('dn-inset-full', full);
+      this.dom.style.width = full ? '' : `${w}px`;
       this.dom.style.height = `${h}px`;
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      if (w !== width || h !== height) {
-        this.view.dispatch(this.view.state.tr.setNodeMarkup(this.getPos(), null, { ...this.node.attrs, width: w, height: h }));
+      if (w !== this.node.attrs.width || h !== height || full !== wasFull) {
+        this.view.dispatch(this.view.state.tr.setNodeMarkup(this.getPos(), null, { ...this.node.attrs, width: w, height: h, full }));
       }
     };
     window.addEventListener('pointermove', move);
@@ -271,11 +335,12 @@ export class InsetView {
     e.preventDefault();
     const svg = this.body.querySelector('svg');
     const box = svg.getBoundingClientRect();
-    const scale = this.node.attrs.width / box.width;
+    const scale = (this.box || this.node.attrs.width) / box.width;
     const point = (ev) => [Math.round((ev.clientX - box.left) * scale * 10) / 10, Math.round((ev.clientY - box.top) * scale * 10) / 10];
     const marker = this.tool === 'marker';
     const current = marker ? { c: 'Yellow', w: markerWidth, h: 1, p: point(e) } : { c: this.pen, w: nibs[this.nib], p: point(e) };
     this.remember();
+    this.inking = true;
     this.strokes = [...(this.strokes ?? []), current];
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('fill', 'none');
@@ -292,6 +357,7 @@ export class InsetView {
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      this.inking = false;
       if (current.p.length < 4) current.p.push(current.p[0] + 0.1, current.p[1] + 0.1);
       this.drawSvg();
       this.saveDrawing();
@@ -303,7 +369,8 @@ export class InsetView {
 
   update(node) {
     if (node.type !== this.node.type || node.attrs.id !== this.node.attrs.id) return false;
-    const resized = node.attrs.width !== this.node.attrs.width || node.attrs.height !== this.node.attrs.height;
+    const resized = node.attrs.width !== this.node.attrs.width || node.attrs.height !== this.node.attrs.height
+      || !!node.attrs.full !== !!this.node.attrs.full;
     this.node = node;
     this.layout();
     if (resized) this.render();
@@ -321,5 +388,8 @@ export class InsetView {
 
   ignoreMutation() { return true; }
 
-  destroy() { views.delete(this); }
+  destroy() {
+    this.observer?.disconnect();
+    views.delete(this);
+  }
 }

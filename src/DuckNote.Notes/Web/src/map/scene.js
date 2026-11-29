@@ -7,7 +7,7 @@ import { vpnOf, vpnColor, badgeMarkup, badgePoint } from './vpn.js';
 import { s, attr, text, toggleClass, fit, measure, shown } from '../common/dom.js';
 import {
   KIND, MIN_ZOOM, MAX_ZOOM, FREE_TONES, TAB_H, TAB_RAISE, PAD_X, CONTENT_TOP, ICON, TEXT_W,
-  carriesVlan, parseVlans, sizeOf, panelOf, panelBox, boundsOf,
+  carriesVlan, parseVlans, sizeOf, panelOf, panelBox, boundsOf, bodyOf,
 } from './model.js';
 import { kinds as kindIcons } from '../common/icons.js';
 import { cableRoutes } from './geometry.js';
@@ -726,7 +726,7 @@ export class Scene {
       return;
     }
     const k = this.view.k;
-    const look = `${chosen}:${k.toFixed(2)}:${entry.points.map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`).join(' ')}`;
+    const look = `${chosen}:${k.toFixed(2)}:${entry.points.map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`).join(' ')}:${entry.route?.ends?.a?.fixed ? 1 : 0}${entry.route?.ends?.b?.fixed ? 1 : 0}`;
     if (layer.dataset.look === look) return;
     layer.dataset.look = look;
     layer.replaceChildren();
@@ -745,6 +745,21 @@ export class Scene {
       });
       handle.innerHTML = `<title>${horizontal ? 'Trascina in su o in giu\'' : 'Trascina a destra o a sinistra'} per spostare il tratto</title>`
         + '<g class="dm-bend-shape"><rect x="-8" y="-8" width="16" height="16" rx="4" class="dm-bend-hit"/><rect x="-4.5" y="-4.5" width="9" height="9" rx="2.5" class="dm-bend-dot"/></g>';
+      layer.append(handle);
+    }
+    // i due capi, come su draw.io: pieni se fissati a un lato, vuoti se liberi (lato piu' vicino)
+    for (const end of ['a', 'b']) {
+      const info = entry.route?.ends?.[end];
+      if (!info?.point) continue;
+      const handle = s('g', {
+        class: `dm-end${info.fixed ? ' fixed' : ''}`,
+        'data-type': 'end',
+        'data-id': chosen,
+        'data-part': end,
+        transform: `translate(${info.point.x.toFixed(1)} ${info.point.y.toFixed(1)})`,
+      });
+      handle.innerHTML = `<title>${info.fixed ? 'Capo fissato a questo lato' : 'Capo libero: va sul lato rivolto all\'altro apparato'}. Trascinalo su una porta, sul bordo di un apparato (si fissa a quel lato) o nel mezzo (torna libero)</title>`
+        + '<g class="dm-end-shape"><circle r="9" class="dm-end-hit"/><circle r="4.8" class="dm-end-dot"/></g>';
       layer.append(handle);
     }
   }
@@ -951,8 +966,11 @@ export class Scene {
 
   // ------------------------------------------------------------------ sopra la mappa
 
-  /** Il rettangolo della selezione col trascinamento (in coordinate della mappa). */
-  marquee(rect) {
+  /**
+   * Il rettangolo della selezione col trascinamento (in coordinate della mappa); look 'zone':
+   * la zona che lo strumento Zona sta disegnando.
+   */
+  marquee(rect, look = '') {
     let el = this.layers.over.querySelector('.dm-marquee');
     if (!rect) {
       el?.remove();
@@ -962,6 +980,8 @@ export class Scene {
       el = s('rect', { class: 'dm-marquee', rx: 4 });
       this.layers.over.append(el);
     }
+    attr(el, 'class', look === 'zone' ? 'dm-marquee dm-marquee-zone' : 'dm-marquee');
+    attr(el, 'rx', look === 'zone' ? 12 : 4);
     attr(el, 'x', rect.x);
     attr(el, 'y', rect.y);
     attr(el, 'width', rect.w);
@@ -990,6 +1010,37 @@ export class Scene {
     for (const line of lines ?? []) {
       over.append(s('line', { class: 'dm-guide', x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2, 'stroke-width': (1 / this.view.k).toFixed(3) }));
     }
+  }
+
+  /**
+   * Il lato a cui si fisserebbe il capo che si sta tirando, come i punti di aggancio di draw.io:
+   * una barra lungo quel lato della scheda. Senza lato (nel mezzo) nessuna barra: il capo resta
+   * libero e va sul lato rivolto all'altro apparato.
+   */
+  side(id, side = null) {
+    let el = this.layers.over.querySelector('.dm-side');
+    const node = id && side ? this.store.node(id) : null;
+    if (!node) {
+      el?.remove();
+      return;
+    }
+    const body = bodyOf(node);
+    const inset = Math.min(10, body.w / 6, body.h / 6);
+    const ends = {
+      top: [body.x + inset, body.y, body.x + body.w - inset, body.y],
+      bottom: [body.x + inset, body.y + body.h, body.x + body.w - inset, body.y + body.h],
+      left: [body.x, body.y + inset, body.x, body.y + body.h - inset],
+      right: [body.x + body.w, body.y + inset, body.x + body.w, body.y + body.h - inset],
+    }[side];
+    if (!el) {
+      el = s('line', { class: 'dm-side' });
+      this.layers.over.append(el);
+    }
+    attr(el, 'x1', ends[0]);
+    attr(el, 'y1', ends[1]);
+    attr(el, 'x2', ends[2]);
+    attr(el, 'y2', ends[3]);
+    attr(el, 'stroke-width', (4 / this.view.k).toFixed(2));
   }
 
   /** L'apparato sotto il puntatore mentre si tira un cavo. */

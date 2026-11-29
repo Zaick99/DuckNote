@@ -647,24 +647,7 @@ public partial class NetworkPage : UserControl, IDuckPage
         _ => "\uE8A7"
     };
 
-    private void Launch(HostDoor door)
-    {
-        try
-        {
-            ProcessStartInfo start = door.Kind switch
-            {
-                "share" => new ProcessStartInfo("explorer.exe", door.Target) { UseShellExecute = true },
-                "rdp" => new ProcessStartInfo("mstsc.exe", $"/v:{door.Target}") { UseShellExecute = true },
-                _ => new ProcessStartInfo(door.Target) { UseShellExecute = true }
-            };
-            Process.Start(start);
-            _ws.Say($"Aperto {door.Label}.");
-        }
-        catch (Exception problem) when (problem is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
-        {
-            _ws.Say($"Non si è aperto {door.Label}: {problem.Message}");
-        }
-    }
+    private void Launch(HostDoor door) => DoorLauncher.Open(door, _ws.Say);
 
     private async void OnCardCheck(object sender, RoutedEventArgs e)
     {

@@ -4,7 +4,7 @@
 
 import { h, icon, fill, typingIn, modKey, isMac, shortcut } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
-import { GRID, KIND, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan } from './model.js';
+import { GRID, KIND, PORTED, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan, freePort, portLabel, physical, linkAtPort } from './model.js';
 import { Store, snap } from './store.js';
 import { Scene } from './scene.js';
 import { Pointer } from './interact.js';
@@ -65,11 +65,12 @@ const pointer = new Pointer(scene, store, {
   inspect: (field) => inspector.focus(field),
   changedView: () => viewChanged(),
   hint: (text, tone) => hint(text, tone),
+  zoneDrawn: (rect, at) => zoneDrawn(rect, at),
 });
 
 // ------------------------------------------------------------------ barra in alto
 
-const libraryToggle = toolButton(uiIcons.library, 'Mostra o nascondi la libreria', () => setLibrary(app.classList.contains('no-library')));
+const libraryToggle = toolButton(uiIcons.library, 'Mostra o nascondi la libreria', () => (app.classList.contains('narrow') ? openLibrary(!app.classList.contains('library-open')) : setLibrary(app.classList.contains('no-library'))));
 // in vista le mappe della nota sono schede, come in Vantage; in modifica il menu col nome
 const mapTabs = h('nav', { class: 'dm-map-tabs', 'aria-label': 'Le mappe della nota' });
 const mapButton = h('button', { class: 'dm-tool wide dm-map-button dm-press', type: 'button', title: 'Le mappe della nota' },
@@ -81,7 +82,9 @@ const modes = segments([
   { id: 'connect', label: 'Collega', icon: uiIcons.link, title: 'Tira un cavo da un apparato all\'altro (C)' },
 ], (value) => setMode(value));
 
-const zoneButton = textButton(uiIcons.zone, 'Zona', 'Una zona: attorno agli apparati selezionati, o una nuova al centro (Z)', () => addZone());
+// lo strumento Zona: premuto, il prossimo trascinamento sulla mappa disegna una zona; finita
+// la zona si spegne, per un'altra si ripreme (gli apparati scelti si raggruppano dal menu)
+const zoneButton = textButton(uiIcons.zone, 'Zona', 'Disegna una zona: premi e trascina sulla mappa (Z). Una alla volta', () => setMode(mode === 'zone' ? 'move' : 'zone'), { 'aria-pressed': 'false' });
 const undoButton = toolButton(uiIcons.undo, `Annulla (${shortcut('Z')})`, () => undo());
 const redoButton = toolButton(uiIcons.redo, `Ripeti (${isMac() ? '⇧⌘Z' : 'Ctrl+Y'})`, () => redo());
 const vlanButton = textButton(null, 'VLAN', 'Mostra solo una VLAN', () => (popups.current?.anchor === vlanButton ? popups.close() : vlanMenu()));
@@ -133,6 +136,8 @@ const inspector = new Inspector(store, {
   focusMap: focusSink,
   check: (host) => send({ t: 'check', host }),
   reveal: (host) => send({ t: 'reveal', host }),
+  open: (host, kind, label) => send({ t: 'open', host, kind, label }),
+  scan: (range) => send({ t: 'scan', range }),
   duplicate: () => duplicate(),
   remove: () => removeSelection(),
   align: (how) => align(how),
@@ -140,6 +145,9 @@ const inspector = new Inspector(store, {
   arrange: () => arrangeNow(true),
   zoneAround: () => addZone(),
   connectSelected: () => connectSelected(),
+  connectTo: (a, b) => connectNodes(a, b),
+  connectMany: (ids, target) => connectMany(ids, target),
+  show: (id) => reveal(id),
   addHosts: (list) => addHosts(list),
   remind: (node) => {
     if (node) send({ t: 'remind', map: store.map.id, node: node.id, name: node.name, host: node.host });
@@ -328,16 +336,34 @@ function showStatus() {
     down ? h('span', { class: 'dm-status-down' }, h('span', { class: 'dm-dot st-down' }), plural(down, 'spento', 'spenti')) : null,
     sel > 1 ? h('span', {}, `${sel} selezionati`) : null,
     mode === 'connect' ? h('span', { class: 'dm-status-hint' }, 'Trascina da un apparato all\'altro per collegarli. Esc per tornare a Sposta.') : null,
+    mode === 'zone' ? h('span', { class: 'dm-status-hint' }, 'Trascina sulla mappa per disegnare la zona. Esc per annullare.') : null,
     passing ? h('span', { class: `dm-status-pass ${passing.tone}` }, passing.text) : null);
 }
 
 // ------------------------------------------------------------------ modi, libreria, zoom
 
 function setMode(value) {
-  mode = value === 'connect' && !store.readonly ? 'connect' : 'move';
-  modes.set(mode);
+  mode = !store.readonly && (value === 'connect' || value === 'zone') ? value : 'move';
+  modes.set(mode === 'connect' ? 'connect' : 'move');
   app.classList.toggle('connecting', mode === 'connect');
+  app.classList.toggle('zoning', mode === 'zone');
+  zoneButton.classList.toggle('on', mode === 'zone');
+  zoneButton.setAttribute('aria-pressed', String(mode === 'zone'));
   showStatus();
+}
+
+/**
+ * Lo strumento Zona ha finito: la zona disegnata (un clic senza trascinare ne mette una di misura
+ * normale li') col nome da scrivere, e lo strumento si spegne.
+ */
+function zoneDrawn(rect, at) {
+  setMode('move');
+  if (store.readonly) return;
+  const box = rect && rect.w >= 60 && rect.h >= 40 ? rect : { x: at.x - 210, y: at.y - 130, w: 420, h: 260 };
+  const zone = store.addZone(box);
+  if (!zone) return;
+  store.select([zone.id]);
+  inspector.focus('name');
 }
 
 function setLibrary(shown) {
@@ -460,6 +486,70 @@ function addZone() {
     store.select([zone.id]);
     inspector.focus('name');
   }
+}
+
+/**
+ * Un cavo fra due apparati scelti dalla scheda («Collega a…»), senza trascinare: un cavo vero
+ * va sulle prime porte libere dei due, se ne hanno; il Wi-Fi e la VPN non hanno prese.
+ */
+function connectNodes(a, b) {
+  const map = store.map;
+  const from = store.node(a);
+  const to = store.node(b);
+  if (!from || !to) return;
+  const wired = physical({ kind: store.kindBetween(from, to) });
+  const ends = [from, to].map((node) => {
+    if (!wired || !PORTED.has(node.kind) || !(node.ports || node.sfp)) return '';
+    const port = freePort(map, node, 'rj45');
+    return port ? portLabel(map, node, port.kind, port.n) : '';
+  });
+  const link = store.addLink(a, b, { pa: ends[0], pb: ends[1] });
+  if (!link) return;
+  store.cut();
+  store.select([link.id]);
+  const said = (node, port) => `${node.name || 'un apparato'}${port ? ` (porta ${port})` : ''}`;
+  hint(`Collegati: ${said(from, ends[0])} e ${said(to, ends[1])}.`, 'ok');
+}
+
+/**
+ * «Collega tutti a…»: gli apparati scelti tutti verso uno (uno switch, di solito), in un passo
+ * solo di Annulla. Le porte dello switch vanno in ordine, da sinistra a destra come stanno gli
+ * apparati sulla mappa; chi e' gia' collegato a lui resta com'e'.
+ */
+function connectMany(ids, target) {
+  const map = store.map;
+  const hub = store.node(target);
+  if (!hub) return;
+  const linked = (node) => map.links.some((l) => (l.a === node.id && l.b === hub.id) || (l.b === node.id && l.a === hub.id));
+  const sources = ids.map((id) => store.node(id))
+    .filter((node) => node && node.id !== hub.id && !linked(node))
+    .sort((p, q) => centerOf(p).x - centerOf(q).x || centerOf(p).y - centerOf(q).y);
+  const ported = (node) => PORTED.has(node.kind) && (node.ports || node.sfp);
+  const taken = new Set();
+  const nextHubPort = () => {
+    if (!ported(hub)) return '';
+    for (let n = 1; n <= hub.ports; n++) {
+      if (taken.has(n) || linkAtPort(map, hub.id, 'rj45', n)) continue;
+      taken.add(n);
+      return portLabel(map, hub, 'rj45', n);
+    }
+    return '';
+  };
+  const list = sources.map((node) => {
+    const wired = physical({ kind: store.kindBetween(node, hub) });
+    const own = wired && ported(node) ? freePort(map, node, 'rj45') : null;
+    return { a: node.id, b: hub.id, extra: { pa: own ? portLabel(map, node, own.kind, own.n) : '', pb: wired ? nextHubPort() : '' } };
+  });
+  const links = store.addLinks(list);
+  if (links.length === 0) {
+    hint('Sono già tutti collegati a lui.', 'ok');
+    return;
+  }
+  store.cut();
+  store.select(links.map((link) => link.id));
+  const ports = links.map((link) => link.pb).filter(Boolean);
+  const many = links.length === 1 ? '1 apparato collegato' : `${links.length} apparati collegati`;
+  hint(`${many} a ${hub.name || 'un apparato'}${ports.length ? ` (${ports.length === 1 ? `porta ${ports[0]}` : `porte ${ports[0]}–${ports[ports.length - 1]}`})` : ''}.`, 'ok');
 }
 
 function connectSelected() {
@@ -690,7 +780,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     removeSelection();
   } else if (key === 'Escape') {
-    if (mode === 'connect') setMode('move');
+    if (mode === 'connect' || mode === 'zone') setMode('move');
     else if (scene.filter.text || scene.filter.vlan != null) clearFilters();
     else store.deselect();
   } else if (key.startsWith('Arrow')) {
@@ -710,7 +800,7 @@ document.addEventListener('keydown', (event) => {
   } else if (!event.altKey && !event.repeat) {
     // la lettera non deve finire nel campo che il comando apre (Z apre il nome della zona)
     const lower = key.toLowerCase();
-    const run = { v: () => setMode('move'), c: () => setMode(mode === 'connect' ? 'move' : 'connect'), z: () => addZone(), e: () => setEditing(!editing), '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(1 / 1.25) }[lower];
+    const run = { v: () => setMode('move'), c: () => setMode(mode === 'connect' ? 'move' : 'connect'), z: () => setMode(mode === 'zone' ? 'move' : 'zone'), e: () => setEditing(!editing), '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(1 / 1.25) }[lower];
     if (run) {
       event.preventDefault();
       run();
@@ -908,11 +998,11 @@ function exportMenu() {
   const blank = map.nodes.length === 0 && map.zones.length === 0;
   popups.menu(exportButton, [
     { header: 'Esporta la mappa' },
-    { label: 'Immagine PNG', disabled: blank, action: () => exportPng() },
-    { label: 'Disegno SVG', disabled: blank, action: () => exportSvg() },
+    { label: 'Immagine PNG', icon: uiIcons.image, disabled: blank, action: () => exportPng() },
+    { label: 'Disegno SVG', icon: uiIcons.pen, disabled: blank, action: () => exportSvg() },
     'sep',
-    { label: 'Inventario apparati (CSV)', disabled: map.nodes.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'apparati', 'csv'), ...devicesTable(map, store) }) },
-    { label: 'Elenco cavi (CSV)', disabled: map.links.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'cavi', 'csv'), ...linksTable(map) }) },
+    { label: 'Inventario apparati (CSV)', icon: uiIcons.table, disabled: map.nodes.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'apparati', 'csv'), ...devicesTable(map, store) }) },
+    { label: 'Elenco cavi (CSV)', icon: uiIcons.link, disabled: map.links.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'cavi', 'csv'), ...linksTable(map) }) },
   ], { width: 240 });
 }
 
@@ -965,7 +1055,7 @@ function contextMenu(x, y, hit, world) {
       }) },
       { label: 'Incolla', icon: uiIcons.copy, disabled: ro || !clip, hint: shortcut('V'), action: () => pasteFragment(clip) },
       'sep',
-      { label: 'Seleziona tutto', hint: shortcut('A'), action: () => store.selectAll() },
+      { label: 'Seleziona tutto', icon: uiIcons.pointer, hint: shortcut('A'), action: () => store.selectAll() },
       { label: 'Adatta alla finestra', icon: uiIcons.fit, hint: shortcut('0'), action: () => fitAll() },
       { label: 'Disponi', icon: uiIcons.layout, disabled: ro, action: () => arrangeNow() },
     ];
@@ -1146,6 +1236,28 @@ try {
 } catch {
   setLibrary(true);
 }
+
+// finestre strette: la libreria non ruba posto alla mappa. Si apre sopra di lei col suo
+// pulsante e si richiude con un clic sulla mappa; tornando larghi torna com'era
+const narrow = window.matchMedia?.('(max-width: 960px)');
+function openLibrary(open) {
+  app.classList.toggle('library-open', open);
+  libraryToggle.classList.toggle('on', open);
+}
+function fitWidth() {
+  const tight = !!narrow?.matches;
+  app.classList.toggle('narrow', tight);
+  if (tight) openLibrary(false);
+  else {
+    app.classList.remove('library-open');
+    libraryToggle.classList.toggle('on', !app.classList.contains('no-library'));
+  }
+}
+narrow?.addEventListener?.('change', fitWidth);
+stage.addEventListener('pointerdown', () => {
+  if (app.classList.contains('library-open')) openLibrary(false);
+}, true);
+fitWidth();
 editing = null;
 setEditing(false);
 setMode('move');

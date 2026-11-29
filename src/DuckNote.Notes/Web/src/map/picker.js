@@ -4,11 +4,13 @@ import { h, icon } from '../common/dom.js';
 import { kinds as kindIcons } from '../common/icons.js';
 import { KINDS } from './model.js';
 
-export function kindPicker(popups, x, y, choose, title = 'Aggiungi un apparato') {
+/** x puo' essere l'elemento sotto cui aprire la griglia (il pulsante Tipo della scheda); current: il tipo acceso. */
+export function kindPicker(popups, x, y, choose, title = 'Aggiungi un apparato', current = null) {
   const grid = h('div', { class: 'dm-kind-grid' });
   for (const kind of KINDS) {
     grid.append(h('button', {
-      class: 'dm-kind-tile dm-press',
+      class: `dm-kind-tile dm-press${kind.id === current ? ' on' : ''}`,
+      'aria-pressed': current ? String(kind.id === current) : null,
       type: 'button',
       title: kind.label,
       style: { '--tone': `var(--c-${kind.tone})`, '--tone-soft': `var(--t-${kind.tone}-soft)` },
@@ -19,6 +21,6 @@ export function kindPicker(popups, x, y, choose, title = 'Aggiungi un apparato')
     }, h('span', { class: 'dm-kind-tile-icon' }, icon(kindIcons[kind.id], 20, 24)), h('span', { class: 'dm-kind-tile-label' }, kind.label)));
   }
   const el = h('div', { class: 'dm-pop dm-picker' }, h('div', { class: 'dm-pop-title' }, title), grid);
-  popups.open(el, { x, y });
-  el.querySelector('button')?.focus({ preventScroll: true });
+  popups.open(el, x instanceof Element ? x : { x, y });
+  (el.querySelector('button.on') ?? el.querySelector('button'))?.focus({ preventScroll: true });
 }
