@@ -3,7 +3,9 @@
 // ci passa sotto. Ogni oggetto del modello ha il suo elemento, creato una volta e poi solo
 // aggiornato (render si chiama spesso: a ogni fotogramma di un trascinamento).
 
-import { vpnOf, vpnColor, badgeMarkup, badgePoint } from './vpn.js';
+import { vpnOf, brandColor, badgeMarkup, badgePoint } from './vpn.js';
+import { PLATFORM, OS, OS_KINDS, brandMarkup } from './brands.js';
+import { ui as uiIcons } from '../common/icons.js';
 import { s, attr, text, toggleClass, fit, measure, shown } from '../common/dom.js';
 import {
   KIND, MIN_ZOOM, MAX_ZOOM, FREE_TONES, TAB_H, TAB_RAISE, PAD_X, CONTENT_TOP, ICON, TEXT_W,
@@ -78,17 +80,22 @@ export function cardLines(node, host, state, used) {
   const panel = panelOf(node);
   const room = (panel ? TEXT_W : sizeOf(node).w - PAD_X) - PAD_X - ICON - 10;
   const kind = KIND[node.kind]?.label ?? 'Apparato';
-  const title = fit(node.model || (panel && node.ports ? `${kind} · ${node.ports} porte` : kind), MODEL_FONT, room);
+  const platform = node.kind === 'hypervisor' ? PLATFORM[node.platform] : null;
+  const title = fit(node.model || (platform && platform.id !== 'other' ? platform.label : '') || (panel && node.ports ? `${kind} · ${node.ports} porte` : kind), MODEL_FONT, room);
+  // un UPS dice quanto regge: potenza e autonomia
+  const power = node.kind === 'ups' ? [node.va ? { label: '', value: `${node.va} VA` } : null, node.runtime ? { label: '', value: `${node.runtime} min di autonomia` } : null].filter(Boolean) : [];
   const address = node.host ? fit(node.host, ADDRESS_FONT, room) : '';
   const full = sizeOf(node).w - 2 * PAD_X - (panel ? sizeOf(node).w - PAD_X - TEXT_W : 0);
   let figure;
   if (state === 'down') figure = { text: 'Non risponde', tone: 'var(--vt-crit-text)' };
   else if (state === 'wait') figure = { text: 'Da verificare', tone: 'var(--vt-warn)' };
   else if (state === 'unknown') figure = { text: 'Mai controllato', tone: 'var(--vt-muted)' };
-  else if (state === 'none') figure = { text: node.place || 'Senza indirizzo: non si controlla', tone: 'var(--vt-muted)' };
+  else if (state === 'none') figure = power.length ? fitPairs(power, Math.max(60, full)) : { text: node.place || 'Senza indirizzo: non si controlla', tone: 'var(--vt-muted)' };
   else {
-    const pairs = [];
+    const pairs = [...power];
     if (panel && used) pairs.push({ label: 'Porte', value: `${used.size}/${(node.ports || 0) + (node.sfp || 0)}` });
+    // le porte aperte verso Internet contano piu' della risposta: vengono prima
+    if (node.exposed && node.expose && node.kind !== 'internet') pairs.push({ label: 'Esposto', value: node.expose });
     if (host?.rtt) pairs.push({ label: 'Risposta', value: host.rtt });
     if (host?.os) pairs.push({ label: 'Sistema', value: host.os });
     if (pairs.length === 0) pairs.push({ label: 'Stato', value: 'risponde' });
@@ -103,7 +110,7 @@ function fitPairs(pairs, room) {
   let used = 0;
   for (const pair of pairs) {
     const sep = out.length ? measure(' · ', FIGURE_FONT) : 0;
-    const label = `${pair.label} `;
+    const label = pair.label ? `${pair.label} ` : '';
     const width = sep + measure(label, FIGURE_FONT) + measure(pair.value, FIGURE_BOLD);
     if (used + width > room) {
       const rest = room - used - sep - measure(label, FIGURE_FONT);
@@ -142,10 +149,21 @@ export const strokeOf = (link) => WIDTH[link.speed] ?? 1.5;
  * Wi-Fi viola, VPN blu, WAN giallo.
  */
 export const kindColor = (kind) => `var(--k-${CABLE_KINDS.includes(kind) ? kind : 'eth'})`;
-export const CABLE_KINDS = ['eth', 'fiber', 'wifi', 'vpn', 'wan'];
+export const CABLE_KINDS = ['eth', 'fiber', 'wifi', 'vpn', 'wan', 'virt'];
 
 /** Il tratto: pieno, punteggiato (via Internet: VPN e WAN), tratteggiato (Wi-Fi), a pallini (un servizio VPN). */
-export const DASH = { solid: null, dotted: '1.5 4', dashed: '7 5', down: '6 5', brand: '0.01 6' };
+export const DASH = { solid: null, dotted: '1.5 4', dashed: '7 5', down: '6 5', brand: '0.01 6', virt: '3 3' };
+
+/**
+ * La piattaforma di un collegamento virtuale: quella del virtualizzatore a un capo (Proxmox,
+ * VMware, Docker...), che da' al collegamento il suo colore e il suo logo. Senza, nessuna.
+ */
+export function virtOf(link, a, b) {
+  if (link?.kind !== 'virt') return null;
+  const host = a?.kind === 'hypervisor' ? a : b?.kind === 'hypervisor' ? b : null;
+  const platform = host ? PLATFORM[host.platform] : null;
+  return platform && platform.id !== 'other' ? platform : null;
+}
 
 /** Lo spessore del disegno: quello della velocita'; i pallini di un servizio VPN almeno 3, che il colore si veda. */
 export const widthOf = (link, wire) => (wire.brand ? Math.max(3, strokeOf(link)) : strokeOf(link));
@@ -158,7 +176,7 @@ export const capOf = (wire) => (wire.style === 'dotted' || wire.style === 'brand
  * tratteggiato se un capo e' giu'. Un trunk (piu' VLAN) ha una seconda linea chiara sotto. style:
  * il tratto; dash: il tratto in numeri; color: il colore (variabile CSS).
  */
-export function wireOf(link, stateA, stateB, tones) {
+export function wireOf(link, stateA, stateB, tones, a = null, b = null) {
   const down = stateA === 'down' || stateB === 'down';
   const up = !down && (stateA === 'up' || stateB === 'up');
   const vlans = parseVlans(link.vlan);
@@ -167,9 +185,9 @@ export function wireOf(link, stateA, stateB, tones) {
   const tone = access ? vlanTone(tones, [...vlans.ids][0]) : null;
   // il colore e' quello del tipo di cavo (rosso tratteggiato solo se un capo e' giu'); un
   // collegamento VPN che nomina il suo servizio ha il colore del logo. Le VLAN stanno sulle porte.
-  const brand = vpnOf(link);
-  const style = brand ? 'brand' : link.kind === 'vpn' || link.kind === 'wan' ? 'dotted' : link.kind === 'wifi' ? 'dashed' : 'solid';
-  const color = down ? 'var(--vt-crit)' : brand ? vpnColor(brand.id) : kindColor(link.kind);
+  const brand = vpnOf(link) ?? virtOf(link, a, b);
+  const style = brand ? 'brand' : link.kind === 'vpn' || link.kind === 'wan' ? 'dotted' : link.kind === 'wifi' ? 'dashed' : link.kind === 'virt' ? 'virt' : 'solid';
+  const color = down ? 'var(--vt-crit)' : brand ? brandColor(brand) : kindColor(link.kind);
   return { down, up, trunk: trunk && !brand, access: access && !brand, tone: brand ? null : tone, style, dash: down ? DASH.down : DASH[style], color, brand, kind: link.kind };
 }
 
@@ -224,7 +242,7 @@ export function linkLayout(map, quick = false, stateOf = () => 'none') {
     const route = routes.get(link.id) ?? null;
     const points = route?.points ?? null;
     const speed = speedText(link);
-    const wire = wireOf(link, stateOf(a), stateOf(b), tones);
+    const wire = wireOf(link, stateOf(a), stateOf(b), tones, a, b);
     entries.push({
       link,
       a,
@@ -361,13 +379,17 @@ export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
 
   if (node.kind === 'internet') {
     const name = fit(node.name || 'Internet', CLOUD_FONT, w * 0.6);
-    const sub = node.host ? fit(node.host, `11px ${FONT}`, w * 0.6) : '';
+    const sub = fit([node.isp, node.host].filter(Boolean).join(' · '), `11px ${FONT}`, w * 0.62);
+    const speed = node.down || node.up ? `↓ ${node.down ? `${node.down}` : '?'}  ↑ ${node.up ? `${node.up}` : '?'} Mbit/s` : '';
+    const lines = [sub, speed].filter(Boolean);
+    const nameY = r1(h * 0.5 + 4 - lines.length * 7);
     const sx = r1((w / 210) * 1000) / 1000;
     const sy = r1((h / 110) * 1000) / 1000;
     return `<path class="dm-node-ring" d="${CLOUD}" transform="translate(-6 -5) scale(${r1(((w + 12) / 210) * 1000) / 1000} ${r1(((h + 10) / 110) * 1000) / 1000})" fill="none" stroke="transparent" stroke-width="3" vector-effect="non-scaling-stroke"/>`
       + `<path class="dm-node-card dm-node-cloud" d="${CLOUD}" transform="scale(${sx} ${sy})" fill="var(--vt-panel)" stroke="${down ? 'var(--vt-crit)' : 'var(--vt-line)'}" stroke-width="1.5" vector-effect="non-scaling-stroke"${linked ? '' : ' stroke-dasharray="5 4"'}/>`
-      + `<text class="dm-node-title" x="${w / 2}" y="${r1(h * 0.5 + 4)}" text-anchor="middle" font-size="17" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(name)}</text>`
-      + (sub ? `<text class="dm-node-ip" x="${w / 2}" y="${r1(h * 0.5 + 20)}" text-anchor="middle" font-size="11" fill="var(--vt-muted)">${esc(sub)}</text>` : '');
+      + `<text class="dm-node-title" x="${w / 2}" y="${nameY}" text-anchor="middle" font-size="17" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(name)}</text>`
+      + (sub ? `<text class="dm-node-ip" x="${w / 2}" y="${r1(nameY + 16)}" text-anchor="middle" font-size="11" fill="var(--vt-muted)">${esc(sub)}</text>` : '')
+      + (speed ? `<text class="dm-node-speed" x="${w / 2}" y="${r1(nameY + (sub ? 31 : 16))}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--vt-ink)">${esc(speed)}</text>` : '');
   }
 
   const box = panelBox(node);
@@ -390,8 +412,21 @@ export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
       + '</text>',
     // la tessera e l'icona come nella libreria, con o senza indirizzo
     `<rect class="dm-node-tile" x="${PAD_X}" y="${top}" width="${ICON}" height="${ICON}" rx="8" fill="${softOf(node)}"/>`,
-    `<path class="dm-node-icon" transform="translate(${PAD_X + 5} ${top + 5})" d="${icon}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
   ];
+  // un virtualizzatore con la sua piattaforma mostra il logo di lei (Proxmox, VMware, Docker...)
+  const platform = node.kind === 'hypervisor' ? PLATFORM[node.platform] : null;
+  if (platform) out.push(`<g class="dm-node-logo">${brandMarkup(platform, PAD_X + 6, top + 6, ICON - 12)}</g>`);
+  else out.push(`<path class="dm-node-icon" transform="translate(${PAD_X + 5} ${top + 5})" d="${icon}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`);
+  // il sistema operativo: un distintivo col suo logo sull'angolo della tessera
+  const os = OS_KINDS.has(node.kind) ? OS[node.os] : null;
+  if (os) {
+    const cx = PAD_X + ICON - 2;
+    const cy = top + ICON - 2;
+    out.push(`<g class="dm-node-os"><title>${esc(os.label)}</title><circle cx="${cx}" cy="${cy}" r="9.5" fill="var(--vt-panel)" stroke="var(--vt-line)" stroke-width="1"/>${brandMarkup(os, cx - 6.5, cy - 6.5, 13)}</g>`);
+  }
+  // esposto su Internet: un globo arancio sull'angolo in alto della tessera; le porte e
+  // l'indirizzo pubblico nel suggerimento
+  if (node.exposed) out.push(exposedMarkup(node, PAD_X + ICON - 2, top + 2));
   const second = lines.address;
   const firstY = second ? top + 14 : top + 21;
   out.push(`<text class="dm-node-title" x="${textX}" y="${firstY}" font-size="13" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(lines.title)}</text>`);
@@ -408,6 +443,15 @@ export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
     out.push(`<g class="dm-jacks" transform="translate(${box.ox} ${box.oy})">${box.panel.jacks.map((jack) => jackMarkup(jack, ports?.get(jack.key), box.panel.flags, titles)).join('')}</g>`);
   }
   return out.join('');
+}
+
+/** Il segno di un apparato esposto su Internet: il globo bianco su un cerchio arancio. */
+export function exposedMarkup(node, cx, cy, r = 8.5) {
+  const said = ['Esposto su Internet', node.expose ? `porte ${node.expose}` : '', node.url].filter(Boolean).join(' · ');
+  const k = r1(((r * 1.3) / 16) * 1000) / 1000;
+  return `<g class="dm-node-exposed"><title>${esc(said)}</title>`
+    + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--c-Orange)" stroke="var(--vt-panel)" stroke-width="1.5"/>`
+    + `<path transform="translate(${r1(cx - 8 * k)} ${r1(cy - 8 * k)}) scale(${k})" d="${uiIcons.network}" fill="none" stroke="#fff" stroke-width="${r1((1.1 / k) * 100) / 100}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
 }
 
 /** I pallini da cui si tira un cavo, a meta' di ogni lato del corpo. */
@@ -856,6 +900,7 @@ export class Scene {
     const ports = this.layout?.ports?.get(node.id) ?? null;
     const host = this.store.hostOf(node);
     const sig = JSON.stringify([node.kind, node.name, node.model, node.host, node.place, node.ports, node.sfp, state, host?.rtt ?? '', host?.os ?? '',
+      node.platform, node.os, node.down, node.up, node.isp, node.va, node.runtime, node.exposed, node.expose, node.url,
       ports ? [...ports].map(([key, p]) => `${key}:${p.untagged}:${p.tagged}:${p.link}:${p.caption}:${p.title}`) : null]);
     if (g.dataset.sig === sig) return;
     g.dataset.sig = sig;

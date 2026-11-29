@@ -81,6 +81,25 @@ public static class MapFeed
             && prefix is >= 16 and <= 32;
     }
 
+    /// <summary>
+    /// L'URL pubblico scritto nella scheda di un apparato esposto, se si puo' aprire: solo una pagina
+    /// web (http o https; senza schema vale https) con un nome o un indirizzo, senza nome utente o
+    /// password dentro. Null altrimenti: la pagina della mappa chiede, l'app decide.
+    /// </summary>
+    public static Uri? PublicUrl(string? written)
+    {
+        string text = (written ?? string.Empty).Trim();
+
+        if (text.Length is 0 or > 2048 || text.Any(char.IsWhiteSpace) || text.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+            || DuckNote.Notes.Links.WebAddress.Parse(text.Contains("://", StringComparison.Ordinal) ? text : "https://" + text) is not { } address
+            || address.Scheme is not ("http" or "https") || address.Host.Length == 0 || address.UserInfo.Length > 0)
+        {
+            return null;
+        }
+
+        return address;
+    }
+
     /// <summary>Quello che si apre su un host, dalle porte aperte che la scansione ha trovato.</summary>
     private static IReadOnlyList<HostDoor> Doors(HostRow row) =>
         HostDoors.For(row.IP.Length > 0 ? row.IP : row.NoteKey, row.OpenPorts, OperatingSystem.IsMacOS());

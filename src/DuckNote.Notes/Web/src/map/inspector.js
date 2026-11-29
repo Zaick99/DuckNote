@@ -9,11 +9,12 @@ import { h, icon, fill, shortcut } from '../common/dom.js';
 import { ui as uiIcons, kinds as kindIcons } from '../common/icons.js';
 import {
   KIND, PORTED, PORT_PRESETS, CABLES, SPEEDS, TONES, membersOf, parseCidr, inCidr, isIpv4, portOf, zeroBased, physical, hostKey,
-  linkAtPort, portLabel, kindFromScan, nameFromScan,
+  linkAtPort, portLabel, kindFromScan, nameFromScan, publicUrl,
 } from './model.js';
 import { show, hide } from '../common/motion.js';
 import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
+import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
 
 const TONE_NAMES = { Blue: 'Blu', Teal: 'Verde acqua', Green: 'Verde', Yellow: 'Giallo', Purple: 'Viola', Pink: 'Rosa', Red: 'Rosso', Gray: 'Grigio' };
 const STATE = {
@@ -54,6 +55,17 @@ export function fromNetwork(node, host) {
   if (node.kind === 'other' && kind && kind !== 'other') {
     patch.kind = kind;
     said.push('tipo');
+  }
+  const kindNow = patch.kind ?? node.kind;
+  const os = OS_KINDS.has(kindNow) ? osFromScan(host.os) : '';
+  if (!node.os && os) {
+    patch.os = os;
+    said.push('sistema');
+  }
+  const platform = kindNow === 'hypervisor' ? platformFromScan(host) : '';
+  if (!node.platform && platform) {
+    patch.platform = platform;
+    said.push('piattaforma');
   }
   const name = nameFromScan(host);
   const plain = new RegExp(`^(Host|Apparato|${(KIND[node.kind]?.label ?? 'Altro').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})( \\d+)?$`, 'i');
@@ -162,7 +174,7 @@ export class Inspector {
     return h('section', { class: 'dm-sect' }, h('div', { class: 'dm-sect-head' }, h('span', {}, title), aside ?? null), ...rows);
   }
 
-  input(id, field, { placeholder = '', mono = false, big = false, settle = false, type = 'text', max = 160, min, step } = {}) {
+  input(id, field, { placeholder = '', mono = false, big = false, settle = false, type = 'text', max = 160, min, step, after = null } = {}) {
     const el = h('input', {
       class: `dm-field${mono ? ' mono' : ''}${big ? ' big' : ''}`,
       type,
@@ -180,7 +192,9 @@ export class Inspector {
     const commit = () => {
       clearTimeout(timer);
       const raw = type === 'number' ? Number.parseInt(el.value || '0', 10) || 0 : el.value;
+      const before = this.store.find(id)?.[field];
       this.store.update(id, { [field]: raw }, `${id}:${field}`);
+      if (after && before !== this.store.find(id)?.[field]) after();
     };
     el.addEventListener('input', () => {
       clearTimeout(timer);
@@ -289,7 +303,8 @@ export class Inspector {
     });
 
     // rete: l'indirizzo (lo stato e i comandi sotto), il MAC
-    const host = this.input(id, 'host', { placeholder: '192.168.1.10 o nas.casa.lan', mono: true, settle: true, max: 253 });
+    // scritto l'indirizzo, la rete completa da sola i campi vuoti (o lo controlla e li completa poi)
+    const host = this.input(id, 'host', { placeholder: '192.168.1.10 o nas.casa.lan', mono: true, settle: true, max: 253, after: () => this.actions.autofill?.(id) });
     const status = h('div', { class: 'dm-status' });
     this.ups.push(() => fill(status, ...this.status(get())));
     // le aperture che la scansione ha trovato (pagina web, condivisioni, SSH, desktop remoto):
@@ -331,6 +346,43 @@ export class Inspector {
       this.field('MAC', this.input(id, 'mac', { placeholder: '00:11:22:33:44:55', mono: true, max: 40 })),
       offer);
 
+    // esposto su Internet: l'interruttore, poi le porte aperte verso fuori e l'indirizzo pubblico
+    // (un clic lo apre nel browser). Internet stesso non si espone
+    const exposeSwitch = h('button', {
+      class: 'dm-switch dm-press edit',
+      type: 'button',
+      role: 'switch',
+      'aria-label': 'Esposto su Internet',
+      title: 'Raggiungibile da Internet: porte inoltrate dal router, un proxy, un tunnel',
+      onclick: () => this.store.update(id, { exposed: !get()?.exposed }),
+    }, h('span', { class: 'dm-switch-knob' }));
+    const urlOpen = h('button', {
+      class: 'dm-tool small dm-press keep',
+      type: 'button',
+      title: 'Apri l\'indirizzo pubblico nel browser',
+      'aria-label': 'Apri l\'indirizzo pubblico',
+      onclick: () => {
+        const href = publicUrl(get()?.url);
+        if (href) this.actions.openUrl?.(href);
+      },
+    }, icon(uiIcons.open, 13));
+    const exposeRows = [
+      this.field('Porte', this.input(id, 'expose', { placeholder: '443, 8443/tcp, 51820/udp', mono: true, max: 160 })),
+      this.field('URL', h('div', { class: 'dm-unit' }, this.input(id, 'url', { placeholder: 'https://nas.example.com', mono: true, max: 200 }), urlOpen)),
+    ];
+    const exposeSection = this.section('Esposto su Internet', exposeSwitch, ...exposeRows);
+    exposeSection.classList.add('dm-expose');
+    this.ups.push(() => {
+      const node = get();
+      if (!node) return;
+      exposeSection.hidden = node.kind === 'internet';
+      exposeSwitch.classList.toggle('on', node.exposed);
+      exposeSwitch.setAttribute('aria-checked', String(node.exposed));
+      for (const row of exposeRows) row.hidden = !node.exposed;
+      urlOpen.disabled = !publicUrl(node.url);
+      exposeSection.classList.toggle('blank', !node.exposed);
+    });
+
     const device = this.section('Apparato', null,
       this.field('Modello', this.input(id, 'model', { placeholder: 'Marca e modello' })),
       this.field('Posizione', this.input(id, 'place', { placeholder: 'es. sala server, rack 1, U12' })));
@@ -350,9 +402,33 @@ export class Inspector {
 
     const notes = this.section('Note', null, this.notes(id, true));
 
+    // il virtualizzatore: la sua piattaforma (logo sulla scheda e sui collegamenti verso le VM)
+    const platformGrid = this.brandGrid(id, 'platform', PLATFORMS, 'Piattaforma di virtualizzazione');
+    const platformSection = this.section('Virtualizzazione', null, platformGrid);
+    // computer, telefoni, server, VM: il sistema operativo (un distintivo col suo logo)
+    const osGrid = this.brandGrid(id, 'os', OSES, 'Sistema operativo', 'Nessuno');
+    const osSection = this.section('Sistema', null, osGrid);
+    // Internet: la velocita' della linea e chi la da'
+    const lineSection = this.section('Linea', null,
+      this.field('Download', h('div', { class: 'dm-unit' }, this.input(id, 'down', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s'))),
+      this.field('Upload', h('div', { class: 'dm-unit' }, this.input(id, 'up', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s'))),
+      this.field('Operatore', this.input(id, 'isp', { placeholder: 'es. fibra FTTH, 4G di scorta', max: 60 })));
+    // un UPS: quanto regge
+    const powerSection = this.section('Alimentazione', null,
+      this.field('Potenza', h('div', { class: 'dm-unit' }, this.input(id, 'va', { type: 'number', min: 0, max: 100000, step: 50, mono: true }), h('span', {}, 'VA'))),
+      this.field('Autonomia', h('div', { class: 'dm-unit' }, this.input(id, 'runtime', { type: 'number', min: 0, max: 10000, step: 1, mono: true }), h('span', {}, 'min'))));
+
     this.ups.push(() => {
       const node = get();
       if (!node) return;
+      platformSection.hidden = node.kind !== 'hypervisor';
+      osSection.hidden = !OS_KINDS.has(node.kind);
+      lineSection.hidden = node.kind !== 'internet';
+      powerSection.hidden = node.kind !== 'ups';
+      platformSection.classList.toggle('blank', !node.platform);
+      osSection.classList.toggle('blank', !node.os);
+      lineSection.classList.toggle('blank', !node.down && !node.up && !node.isp);
+      powerSection.classList.toggle('blank', !node.va && !node.runtime);
       network.classList.toggle('blank', !node.host && !node.mac);
       device.classList.toggle('blank', !node.model && !node.place);
       notes.classList.toggle('blank', !node.notes);
@@ -379,7 +455,12 @@ export class Inspector {
     return [
       this.head(h('div', { class: 'dm-insp-name' }, name, kindButton), null, tile),
       network,
+      exposeSection,
+      lineSection,
+      platformSection,
+      osSection,
       device,
+      powerSection,
       portSection,
       cables,
       notes,
@@ -388,6 +469,33 @@ export class Inspector {
         this.button(uiIcons.duplicate, 'Duplica', () => this.actions.duplicate(), { title: `Duplica (${shortcut('D')})` }),
         this.button(uiIcons.trash, 'Elimina', () => this.actions.remove(), { danger: true, title: 'Elimina (Canc)' })),
     ];
+  }
+
+  /**
+   * Una griglia di scelte col logo (le piattaforme di un virtualizzatore, i sistemi operativi):
+   * un clic sceglie, quella in uso e' accesa; none, se c'e', toglie la scelta.
+   */
+  brandGrid(id, field, brands, label, none = null) {
+    const grid = h('div', { class: 'dm-vpns dm-brands', role: 'radiogroup', 'aria-label': label });
+    const choices = [...brands, ...(none ? [null] : [])];
+    for (const brand of choices) {
+      const chip = h('button', {
+        class: `dm-vpn dm-press edit${brand ? '' : ' none'}`,
+        type: 'button',
+        role: 'radio',
+        'data-brand': brand?.id ?? '',
+        title: brand ? brand.label : none,
+        style: brand ? { '--vpn': brand.color } : null,
+        onclick: () => this.store.update(id, { [field]: brand?.id ?? '' }),
+      }, brand ? brandSvg(brand, 15) : null, h('span', {}, brand ? brand.short ?? brand.label : none));
+      grid.append(chip);
+      this.ups.push(() => {
+        const on = (this.store.find(id)?.[field] ?? '') === (brand?.id ?? '');
+        chip.classList.toggle('on', on);
+        chip.setAttribute('aria-checked', String(on));
+      });
+    }
+    return grid;
   }
 
   /** Lo stato dell'indirizzo, con i pulsanti per controllarlo e per vederlo nella pagina Rete. */

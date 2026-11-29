@@ -361,6 +361,11 @@ public partial class NotesPage
     /// <summary>Un clic sul quadratino di una spunta la segna fatta (o la riapre).</summary>
     private void OnEditorClick(object sender, MouseButtonEventArgs e)
     {
+        if (EndOfNote(e))
+        {
+            return;
+        }
+
         if (Editor.GetPositionFromPoint(e.GetPosition(Editor), snapToText: true) is not { Paragraph: { } row } point
             || !Looks.Is(row, Look.Todo) || !Looks.OnMark(row, point))
         {
@@ -370,6 +375,56 @@ public partial class NotesPage
         _commands.Change(() => Styler.Check(row, !Looks.IsDone(row)));
         _ws.Touch();
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Un clic nello spazio vuoto sotto l'ultima riga porta il cursore in fondo alla nota, come su
+    /// un foglio di carta (WPF lo metterebbe sull'ultima riga alla stessa altezza orizzontale del
+    /// clic); con Maiusc la selezione arriva fin li'. Non sopra un riquadro o la barra di
+    /// scorrimento, e non col doppio clic.
+    /// </summary>
+    private bool EndOfNote(MouseButtonEventArgs e)
+    {
+        if (e.ClickCount > 1 || Editor.IsReadOnly || e.OriginalSource is not DependencyObject source
+            || Inside<InsetFrame>(source) || Inside<System.Windows.Controls.Primitives.ScrollBar>(source))
+        {
+            return false;
+        }
+
+        TextPointer end = Editor.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward);
+        Rect last = end.GetCharacterRect(LogicalDirection.Backward);
+
+        if (last.IsEmpty || double.IsInfinity(last.Bottom) || e.GetPosition(Editor).Y <= last.Bottom)
+        {
+            return false;
+        }
+
+        Editor.Focus();
+
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            Editor.Selection.Select(Editor.Selection.Start, end);
+        }
+        else
+        {
+            Editor.CaretPosition = end;
+        }
+
+        e.Handled = true;
+        return true;
+    }
+
+    private static bool Inside<T>(DependencyObject? element) where T : DependencyObject
+    {
+        for (DependencyObject? at = element; at is not null; at = at is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+        {
+            if (at is T)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Ctrl+rotellina ingrandisce il testo.</summary>

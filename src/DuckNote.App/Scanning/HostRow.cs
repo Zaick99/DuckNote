@@ -97,6 +97,22 @@ public sealed partial class HostRow : Observable
 
     public bool FromNote => NoteKey.Length > 0 && _written;
 
+    private bool _onMap;
+
+    /// <summary>Un apparato di una mappa della nota ha uno dei nomi dell'host: sta nel gruppo «Mappa».</summary>
+    public bool OnMap
+    {
+        get => _onMap;
+        set
+        {
+            if (_onMap != value)
+            {
+                _onMap = value;
+                RaiseAll();
+            }
+        }
+    }
+
     /// <summary>La risposta in tabella: solo la media ("0.5 ms"); minimo e massimo stanno nella scheda.</summary>
     public string RoundTripShort => RoundTrip.Split('(')[0].Trim();
 

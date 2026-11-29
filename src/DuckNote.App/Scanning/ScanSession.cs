@@ -180,6 +180,37 @@ public sealed class ScanSession : Observable
         }
     }
 
+    /// <summary>
+    /// Segna le righe che stanno su una mappa della nota, per uno qualsiasi dei loro nomi
+    /// (l'indirizzo, com'e' scritto, il nome DNS): sono il gruppo «Mappa».
+    /// </summary>
+    public void MarkOnMap(IEnumerable<string> hosts)
+    {
+        HashSet<string> mapped = new(hosts, StringComparer.OrdinalIgnoreCase);
+
+        foreach (HostRow row in Rows)
+        {
+            row.OnMap = mapped.Count > 0 && row.Names().Any(mapped.Contains);
+        }
+    }
+
+    /// <summary>Toglie dalla tabella le righe che <paramref name="drop"/> indica; torna quante.</summary>
+    public int DropWhere(Func<HostRow, bool> drop)
+    {
+        int dropped = 0;
+
+        for (int i = Rows.Count - 1; i >= 0; i--)
+        {
+            if (drop(Rows[i]))
+            {
+                Drop(i);
+                dropped++;
+            }
+        }
+
+        return dropped;
+    }
+
     private void Unbind(HostRow row)
     {
         string key = row.NoteKey;
@@ -242,16 +273,22 @@ public sealed class ScanSession : Observable
         Say("Pronto.");
     }
 
-    public IEnumerable<IReadOnlyDictionary<string, string>> Records() =>
-        Rows.Where(row => row.IsChecked).Select(row => row.ToRecord());
+    /// <summary>
+    /// Le righe da ricordare per il prossimo avvio: quelle gia' controllate che
+    /// <paramref name="keep"/> tiene (le ricerche al volo no: non si salvano).
+    /// </summary>
+    public IEnumerable<IReadOnlyDictionary<string, string>> Records(Func<HostRow, bool>? keep = null) =>
+        Rows.Where(row => row.IsChecked && keep?.Invoke(row) != false).Select(row => row.ToRecord());
 
-    public void Restore(IEnumerable<IReadOnlyDictionary<string, string>> records)
+    /// <param name="keep">Le righe dell'ultima scansione che tornano in tabella: una ricerca al volo
+    /// salvata da una versione di prima non torna.</param>
+    public void Restore(IEnumerable<IReadOnlyDictionary<string, string>> records, Func<HostRow, bool>? keep = null)
     {
         foreach (IReadOnlyDictionary<string, string> record in records)
         {
             HostRow row = HostRow.FromRecord(record);
 
-            if (row.IP.Length == 0 || row.Names().Any(_hidden.Contains) || Find(row.IP) is not null)
+            if (row.IP.Length == 0 || row.Names().Any(_hidden.Contains) || Find(row.IP) is not null || keep?.Invoke(row) == false)
             {
                 continue;
             }

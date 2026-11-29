@@ -21,7 +21,8 @@ namespace DuckNote.Desktop.Pages;
 /// scelta e' evidenziata come la pagina aperta nel menu; aperto, un gruppo mostra rientrati i suoi
 /// host (un clic apre la scheda) e i suoi comandi, come i titoli sotto un foglio. Un clic sceglie
 /// il gruppo: la tabella mostra i suoi host, e i filtri e la ricerca lavorano dentro di lui. In
-/// testa Tutti, poi la Nota, i gruppi propri e la Ricerca.
+/// testa Tutti, poi la Nota, la Mappa (gli apparati disegnati, senza interruttore: seguono la
+/// Nota), i gruppi propri e la Ricerca (quello che si trova al volo, che non si salva).
 /// </summary>
 public sealed partial class NetworkPage
 {
@@ -67,7 +68,7 @@ public sealed partial class NetworkPage
     private void FillGroups()
     {
         IReadOnlyList<HostRow> rows = [.. _ws.Session.Rows.Where(row => _query.Matches(row.Facts()))];
-        IReadOnlyList<GroupView> views = GroupViews.Build(rows, _ws.Groups, _ws.Settings.MonitorEnabled, _ws.GroupFlags);
+        IReadOnlyList<GroupView> views = GroupViews.Build(rows, _ws.Groups, _ws.Settings.MonitorEnabled, _ws.GroupFlags, map: _ws.Session.Rows.Any(row => row.OnMap));
 
         int own = _ws.Groups.All.Count;
         _groupCount.Text = own == 0 ? string.Empty : own == 1 ? "1 gruppo" : string.Create(CultureInfo.CurrentCulture, $"{own} gruppi");
@@ -115,13 +116,16 @@ public sealed partial class NetworkPage
 
         _group = id;
         ShowGroup();
-        ShowSession();
 
-        // la scheda di un host che il gruppo nuovo non ha si chiude (non salta a un altro host)
-        if (_shown is not null && !_visible.Contains(_shown))
+        // la scheda di un host che il gruppo nuovo non ha si chiude, e la tabella non salta a un
+        // altro host: la scelta si toglie prima che le righe cambino (togliendo la riga scelta,
+        // la tabella ne sceglierebbe un'altra da sola e ne aprirebbe la scheda)
+        if (_table.SelectedItem is HostRow chosen && !Wanted(chosen))
         {
             CloseCard();
         }
+
+        ShowSession();
     }
 
     private void ToggleExpanded(string id)
@@ -145,6 +149,19 @@ public sealed partial class NetworkPage
             _ => $"Il monitoraggio di «{_ws.Groups.Find(id)?.Name}»"
         };
         _ws.Say(on ? $"{name} è acceso: i suoi host si controllano da soli." : $"{name} è spento.");
+        Later();
+    }
+
+    /// <summary>"Svuota" sulla Ricerca: via gli host trovati al volo; scelta, si torna a Tutti.</summary>
+    private void ClearFound()
+    {
+        if (_group == NoGroup)
+        {
+            _group = AllGroups;
+            ShowGroup();
+        }
+
+        _ws.ClearFound();
         Later();
     }
 
@@ -295,12 +312,16 @@ public sealed partial class NetworkPage
             if (view.Wait > 0) parts.Add(string.Create(culture, $"{view.Wait} da controllare"));
             ToolTip.SetTip(_row, $"{string.Join(" · ", parts)}\n{view.Hint}");
 
-            // l'interruttore: Tutti e' il monitoraggio intero; gli altri contano solo se e' acceso
+            // l'interruttore: Tutti e' il monitoraggio intero; gli altri contano solo se e' acceso.
+            // La Mappa non ne ha uno suo (segue la Nota): il posto resta, le pillole stanno in fila
             _updating = true;
             _ping.IsChecked = view.Monitor;
             _updating = false;
-            _ping.IsEnabled = !locked && (view.Id == GroupViews.All || monitorAll);
-            ToolTip.SetTip(_ping, view.Id == GroupViews.All
+            _ping.Opacity = view.Switch ? 1 : 0;
+            _ping.IsHitTestVisible = view.Switch;
+            _ping.Focusable = view.Switch;
+            _ping.IsEnabled = view.Switch && !locked && (view.Id == GroupViews.All || monitorAll);
+            ToolTip.SetTip(_ping, !view.Switch ? null : view.Id == GroupViews.All
                 ? (view.Monitor ? "Ping: il monitoraggio è acceso. Spegnilo per fermare tutti i controlli" : "Ping: il monitoraggio è spento. Accendilo per controllare gli host da soli")
                 : !monitorAll ? "Il monitoraggio è spento: accendilo da Tutti"
                 : view.Editable
@@ -366,17 +387,29 @@ public sealed partial class NetworkPage
         {
             _actions.Children.Clear();
 
+            bool running = _page._ws.Session.IsRunning;
             Button check = Link("refresh", view.Id switch
             {
                 GroupViews.All => "Controlla tutto",
                 ScanGroups.Note => "Controlla la nota",
+                GroupViews.Mapped => "Controlla la mappa",
                 GroupViews.Found => "Riprova l'intervallo",
                 _ => "Analizza"
             });
-            check.IsEnabled = !locked && !_page._ws.Session.IsRunning && (!view.Editable || view.Targets.Count > 0);
+            check.IsEnabled = !locked && !running && (!view.Editable || view.Targets.Count > 0);
             ToolTip.SetTip(check, view.Editable ? (view.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {string.Join(", ", view.Targets)}") : view.Hint);
             check.Click += async (_, _) => await _page.CheckGroup(_id);
             _actions.Children.Add(check);
+
+            // la Ricerca e' di passaggio: si svuota quando non serve piu'
+            if (view.Id == GroupViews.Found)
+            {
+                Button clear = Link("trash", "Svuota");
+                clear.IsEnabled = !locked && !running;
+                ToolTip.SetTip(clear, "Toglie dalla tabella gli host trovati al volo: quelli della nota e dei gruppi restano");
+                clear.Click += (_, _) => _page.ClearFound();
+                _actions.Children.Add(clear);
+            }
 
             if (view.Editable)
             {

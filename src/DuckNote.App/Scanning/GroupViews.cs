@@ -13,7 +13,8 @@ public enum HostState
 
 /// <summary>
 /// Un gruppo come lo mostra il pannello della pagina Rete: il nome, il colore, quanti host e in
-/// che stato, se il monitoraggio li controlla e, per i gruppi propri, i bersagli.
+/// che stato, se il monitoraggio li controlla e, per i gruppi propri, i bersagli. Senza
+/// <see cref="Switch"/> il gruppo non ha un interruttore suo (la Mappa segue quello della Nota).
 /// </summary>
 public sealed record GroupView(
     string Id,
@@ -27,23 +28,34 @@ public sealed record GroupView(
     int Wait,
     bool Monitor,
     bool Editable,
-    IReadOnlyList<string> Targets);
+    IReadOnlyList<string> Targets,
+    bool Switch = true);
 
 /// <summary>
-/// I gruppi del pannello della pagina Rete, in ordine: Tutti, Nota, i gruppi propri, Ricerca.
-/// Niente interfaccia qui: lo usano le due app. Tutti e' l'interruttore del monitoraggio intero;
-/// Nota e Ricerca hanno il loro nella nota (<see cref="ScanGroupFlags"/>); i gruppi propri il loro.
+/// I gruppi del pannello della pagina Rete, in ordine: Tutti, Nota, Mappa, i gruppi propri,
+/// Ricerca. Niente interfaccia qui: lo usano le due app. Tutti e' l'interruttore del monitoraggio
+/// intero; Nota e Ricerca hanno il loro nella nota (<see cref="ScanGroupFlags"/>); i gruppi propri
+/// il loro; la Mappa e' una parte della Nota e segue il suo.
 /// </summary>
 public static class GroupViews
 {
     /// <summary>Tutti gli host della tabella.</summary>
     public const string All = "*";
 
-    /// <summary>Gli host trovati per intervallo fuori dalla nota e da ogni gruppo.</summary>
+    /// <summary>
+    /// La Ricerca: gli host trovati al volo (Analizza dalla barra in alto, la rete di una zona
+    /// della mappa) fuori dalla nota e da ogni gruppo. E' di passaggio: non si salva.
+    /// </summary>
     public const string Found = "-";
 
-    /// <summary>I colori dei gruppi propri, in giro.</summary>
-    private static readonly string[] Tones = ["Teal", "Purple", "Indigo", "Pink", "Green", "Yellow", "Blue", "Red"];
+    /// <summary>Gli host che stanno sulle mappe della nota (una parte della Nota).</summary>
+    public const string Mapped = "~";
+
+    /// <summary>
+    /// I colori dei gruppi propri, in giro. Il verde acqua e' della Mappa (come la sua voce nel
+    /// menu laterale) e non gira: due tessere uguali di fila sembrerebbero lo stesso gruppo.
+    /// </summary>
+    private static readonly string[] Tones = ["Purple", "Indigo", "Pink", "Green", "Yellow", "Blue", "Red"];
 
     public static bool Matches(HostState state, HostRow row) => state switch
     {
@@ -61,25 +73,35 @@ public static class GroupViews
     {
         All => !groups.Silenced(row),
         ScanGroups.Note => row.FromNote,
-        Found => !row.FromNote && !groups.InAny(row),
+        Mapped => row.OnMap,
+        Found => Passing(row, groups),
         _ => groups.Find(id) is { } group && groups.Contains(group, row)
     };
+
+    /// <summary>
+    /// Di passaggio: trovato al volo e da nessun'altra parte, ne' nella nota (fogli e mappe) ne' in
+    /// un gruppo. Sta nella Ricerca, non si salva con l'ultima scansione e non lascia niente nella
+    /// nota (i certificati non entrano nel calendario).
+    /// </summary>
+    public static bool Passing(HostRow row, GroupHosts groups) => !row.FromNote && !groups.InAny(row);
 
     /// <summary>Il colore di un gruppo, per il pannello e per i suoi host.</summary>
     public static string ToneOf(string id, GroupHosts groups) => id switch
     {
         All => "Blue",
         ScanGroups.Note => "Orange",
+        Mapped => "Teal",
         Found => "Gray",
         _ => Tones[Math.Max(0, IndexOf(groups, id)) % Tones.Length]
     };
 
     /// <summary>
     /// I gruppi da mostrare, coi conteggi presi da <paramref name="rows"/> (gia' filtrate dalla
-    /// ricerca, se c'e'). La Ricerca compare solo se ha host.
+    /// ricerca, se c'e'). La Ricerca compare solo se ha host; la Mappa se la nota ha apparati
+    /// con un indirizzo (<paramref name="map"/>: anche se il filtro li nasconde tutti).
     /// </summary>
     public static IReadOnlyList<GroupView> Build(
-        IReadOnlyList<HostRow> rows, GroupHosts groups, bool monitorAll, ScanGroupFlags flags)
+        IReadOnlyList<HostRow> rows, GroupHosts groups, bool monitorAll, ScanGroupFlags flags, bool map = false)
     {
         List<GroupView> views =
         [
@@ -87,17 +109,23 @@ public static class GroupViews
             View(ScanGroups.Note, "Nota", "note", "Gli indirizzi scritti nei fogli e sulla mappa", rows.Where(row => row.FromNote), flags.NoteMonitor, editable: false, [], groups),
         ];
 
+        if (map || rows.Any(row => row.OnMap))
+        {
+            views.Add(View(Mapped, "Mappa", "map", "Gli apparati disegnati sulle mappe della nota: sono nella Nota e si controllano col suo interruttore",
+                rows.Where(row => row.OnMap), flags.NoteMonitor, editable: false, [], groups) with { Switch = false });
+        }
+
         foreach (ScanGroup group in groups.All)
         {
             string hint = group.Targets.Count == 0 ? "Vuoto: aggiungi reti o indirizzi con Modifica" : string.Join(", ", group.Targets);
             views.Add(View(group.Id, group.Name, "group", hint, rows.Where(row => groups.Contains(group, row)), group.Monitor, editable: true, group.Targets, groups));
         }
 
-        List<HostRow> found = [.. rows.Where(row => !row.FromNote && !groups.InAny(row))];
+        List<HostRow> found = [.. rows.Where(row => Passing(row, groups))];
 
         if (found.Count > 0)
         {
-            views.Add(View(Found, "Ricerca", "search", "Trovati per intervallo, fuori dalla nota e dai gruppi", found, flags.FoundMonitor, editable: false, [], groups));
+            views.Add(View(Found, "Ricerca", "search", "Trovati al volo (Analizza nella barra in alto, o la rete di una zona della mappa), fuori dalla nota e dai gruppi: restano finché DuckNote è aperto e non si salvano", found, flags.FoundMonitor, editable: false, [], groups));
         }
 
         return views;

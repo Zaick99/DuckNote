@@ -234,7 +234,7 @@ public partial class MainWindow
     // ---------------------------------------------------------------- la mappa
 
     /// <summary>Il disegno a tratto della voce Mappa (lo stesso glifo dell'app per Mac).</summary>
-    private const string MapGlyph = "M2.5,2.5 H6 V6 H2.5 Z M10,2.5 H13.5 V6 H10 Z M6.25,10 H9.75 V13.5 H6.25 Z M6,4.25 H10 M4.25,6 L7,10 M11.75,6 L9,10";
+    internal const string MapGlyph = "M2.5,2.5 H6 V6 H2.5 Z M10,2.5 H13.5 V6 H10 Z M6.25,10 H9.75 V13.5 H6.25 Z M6,4.25 H10 M4.25,6 L7,10 M11.75,6 L9,10";
 
     /// <summary>L'ultima scorciatoia della finestra e quando: la mappa a volte la ripassa, e non deve valere due volte.</summary>
     private (string Key, DateTime At) _lastShortcut = (string.Empty, DateTime.MinValue);

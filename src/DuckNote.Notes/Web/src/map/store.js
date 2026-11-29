@@ -317,6 +317,9 @@ export class Store {
 
   /** Il tipo di un cavo nuovo fra due apparati: un access point va in Wi-Fi, Internet in WAN, il resto in rame. */
   kindBetween(from, to) {
+    // un virtualizzatore e le sue VM o i suoi container: un collegamento virtuale
+    const guests = ['vm', 'container'];
+    if ((from.kind === 'hypervisor' && guests.includes(to.kind)) || (to.kind === 'hypervisor' && guests.includes(from.kind))) return 'virt';
     const wireless = (from.kind === 'ap') !== (to.kind === 'ap') && [from, to].some((n) => ['laptop', 'phone', 'iot', 'camera', 'printer'].includes(n.kind));
     const wan = [from.kind, to.kind].includes('internet');
     return wireless ? 'wifi' : wan ? 'wan' : 'eth';

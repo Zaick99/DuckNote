@@ -7,9 +7,9 @@
 import { h, fill, icon } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
 import { parseVlans, PORTED, mapVlans } from './model.js';
-import { vlanTones, wireOf, strokeOf, toneVar, DASH, kindColor, CABLE_KINDS } from './scene.js';
+import { vlanTones, wireOf, strokeOf, toneVar, DASH, kindColor, CABLE_KINDS, exposedMarkup } from './scene.js';
 import { CABLE } from './model.js';
-import { VPNS, vpnColor, logoSvg } from './vpn.js';
+import { brandColor, logoSvg } from './vpn.js';
 
 /** Le velocita' nell'ordine della legenda. */
 const SPEED_ORDER = ['10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
@@ -53,15 +53,16 @@ export function legendOf(map, stateOf) {
   const styles = new Set();
   const access = [];
   const kinds = new Set();
-  const vpns = new Set();
+  // i loghi dei collegamenti: i servizi VPN e le piattaforme dei collegamenti virtuali
+  const vpns = new Map();
   let trunk = false;
   let portVlans = false;
   for (const link of map.links) {
     const a = nodes.get(link.a);
     const b = nodes.get(link.b);
     if (!a || !b) continue;
-    const wire = wireOf(link, stateOf(a), stateOf(b), tones);
-    if (wire.brand) vpns.add(wire.brand.id);
+    const wire = wireOf(link, stateOf(a), stateOf(b), tones, a, b);
+    if (wire.brand) vpns.set(wire.brand.id, wire.brand);
     else {
       styles.add(wire.style);
       kinds.add(link.kind);
@@ -79,7 +80,9 @@ export function legendOf(map, stateOf) {
     trunk,
     portVlans,
     kinds: CABLE_KINDS.filter((kind) => kinds.has(kind)),
-    vpns: VPNS.filter((vpn) => vpns.has(vpn.id)),
+    vpns: [...vpns.values()],
+    // gli apparati esposti su Internet: il globo arancio sulla loro tessera
+    exposed: map.nodes.filter((node) => node.exposed && node.kind !== 'internet').length,
   };
 }
 
@@ -152,6 +155,7 @@ export class Overview {
       ...(entries.trunk ? [{ key: 'trunk', sample: line({ width: 1.5, trunk: true }), label: 'Trunk (VLAN taggate)' }] : []),
       ...(entries.portVlans ? [{ key: 'port-vlans', sample: bars(), label: 'VLAN delle porte · alta = non taggata' }] : []),
       ...entries.vpns.map((vpn) => ({ key: `vpn-${vpn.id}`, sample: brandLine(vpn), label: vpn.label })),
+      ...(entries.exposed ? [{ key: 'exposed', sample: svg(exposedMarkup({}, 22, 5, 4.6)), label: entries.exposed === 1 ? 'Esposto su Internet' : `Esposti su Internet (${entries.exposed})` }] : []),
     ];
     this.legend.hidden = items.length === 0;
     if (items.length) {
@@ -186,7 +190,7 @@ function line({ width, dash = null, round = false, colors = null, trunk = false,
 
 /** Il campione di un collegamento VPN: i pallini nel colore del servizio e il suo logo in mezzo. */
 function brandLine(vpn) {
-  const el = svg(`<path d="M2 5 H42" stroke="${vpnColor(vpn.id)}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${DASH.brand}"/>`);
+  const el = svg(`<path d="M2 5 H42" stroke="${brandColor(vpn)}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${DASH.brand}"/>`);
   const wrap = document.createElement('span');
   wrap.className = 'dm-legend-vpn';
   wrap.append(el, logoSvg(vpn, 14));

@@ -438,6 +438,11 @@ public sealed class MapPage : UserControl, IDuckPage
                 break;
 
             // un'apertura della scheda dell'apparato: si apre solo quella che la tabella conosce
+            // l'URL pubblico di un apparato esposto: solo una pagina web, aperta dal browser
+            case "url" when MapFeed.PublicUrl(message["href"]?.GetValue<string>()) is { } address:
+                DoorLauncher.Open(new DuckNote.Notes.Hosts.HostDoor("web", address.Host, address.AbsoluteUri), _ws.Say);
+                break;
+
             case "open" when message["host"]?.GetValue<string>() is { Length: > 0 } host
                              && message["kind"]?.GetValue<string>() is { Length: > 0 } kind:
                 if (MapFeed.Door(_ws.Session, host, kind, message["label"]?.GetValue<string>() ?? string.Empty) is { } door)

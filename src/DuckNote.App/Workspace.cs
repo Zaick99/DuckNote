@@ -119,6 +119,7 @@ public sealed class Workspace
 
         Session.Finished += _ =>
         {
+            Session.MarkOnMap(MapHosts());
             KeepLastScan();
             LearnCertificates();
             RaiseHosts();
@@ -325,12 +326,13 @@ public sealed class Workspace
             Session.RestoreHidden(HostList.Parse(Vault.Hidden));
         }
 
-        Session.Restore(LastScanFile.Read(Vault.IsOpen ? Vault.LastScan : ReadText(AppPaths.LastScan)));
+        // i gruppi e le mappe della nota nuova prima delle righe: la Ricerca al volo non torna all'avvio
+        _mapHosts = null;
+        _groupHosts = null;
+        Session.Restore(LastScanFile.Read(Vault.IsOpen ? Vault.LastScan : ReadText(AppPaths.LastScan)), row => !GroupViews.Passing(row, Groups));
 
         _dirty = fresh || Book.NeedsRewrite;
         _noteHosts = null;
-        _mapHosts = null;
-        _groupHosts = null;
         _agenda = null;
         CurrentSheet = null;
         NoteReplaced?.Invoke();
@@ -676,6 +678,7 @@ public sealed class Workspace
         }
 
         Session.MarkWritten(NoteHosts());
+        Session.MarkOnMap(MapHosts());
         RaiseHosts();
     }
 
@@ -776,7 +779,7 @@ public sealed class Workspace
         ScanGroupFlags flags = GroupFlags;
         IEnumerable<string> note = flags.NoteMonitor ? NoteHosts(settled: true).Where(host => !Session.IsHidden(host)) : [];
         IEnumerable<string> found = flags.FoundMonitor
-            ? Session.Rows.Where(row => !row.FromNote && !Groups.InAny(row) && row.Address.Length > 0 && !Session.IsHidden(row.Address)).Select(row => row.Address)
+            ? Session.Rows.Where(row => GroupViews.Passing(row, Groups) && row.Address.Length > 0 && !Session.IsHidden(row.Address)).Select(row => row.Address)
             : [];
         return [.. note.Concat(Groups.WatchedSingles().Where(host => !Session.IsHidden(host)))
             .Where(host => Session.Find(host) is not null)
@@ -857,7 +860,8 @@ public sealed class Workspace
 
         foreach (HostRow row in Session.Rows)
         {
-            if (row.Shown.Length == 0 || Agenda.Day(row.TlsExpiry) is not { } expires || expires < today.AddDays(-30) || expires > today.AddYears(3))
+            // un host della Ricerca e' di passaggio: non lascia scadenze nella nota
+            if (row.Shown.Length == 0 || GroupViews.Passing(row, Groups) || Agenda.Day(row.TlsExpiry) is not { } expires || expires < today.AddDays(-30) || expires > today.AddYears(3))
             {
                 continue;
             }
@@ -910,6 +914,12 @@ public sealed class Workspace
             return;
         }
 
+        if (id == GroupViews.Mapped)
+        {
+            await ScanMap();
+            return;
+        }
+
         if (Groups.Find(id) is not { } group || group.Targets.Count == 0)
         {
             Say("Il gruppo non ha bersagli: aggiungili con Modifica.");
@@ -959,6 +969,42 @@ public sealed class Workspace
         }
 
         await Scan(string.Join(',', hosts), keep: true);
+    }
+
+    /// <summary>"Controlla la mappa": gli indirizzi degli apparati delle mappe, adesso; il resto della tabella resta.</summary>
+    public async Task ScanMap()
+    {
+        string[] hosts = [.. MapHosts().Where(host => !Session.IsHidden(host))];
+
+        if (hosts.Length == 0)
+        {
+            Say("Sulle mappe della nota non ci sono apparati con un indirizzo.");
+            return;
+        }
+
+        await Scan(string.Join(',', hosts), keep: true);
+    }
+
+    /// <summary>
+    /// "Svuota" sulla Ricerca: gli host trovati al volo escono dalla tabella (non stavano nella
+    /// nota ne' in un gruppo, quindi non si perde niente di scritto). Torna quanti.
+    /// </summary>
+    public int ClearFound()
+    {
+        if (Session.IsRunning)
+        {
+            return 0;
+        }
+
+        int dropped = Session.DropWhere(row => GroupViews.Passing(row, Groups));
+        Say(dropped switch
+        {
+            0 => "La ricerca è già vuota.",
+            1 => "Ricerca svuotata: 1 host tolto dalla tabella.",
+            _ => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"Ricerca svuotata: {dropped} host tolti dalla tabella.")
+        });
+        RaiseHosts();
+        return dropped;
     }
 
     public async Task Analyse(string host)
@@ -1019,8 +1065,9 @@ public sealed class Workspace
 
     private void KeepLastScan()
     {
-        // i dati si leggono qui, la scrittura (e la cifratura di tutto il contenitore) altrove
-        List<IReadOnlyDictionary<string, string>> records = [.. Session.Records()];
+        // i dati si leggono qui, la scrittura (e la cifratura di tutto il contenitore) altrove; la
+        // Ricerca e' di passaggio: quello che si trova al volo non si ricorda
+        List<IReadOnlyDictionary<string, string>> records = [.. Session.Records(row => !GroupViews.Passing(row, Groups))];
         bool open = Vault.IsOpen;
 
         if (!open && VaultSession.Exists)

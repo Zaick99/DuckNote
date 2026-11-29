@@ -589,6 +589,7 @@ await check('Completa dalla rete riempie solo i campi vuoti e si annulla', async
     ], links: [], zones: [], view: { x: 200, y: 160, k: 1 } }],
   });
   await page.evaluate((list) => dm.hosts(list), hosts);
+  await frame();
   await clickNode('nprn');
   const text = await page.textContent('.dm-inspector .dm-offer');
   assert(/MAC/.test(text) && /marca e modello/.test(text) && /tipo/.test(text) && /nome/.test(text), text);
@@ -670,6 +671,133 @@ await check('la scheda della zona analizza la sua sottorete (e non una rete enor
   at = await chip('zbig');
   await page.mouse.click(at.x, at.y);
   assert(!(await page.isVisible('.dm-inspector button:has-text("Analizza la rete")')), 'si offre di analizzare un /8');
+});
+
+await check('UPS, virtualizzatore, VM e container: logo della piattaforma, collegamento virtuale, sistema, linea', async () => {
+  await reset({
+    v: 1,
+    current: 'mvirt',
+    maps: [{ id: 'mvirt', name: 'Laboratorio', nodes: [
+      { id: 'ninet', kind: 'internet', name: 'Internet', x: 0, y: -240, down: 1000, up: 300, isp: 'Fibra FTTH' },
+      { id: 'npve', kind: 'hypervisor', name: 'pve01', x: 0, y: 0, platform: 'proxmox' },
+      { id: 'nvm1', kind: 'vm', name: 'vm-web', x: -160, y: 260, os: 'debian' },
+      { id: 'nct1', kind: 'container', name: 'nginx', x: 200, y: 260 },
+      { id: 'nups', kind: 'ups', name: 'UPS rack', x: 420, y: 0, va: 1500, runtime: 12 },
+      { id: 'npc1', kind: 'pc', name: 'PC0001', x: 420, y: 260, os: 'windows' },
+    ], links: [], zones: [], view: { x: 300, y: 300, k: 0.6 } }],
+  });
+  await frame();
+  const kinds = await page.$$eval('.dm-kinds .dm-kind-tile', (els) => els.map((el) => el.textContent.trim()));
+  assert(['UPS', 'Virtualizzatore', 'Macchina virtuale', 'Container'].every((k) => kinds.some((t) => t.startsWith(k.slice(0, 6)))), kinds.join(','));
+  assert(await page.evaluate(() => !!document.querySelector('[data-id="npve"] .dm-node-logo')), 'il virtualizzatore non mostra il logo della piattaforma');
+  assert(await page.evaluate(() => !!document.querySelector('[data-id="npc1"] .dm-node-os') && !!document.querySelector('[data-id="nvm1"] .dm-node-os')), 'manca il logo del sistema');
+  const cloud = await page.textContent('[data-id="ninet"]');
+  assert(/1000/.test(cloud) && /300 Mbit\/s/.test(cloud) && /Fibra FTTH/.test(cloud), cloud);
+  const ups = await page.textContent('[data-id="nups"]');
+  assert(/1500 VA/.test(ups) && /12 min/.test(ups), ups);
+  // dalla scheda del virtualizzatore: «Collega a…» la VM e il container, collegamenti virtuali col logo
+  await clickNode('npve');
+  for (const target of ['vm-web', 'nginx']) {
+    await page.click('.dm-inspector button:has-text("Collega a…")');
+    await page.keyboard.type(target);
+    await page.keyboard.press('Enter');
+    await clickNode('npve');
+  }
+  const m = await map();
+  assert(m.links.length === 2 && m.links.every((l) => l.kind === 'virt' && !l.pa && !l.pb), JSON.stringify(m.links));
+  await frame();
+  const badges = await page.$$eval('.dm-link-badge', (els) => els.filter((el) => el.innerHTML.length > 0).length);
+  assert(badges === 2, `loghi sui collegamenti virtuali: ${badges}`);
+  // la piattaforma si cambia dalla scheda: VMware
+  await page.click('.dm-inspector .dm-brands button[data-brand="vmware"]');
+  assert((await map()).nodes.find((n) => n.id === 'npve').platform === 'vmware', 'la piattaforma non cambia');
+  await frame();
+  assert(await page.evaluate(() => document.querySelector('[data-id="npve"]').textContent.includes('VMware')), 'la scheda non mostra la piattaforma nuova');
+  // il sistema di un PC: Linux dalla scheda
+  await clickNode('npc1');
+  await page.click('.dm-inspector .dm-brands button[data-brand="linux"]');
+  assert((await map()).nodes.find((n) => n.id === 'npc1').os === 'linux', 'il sistema non cambia');
+  await frame();
+  assert(await page.evaluate(() => document.querySelector('[data-id="npc1"] .dm-node-os title')?.textContent === 'Linux'), 'la scheda non mostra il sistema nuovo');
+  await page.screenshot({ path: `${out}virtualizzazione.png` });
+});
+
+await check('esposto su Internet: interruttore, porte esposte, URL apribile, segno sulla tessera e in legenda', async () => {
+  await reset({ v: 1, current: 'mexp', maps: [{ id: 'mexp', name: 'Esposti', nodes: [
+    { id: 'ninet', kind: 'internet', name: 'Internet', x: 0, y: -240 },
+    { id: 'nnas1', kind: 'nas', name: 'NAS', host: '10.0.0.5', x: 0, y: 0 },
+  ], links: [], zones: [], view: { x: 300, y: 300, k: 1 } }] });
+  await page.evaluate(() => dm.hosts([{ key: '10.0.0.5', ip: '10.0.0.5', name: 'nas.lan', state: 'up', rtt: '0.4 ms' }]));
+  await frame();
+  assert(!(await page.evaluate(() => !!document.querySelector('[data-id="nnas1"] .dm-node-exposed'))), 'segno prima del tempo');
+  // Internet non si espone: niente interruttore nella sua scheda
+  const cloud = await center('[data-id="ninet"] .dm-node-cloud');
+  await page.mouse.click(cloud.x, cloud.y);
+  assert(!(await page.isVisible('.dm-inspector .dm-switch')), 'Internet ha l interruttore');
+  await clickNode('nnas1');
+  assert(!(await page.isVisible('.dm-inspector [data-field="expose"]')), 'i campi si vedono a interruttore spento');
+  await page.click('.dm-inspector .dm-switch');
+  assert((await page.getAttribute('.dm-inspector .dm-switch', 'aria-checked')) === 'true', 'l interruttore non si accende');
+  await page.fill('.dm-inspector [data-field="expose"]', '443 8443/TCP, 443; 70000 51820/udp');
+  await page.keyboard.press('Enter');
+  await frame();
+  await clickNode('nnas1');
+  await page.fill('.dm-inspector [data-field="url"]', 'nas.example.com:5001');
+  await page.keyboard.press('Enter');
+  await frame();
+  let node = (await map()).nodes.find((n) => n.id === 'nnas1');
+  assert(node.exposed === true && node.expose === '443, 8443/tcp, 51820/udp' && node.url === 'nas.example.com:5001', JSON.stringify(node));
+  await frame();
+  const title = await page.textContent('[data-id="nnas1"] .dm-node-exposed title');
+  assert(title.includes('443, 8443/tcp, 51820/udp') && title.includes('nas.example.com:5001'), title);
+  assert((await page.textContent('[data-id="nnas1"] .dm-node-info')).includes('Esposto'), await page.textContent('[data-id="nnas1"] .dm-node-info'));
+  // la legenda sta sotto la scheda aperta (la scheda la copre): c'e' la sua riga
+  const legend = await page.$$eval('.dm-legend-row', (els) => els.map((el) => el.dataset.legend));
+  assert(legend.includes('exposed'), legend.join(' '));
+  // l'URL si apre dall'app (che lo ricontrolla): la pagina chiede solo
+  await messages();
+  await frame();
+  await clickNode('nnas1');
+  await page.click('.dm-inspector .dm-expose button[aria-label="Apri l\'indirizzo pubblico"]');
+  const sent = (await messages()).filter((m) => m.t === 'url');
+  assert(sent.length === 1 && sent[0].href === 'https://nas.example.com:5001/', JSON.stringify(sent));
+  // un URL che non e' una pagina web non si apre
+  await page.fill('.dm-inspector [data-field="url"]', 'javascript:alert(1)');
+  await page.keyboard.press('Enter');
+  await frame();
+  await clickNode('nnas1');
+  assert(await page.isDisabled('.dm-inspector .dm-expose button[aria-label="Apri l\'indirizzo pubblico"]'), 'si puo aprire un indirizzo non web');
+  await page.screenshot({ path: `${out}esposto.png` });
+  // spento: il segno sparisce, i dati restano per quando si riaccende
+  await page.click('.dm-inspector .dm-switch');
+  node = (await map()).nodes.find((n) => n.id === 'nnas1');
+  assert(node.exposed === false && node.expose === '443, 8443/tcp, 51820/udp', JSON.stringify(node));
+  await frame();
+  assert(!(await page.evaluate(() => !!document.querySelector('[data-id="nnas1"] .dm-node-exposed'))), 'il segno resta a interruttore spento');
+});
+
+await check('scritto l indirizzo, la scheda si completa da sola dalla rete (subito o dopo il controllo)', async () => {
+  await reset({ v: 1, current: 'mfill2', maps: [{ id: 'mfill2', name: 'Auto', nodes: [
+    { id: 'nnew', kind: 'other', name: 'Altro', x: 0, y: 0 },
+    { id: 'nlate', kind: 'pc', name: 'PC', x: 400, y: 0 },
+  ], links: [], zones: [], view: { x: 200, y: 200, k: 1 } }] });
+  await page.evaluate(() => dm.hosts([{ key: '10.0.0.20', ip: '10.0.0.20', name: 'stampante.lan', type: 'Stampante', vendor: 'Brother', mac: 'AA:BB:CC:DD:EE:01', state: 'up' }]));
+  await clickNode('nnew');
+  await page.fill('.dm-inspector [data-field="host"]', '10.0.0.20');
+  await page.keyboard.press('Enter');
+  let node = (await map()).nodes.find((n) => n.id === 'nnew');
+  assert(node.mac === 'AA:BB:CC:DD:EE:01' && node.kind === 'printer' && node.model === 'Brother', JSON.stringify(node));
+  // un host che la rete non conosce: l'app lo controlla, e la risposta completa la scheda
+  await messages();
+  await clickNode('nlate');
+  await page.fill('.dm-inspector [data-field="host"]', '10.0.0.77');
+  await page.keyboard.press('Enter');
+  const asked = (await messages()).filter((m) => m.t === 'check');
+  assert(asked.length === 1 && asked[0].host === '10.0.0.77', JSON.stringify(asked));
+  await page.evaluate(() => dm.hosts([{ key: '10.0.0.77', ip: '10.0.0.77', name: 'pc-ufficio.lan', type: 'PC Windows', os: 'Windows 11', mac: '00:11:22:33:44:77', vendor: 'Dell', state: 'up', rtt: '1 ms' }]));
+  await frame();
+  node = (await map()).nodes.find((n) => n.id === 'nlate');
+  assert(node.mac === '00:11:22:33:44:77' && node.os === 'windows' && node.model === 'Dell', JSON.stringify(node));
 });
 
 await check('un indirizzo scritto entra solo quando ci si ferma', async () => {

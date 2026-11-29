@@ -15,8 +15,9 @@ namespace DuckNote.App.Pages;
 /// (rosse) e attivi (verdi) e l'interruttore Ping (il monitoraggio li controlla o no). La riga
 /// scelta e' evidenziata come la pagina aperta nel menu; aperto, un gruppo mostra rientrati i suoi
 /// host (un clic apre la scheda) e i suoi comandi. Un clic sceglie il gruppo: la tabella mostra i
-/// suoi host, e i filtri e la ricerca lavorano dentro di lui. In testa Tutti, poi la Nota, i
-/// gruppi propri e la Ricerca.
+/// suoi host, e i filtri e la ricerca lavorano dentro di lui. In testa Tutti, poi la Nota, la
+/// Mappa (gli apparati disegnati, senza interruttore: seguono la Nota), i gruppi propri e la
+/// Ricerca (quello che si trova al volo, che non si salva).
 /// </summary>
 public partial class NetworkPage
 {
@@ -134,7 +135,7 @@ public partial class NetworkPage
     private void FillGroups()
     {
         IReadOnlyList<HostRow> rows = [.. _ws.Session.Rows.Where(row => _query.Matches(row.Facts()))];
-        IReadOnlyList<GroupView> views = GroupViews.Build(rows, _ws.Groups, _ws.Settings.MonitorEnabled, _ws.GroupFlags);
+        IReadOnlyList<GroupView> views = GroupViews.Build(rows, _ws.Groups, _ws.Settings.MonitorEnabled, _ws.GroupFlags, map: _ws.Session.Rows.Any(row => row.OnMap));
 
         int own = _ws.Groups.All.Count;
         GroupCount.Text = own == 0 ? string.Empty : own == 1 ? "1 gruppo" : string.Create(CultureInfo.CurrentCulture, $"{own} gruppi");
@@ -182,14 +183,16 @@ public partial class NetworkPage
 
         _group = id;
         ShowGroup();
-        ShowSession();
 
-        // la scheda di un host che il gruppo nuovo non ha si chiude (non salta a un altro host)
-        if (_shown is not null && !_visible.Contains(_shown))
+        // la scheda di un host che il gruppo nuovo non ha si chiude, e la tabella non salta a un
+        // altro host: la scelta si toglie prima che le righe cambino
+        if (Table.SelectedItem is HostRow chosen && !Wanted(chosen))
         {
             Table.SelectedItem = null;
             Show(null);
         }
+
+        ShowSession();
     }
 
     private void ToggleExpanded(string id)
@@ -213,6 +216,19 @@ public partial class NetworkPage
             _ => $"Il monitoraggio di «{_ws.Groups.Find(id)?.Name}»"
         };
         _ws.Say(on ? $"{name} è acceso: i suoi host si controllano da soli." : $"{name} è spento.");
+        ShowSession();
+    }
+
+    /// <summary>"Svuota" sulla Ricerca: via gli host trovati al volo; scelta, si torna a Tutti.</summary>
+    private void ClearFound()
+    {
+        if (_group == NoGroup)
+        {
+            _group = AllGroups;
+            ShowGroup();
+        }
+
+        _ws.ClearFound();
         ShowSession();
     }
 
@@ -250,11 +266,13 @@ public partial class NetworkPage
         }
     }
 
+    /// <summary>Il simbolo della tessera: un glifo di Segoe Fluent Icons, o un disegno a tratto (comincia con M) per la Mappa, come la sua voce nel menu.</summary>
     private static string IconOf(string icon) => icon switch
     {
         "network" => "",
         "note" => "",
         "search" => "",
+        "map" => MainWindow.MapGlyph,
         _ => ""
     };
 
@@ -268,6 +286,19 @@ public partial class NetworkPage
         private readonly Border _chevronHit;
         private readonly Border _tile = new() { Width = 24, Height = 24, CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _icon = new() { FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private readonly Path _drawn = new()
+        {
+            Width = 13,
+            Height = 13,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = 1.5,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        private string _glyph = string.Empty;
         private readonly TextBlock _name = new() { Margin = new Thickness(10, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Border _down;
         private readonly Border _up;
@@ -295,6 +326,7 @@ public partial class NetworkPage
             };
 
             _icon.SetResourceReference(StyleProperty, "TileGlyph");
+            _drawn.SetResourceReference(Shape.StrokeProperty, "LabelOnAccent");
             _tile.Child = _icon;
 
             _down = Badge("RedSoft", "Red");
@@ -379,7 +411,22 @@ public partial class NetworkPage
 
             _row.Tag = selected ? "Active" : null;
             _name.Text = view.Name;
-            _icon.Text = IconOf(view.Icon);
+            string glyph = IconOf(view.Icon);
+            if (_glyph != glyph)
+            {
+                _glyph = glyph;
+
+                if (glyph.StartsWith('M'))
+                {
+                    _drawn.Data = Geometry.Parse(glyph);
+                    _tile.Child = _drawn;
+                }
+                else
+                {
+                    _icon.Text = glyph;
+                    _tile.Child = _icon;
+                }
+            }
 
             Count(_down, view.Down);
             Count(_up, view.Up);
@@ -391,11 +438,13 @@ public partial class NetworkPage
             if (view.Wait > 0) parts.Add(string.Create(culture, $"{view.Wait} da controllare"));
             _row.ToolTip = $"{string.Join(" · ", parts)}\n{view.Hint}";
 
+            // la Mappa non ha un interruttore suo (segue la Nota): il posto resta, le pillole stanno in fila
             _updating = true;
             _ping.IsChecked = view.Monitor;
             _updating = false;
-            _ping.IsEnabled = !locked && (view.Id == GroupViews.All || monitorAll);
-            _ping.ToolTip = view.Id == GroupViews.All
+            _ping.Visibility = view.Switch ? Visibility.Visible : Visibility.Hidden;
+            _ping.IsEnabled = view.Switch && !locked && (view.Id == GroupViews.All || monitorAll);
+            _ping.ToolTip = !view.Switch ? null : view.Id == GroupViews.All
                 ? (view.Monitor ? "Ping: il monitoraggio è acceso. Spegnilo per fermare tutti i controlli" : "Ping: il monitoraggio è spento. Accendilo per controllare gli host da soli")
                 : !monitorAll ? "Il monitoraggio è spento: accendilo da Tutti"
                 : view.Editable
@@ -473,13 +522,25 @@ public partial class NetworkPage
             {
                 GroupViews.All => "Controlla tutto",
                 ScanGroups.Note => "Controlla la nota",
+                GroupViews.Mapped => "Controlla la mappa",
                 GroupViews.Found => "Riprova l'intervallo",
                 _ => "Analizza"
             });
-            check.IsEnabled = !locked && !_page._ws.Session.IsRunning && (!view.Editable || view.Targets.Count > 0);
+            bool running = _page._ws.Session.IsRunning;
+            check.IsEnabled = !locked && !running && (!view.Editable || view.Targets.Count > 0);
             check.ToolTip = view.Editable ? (view.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {string.Join(", ", view.Targets)}") : view.Hint;
             check.Click += async (_, _) => await _page.CheckGroup(_id);
             _actions.Children.Add(check);
+
+            // la Ricerca e' di passaggio: si svuota quando non serve piu'
+            if (view.Id == GroupViews.Found)
+            {
+                Button clear = Link("\uE74D", "Svuota");
+                clear.IsEnabled = !locked && !running;
+                clear.ToolTip = "Toglie dalla tabella gli host trovati al volo: quelli della nota e dei gruppi restano";
+                clear.Click += (_, _) => _page.ClearFound();
+                _actions.Children.Add(clear);
+            }
 
             if (view.Editable)
             {
