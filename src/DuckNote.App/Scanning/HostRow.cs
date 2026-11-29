@@ -113,6 +113,25 @@ public sealed partial class HostRow : Observable
         }
     }
 
+    private bool _inSheets;
+
+    /// <summary>
+    /// Uno dei nomi dell'host e' scritto in un foglio della nota (non solo su una mappa): sta nel
+    /// gruppo «Nota» e ha la matita in tabella.
+    /// </summary>
+    public bool InSheets
+    {
+        get => _inSheets;
+        set
+        {
+            if (_inSheets != value)
+            {
+                _inSheets = value;
+                RaiseAll();
+            }
+        }
+    }
+
     /// <summary>La risposta in tabella: solo la media ("0.5 ms"); minimo e massimo stanno nella scheda.</summary>
     public string RoundTripShort => RoundTrip.Split('(')[0].Trim();
 
@@ -200,10 +219,12 @@ public sealed partial class HostRow : Observable
         RaiseAll();
     }
 
-    public static HostRow Pending(string written) => new()
+    /// <param name="bound">false: una riga per un controllo chiesto a mano (Ricontrolla, Analizza),
+    /// non legata alla nota: se l'indirizzo e' scritto da qualche parte la lega SyncHosts.</param>
+    public static HostRow Pending(string written, bool bound = true) => new()
     {
         IP = written,
-        NoteKey = written,
+        NoteKey = bound ? written : string.Empty,
         SortKey = Sortable(written)
     };
 

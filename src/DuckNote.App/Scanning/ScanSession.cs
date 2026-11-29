@@ -38,6 +38,16 @@ public sealed class ScanSession : Observable
 
     private sealed record Doubt(string Target, HostRow Row, HostScanResult First);
 
+    /// <summary>
+    /// I nomi delle righe legate (alla nota, a un gruppo) tolte dalla tabella: un indirizzo
+    /// cancellato o corretto mentre lo si controllava. Il suo risultato, se arriva dopo, non lo
+    /// rimette in tabella come trovato. Si svuota a ogni analisi.
+    /// </summary>
+    private readonly HashSet<string> _gone = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>L'analisi in corso controlla righe che ci sono gia' (keep): una riga tolta nel frattempo resta tolta.</summary>
+    private bool _rescan;
+
     public ObservableCollection<HostRow> Rows { get; } = [];
 
     /// <summary>Quanti produttori conosce la tabella dei MAC (integrata, piu' oui.txt se c'e').</summary>
@@ -194,6 +204,23 @@ public sealed class ScanSession : Observable
         }
     }
 
+    /// <summary>
+    /// Segna le righe scritte nei fogli della nota (non solo su una mappa), per uno qualsiasi dei
+    /// loro nomi: sono il gruppo «Nota».
+    /// </summary>
+    public void MarkInSheets(IEnumerable<string> hosts)
+    {
+        HashSet<string> written = new(hosts, StringComparer.OrdinalIgnoreCase);
+
+        foreach (HostRow row in Rows)
+        {
+            row.InSheets = written.Count > 0 && row.Names().Any(written.Contains);
+        }
+    }
+
+    /// <summary>La riga legata a questo nome e' stata tolta dalla tabella dopo l'ultima analisi partita.</summary>
+    public bool WasRemoved(string host) => _gone.Contains(host);
+
     /// <summary>Toglie dalla tabella le righe che <paramref name="drop"/> indica; torna quante.</summary>
     public int DropWhere(Func<HostRow, bool> drop)
     {
@@ -224,7 +251,10 @@ public sealed class ScanSession : Observable
     }
 
     /// <summary>Mette in tabella, in attesa, gli indirizzi nuovi; torna quelli appena arrivati.</summary>
-    public IReadOnlyList<string> EnsurePending(IEnumerable<string> hosts)
+    /// <param name="bind">true per gli indirizzi scritti (nella nota, nei gruppi): le righe nuove
+    /// sono legate a loro, e una riga trovata per intervallo con lo stesso IP li segue. false per un
+    /// controllo chiesto a mano: la riga resta com'e' (una trovata al volo resta nella Ricerca).</param>
+    public IReadOnlyList<string> EnsurePending(IEnumerable<string> hosts, bool bind = true)
     {
         List<string> fresh = [];
 
@@ -238,7 +268,7 @@ public sealed class ScanSession : Observable
             if (Find(host) is { } known)
             {
                 // una riga trovata per intervallo che ora e' anche scritta nella nota la segue
-                if (known.NoteKey.Length == 0 && known.IP.Equals(host, StringComparison.OrdinalIgnoreCase))
+                if (bind && known.NoteKey.Length == 0 && known.IP.Equals(host, StringComparison.OrdinalIgnoreCase))
                 {
                     known.Bind(host);
                     _index[host] = known;
@@ -247,7 +277,7 @@ public sealed class ScanSession : Observable
                 continue;
             }
 
-            HostRow row = HostRow.Pending(host);
+            HostRow row = HostRow.Pending(host, bind);
             _index[host] = row;
             Insert(row);
             fresh.Add(host);
@@ -332,6 +362,9 @@ public sealed class ScanSession : Observable
                 : "Indica un intervallo, per esempio 192.168.1.0/24");
             return;
         }
+
+        _gone.Clear();
+        _rescan = keep;
 
         if (!keep)
         {
@@ -578,6 +611,15 @@ public sealed class ScanSession : Observable
 
         if (row is null)
         {
+            // niente righe nuove per chi e' messo da parte, ne' per chi e' stato tolto mentre lo si
+            // controllava (un indirizzo cancellato o corretto): non torna come trovato nella Ricerca
+            string[] names = [.. ((string[])[result.Input, result.Address]).Where(name => name.Length > 0)];
+
+            if (names.Any(_hidden.Contains) || (_rescan && names.Any(_gone.Contains)))
+            {
+                return;
+            }
+
             row = new HostRow();
             row.Apply(result);
             Insert(row);
@@ -649,9 +691,16 @@ public sealed class ScanSession : Observable
 
     private void Drop(int index)
     {
-        foreach (string name in Rows[index].Names())
+        HostRow row = Rows[index];
+
+        foreach (string name in row.Names())
         {
             _index.Remove(name);
+
+            if (row.NoteKey.Length > 0)
+            {
+                _gone.Add(name);
+            }
         }
 
         Rows.RemoveAt(index);

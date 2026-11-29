@@ -56,6 +56,83 @@ public class MapAndSearchGroupTests
     }
 
     [Fact]
+    public void The_note_group_holds_only_what_is_written_in_the_sheets()
+    {
+        GroupHosts groups = new([Lab]);
+        ScanSession session = new();
+        session.Rows.Add(Written("10.0.1.1"));
+        session.Rows.Add(Written("10.0.1.2"));
+        session.Rows.Add(Found("10.0.1.3", "nas.lan"));
+        // 10.0.1.1 nei fogli e sulla mappa, 10.0.1.2 solo sulla mappa, nas.lan nei fogli per nome
+        session.MarkInSheets(["10.0.1.1", "NAS.lan"]);
+        session.MarkOnMap(["10.0.1.1", "10.0.1.2"]);
+
+        IReadOnlyList<GroupView> views = GroupViews.Build([.. session.Rows], groups, monitorAll: true, ScanGroupFlags.Default);
+
+        Assert.Equal(2, views.Single(view => view.Id == ScanGroups.Note).Total);
+        Assert.Equal(2, views.Single(view => view.Id == GroupViews.Mapped).Total);
+        Assert.False(GroupViews.InGroup(ScanGroups.Note, session.Rows[1], groups));
+        // solo sulla mappa non e' "di passaggio": non va nella Ricerca e si salva
+        Assert.False(GroupViews.Passing(session.Rows[1], groups));
+    }
+
+    [Fact]
+    public void The_map_feed_marks_sheets_and_maps_so_the_search_keeps_only_what_has_no_mark()
+    {
+        GroupHosts groups = new([Lab]);
+        ScanSession session = new();
+        session.Rows.Add(Written("10.0.1.1"));
+        session.Rows.Add(Written("10.0.1.2"));
+        session.Rows.Add(Found("192.168.1.4"));
+        session.MarkInSheets(["10.0.1.1"]);
+        session.MarkOnMap(["10.0.1.2"]);
+
+        Dictionary<string, List<string>> tags = MapFeed.Hosts(session, groups).ToDictionary(host => (string)host["key"], host => (List<string>)host["groups"]);
+
+        Assert.Equal([ScanGroups.Note], tags["10.0.1.1"]);
+        Assert.Equal([GroupViews.Mapped], tags["10.0.1.2"]);
+        Assert.Empty(tags["192.168.1.4"]);
+    }
+
+    [Fact]
+    public void A_check_asked_by_hand_does_not_tie_a_host_to_the_note()
+    {
+        ScanSession session = new();
+        session.Restore([Found("192.168.1.4").ToRecord()]);
+
+        // Ricontrolla su un host della Ricerca: resta com'era, non passa nella Nota
+        session.EnsurePending(["192.168.1.4"], bind: false);
+        Assert.Equal(string.Empty, session.Find("192.168.1.4")!.NoteKey);
+
+        // un host che la tabella non ha: una riga in attesa, non legata
+        Assert.Equal(["10.9.9.9"], session.EnsurePending(["10.9.9.9"], bind: false));
+        Assert.Equal(string.Empty, session.Find("10.9.9.9")!.NoteKey);
+        Assert.False(session.Find("10.9.9.9")!.FromNote);
+
+        // scritto nella nota invece si lega, come prima
+        session.EnsurePending(["192.168.1.4"]);
+        Assert.Equal("192.168.1.4", session.Find("192.168.1.4")!.NoteKey);
+    }
+
+    [Fact]
+    public void A_written_host_removed_while_it_was_checked_is_remembered_as_removed()
+    {
+        GroupHosts groups = new([]);
+        ScanSession session = new();
+        session.EnsurePending(["192.168.1.1"]);
+        session.Restore([Found("192.168.1.50").ToRecord()]);
+
+        // si scriveva 192.168.1.10: il 192.168.1.1 di passaggio esce dalla nota
+        session.Prune(["192.168.1.10"]);
+        session.DropWhere(row => row.IP == "192.168.1.50");
+
+        Assert.Null(session.Find("192.168.1.1"));
+        Assert.True(session.WasRemoved("192.168.1.1"));
+        // una riga trovata al volo e tolta (Svuota) non e' fra quelle da non rifare: la si puo' ritrovare
+        Assert.False(session.WasRemoved("192.168.1.50"));
+    }
+
+    [Fact]
     public void The_map_group_stays_while_a_filter_hides_its_hosts_and_is_gone_without_a_map()
     {
         GroupHosts groups = new([]);

@@ -277,7 +277,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-node { cursor: default; }
 .viewing .dm-node { cursor: pointer; }
 .dm-node-ring { pointer-events: none; }
-.dm-node:not(.st-down):hover .dm-node-card { stroke: var(--vt-muted); }
+.dm-node:not(.st-down):not(.k-internet):hover .dm-node-card { stroke: var(--vt-muted); }
+/* la nuvola di Internet tiene il suo colore anche col mouse sopra: si ispessisce un poco */
+.dm-node.k-internet:not(.st-down):not(.selected):not(.target):hover .dm-node-cloud { stroke-width: 2.4; }
 .dm-node.selected .dm-node-ring { stroke: var(--vt-in); stroke-opacity: 0.45; }
 .dm-node.selected .dm-node-card { stroke: var(--vt-in); }
 .dm-node.target .dm-node-ring { stroke: var(--vt-in); stroke-opacity: 0.7; }

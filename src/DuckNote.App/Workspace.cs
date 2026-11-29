@@ -119,6 +119,7 @@ public sealed class Workspace
 
         Session.Finished += _ =>
         {
+            Session.MarkInSheets(SheetHosts());
             Session.MarkOnMap(MapHosts());
             KeepLastScan();
             LearnCertificates();
@@ -573,6 +574,10 @@ public sealed class Workspace
         return hosts;
     }
 
+    /// <summary>Gli indirizzi scritti nei fogli (non quelli delle mappe), senza quelli messi da parte: il gruppo «Nota».</summary>
+    public IReadOnlyList<string> SheetHosts() =>
+        [.. Written().Select(pair => pair.Token.Value).Where(host => !Session.IsHidden(host)).Distinct(StringComparer.OrdinalIgnoreCase)];
+
     private IReadOnlyList<string>? _mapHosts;
 
     /// <summary>Gli indirizzi degli apparati della mappa (letti una volta per modifica della mappa).</summary>
@@ -678,6 +683,7 @@ public sealed class Workspace
         }
 
         Session.MarkWritten(NoteHosts());
+        Session.MarkInSheets(SheetHosts());
         Session.MarkOnMap(MapHosts());
         RaiseHosts();
     }
@@ -1014,7 +1020,8 @@ public sealed class Workspace
             KeepHidden();
         }
 
-        Session.EnsurePending([host]);
+        // un controllo chiesto a mano non lega l'host alla nota: uno trovato al volo resta nella Ricerca
+        Session.EnsurePending([host], bind: false);
         await Scan(host, keep: true, force: true);
     }
 

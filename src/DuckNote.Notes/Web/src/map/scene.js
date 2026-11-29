@@ -386,7 +386,8 @@ export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
     const sx = r1((w / 210) * 1000) / 1000;
     const sy = r1((h / 110) * 1000) / 1000;
     return `<path class="dm-node-ring" d="${CLOUD}" transform="translate(-6 -5) scale(${r1(((w + 12) / 210) * 1000) / 1000} ${r1(((h + 10) / 110) * 1000) / 1000})" fill="none" stroke="transparent" stroke-width="3" vector-effect="non-scaling-stroke"/>`
-      + `<path class="dm-node-card dm-node-cloud" d="${CLOUD}" transform="scale(${sx} ${sy})" fill="var(--vt-panel)" stroke="${down ? 'var(--vt-crit)' : 'var(--vt-line)'}" stroke-width="1.5" vector-effect="non-scaling-stroke"${linked ? '' : ' stroke-dasharray="5 4"'}/>`
+      // il contorno nel colore di Internet (rosso se la linea non risponde, tratteggiato senza indirizzo)
+      + `<path class="dm-node-card dm-node-cloud" d="${CLOUD}" transform="scale(${sx} ${sy})" fill="var(--vt-panel)" stroke="${down ? 'var(--vt-crit)' : color}" stroke-width="1.8" vector-effect="non-scaling-stroke"${linked ? '' : ' stroke-dasharray="5 4"'}/>`
       + `<text class="dm-node-title" x="${w / 2}" y="${nameY}" text-anchor="middle" font-size="17" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(name)}</text>`
       + (sub ? `<text class="dm-node-ip" x="${w / 2}" y="${r1(nameY + 16)}" text-anchor="middle" font-size="11" fill="var(--vt-muted)">${esc(sub)}</text>` : '')
       + (speed ? `<text class="dm-node-speed" x="${w / 2}" y="${r1(nameY + (sub ? 31 : 16))}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--vt-ink)">${esc(speed)}</text>` : '');

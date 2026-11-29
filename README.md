@@ -283,8 +283,9 @@ together), at most 256 at a time, and a ping that fails on this computer
 ### Scan groups
 
 **Name the parts of the network you scan, and scan them by name.** The note
-has a group of its own, **Nota** — the addresses written in the sheets and on
-the map. Next to it, any number of groups: **Server**, **Telecamere**,
+has two groups of its own: **Nota** — the addresses written in the sheets — and
+**Mappa** — the devices drawn on its maps. Next to them, any number of groups:
+**Server**, **Telecamere**,
 **Laboratorio**, each with its networks (`192.168.40.0/24`), ranges
 (`192.168.50.10-50`), single addresses and names, one per line. The editor
 says how many addresses a group covers and points at the first line written
@@ -324,11 +325,12 @@ under it, indented like the headings under a sheet (a click opens one), and
   **Nuovo gruppo con questo host…**;
 - a scan of a range no longer drops the hosts of the groups, and a host found
   by a range scan shows up in its group by itself;
-- the hosts of a monitored group do not get the pencil of the note: the pencil
-  stays for what is written in the sheets;
+- in the table a pencil marks what is written in a sheet and a small map what
+  is drawn on a map; the hosts of a monitored group get neither;
 - groups are saved inside the note, encrypted with it when the vault is on;
 - **Mappa** holds only the devices drawn on the maps of the note, with
-  **Controlla la mappa**; it is part of **Nota** and follows its switch;
+  **Controlla la mappa**; it has no switch of its own: the one of **Nota**
+  covers the sheets and the maps together;
 - **Ricerca is temporary**: what a scan from the top bar (or **Analizza la
   rete** in a zone of the map) finds outside the note and every group stays
   while DuckNote is open, is not saved with the last scan and adds nothing to
@@ -385,8 +387,8 @@ a dashed border. On the card, the icon, the model, the address and what is
 known now: the response time and the system, *non risponde*, the place.
 Computers, phones, servers, NAS, VMs and IoT devices carry the logo of their
 system on a corner of the icon (Windows, macOS, iOS, Android, Linux, Ubuntu,
-Debian, Raspberry Pi OS, FreeBSD). Internet is a cloud, with the speed of the
-line and its provider; a UPS says its power and how long it lasts. Typing an
+Debian, Raspberry Pi OS, FreeBSD). Internet is a cloud outlined in its blue,
+with the speed of the line and its provider; a UPS says its power and how long it lasts. Typing an
 address the scan already knows fills the empty fields of the card at once —
 MAC, make and model, kind, name, system.
 
@@ -820,7 +822,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               459 tests, including the fixtures written by the
+tests/               463 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon
