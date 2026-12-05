@@ -17,7 +17,8 @@ import { PortTip } from './porttip.js';
 import { arrange, under } from './layout.js';
 import { Folds } from './fold.js';
 import { countOf } from './warnings.js';
-import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf } from './snmp.js';
+import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf, macKey } from './snmp.js';
+import { explorePlan, pickPlan, summarize, placeExplored } from './explore.js';
 import { mapPng, mapSvg, mapDrawio, mapJson, withoutHidden, devicesTable, linksTable, fileName } from './exporter.js';
 import { pressable, stop, pageAway, pageArrive } from '../common/motion.js';
 import { send, takeOutbox, activity, windowKey, applyTheme } from '../common/bridge.js';
@@ -173,6 +174,10 @@ const inspector = new Inspector(store, {
     if (node?.snmp && node.host) askSnmp(node, true);
   },
   snmpApply: (id, list) => applySnmp(id, list),
+  // l'esplorazione a cascata (explore.js): com'e' per questo apparato, partire, rivedere
+  explore: (id) => exploreView(id),
+  snmpExplore: (id) => exploreStart(id),
+  exploreReview: (anchor) => exploreReview(anchor),
   // le persone della mappa, per la voce «Di chi» della scheda
   addPerson: (name) => {
     const person = store.addPerson(name);
@@ -405,6 +410,20 @@ function showStatus() {
       scene.showHidden ? `Nascondi di nuovo (${hidden})` : plural(hidden, 'nascosto', 'nascosti')) : null,
     seen.bubbles.length ? h('button', { class: 'dm-status-link', type: 'button', title: 'Riapre tutte le bolle', onclick: () => openAll() }, plural(seen.bubbles.length, 'bolla', 'bolle')) : null,
     personOn ? h('button', { class: 'dm-status-link', type: 'button', title: 'Torna a vedere tutta la mappa', onclick: () => setPerson(null) }, `Solo di ${personOn.name} ×`) : null,
+    // l'esplorazione SNMP: mentre gira (un clic porta all'apparato da cui parte) e finita da rivedere
+    exploring && exploring.mapId === map.id ? h('button', {
+      class: 'dm-status-link dm-status-explore',
+      type: 'button',
+      title: 'L\'apparato da cui parte l\'esplorazione',
+      onclick: () => reveal(exploring.seedId),
+    }, h('span', { class: 'dm-explore-spin', 'aria-hidden': 'true' }), `Esplorazione SNMP: ${plural(exploring.done, 'letto', 'letti')}…`) : null,
+    !exploring && explored?.pending && explored.mapId === map.id ? h('button', {
+      class: 'dm-status-link dm-status-explore',
+      type: 'button',
+      title: 'Quello che l\'esplorazione ha trovato e alla mappa manca',
+      'aria-haspopup': 'dialog',
+      onclick: (event) => exploreReview(event.currentTarget),
+    }, 'Esplorazione finita: rivedi') : null,
     sel > 1 ? h('span', {}, `${sel} selezionati`) : null,
     mode === 'connect' ? h('span', { class: 'dm-status-hint' }, 'Trascina da un apparato all\'altro per collegarli. Esc per tornare a Sposta.') : null,
     mode === 'zone' ? h('span', { class: 'dm-status-hint' }, 'Trascina sulla mappa per disegnare la zona. Esc per annullare.') : null,
@@ -1371,7 +1390,8 @@ function askSnmp(node, force = false) {
   const last = store.snmp.get(key);
   if (!force && last && Date.now() - last.seenAt < SNMP_EVERY - 5000) return;
   store.snmpBusy.set(key, Date.now());
-  send({ t: 'snmp', host: node.host.trim() });
+  // il modello scritto sulla scheda aiuta a riconoscere quello vero (le console UniFi non lo dicono)
+  send(node.model ? { t: 'snmp', host: node.host.trim(), model: node.model } : { t: 'snmp', host: node.host.trim() });
   inspector.refresh('snmp');
 }
 
@@ -1406,11 +1426,253 @@ function applySnmp(id, list) {
   const chosen = list ?? snmpView(id)?.proposals ?? [];
   if (chosen.length === 0) return;
   const before = store.map.links.length;
-  store.applyAll({ links: chosen.flatMap((one) => one.apply.links), patches: chosen.flatMap((one) => one.apply.patches) });
+  const vlansBefore = store.map.vlans?.length ?? 0;
+  store.applyAll({
+    links: chosen.flatMap((one) => one.apply.links),
+    patches: chosen.flatMap((one) => one.apply.patches),
+    vlans: chosen.flatMap((one) => one.apply.vlans ?? []),
+  });
   const added = store.map.links.length - before;
-  const fixed = chosen.filter((one) => one.kind !== 'link').length;
-  const said = [added ? (added === 1 ? '1 cavo nuovo' : `${added} cavi nuovi`) : '', fixed ? (fixed === 1 ? '1 correzione' : `${fixed} correzioni`) : ''].filter(Boolean).join(' e ');
+  const vlans = (store.map.vlans?.length ?? 0) - vlansBefore;
+  const fixed = chosen.filter((one) => one.kind !== 'link' && one.kind !== 'vlans').length;
+  const said = [
+    added ? (added === 1 ? '1 cavo nuovo' : `${added} cavi nuovi`) : '',
+    vlans ? (vlans === 1 ? '1 VLAN nuova' : `${vlans} VLAN nuove`) : '',
+    fixed ? (fixed === 1 ? '1 correzione' : `${fixed} correzioni`) : '',
+  ].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' e $1');
   if (said) hint(`SNMP: ${said}. Si annulla con Annulla`);
+}
+
+// ------------------------------------------------------------------ esplorazione SNMP
+
+/**
+ * L'esplorazione a cascata («Esplora la rete da qui», explore.js), una per volta. exploring,
+ * mentre l'app legge: { seedId, mapId, host, done, waiting, silent, vendors, timer }; explored,
+ * finita: { seedId, mapId, host, read, silent, cut, vendors, at }. Le letture arrivano con
+ * dm.snmp e restano nello store per indirizzo: il piano si rifa' ogni volta che si rivede, sulla
+ * mappa com'e' in quel momento (quello che c'e' gia' non si propone due volte).
+ */
+let exploring = null;
+let explored = null;
+/** L'app si ferma a cinque minuti: se per sette non dice niente, l'esplorazione e' persa. */
+const EXPLORE_LOST = 7 * 60_000;
+/** Le marche dei MAC che si tengono (l'app le manda con ogni lettura). */
+const MOST_VENDORS = 16_384;
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const sameSeed = (one, id) => !!one && one.seedId === id && one.mapId === store.map.id;
+
+/** Parte dall'apparato id: l'app lo legge, poi i vicini a cascata (dm.snmpExplore dice come va). */
+function exploreStart(id) {
+  const node = store.node(id);
+  const host = node?.host?.trim() ?? '';
+  if (!node || store.readonly || !node.snmp || !host || !SNMP_KINDS.has(node.kind)) return;
+  if (exploring) {
+    hint('C\'è già un\'esplorazione in corso: si aspetta che finisca', 'crit');
+    return;
+  }
+  popups.close();
+  exploring = { seedId: id, mapId: store.map.id, host, done: 0, waiting: 0, silent: 0, vendors: new Map(), timer: setTimeout(exploreLost, EXPLORE_LOST) };
+  explored = null;
+  // il modello scritto sulla scheda aiuta a riconoscere quello vero (le console UniFi non lo dicono)
+  send(node.model ? { t: 'snmp-explore', host, model: node.model } : { t: 'snmp-explore', host });
+  hint(`Esplorazione da ${node.name || host}: DuckNote legge l'apparato e poi i vicini, a cascata`);
+  inspector.refresh('snmp');
+}
+
+function exploreLost() {
+  if (!exploring) return;
+  exploring = null;
+  hint('L\'esplorazione SNMP non ha più risposto', 'crit');
+  inspector.refresh('snmp');
+}
+
+/** Un passo o la fine dell'esplorazione, dall'app (MapFeed.ExploreStep, MapFeed.ExploreDone). */
+function exploreStep(step) {
+  const o = step && typeof step === 'object' ? step : {};
+  if (!exploring || String(o.seed ?? '').trim().toLowerCase() !== exploring.host.toLowerCase()) return;
+  const count = (value) => (Number.isInteger(value) && value >= 0 ? value : 0);
+  if (o.vendors && typeof o.vendors === 'object') {
+    for (const [mac, vendor] of Object.entries(o.vendors)) {
+      const key = macKey(mac);
+      if (exploring.vendors.size >= MOST_VENDORS) break;
+      if (key && typeof vendor === 'string' && vendor.trim()) exploring.vendors.set(key, vendor.trim().slice(0, 60));
+    }
+  }
+  if (o.state === 'running') {
+    exploring.done = count(o.done);
+    exploring.waiting = count(o.waiting);
+    exploring.silent = count(o.silent);
+  } else {
+    const was = exploring;
+    clearTimeout(was.timer);
+    exploring = null;
+    if (o.state === 'done') {
+      const read = (Array.isArray(o.read) ? o.read : []).filter((one) => typeof one === 'string' && one.trim()).slice(0, 256);
+      explored = { seedId: was.seedId, mapId: was.mapId, host: was.host, read, silent: count(o.silent), cut: o.cut === true, vendors: was.vendors, at: Date.now() };
+      exploreFinished();
+    } else if (o.state === 'busy') hint('C\'è già un\'esplorazione in corso: si aspetta che finisca', 'crit');
+    else hint(`Esplorazione da ${was.host} non riuscita`, 'crit');
+  }
+  inspector.refresh('snmp');
+  showStatus();
+}
+
+/** Finita: il riepilogo si apre da solo se si sta guardando quella mappa e si puo' modificare. */
+function exploreFinished() {
+  const seed = store.node(explored.seedId);
+  if (!seed || explored.mapId !== store.map.id) return;
+  if (explored.read.length === 0) {
+    hint(`${seed.name || explored.host} non ha risposto via SNMP: niente da esplorare`, 'crit');
+    return;
+  }
+  if (!front || damaged || popups.isOpen) {
+    explored.pending = true;
+    hint('Esplorazione finita: «Rivedi» nella barra in basso o nella scheda dell\'apparato');
+    return;
+  }
+  exploreReview();
+}
+
+/** Le letture dell'esplorazione finita, ancora buone, con quella di partenza per prima. */
+function exploreReports(one) {
+  const reports = [];
+  const seen = new Set();
+  for (const address of one.read) {
+    const report = store.snmp.get(hostKey(address));
+    if (!report?.ok || seen.has(report)) continue;
+    seen.add(report);
+    reports.push({ address, report });
+  }
+  return reports;
+}
+
+/** Il piano dell'esplorazione finita sulla mappa di adesso. */
+function explorePlanNow() {
+  if (!explored || explored.mapId !== store.map.id || !store.node(explored.seedId)) return null;
+  return explorePlan(store.map, exploreReports(explored), {
+    seedId: explored.seedId,
+    hostOf: (one) => store.hostOf(one),
+    vendors: explored.vendors,
+    hosts: store.hosts,
+    tree: scene.visible().tree,
+    kindBetween: (a, b) => store.kindBetween(a, b),
+  });
+}
+
+/** Com'e' l'esplorazione per la scheda di un apparato: { state: idle | running | other | done, text }. */
+function exploreView(id) {
+  if (exploring) {
+    if (!sameSeed(exploring, id)) return { state: 'other', text: '' };
+    const { done, waiting, silent } = exploring;
+    const parts = [plural(done, 'apparato letto', 'apparati letti')];
+    if (waiting) parts.push(`${waiting} in coda`);
+    if (silent) parts.push(`${silent} non ${silent === 1 ? 'risponde' : 'rispondono'}`);
+    return { state: 'running', text: `Esplorazione in corso: ${parts.join(' · ')}…` };
+  }
+  if (!sameSeed(explored, id)) return { state: 'idle', text: '' };
+  const when = new Date(explored.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const parts = [plural(explored.read.length, 'apparato letto', 'apparati letti')];
+  if (explored.silent) parts.push(explored.silent === 1 ? '1 non ha risposto' : `${explored.silent} non hanno risposto`);
+  if (explored.cut) parts.push('fermata prima della fine (64 apparati o 5 minuti al massimo)');
+  return { state: 'done', text: `Esplorazione delle ${when}: ${parts.join(' · ')}.` };
+}
+
+/**
+ * Il riepilogo dell'esplorazione: i gruppi di quello che manca alla mappa, ciascuno da scegliere,
+ * e «Aggiungi» che mette tutto in un passo solo di Annulla.
+ */
+function exploreReview(anchor = null) {
+  const plan = explorePlanNow();
+  if (!plan) return;
+  explored.pending = false;
+  showStatus();
+  const seed = store.node(explored.seedId);
+  const groups = summarize(plan, store.map);
+  if (groups.length === 0) {
+    hint('La mappa ha già tutto quello che l\'esplorazione ha trovato');
+    return;
+  }
+  const chosen = new Set(groups.filter((one) => one.on).map((one) => one.id));
+  const go = h('button', { class: 'dm-button primary dm-press', type: 'button', onclick: () => exploreApply(plan, chosen) });
+  const update = () => {
+    const picked = pickPlan(plan, chosen);
+    const count = picked.nodes.length + picked.links.length + picked.patches.length + picked.vlans.length;
+    fill(go, count ? `Aggiungi (${count})` : 'Aggiungi');
+    go.disabled = count === 0;
+  };
+  const rows = groups.map((group) => {
+    const check = h('span', { class: 'dm-explore-check' }, icon(uiIcons.check, 11));
+    const row = h('button', {
+      class: `dm-explore-row${chosen.has(group.id) ? ' on' : ''}`,
+      type: 'button',
+      role: 'checkbox',
+      'aria-checked': String(chosen.has(group.id)),
+      onclick: () => {
+        const on = !chosen.has(group.id);
+        if (on) chosen.add(group.id);
+        else chosen.delete(group.id);
+        row.classList.toggle('on', on);
+        row.setAttribute('aria-checked', String(on));
+        update();
+      },
+    }, check, h('span', { class: 'dm-explore-text' },
+      h('span', { class: 'dm-explore-title' }, group.title, h('span', { class: 'dm-explore-count' }, String(group.count))),
+      h('span', { class: 'dm-explore-detail' }, group.detail)));
+    return row;
+  });
+  const read = plan.read;
+  const said = [plural(read, 'apparato letto', 'apparati letti')];
+  if (explored.silent) said.push(explored.silent === 1 ? '1 non ha risposto' : `${explored.silent} non hanno risposto`);
+  const el = h('div', { class: 'dm-pop dm-explore-pop', role: 'dialog', 'aria-label': 'Esplorazione SNMP' },
+    h('div', { class: 'dm-pop-title' }, `Esplorazione da ${seed.name || explored.host}`),
+    h('div', { class: 'dm-pop-text' }, `${said.join(' · ')}. Ecco cosa manca alla mappa: si aggiunge in un passo solo, che si annulla con Annulla.`),
+    explored.cut ? h('div', { class: 'dm-explore-cut' }, 'Fermata prima della fine (al massimo 64 apparati e 5 minuti): si può ripartire da un apparato più in là.') : null,
+    h('div', { class: 'dm-explore-list' }, ...rows),
+    h('div', { class: 'dm-pop-buttons' },
+      h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => popups.close() }, 'Annulla'),
+      go));
+  update();
+  // senza un pulsante da cui scendere: in mezzo alla mappa, accanto alla scheda aperta (non sopra)
+  const where = anchor instanceof Element && anchor.isConnected ? anchor : (() => {
+    const { left, top, w, h: height } = scene.size;
+    const side = app.classList.contains('inspecting') ? Math.max(0, left + w - inspector.el.getBoundingClientRect().left) : covered();
+    return { x: left + Math.max(16, (w - side) / 2 - 195), y: top + Math.max(16, height / 2 - 220) };
+  })();
+  popups.open(el, where);
+  go.focus({ preventScroll: true });
+}
+
+/** Aggiunge i gruppi scelti del piano: un passo solo di Annulla, i nuovi accanto a chi li ha visti. */
+function exploreApply(plan, chosen) {
+  popups.close();
+  if (damaged || !explored) return;
+  if (!editing) setEditing(true);
+  const picked = pickPlan(plan, chosen);
+  const before = store.map.nodes.length;
+  const seedId = explored.seedId;
+  const vlansBefore = store.map.vlans?.length ?? 0;
+  const done = store.applyExplore(picked, (map, added) => placeExplored(map, added, { seedId, orient: map.orient, full: before <= 3 }));
+  if (!done) {
+    hint('Niente da aggiungere: la mappa ha già tutto');
+    return;
+  }
+  const vlans = (store.map.vlans?.length ?? 0) - vlansBefore;
+  const edits = picked.patches.filter((one) => store.find(one.id)).length;
+  const said = [
+    done.nodes.length ? plural(done.nodes.length, 'apparato', 'apparati') : '',
+    done.links.length ? plural(done.links.length, 'cavo', 'cavi') : '',
+    vlans ? (vlans === 1 ? '1 VLAN' : `${vlans} VLAN`) : '',
+    edits ? plural(edits, 'scheda completata', 'schede completate') : '',
+  ].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' e $1');
+  for (const node of done.nodes) scene.pulse.add(node.id);
+  scene.render();
+  const ids = new Set([seedId, ...done.nodes.map((node) => node.id)]);
+  const box = boundsOf(store.map, ids);
+  if (box) scene.frameRect(box, { right: covered() });
+  hint(`Esplorazione: ${said || 'mappa aggiornata'}. Si annulla con Annulla`);
+  // gli apparati di rete nuovi si leggono da soli, ogni due minuti, come quelli che c'erano
+  setTimeout(snmpTick, 1200);
 }
 
 // ------------------------------------------------------------------ cosa chiede la finestra
@@ -1481,6 +1743,16 @@ window.dm = {
     return true;
   },
 
+  /**
+   * L'esplorazione chiesta con { t: 'snmp-explore', host }: un passo per ogni apparato letto
+   * ({ state: 'running', seed, address, done, waiting, silent, name, vendors }, dopo la sua
+   * dm.snmp), poi la fine ({ state: 'done' | 'busy' | 'failed', seed, read, silent, cut }).
+   */
+  snmpExplore(step) {
+    exploreStep(step);
+    return true;
+  },
+
   /** Le mappe adesso, subito, con la vista di quella aperta (per salvare prima di chiudere). */
   doc() {
     clearTimeout(saveTimer);
@@ -1519,6 +1791,9 @@ window.dm = {
     pointer.cancel();
     clip = null;
     damaged = false;
+    clearTimeout(exploring?.timer);
+    exploring = null;
+    explored = null;
     store.clear();
     clearFilters();
     editing = null;

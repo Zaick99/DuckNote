@@ -229,6 +229,9 @@ export function normalizeNode(raw, fresh = (id, prefix) => (typeof id === 'strin
     mac: str(o.mac, 40),
     model: str(o.model),
     place: str(o.place),
+    // dall'apparato stesso (SNMP) o scritti a mano: il numero di serie e la versione del firmware
+    serial: str(o.serial, 80),
+    firmware: str(o.firmware, 80),
     notes: str(o.notes, LIMITS.notes),
     ports: Math.round(num(o.ports, 0, 128, 0)),
     sfp: Math.round(num(o.sfp, 0, 16, 0)),

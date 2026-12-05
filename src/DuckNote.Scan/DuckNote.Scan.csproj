@@ -13,4 +13,8 @@
     <PackageReference Include="Microsoft.Management.Infrastructure" Version="3.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="DuckNote.Scan.Tests" />
+  </ItemGroup>
+
 </Project>

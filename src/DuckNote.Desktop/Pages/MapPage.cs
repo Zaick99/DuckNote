@@ -165,10 +165,11 @@ public sealed class MapPage : UserControl, IDuckPage
     private static string Js(object? value) => JsonSerializer.Serialize(value);
 
     /// <summary>
-    /// Una lettura SNMP chiesta dalla pagina; la risposta torna con dm.snmp. Se per lo stesso
-    /// apparato ce n'e' gia' una in corso, la pagina riceve quella.
+    /// Una lettura SNMP chiesta dalla pagina, con la versione e le credenziali delle Impostazioni
+    /// e il modello scritto nella scheda (se l'apparato non dice il suo); la risposta torna con
+    /// dm.snmp. Se per lo stesso apparato ce n'e' gia' una in corso, la pagina riceve quella.
     /// </summary>
-    private async void ReadSnmp(string host)
+    private async void ReadSnmp(string host, string model)
     {
         if (_ws.IsLocked)
         {
@@ -177,7 +178,7 @@ public sealed class MapPage : UserControl, IDuckPage
 
         try
         {
-            Dictionary<string, object?>? report = await _ws.Snmp.ReadAsync(host, _ws.Settings.SnmpCommunity);
+            Dictionary<string, object?>? report = await _ws.Snmp.ReadAsync(host, _ws.Settings.ToSnmpCredentials(), model);
             if (report is not null && !_ws.IsLocked)
             {
                 Call($"dm.snmp({Js(host)}, {Js(report)})");
@@ -186,6 +187,57 @@ public sealed class MapPage : UserControl, IDuckPage
         catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException)
         {
             _ws.Say($"Lettura SNMP di {host} non riuscita: {problem.Message}");
+        }
+    }
+
+    /// <summary>
+    /// L'esplorazione SNMP chiesta dalla scheda di un apparato: ogni apparato letto arriva alla
+    /// pagina con dm.snmp appena c'e', il giro con dm.snmpExplore; alla fine la pagina propone cosa
+    /// aggiungere. Le letture passano dal thread dell'interfaccia (Progress) nell'ordine in cui arrivano.
+    /// </summary>
+    private async void ExploreSnmp(string host, string model)
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        Progress<DuckNote.Scan.Snmp.SnmpExploreStep> progress = new(step =>
+        {
+            if (_ws.IsLocked)
+            {
+                return;
+            }
+
+            if (step.Report is { } report)
+            {
+                Dictionary<string, object?> feed = MapFeed.Snmp(step.Address, report);
+                Call($"dm.snmp({Js(step.Address)}, {Js(feed)})");
+                // l'apparato di partenza scritto per nome: la sua scheda trova la lettura col suo indirizzo
+                if (step.Seed && !string.Equals(host.Trim(), step.Address, StringComparison.OrdinalIgnoreCase))
+                {
+                    Call($"dm.snmp({Js(host.Trim())}, {Js(feed)})");
+                }
+            }
+
+            Call($"dm.snmpExplore({Js(MapFeed.ExploreStep(host, step, _ws.Session.VendorLookup))})");
+        });
+
+        try
+        {
+            DuckNote.Scan.Snmp.SnmpExploreResult? result = await _ws.Snmp.ExploreAsync(host, _ws.Settings.ToSnmpCredentials(), model, progress);
+            if (!_ws.IsLocked)
+            {
+                Call($"dm.snmpExplore({Js(MapFeed.ExploreDone(host, result))})");
+            }
+        }
+        catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException)
+        {
+            _ws.Say($"Esplorazione SNMP da {host} non riuscita: {problem.Message}");
+            if (!_ws.IsLocked)
+            {
+                Call($"dm.snmpExplore({Js(MapFeed.ExploreDone(host, null, failed: true))})");
+            }
         }
     }
 
@@ -381,9 +433,14 @@ public sealed class MapPage : UserControl, IDuckPage
                 break;
 
             // la lettura SNMP di un apparato (interfacce, vicini LLDP/CDP, tabelle MAC, traffico): l'app la
-            // fa solo verso la rete locale, con la community delle Impostazioni, e la rimanda alla pagina
+            // fa solo verso la rete locale, con la community o l'utente v3 delle Impostazioni, e la rimanda alla pagina
             case "snmp" when message["host"]?.GetValue<string>() is { Length: > 0 and <= 253 } host:
-                ReadSnmp(host);
+                ReadSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()));
+                break;
+
+            // l'esplorazione a cascata (LLDP e CDP) da un apparato: anche questa solo verso la rete locale
+            case "snmp-explore" when message["host"]?.GetValue<string>() is { Length: > 0 and <= 253 } host:
+                ExploreSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()));
                 break;
 
             // l'URL pubblico di un apparato esposto: solo una pagina web, aperta dal browser

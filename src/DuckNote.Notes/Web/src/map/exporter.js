@@ -117,7 +117,7 @@ const STATE_TEXT = { up: 'attivo', down: 'spento', wait: 'da verificare', unknow
 
 /** L'inventario degli apparati, una riga per apparato. */
 export function devicesTable(map, store) {
-  const header = ['Nome', 'Tipo', 'Indirizzo', 'Stato', 'MAC', 'Marca e modello', 'Posizione', 'Zona', 'Di chi', 'Porte', 'Cavi', 'Avvisi', 'Note'];
+  const header = ['Nome', 'Tipo', 'Indirizzo', 'Stato', 'MAC', 'Marca e modello', 'Seriale', 'Firmware', 'Posizione', 'Zona', 'Di chi', 'Porte', 'Cavi', 'Avvisi', 'Note'];
   const owners = new Map((map.people ?? []).map((person) => [person.id, person.name]));
   const warned = mapWarnings(map, store);
   const links = new Map(map.nodes.map((n) => [n.id, 0]));
@@ -134,6 +134,8 @@ export function devicesTable(map, store) {
       STATE_TEXT[store.stateOf(node)] ?? '',
       node.mac,
       node.model,
+      node.serial ?? '',
+      node.firmware ?? '',
       node.place,
       zoneOf(map, node)?.name ?? '',
       owners.get(node.owner) ?? '',

@@ -458,16 +458,43 @@ counts them.
 **Switches say what is plugged where (SNMP).** In the card of a switch, a
 router, a firewall, an access point, a server, a NAS, a virtualizer, a UPS or a
 printer, **SNMP** has DuckNote read the device every two minutes while the map
-is on screen, with the community of the settings: its interfaces and their
-counters, the LLDP and CDP neighbours, the MAC addresses learnt on each port and
-its ARP table. SNMP v2c (v1 when that is all the device speaks), and only towards local
-addresses: the community never leaves the network. From the reading the card
-proposes what the map lacks — **Collega «NAS»** for a cable that is not drawn,
-with the ports on both sides and whether LLDP, CDP or the MAC table says so;
-**Completa** for the ports and the speed of a cable already there; the port
-panel of the device — one at a time or with **Applica tutte**, which one
-**Annulla** takes back. Nothing is moved or deleted by itself: a device that
-sits under another one on the map is only pointed out.
+is on screen, with the community or the SNMPv3 user of the settings: what it
+is (maker, model, serial, firmware, place), its interfaces and their counters,
+its physical ports, the LLDP and CDP neighbours, the MAC addresses learnt on
+each port, its ARP table and its VLANs. SNMP v2c (v1 when that is all the
+device speaks) or SNMPv3 — MD5, SHA and SHA-2 signatures, DES and AES
+encryption, found by themselves with **Automatica** — and only towards local
+addresses: the community and the passwords never leave the network. From the
+reading the card proposes what the map lacks — **Collega «NAS»** for a cable
+that is not drawn, with the ports on both sides and whether LLDP, CDP or the
+MAC table says so; **Completa** for the ports and the speed of a cable already
+there; the card itself (model, serial, firmware, type); the port panel of the
+device; the VLANs of the device and of its cables — one at a time or with
+**Applica tutte**, which one **Annulla** takes back. Nothing is moved or deleted
+by itself: a device that sits under another one on the map is only pointed out.
+
+**UniFi consoles show their real ports.** UniFi OS lists dozens of virtual
+interfaces as Ethernet, so a Dream Machine SE looked like a 48-port switch.
+DuckNote recognises the UniFi consoles, gateways, switches and access points —
+from SNMP, from the model written on the card or from the Ubiquiti discovery
+on UDP 10001 — and draws their panel as it is: 8 LAN ports, the WAN and two
+SFP+ on a UDM SE, each cable on its jack. UniFi devices speak SNMPv3 with SHA
+and AES-128 and one password, for authentication and encryption.
+
+**One click explores the network.** **Esplora la rete da qui**, in the SNMP
+section of a card, reads the device and then, one after the other, its LLDP
+and CDP neighbours that are network devices with a local address (four at a
+time; at most 64 devices and five minutes). When it is done a summary lists
+what the map lacks, by group: the network devices, the cables between them
+with the port at both ends, the hosts on each port — the MAC address on the
+port that sees the fewest, the address from the ARP tables, name and type from
+the scan or from the maker of the card — the unmanaged switches where several
+devices share a port and nobody introduces them, the Wi-Fi clients of the
+access points, the hosts without an address, what is missing on the cards and
+cables already drawn, and the VLANs. **Aggiungi** puts the chosen groups on the
+map in one step that one **Annulla** takes back: the new devices go below the
+one they hang from, a computer behind its IP phone, and nothing already drawn
+moves. Exploring again later adds only the newcomers.
 
 **Traffic runs on the cables.** Every cable measured by a device read via SNMP
 says in its middle how much goes down and up (`↓ 760 ↑ 41 Mbit/s`), seen from
@@ -583,9 +610,9 @@ with ports and speed — to keep editing in diagrams.net, to **JSON** (devices,
 cables, zones and VLANs of the map) and to two CSV files, the device inventory
 and the cable list, that Excel opens as they are.
 
-**Not done**: SNMPv3, and SNMP towards addresses outside the local networks.
-The map is still drawn by you: SNMP proposes cables and ports, it does not
-move, replace or delete what you drew.
+**Not done**: SNMP towards addresses outside the local networks, and reading
+the UniFi controller (its API) instead of the devices. SNMP and the exploration
+add and complete; they never move, replace or delete what you drew.
 
 Bubbles, people, warnings and the SNMP topology are ideas from
 [Omini](https://github.com/riccardoalv/omini), written anew for DuckNote.
@@ -690,8 +717,8 @@ aperta** (encrypted on disk, key in memory), **Bloccata**.
   write, MAC verified before decrypting, padded to 4 KiB steps.
 - **Everything in one container**, `store.bin`: the sheets, the maps, the
   previous note, the last scan, the hosts set aside and the reserved settings
-  (last range, SNMP community, DNS server), which leave `settings.json`. While
-  it exists, nothing is written in the clear.
+  (last range, SNMP community, SNMPv3 user and passwords, DNS server), which
+  leave `settings.json`. While it exists, nothing is written in the clear.
 - **Saving tells the truth**: the bar shows **Salvataggio…**, **Salvato alle
   11.39** or **Salvataggio non riuscito · Riprova**, which stays until a write
   succeeds and retries by itself. If the disk refuses the last edit when the
@@ -881,8 +908,10 @@ Windows and the disk images on a Mac, and publishes them together with
 src/DuckNote.Core    cryptography and the encrypted container
 src/DuckNote.Scan    the scan engine, the wire protocols and how a device is
                      recognised (Resources/: the IEEE registry of card makers)
-  Snmp/                what a switch or a router tells via SNMP v1/v2c:
-                       interfaces and counters, LLDP and CDP, MAC and ARP tables
+  Snmp/                what a switch or a router tells via SNMP v1/v2c/v3:
+                       who it is, interfaces and counters, ports, LLDP and CDP,
+                       MAC and ARP tables, VLANs; the catalogue of UniFi models;
+                       the exploration from neighbour to neighbour
 src/DuckNote.Notes   what the note knows without a window: addresses in text,
                      code colouring, charts, the note file, the sheet tree,
                      the host filter and CSV, settings, updates

@@ -337,18 +337,86 @@
             <DockPanel Style="{StaticResource SetRow}">
               <CheckBox x:Name="Snmp" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
                 <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Interrogazione SNMP v2c"/>
+                <TextBlock Style="{StaticResource SetLabel}" Text="Interrogazione SNMP"/>
               </StackPanel>
               </CheckBox>
             </DockPanel>
             <Rectangle Style="{StaticResource SetSep}"/>
             <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="Community" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="public"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts"/>
+              <ComboBox x:Name="SnmpVersionBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="150"
+                        VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice"
+                        AutomationProperties.Name="Versione SNMP"/>
               <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Community SNMP"/>
+                <TextBlock Style="{StaticResource SetLabel}" Text="Versione SNMP"/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Per la mappa e l'analisi. Gli apparati UniFi usano v3 con SHA e AES-128."/>
               </StackPanel>
             </DockPanel>
+            <StackPanel x:Name="SnmpCommunityRows">
+              <Rectangle Style="{StaticResource SetSep}"/>
+              <DockPanel Style="{StaticResource SetRow}">
+                <TextBox x:Name="Community" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="public"
+                         VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Community SNMP"/>
+                <StackPanel Style="{StaticResource SetText}">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Community SNMP"/>
+                </StackPanel>
+              </DockPanel>
+            </StackPanel>
+            <StackPanel x:Name="SnmpV3Rows">
+              <Rectangle Style="{StaticResource SetSep}"/>
+              <DockPanel Style="{StaticResource SetRow}">
+                <TextBox x:Name="SnmpUser" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="utente"
+                         VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Utente SNMPv3"/>
+                <StackPanel Style="{StaticResource SetText}">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Utente SNMPv3"/>
+                </StackPanel>
+              </DockPanel>
+              <Rectangle Style="{StaticResource SetSep}"/>
+              <DockPanel Style="{StaticResource SetRow}">
+                <ComboBox x:Name="SnmpAuthBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="150"
+                          VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice"
+                          AutomationProperties.Name="Autenticazione SNMPv3"/>
+                <StackPanel Style="{StaticResource SetText}">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Autenticazione"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="Automatica: la cerca DuckNote."/>
+                </StackPanel>
+              </DockPanel>
+              <Rectangle Style="{StaticResource SetSep}"/>
+              <DockPanel Style="{StaticResource SetRow}">
+                <PasswordBox x:Name="SnmpAuthPwd" DockPanel.Dock="Right" Style="{StaticResource PwdField}" Width="150"
+                             VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Password di autenticazione SNMPv3"/>
+                <StackPanel Style="{StaticResource SetText}">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Password"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="Vuota: niente firma né cifratura. Cifrata sul disco solo con la cassaforte."/>
+                </StackPanel>
+              </DockPanel>
+              <Rectangle Style="{StaticResource SetSep}"/>
+              <DockPanel Style="{StaticResource SetRow}">
+                <ComboBox x:Name="SnmpPrivBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="150"
+                          VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice"
+                          AutomationProperties.Name="Cifratura SNMPv3"/>
+                <StackPanel Style="{StaticResource SetText}">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Cifratura"/>
+                </StackPanel>
+              </DockPanel>
+              <Rectangle Style="{StaticResource SetSep}"/>
+              <DockPanel Style="{StaticResource SetRow}">
+                <PasswordBox x:Name="SnmpPrivPwd" DockPanel.Dock="Right" Style="{StaticResource PwdField}" Width="150"
+                             VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Password di cifratura SNMPv3"/>
+                <StackPanel Style="{StaticResource SetText}">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Password di cifratura"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="Vuota: la stessa dell'autenticazione."/>
+                </StackPanel>
+              </DockPanel>
+              <Rectangle Style="{StaticResource SetSep}"/>
+              <DockPanel Style="{StaticResource SetRow}">
+                <TextBox x:Name="SnmpContext" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="nessuno"
+                         VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Contesto SNMPv3"/>
+                <StackPanel Style="{StaticResource SetText}">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Contesto"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="Quasi sempre vuoto."/>
+                </StackPanel>
+              </DockPanel>
+            </StackPanel>
             <Rectangle Style="{StaticResource SetSep}"/>
             <DockPanel Style="{StaticResource SetRow}">
               <CheckBox x:Name="Shares" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">

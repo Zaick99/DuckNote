@@ -37,6 +37,9 @@ public sealed class ScanOptions
 
     public string SnmpCommunity { get; init; } = "public";
 
+    /// <summary>L'utente SNMPv3 per la domanda al gruppo system; null: solo la community.</summary>
+    public Snmp.SnmpCredentials? SnmpV3 { get; init; }
+
     public string DnsServer { get; init; } = string.Empty;
 
     public static readonly IReadOnlyList<int> DefaultPorts =

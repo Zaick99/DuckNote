@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DuckNote.Scan;
+using DuckNote.Scan.Snmp;
 
 namespace DuckNote.Notes.Settings;
 
@@ -43,6 +44,24 @@ public sealed class AppSettings
     public bool ProbeSsdp { get; set; } = true;
     public bool ProbeSnmp { get; set; } = true;
     public string SnmpCommunity { get; set; } = "public";
+
+    /// <summary>"2c": la community (v1 e v2c); "3": l'utente SNMPv3; "3+2c": v3 e, se l'apparato non lo parla, la community.</summary>
+    public string SnmpVersion { get; set; } = "2c";
+
+    public string SnmpUser { get; set; } = string.Empty;
+
+    /// <summary>"auto", "none", "md5", "sha", "sha224", "sha256", "sha384", "sha512".</summary>
+    public string SnmpAuthProtocol { get; set; } = "auto";
+
+    public string SnmpAuthPassword { get; set; } = string.Empty;
+
+    /// <summary>"auto", "none", "des", "aes", "aes192", "aes256", "aes192c", "aes256c".</summary>
+    public string SnmpPrivProtocol { get; set; } = "auto";
+
+    /// <summary>Vuota: la stessa dell'autenticazione (UniFi ne chiede una sola).</summary>
+    public string SnmpPrivPassword { get; set; } = string.Empty;
+
+    public string SnmpContext { get; set; } = string.Empty;
     public bool ProbeBanners { get; set; } = true;
     public bool ProbeShares { get; set; }
     public bool ProbeWmi { get; set; }
@@ -164,6 +183,13 @@ public sealed class AppSettings
         InspectorWidth = Math.Clamp(InspectorWidth, 260, 700);
         DnsServer ??= string.Empty;
         SnmpCommunity ??= "public";
+        SnmpVersion = SnmpVersion is "3" or "3+2c" ? SnmpVersion : "2c";
+        SnmpUser ??= string.Empty;
+        SnmpAuthProtocol = SnmpCredentials.Name(SnmpCredentials.ParseAuth(SnmpAuthProtocol));
+        SnmpAuthPassword ??= string.Empty;
+        SnmpPrivProtocol = SnmpCredentials.Name(SnmpCredentials.ParsePriv(SnmpPrivProtocol));
+        SnmpPrivPassword ??= string.Empty;
+        SnmpContext ??= string.Empty;
         Ports ??= string.Empty;
         LastRange ??= string.Empty;
         IgnoredHosts ??= string.Empty;
@@ -186,6 +212,20 @@ public sealed class AppSettings
         return ports.Count > 0 ? ports : ScanOptions.DefaultPorts;
     }
 
+    /// <summary>Come presentarsi agli agenti SNMP: la community, o l'utente v3 (con la community di riserva in "3+2c").</summary>
+    public SnmpCredentials ToSnmpCredentials() => new()
+    {
+        Version = SnmpVersion is "3" or "3+2c" && !string.IsNullOrWhiteSpace(SnmpUser) ? 3 : 2,
+        Community = string.IsNullOrWhiteSpace(SnmpCommunity) ? SnmpCredentials.DefaultCommunity : SnmpCommunity.Trim(),
+        User = (SnmpUser ?? string.Empty).Trim(),
+        Auth = SnmpCredentials.ParseAuth(SnmpAuthProtocol),
+        AuthPassword = SnmpAuthPassword ?? string.Empty,
+        Priv = SnmpCredentials.ParsePriv(SnmpPrivProtocol),
+        PrivPassword = SnmpPrivPassword ?? string.Empty,
+        Context = (SnmpContext ?? string.Empty).Trim(),
+        Fallback = SnmpVersion == "3+2c"
+    };
+
     public ScanOptions ToScanOptions() => new()
     {
         Concurrency = MaxThreads,
@@ -203,6 +243,7 @@ public sealed class AppSettings
         ProbeSsdp = ProbeSsdp,
         ProbeSnmp = ProbeSnmp,
         SnmpCommunity = SnmpCommunity,
+        SnmpV3 = ToSnmpCredentials() is { IsV3: true } v3 ? v3 : null,
         ProbeBanners = ProbeBanners,
         ProbeShares = ProbeShares,
         ProbeWmi = ProbeWmi

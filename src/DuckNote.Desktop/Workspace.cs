@@ -189,8 +189,10 @@ public sealed class Workspace
 
     public ScanSession Session { get; } = new();
 
+    private SnmpReader? _snmp;
+
     /// <summary>Le letture SNMP chieste dalla mappa (interfacce, vicini, tabelle MAC, traffico).</summary>
-    public SnmpReader Snmp { get; } = new();
+    public SnmpReader Snmp => _snmp ??= new SnmpReader(vendors: () => Session.VendorLookup);
 
     public Notebook Book { get; private set; } = Notebook.Of(SheetDoc.Blank());
 

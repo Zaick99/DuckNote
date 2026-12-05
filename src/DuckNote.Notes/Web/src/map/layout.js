@@ -16,7 +16,7 @@ const LEAF_GAP_Y = 28;
 const COMPONENT_GAP = 96;
 
 const rank = (node) => RANK[node.kind] ?? 7;
-const byRank = (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'it', { numeric: true });
+export const byRank = (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'it', { numeric: true });
 
 /**
  * L'albero della mappa, lo stesso di Disponi: da ogni apparato "a monte" (Internet, poi firewall,
@@ -116,6 +116,32 @@ export function arrange(map, only = null, orient = 'down') {
   const turned = new Map();
   for (const [id, p] of positions) turned.set(id, { x: p.y, y: p.x });
   return turned;
+}
+
+/**
+ * Le posizioni degli apparati sotto a root lungo un albero dato (children: id → [id]), relative
+ * all'angolo in alto a sinistra di root e senza root: per mettere gli apparati nuovi sotto a
+ * quello da cui pendono senza toccare gli altri. orient come arrange.
+ */
+export function layoutUnder(root, children, byId, orient = 'down') {
+  const across = orient === 'right';
+  const measure = across
+    ? (node) => {
+      const size = sizeOf(node);
+      return { w: size.h, h: size.w };
+    }
+    : sizeOf;
+  const positions = new Map();
+  block(root, children, byId, measure).place(0, 0, positions);
+  const origin = positions.get(root);
+  const out = new Map();
+  for (const [id, p] of positions) {
+    if (id === root) continue;
+    const dx = p.x - origin.x;
+    const dy = p.y - origin.y;
+    out.set(id, across ? { x: dy, y: dx } : { x: dx, y: dy });
+  }
+  return out;
 }
 
 /** Il blocco di un apparato e di tutto quello che gli sta sotto: misura e posa. */
