@@ -11,6 +11,7 @@ function linkAtPortOf(map, linkId, end) {
   return node ? portOf(node, end === 'a' ? link.pa : link.pb, zeroBased(map).get(node.id)) : null;
 }
 import { intersects, normalizeRect, moveSegment } from './geometry.js';
+import { under } from './layout.js';
 import { isMac, modKey } from '../common/dom.js';
 import { stop } from '../common/motion.js';
 
@@ -25,7 +26,8 @@ const SIDE_WORDS = { top: 'da sopra', bottom: 'da sotto', left: 'da sinistra', r
 export class Pointer {
   /**
    * ui: { mode(): 'move'|'connect', focusSink(), closePopups(), kindPicker(x, y, choose),
-   *       contextMenu(x, y, hit), inspect(field), changedView(), hint(text, tone) }
+   *       contextMenu(x, y, hit), inspect(field), changedView(), hint(text, tone),
+   *       fold(id, folded?) (comprime o riapre i figli; senza folded li alterna) }
    */
   constructor(scene, store, ui) {
     this.scene = scene;
@@ -94,6 +96,9 @@ export class Pointer {
     const ids = new Set();
     for (const id of this.store.sel) if (['node', 'zone'].includes(this.store.typeOf(id))) ids.add(id);
     for (const zone of this.store.selected('zone')) for (const node of membersOf(this.store.map, zone)) ids.add(node.id);
+    // un apparato compresso si porta dietro quelli della sua bolla: riaperta, sono ancora sotto di lui
+    const seen = this.scene.visible();
+    for (const bubble of seen.bubbles) if (ids.has(bubble.id)) for (const other of under(seen.tree, bubble.id)) ids.add(other);
     const items = new Map();
     for (const id of ids) {
       const item = this.store.find(id);
@@ -117,8 +122,23 @@ export class Pointer {
       return;
     }
 
+    // la bolla di un apparato compresso: un clic la riapre
+    if (hit.type === 'bubble' && event.button === 0 && !this.space) {
+      this.start(event, { type: 'bubble', id: hit.id, x: event.clientX, y: event.clientY, moved: false });
+      return;
+    }
+
+    // col tasto centrale si trascina la vista; un clic centrale su un apparato comprime o riapre i suoi figli
     if (event.button === 1 || this.space || (hit.type === 'empty' && !event.shiftKey)) {
-      this.start(event, { type: 'pan', x: event.clientX, y: event.clientY, view: { ...this.scene.view }, moved: false, clear: hit.type === 'empty' && event.button === 0 && !this.space });
+      this.start(event, {
+        type: 'pan',
+        x: event.clientX,
+        y: event.clientY,
+        view: { ...this.scene.view },
+        moved: false,
+        clear: hit.type === 'empty' && event.button === 0 && !this.space,
+        fold: event.button === 1 && (hit.type === 'node' || hit.type === 'bubble') ? hit.id : null,
+      });
       return;
     }
     if (event.button !== 0) return;
@@ -302,13 +322,17 @@ export class Pointer {
         }
         break;
       }
+      case 'bubble':
+        if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= CLICK) drag.moved = true;
+        break;
       case 'marquee': {
         if (!drag.moved && Math.hypot(world.x - drag.from.x, world.y - drag.from.y) * k < CLICK) return;
         drag.moved = true;
         const rect = normalizeRect(drag.from.x, drag.from.y, world.x, world.y);
         this.scene.marquee(rect);
         const ids = new Set(drag.base);
-        for (const node of this.store.map.nodes) if (intersects(rect, rectOf(node))) ids.add(node.id);
+        // solo quello che si vede: chi sta in una bolla o e' nascosto non si prende col rettangolo
+        for (const node of this.store.map.nodes) if (this.scene.isShown(node.id) && intersects(rect, rectOf(node))) ids.add(node.id);
         for (const zone of this.store.map.zones) {
           if (rect.x <= zone.x && rect.y <= zone.y && rect.x + rect.w >= zone.x + zone.w && rect.y + rect.h >= zone.y + zone.h) ids.add(zone.id);
         }
@@ -355,7 +379,7 @@ export class Pointer {
     let bestX = null;
     let bestY = null;
     for (const node of this.store.map.nodes) {
-      if (drag.items.has(node.id)) continue;
+      if (drag.items.has(node.id) || !this.scene.isShown(node.id)) continue;
       const other = sizeOf(node);
       const ox = node.x + other.w / 2;
       const oy = node.y + other.h / 2;
@@ -600,7 +624,11 @@ export class Pointer {
     switch (drag.type) {
       case 'pan':
         if (drag.moved) this.ui.changedView();
+        else if (drag.fold) this.ui.fold?.(drag.fold);
         else if (drag.clear) this.store.deselect();
+        break;
+      case 'bubble':
+        if (!drag.moved) this.ui.fold?.(drag.id, false);
         break;
       case 'move':
         this.scene.guides(null);

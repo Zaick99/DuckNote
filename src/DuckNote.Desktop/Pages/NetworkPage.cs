@@ -1100,6 +1100,12 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         ContextMenu menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, PlacementTarget = anchor };
         menu.Items.Add(MenuEntry("Copia indirizzo", "copy", null, true, () => CopyAddress(row)));
 
+        // spento e col MAC: si puo' provare ad accenderlo da qui (Wake-on-LAN)
+        if (!row.IsUp && DuckNote.Scan.WakeOnLan.ParseMac(row.Mac) is not null)
+        {
+            menu.Items.Add(MenuEntry("Accendi (Wake-on-LAN)", "power", "Green", !_ws.IsLocked, () => _ws.Wake(row.Mac, Target(row), row.Label)));
+        }
+
         if (_ws.MapHostOf(row) is { } onMap)
         {
             menu.Items.Add(MenuEntry("Mostra sulla mappa", "map", "Teal", true, () =>

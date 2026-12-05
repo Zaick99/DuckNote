@@ -34,6 +34,32 @@ public static class LocalNetwork
         return false;
     }
 
+    /// <summary>
+    /// I broadcast delle reti locali (quelle con una maschera vera: non il loopback, non le /31 e /32),
+    /// dove arriva un pacchetto per tutti gli apparati della rete: il Wake-on-LAN li usa.
+    /// </summary>
+    public static IReadOnlyList<IPAddress> Broadcasts()
+    {
+        List<IPAddress> found = [];
+
+        foreach ((uint network, uint mask) in Segments.Value)
+        {
+            if (mask >= 0xFFFFFFFE || (network >> 24) == 127)
+            {
+                continue;
+            }
+
+            IPAddress broadcast = FromUInt32(network | ~mask);
+
+            if (!found.Contains(broadcast))
+            {
+                found.Add(broadcast);
+            }
+        }
+
+        return found;
+    }
+
     private static IReadOnlyList<(uint, uint)> Discover()
     {
         List<(uint, uint)> segments = [];
@@ -93,6 +119,9 @@ public static class LocalNetwork
 
         return own;
     }
+
+    private static IPAddress FromUInt32(uint value) =>
+        new([(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value]);
 
     private static uint ToUInt32(IPAddress address)
     {

@@ -9,8 +9,12 @@ import { ui as uiIcons } from '../common/icons.js';
 import { s, attr, text, toggleClass, fit, measure, shown } from '../common/dom.js';
 import {
   KIND, MIN_ZOOM, MAX_ZOOM, FREE_TONES, TAB_H, TAB_RAISE, PAD_X, CONTENT_TOP, ICON, TEXT_W,
-  carriesVlan, parseVlans, sizeOf, panelOf, panelBox, boundsOf, bodyOf,
+  carriesVlan, parseVlans, sizeOf, panelOf, panelBox, boundsOf, bodyOf, zeroBased, portOf, portCell, physical,
 } from './model.js';
+import { visibility } from './fold.js';
+import { warningsOf, markOf } from './warnings.js';
+import { under } from './layout.js';
+import { trafficOf } from './snmp.js';
 import { kinds as kindIcons } from '../common/icons.js';
 import { cableRoutes } from './geometry.js';
 import { tween, Curves, still } from '../common/motion.js';
@@ -192,7 +196,39 @@ export function wireOf(link, stateA, stateB, tones, a = null, b = null) {
 }
 
 /** Il testo della velocita' accanto al cavo (per il Wi-Fi senza velocita', "Wi-Fi"). */
-export const speedText = (link) => link.speed || (link.kind === 'wifi' ? 'Wi-Fi' : '');
+/**
+ * La scritta del cavo: la velocita' (un aggregato dice quanti cavi: «2 × 10G»); un Wi-Fi dice la
+ * rete e la banda («IOT · 5 GHz»), se le sa.
+ */
+export const speedText = (link) => {
+  if (link.kind === 'wifi') {
+    const named = [link.ssid, link.band ? `${link.band} GHz` : ''].filter(Boolean).join(' · ');
+    return named || link.speed || 'Wi-Fi';
+  }
+  if ((link.lag ?? 1) > 1) return link.speed ? `${link.lag} × ${link.speed}` : `${link.lag} cavi`;
+  return link.speed || '';
+};
+
+/** I capi dei cavi fuori vista (dentro una bolla, nascosti): niente percorso, ma le loro prese restano accese. */
+function hiddenEntries(map, shownLinks) {
+  const nodes = new Map(map.nodes.map((node) => [node.id, node]));
+  const zero = zeroBased(map);
+  const out = [];
+  for (const link of map.links) {
+    if (shownLinks.has(link.id)) continue;
+    const a = nodes.get(link.a);
+    const b = nodes.get(link.b);
+    if (!a || !b) continue;
+    const ends = {};
+    for (const [end, node, label] of [['a', a, link.pa], ['b', b, link.pb]]) {
+      const named = physical(link) ? portOf(node, label, zero.get(node.id)) : null;
+      const cell = named ? portCell(node, named.n, named.kind) : null;
+      ends[end] = { port: cell ? { number: named.n, kind: named.kind, key: cell.key, cell } : null };
+    }
+    out.push({ link, a, b, route: { ends } });
+  }
+  return out;
+}
 
 /** Il punto dell'etichetta della velocita': un po' prima del capo di arrivo, accanto alla linea. */
 export function tagPoint(points) {
@@ -203,6 +239,33 @@ export function tagPoint(points) {
   return dy !== 0
     ? { x: end.x + 6, y: end.y - dy * 22 + 4, anchor: 'start' }
     : { x: end.x - dx * 26, y: end.y - 6, anchor: 'middle' };
+}
+
+/**
+ * Il punto del traffico di un cavo: a meta' strada lungo il percorso, sopra un tratto orizzontale
+ * o a destra di uno verticale (la velocita' sta in fondo, vicino all'arrivo).
+ */
+export function midPoint(points) {
+  const lengths = [];
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const length = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+    lengths.push(length);
+    total += length;
+  }
+  let half = total / 2;
+  for (let i = 0; i < lengths.length; i++) {
+    if (half <= lengths[i] || i === lengths.length - 1) {
+      const p = points[i];
+      const q = points[i + 1];
+      const t = lengths[i] ? Math.min(1, half / lengths[i]) : 0;
+      const x = p.x + (q.x - p.x) * t;
+      const y = p.y + (q.y - p.y) * t;
+      return Math.abs(p.y - q.y) < 0.5 ? { x, y: y - 7, anchor: 'middle' } : { x: x + 7, y: y + 4, anchor: 'start' };
+    }
+    half -= lengths[i];
+  }
+  return { x: points[0].x, y: points[0].y - 7, anchor: 'middle' };
 }
 
 export function zoneLabel(zone) {
@@ -369,7 +432,7 @@ function jackMarkup(jack, used, flags, titles = false) {
  * icona, modello, indirizzo, riga dei valori, pannello frontale) o la nuvola per Internet. I
  * colori sono variabili CSS: l'esportazione li sostituisce coi colori veri.
  */
-export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
+export function cardMarkup(node, state, host, ports, { titles = false, warn = null } = {}) {
   const size = sizeOf(node);
   const { w, h } = size;
   const down = state === 'down';
@@ -428,6 +491,8 @@ export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
   // esposto su Internet: un globo arancio sull'angolo in alto della tessera; le porte e
   // l'indirizzo pubblico nel suggerimento
   if (node.exposed) out.push(exposedMarkup(node, PAD_X + ICON - 2, top + 2));
+  // i segni sul bordo di sopra, a destra: gli avvisi (giallo o rosso) e la nota (si leggono col mouse sopra)
+  out.push(marksMarkup(node, w, warn));
   const second = lines.address;
   const firstY = second ? top + 14 : top + 21;
   out.push(`<text class="dm-node-title" x="${textX}" y="${firstY}" font-size="13" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(lines.title)}</text>`);
@@ -444,6 +509,56 @@ export function cardMarkup(node, state, host, ports, { titles = false } = {}) {
     out.push(`<g class="dm-jacks" transform="translate(${box.ox} ${box.oy})">${box.panel.jacks.map((jack) => jackMarkup(jack, ports?.get(jack.key), box.panel.flags, titles)).join('')}</g>`);
   }
   return out.join('');
+}
+
+/** I segni sul bordo di sopra della scheda, da destra: gli avvisi e la nota, che si leggono col mouse sopra. */
+function marksMarkup(node, w, warn) {
+  const out = [];
+  let x = w - 18;
+  if (warn) {
+    out.push(warnMarkup(warn, x, TAB_RAISE, 9.5));
+    x -= 22;
+  }
+  if (node.notes) {
+    const note = node.notes.length > 280 ? `${node.notes.slice(0, 279)}…` : node.notes;
+    out.push(`<g class="dm-node-note" transform="translate(${x} ${TAB_RAISE})"><title>${esc(note)}</title>`
+      + '<circle r="9" fill="var(--vt-panel)" stroke="var(--vt-line)" stroke-width="1"/>'
+      + `<path transform="translate(-5.5 -5.5) scale(0.6875)" d="${uiIcons.note}" fill="none" stroke="var(--vt-muted)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`);
+    x -= 22;
+  }
+  return out.join('');
+}
+
+/** Il segno degli avvisi: un tondo giallo o rosso col punto esclamativo, o quanti sono se piu' d'uno. */
+export function warnMarkup(warn, x, y, r) {
+  const said = warn.count === 1 ? warn.text : `${warn.count} avvisi:\n${warn.text}`;
+  return `<g class="dm-node-warn ${warn.level}" transform="translate(${r1(x)} ${r1(y)})"><title>${esc(said)}</title>`
+    + `<circle r="${r}" fill="${warn.level === 'red' ? 'var(--vt-crit)' : 'var(--vt-warn)'}" stroke="var(--vt-panel)" stroke-width="1.5"/>`
+    + `<text y="${r1(r * 0.42)}" text-anchor="middle" font-size="${r1(r * 1.25)}" font-weight="800" fill="${warn.level === 'red' ? 'var(--vt-crit-on)' : 'var(--vt-warn-on)'}">${warn.count === 1 ? '!' : warn.count > 9 ? '9+' : warn.count}</text></g>`;
+}
+
+/**
+ * La bolla di un apparato compresso: quanti apparati ha sotto, quanti attivi e quanti spenti, e
+ * il tratto che la lega a lui. Un clic la riapre. warn: il segno degli avvisi di chi sta dentro.
+ */
+export function bubbleMarkup(bubble, orient = 'down', warn = null) {
+  const { node, x, y, w, h, count, up, down } = bubble;
+  const size = sizeOf(node);
+  const from = orient === 'right' ? { x: node.x + size.w, y: node.y + size.h / 2 } : { x: node.x + size.w / 2, y: node.y + size.h };
+  const to = orient === 'right' ? { x, y: y + h / 2 } : { x: x + w / 2, y };
+  const label = count === 1 ? '1 apparato' : `${count} apparati`;
+  const states = [
+    up ? `<tspan fill="var(--vt-ok-text)">${up} attiv${up === 1 ? 'o' : 'i'}</tspan>` : '',
+    down ? `<tspan fill="var(--vt-crit-text)">${down} spent${down === 1 ? 'o' : 'i'}</tspan>` : '',
+  ].filter(Boolean).join('<tspan fill="var(--vt-muted)"> · </tspan>');
+  const tx = x + 16;
+  return `<title>Apri: ${esc(label)} sotto ${esc(node.name || 'questo apparato')}</title>`
+    + `<path class="dm-bubble-wire" d="M${r1(from.x)} ${r1(from.y)} L${r1(to.x)} ${r1(to.y)}" fill="none" stroke="var(--vt-line)" stroke-width="1.5" stroke-dasharray="4 3"/>`
+    + `<rect class="dm-bubble-body" x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="var(--vt-panel)" stroke="var(--vt-line)" stroke-width="1.2"/>`
+    + `<text x="${tx}" y="${states ? y + 17 : y + h / 2 + 4.5}" font-size="12.5" font-weight="700" fill="var(--vt-ink)">${esc(label)}</text>`
+    + (states ? `<text x="${tx}" y="${y + 31}" font-size="10.5">${states}</text>` : '')
+    + `<g class="dm-bubble-open" transform="translate(${x + w - 22} ${y + h / 2})"><circle r="9" fill="var(--vt-chip)"/><path d="M-4 0 H4 M0 -4 V4" stroke="var(--vt-ink)" stroke-width="1.6" stroke-linecap="round"/></g>`
+    + (warn ? warnMarkup(warn, x + w - 6, y + 2, 7.5) : '');
 }
 
 /** Il segno di un apparato esposto su Internet: il globo bianco su un cerchio arancio. */
@@ -477,8 +592,13 @@ export class Scene {
     this.host = host;
     this.store = store;
     this.view = { x: 0, y: 0, k: 1 };
-    this.filter = { text: '', vlan: null };
-    this.els = { nodes: new Map(), links: new Map(), labels: new Map(), zones: new Map(), heads: new Map() };
+    this.filter = { text: '', vlan: null, person: null };
+    this.els = { nodes: new Map(), links: new Map(), labels: new Map(), zones: new Map(), heads: new Map(), bubbles: new Map() };
+    // cosa si vede (fold.js): chi e' compresso lo dice main (le scelte di chi guarda); i nascosti
+    // si vedono, sbiaditi, solo quando si chiede
+    this.folds = null;
+    this.showHidden = false;
+    this.seen = null;
     this.frame = 0;
     // durante un trascinamento le etichette si sistemano alla buona, a fine gesto per bene
     this.quick = false;
@@ -495,9 +615,10 @@ export class Scene {
       labels: s('g', { class: 'dm-labels' }),
       bends: s('g', { class: 'dm-bends' }),
       nodes: s('g', { class: 'dm-nodes' }),
+      bubbles: s('g', { class: 'dm-bubbles' }),
       over: s('g', { class: 'dm-over' }),
     };
-    this.world.append(this.layers.zones, this.layers.links, this.layers.heads, this.layers.labels, this.layers.nodes, this.layers.bends, this.layers.over);
+    this.world.append(this.layers.zones, this.layers.links, this.layers.heads, this.layers.labels, this.layers.nodes, this.layers.bubbles, this.layers.bends, this.layers.over);
     this.svg.append(this.world);
     host.append(this.svg);
   }
@@ -606,21 +727,111 @@ export class Scene {
 
   render() {
     const map = this.store.map;
+    const seen = this.visible();
     const lit = this.litSet(map);
     this.renderZones(map, lit);
-    this.renderLinks(map, lit);
-    this.renderNodes(map, lit);
+    this.renderLinks(seen.shown, lit, map);
+    this.renderNodes(seen.shown, lit);
+    this.renderBubbles(seen.bubbles, map.orient);
   }
 
-  /** Quello che la ricerca o il filtro VLAN lasciano acceso; null = tutto. */
+  /**
+   * Cosa si vede adesso (fold.js): la mappa senza chi sta nelle bolle e senza i nascosti, le
+   * bolle, i nascosti mostrati sbiaditi. Si rifa' solo quando cambia la mappa, lo stato degli host,
+   * una bolla o la scelta di vedere i nascosti.
+   */
+  visible() {
+    const map = this.store.map;
+    const key = `${this.store.revision}:${this.store.hostsRevision ?? 0}:${map.id}:${this.folds?.version ?? 0}:${this.showHidden ? 1 : 0}`;
+    if (this.seen?.key !== key) {
+      const folds = this.folds ?? { isFolded: () => false };
+      this.seen = { key, ...visibility(map, folds, { showHidden: this.showHidden, stateOf: (node) => this.store.stateOf(node) }) };
+    }
+    return this.seen;
+  }
+
+  /**
+   * Gli avvisi delle schede (warnings.js), apparato per apparato: si rifanno quando cambia la
+   * mappa, lo stato degli host o il giorno (i certificati scadono anche a mappa ferma).
+   */
+  warnings() {
+    const map = this.store.map;
+    const today = new Date();
+    const key = `${this.store.revision}:${this.store.hostsRevision ?? 0}:${map.id}:${today.toDateString()}`;
+    if (this.warned?.key !== key) {
+      this.warned = {
+        key,
+        byNode: warningsOf(map, {
+          hostOf: (node) => this.store.hostOf(node),
+          stateOf: (node) => this.store.stateOf(node),
+          hosts: this.store.hosts,
+          today,
+          tree: this.visible().tree,
+        }),
+      };
+    }
+    return this.warned.byNode;
+  }
+
+  /**
+   * Il traffico dei cavi (snmp.js), cavo per cavo: si rifa' quando cambia la mappa, gli host o
+   * arriva una lettura SNMP.
+   */
+  traffic() {
+    const map = this.store.map;
+    const key = `${this.store.revision}:${this.store.hostsRevision ?? 0}:${this.store.snmpRevision ?? 0}:${map.id}`;
+    if (this.trafficked?.key !== key) {
+      this.trafficked = {
+        key,
+        byLink: trafficOf(map, {
+          reportOf: (node) => this.store.snmpOf?.(node) ?? null,
+          hostOf: (node) => this.store.hostOf(node),
+          tree: this.visible().tree,
+        }),
+      };
+    }
+    return this.trafficked.byLink;
+  }
+
+  /** L'apparato e' sulla mappa adesso (non dentro una bolla, non nascosto)? */
+  isShown(id) {
+    return this.visible().ids.has(id);
+  }
+
+  /** Le bolle degli apparati compressi: un clic le riapre (interact.js). */
+  renderBubbles(bubbles, orient) {
+    const keep = new Set();
+    for (const bubble of bubbles) {
+      keep.add(bubble.id);
+      let g = this.els.bubbles.get(bubble.id);
+      if (!g) {
+        g = s('g', { class: 'dm-bubble', 'data-type': 'bubble', 'data-id': bubble.id });
+        this.els.bubbles.set(bubble.id, g);
+        this.layers.bubbles.append(g);
+      }
+      // gli avvisi di chi sta nella bolla, tutti insieme
+      const warned = this.warnings();
+      const inside = under(this.visible().tree, bubble.id).filter((id) => !this.visible().hidden.has(id) || this.showHidden);
+      const warn = markOf(inside.flatMap((id) => warned.get(id) ?? []));
+      const sig = JSON.stringify([bubble.x, bubble.y, bubble.count, bubble.up, bubble.down, bubble.node.x, bubble.node.y, bubble.node.name, orient, warn]);
+      if (g.dataset.sig === sig) continue;
+      g.dataset.sig = sig;
+      g.innerHTML = bubbleMarkup(bubble, orient, warn);
+    }
+    this.prune(this.els.bubbles, keep);
+  }
+
+  /** Quello che la ricerca, il filtro VLAN o una persona lasciano acceso; null = tutto. */
   litSet(map) {
     const q = this.filter.text.trim().toLowerCase();
     const vlan = this.filter.vlan;
-    if (!q && vlan == null) return null;
+    const person = this.filter.person;
+    if (!q && vlan == null && !person) return null;
     const lit = new Set();
+    const owners = new Map((map.people ?? []).map((one) => [one.id, one.name]));
     if (q) {
       for (const node of map.nodes) {
-        const hay = `${node.name} ${node.host} ${node.mac} ${node.model} ${node.place} ${node.notes} ${KIND[node.kind]?.label ?? ''}`.toLowerCase();
+        const hay = `${node.name} ${node.host} ${node.mac} ${node.model} ${node.place} ${node.notes} ${KIND[node.kind]?.label ?? ''} ${owners.get(node.owner) ?? ''}`.toLowerCase();
         if (hay.includes(q)) lit.add(node.id);
       }
       for (const zone of map.zones) {
@@ -644,6 +855,16 @@ export class Scene {
         for (const id of [...lit]) if (!byVlan.has(id)) lit.delete(id);
       } else {
         for (const id of byVlan) lit.add(id);
+      }
+    }
+    if (person) {
+      // gli apparati della persona e i cavi fra loro
+      const mine = new Set(map.nodes.filter((node) => node.owner === person).map((node) => node.id));
+      for (const link of map.links) if (mine.has(link.a) && mine.has(link.b)) mine.add(link.id);
+      if (q || vlan != null) {
+        for (const id of [...lit]) if (!mine.has(id)) lit.delete(id);
+      } else {
+        for (const id of mine) lit.add(id);
       }
     }
     return lit;
@@ -722,15 +943,18 @@ export class Scene {
     }
   }
 
-  renderLinks(map, lit) {
+  renderLinks(map, lit, full = map) {
     const keep = new Set();
     // strade ed etichette si ricalcolano solo se la mappa e' cambiata (non per una selezione)
-    const revision = `${this.store.revision}:${this.store.hostsRevision ?? 0}:${map.id}:${this.quick ? 'q' : ''}`;
+    const revision = `${this.seen?.key ?? this.store.revision}:${this.store.hostsRevision ?? 0}:${map.id}:${this.quick ? 'q' : ''}`;
     if (this.layout?.revision !== revision) {
       const stateOf = (node) => this.store.stateOf(node);
       const entries = linkLayout(map, this.quick, stateOf);
-      this.layout = { revision, entries, ports: usedPorts(entries, stateOf, vlanTones(map)) };
+      // le prese dei cavi che stanno in una bolla (o nascosti) restano accese sul pannello
+      const hidden = full === map ? [] : hiddenEntries(full, new Set(map.links.map((link) => link.id)));
+      this.layout = { revision, entries, ports: usedPorts([...entries, ...hidden], stateOf, vlanTones(full)) };
     }
+    const traffic = this.traffic();
     for (const entry of this.layout.entries) {
       const { link } = entry;
       keep.add(link.id);
@@ -746,11 +970,12 @@ export class Scene {
       let tags = this.els.labels.get(link.id);
       if (!tags) {
         tags = s('g', { class: 'dm-link-labels', 'data-type': 'link', 'data-id': link.id });
-        tags.innerHTML = '<text class="dm-link-speed" font-size="11" stroke-width="3" paint-order="stroke" stroke-linejoin="round"></text><g class="dm-link-badge"></g>';
+        tags.innerHTML = '<text class="dm-link-speed" font-size="11" stroke-width="3" paint-order="stroke" stroke-linejoin="round"></text><g class="dm-link-badge"></g>'
+          + '<text class="dm-link-traffic" font-size="10.5" font-weight="600" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"></text>';
         this.els.labels.set(link.id, tags);
         this.layers.labels.append(tags);
       }
-      this.updateLink(line, tags, entry, lit);
+      this.updateLink(line, tags, entry, lit, traffic.get(link.id) ?? null);
     }
     this.prune(this.els.links, keep);
     this.prune(this.els.labels, keep);
@@ -809,7 +1034,7 @@ export class Scene {
     }
   }
 
-  updateLink(line, tags, entry, lit) {
+  updateLink(line, tags, entry, lit, traffic = null) {
     const { link, points, wire, title } = entry;
     const sel = this.store.sel.has(link.id);
     const dim = lit && !lit.has(link.id);
@@ -824,7 +1049,7 @@ export class Scene {
     const d = points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
     const width = widthOf(link, wire);
     const [titleEl, halo, under, main, hit] = line.children;
-    text(titleEl, title);
+    text(titleEl, traffic ? `${title}\n${traffic.title}` : title);
     for (const path of [halo, under, main, hit]) attr(path, 'd', d);
     // scelto: un alone blu largo sotto; trunk: una seconda linea piu' larga sotto, nella tinta
     // del cavo ma tenue (il colore del tipo resta quello che si vede)
@@ -842,8 +1067,22 @@ export class Scene {
     line.dataset.vpn = wire.brand?.id ?? '';
     attr(hit, 'stroke', 'transparent');
     attr(hit, 'stroke-width', Math.max(14, width + 8));
-    const [tag, badge] = tags.children;
-    shown(tags, !!(entry.tag && entry.speed) || !!entry.badge);
+    const [tag, badge, flow] = tags.children;
+    shown(tags, !!(entry.tag && entry.speed) || !!entry.badge || !!traffic);
+    // il traffico letto via SNMP, a meta' cavo: giallo e rosso quando la porta e' quasi piena
+    if (traffic && !wire.down) {
+      const at = midPoint(points);
+      shown(flow, true);
+      attr(flow, 'x', at.x.toFixed(1));
+      attr(flow, 'y', at.y.toFixed(1));
+      attr(flow, 'text-anchor', at.anchor);
+      attr(flow, 'class', `dm-link-traffic${traffic.level ? ` ${traffic.level}` : ''}`);
+      attr(flow, 'fill', traffic.level === 'red' ? 'var(--vt-crit-text)' : traffic.level === 'yellow' ? 'var(--vt-warn-text)' : 'var(--vt-flow)');
+      attr(flow, 'stroke', 'var(--vt-canvas)');
+      text(flow, traffic.text);
+    } else {
+      shown(flow, false);
+    }
     if (entry.tag && entry.speed) {
       shown(tag, true);
       attr(tag, 'x', entry.tag.x.toFixed(1));
@@ -896,16 +1135,18 @@ export class Scene {
     const state = this.store.stateOf(node);
     const kind = KIND[node.kind] ?? KIND.other;
     attr(g, 'transform', `translate(${node.x} ${node.y})`);
-    attr(g, 'class', `dm-node k-${node.kind} st-${state}${sel ? ' selected' : ''}${lit && !lit.has(node.id) ? ' dim' : ''}${this.hover === node.id ? ' target' : ''}`);
+    const ghost = this.seen?.ghost?.has(node.id);
+    attr(g, 'class', `dm-node k-${node.kind} st-${state}${sel ? ' selected' : ''}${lit && !lit.has(node.id) ? ' dim' : ''}${ghost ? ' ghost' : ''}${this.hover === node.id ? ' target' : ''}`);
     attr(g, 'style', toneVars(kind.tone));
     const ports = this.layout?.ports?.get(node.id) ?? null;
     const host = this.store.hostOf(node);
+    const warn = markOf(this.warnings().get(node.id));
     const sig = JSON.stringify([node.kind, node.name, node.model, node.host, node.place, node.ports, node.sfp, state, host?.rtt ?? '', host?.os ?? '',
-      node.platform, node.os, node.down, node.up, node.isp, node.va, node.runtime, node.exposed, node.expose, node.url,
+      node.platform, node.os, node.down, node.up, node.isp, node.va, node.runtime, node.exposed, node.expose, node.url, node.notes, warn,
       ports ? [...ports].map(([key, p]) => `${key}:${p.untagged}:${p.tagged}:${p.link}:${p.caption}:${p.title}`) : null]);
     if (g.dataset.sig === sig) return;
     g.dataset.sig = sig;
-    g.firstChild.innerHTML = cardMarkup(node, state, host, ports);
+    g.firstChild.innerHTML = cardMarkup(node, state, host, ports, { warn });
     g.lastChild.innerHTML = handlesMarkup(node);
   }
 

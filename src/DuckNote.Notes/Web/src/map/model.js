@@ -105,6 +105,10 @@ export const CABLES = [
 export const CABLE = Object.fromEntries(CABLES.map((cable) => [cable.id, cable]));
 
 export const SPEEDS = ['', '10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
+/** Le regole degli avvisi sulle schede (warnings.js): quelle che si possono ignorare, apparato per apparato. */
+export const WARNING_RULES = ['exposed-insecure', 'insecure', 'plain-admin', 'cert-expired', 'cert-expiring', 'public-http', 'slow-uplink', 'slow-link', 'moved', 'same-host', 'iot-servers'];
+/** Le bande Wi-Fi di un collegamento senza fili, in GHz. */
+export const BANDS = ['2.4', '5', '6'];
 
 /** I lati di una scheda a cui si fissa il capo di un cavo; senza lato il capo va su quello rivolto all'altro apparato. */
 export const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -113,7 +117,7 @@ export const TONES = ['Blue', 'Teal', 'Green', 'Yellow', 'Purple', 'Pink', 'Red'
 /** I colori di una VLAN che non ne ha scelto uno: il rosso dice "spento", il grigio "non si sa". */
 export const FREE_TONES = TONES.filter((tone) => tone !== 'Red' && tone !== 'Gray');
 
-const LIMITS = { maps: 40, nodes: 2000, links: 4000, zones: 300, vlans: 512, text: 160, notes: 4000 };
+const LIMITS = { maps: 40, nodes: 2000, links: 4000, zones: 300, vlans: 512, people: 200, text: 160, notes: 4000 };
 const COORD = 1_000_000;
 
 // ------------------------------------------------------------------ identificativi
@@ -141,7 +145,7 @@ function num(value, min, max, fallback) {
 }
 
 export function blankMap(name = 'Rete') {
-  return { id: uid('m'), name, nodes: [], links: [], zones: [], vlans: [], view: null };
+  return { id: uid('m'), name, nodes: [], links: [], zones: [], vlans: [], view: null, orient: 'down', people: [] };
 }
 
 export function blankDoc() {
@@ -180,10 +184,16 @@ export function normalizeMap(raw) {
     .filter((link) => known.has(link.a) && known.has(link.b) && link.a !== link.b);
   const zones = (Array.isArray(source.zones) ? source.zones : []).slice(0, LIMITS.zones).map((zone) => normalizeZone(zone, fresh));
   const vlans = normalizeVlans(source.vlans);
+  const people = normalizePeople(source.people, fresh);
+  // un apparato di una persona che non c'e' piu' non e' di nessuno
+  const owners = new Set(people.map((person) => person.id));
+  for (const node of nodes) if (node.owner && !owners.has(node.owner)) node.owner = '';
   const view = source.view && typeof source.view === 'object'
     ? { x: num(source.view.x, -COORD, COORD, 0), y: num(source.view.y, -COORD, COORD, 0), k: num(source.view.k, MIN_ZOOM, MAX_ZOOM, 1) }
     : null;
-  return { id, name: str(source.name, 60) || 'Rete', nodes, links, zones, vlans, view };
+  // il verso di Disponi (e dove stanno le bolle): dall'alto in basso, o da sinistra a destra
+  const orient = source.orient === 'right' ? 'right' : 'down';
+  return { id, name: str(source.name, 60) || 'Rete', nodes, links, zones, vlans, view, orient, people };
 }
 
 /**
@@ -237,7 +247,28 @@ export function normalizeNode(raw, fresh = (id, prefix) => (typeof id === 'strin
     exposed: o.exposed === true,
     expose: exposedPorts(o.expose),
     url: str(o.url, 200),
+    // nascosto: fuori dalla mappa con tutto quello che ha sotto (fold.js), finche' non si chiede di vederlo
+    hide: o.hide === true,
+    // di chi e': una delle persone della mappa (vuoto: di nessuno)
+    owner: typeof o.owner === 'string' && ID.test(o.owner) ? o.owner : '',
+    // gli avvisi ignorati dalla scheda (warnings.js): restano scritti, non contano piu'
+    mute: Array.isArray(o.mute) ? [...new Set(o.mute.filter((rule) => WARNING_RULES.includes(rule)))] : [],
+    // letto via SNMP (snmp.js): interfacce, vicini, tabella MAC e traffico, ogni due minuti
+    snmp: o.snmp === true,
   };
+}
+
+/** Le persone della mappa (chi ha quali apparati): un nome ciascuna, una volta sola. */
+export function normalizePeople(list, fresh = (id, prefix) => (typeof id === 'string' && ID.test(id) ? id : uid(prefix))) {
+  const out = [];
+  const names = new Set();
+  for (const item of Array.isArray(list) ? list.slice(0, LIMITS.people) : []) {
+    const name = str(item?.name, 40);
+    if (!name || names.has(name.toLowerCase())) continue;
+    names.add(name.toLowerCase());
+    out.push({ id: fresh(item?.id, 'p'), name });
+  }
+  return out;
 }
 
 /**
@@ -290,6 +321,11 @@ export function normalizeLink(raw, fresh = (id, prefix) => (typeof id === 'strin
     sa: SIDES.includes(o.sa) ? o.sa : '',
     sb: SIDES.includes(o.sb) ? o.sb : '',
     vlan: str(o.vlan, 120),
+    // un collegamento Wi-Fi: il nome della rete (SSID) e la banda in GHz
+    ssid: str(o.ssid, 32),
+    band: BANDS.includes(o.band) ? o.band : '',
+    // un aggregato (LAG, bond): quanti cavi uguali fanno il collegamento, da 1 a 8
+    lag: Math.round(num(o.lag, 1, 8, 1)),
     // il servizio di un collegamento VPN (tailscale, netbird, wireguard...): vpn.js li conosce
     vpn: typeof o.vpn === 'string' && /^[a-z][a-z0-9-]{1,23}$/.test(o.vpn) ? o.vpn : '',
     // il percorso disegnato a mano: i punti di piega fra i due capi (vuoto: lo sceglie la mappa)

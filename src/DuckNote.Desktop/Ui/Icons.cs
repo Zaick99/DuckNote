@@ -45,6 +45,8 @@ public static class Icons
         ["right"] = "M6,3.5 L10.5,8 L6,12.5",
         ["left"] = "M10,3.5 L5.5,8 L10,12.5",
         ["refresh"] = "M13.5,8 A5.5,5.5 0 1 1 11.9,4.1 M12.3,1.5 V4.5 H9.3",
+        // il tasto di accensione (Wake-on-LAN)
+        ["power"] = "M8,1.8 V7.6 M4.6,3.9 A5.3,5.3 0 1 0 11.4,3.9",
         ["play"] = "M4.5,2.5 L13,8 L4.5,13.5 Z",
         ["stop"] = "M4,4 H12 V12 H4 Z",
         ["export"] = "M8,2 V10 M4.5,6.5 L8,10 L11.5,6.5 M2.5,11.5 V14 H13.5 V11.5",

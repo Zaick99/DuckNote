@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-322-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-541-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -376,9 +376,10 @@ the view.
 |---|---|
 | top bar | the map menu; **Sposta · Collega** (move, connect); **Zona**; undo and redo; the **VLAN** filter; the search; **Disponi** (lay out); **Esporta** (export) |
 | left, **Apparati** | 18 kinds of device — Internet, firewall, router, switch, access point, server, NAS, PC, laptop, phone, printer, camera, IoT, UPS, virtualizer, virtual machine, container, other. Drag one onto the map, or click it to drop it in the middle |
+| left, **Persone** | the people of the map: how many devices each has, who is at home (one of their phones answers); a click lights only their devices |
 | left, **Dalla rete** | the hosts DuckNote knows — written in the sheets or found by a scan — with their state, group by group: **Tutti i gruppi**, **Nota**, a scan group, **Ricerca**. Dragged onto the map, a host arrives with its name, address, MAC, vendor and the kind of device the scan recognised. **Aggiungi tutti** brings in those of the chosen group still missing, each into the zone of its subnet |
 | right | the card of what is selected: a device, a cable, a zone, or several of them |
-| bottom | how many devices, cables and zones, how many devices are down; the zoom |
+| bottom | how many devices, cables and zones, how many devices are down, the warnings, the hidden devices; the zoom |
 
 **Every device is a card.** Its tab sits astride the top edge with the name
 and the state — **UP**, **DOWN**, **?** to check —; the top border takes the
@@ -429,7 +430,8 @@ answers, **red and dashed** when one end is down, **in the colour of its
 VLAN** for an access port (the colour of the zone with that VLAN), dark over a
 light second line for a trunk, dotted for Internet, dashed for Wi-Fi. Two
 cables between the same two devices run side by side, as an aggregate or a
-spare link does. The editable card of a device lists its ports with their
+spare link does; an aggregate drawn as one cable (LAG, 2 to 8) says
+`2 × 10G`, and a Wi-Fi link its network and band (`IOT · 5 GHz`). The editable card of a device lists its ports with their
 cables, copper and SFP; a click on one selects that cable.
 
 **VPN links show their service.** A VPN link can say what carries it —
@@ -453,6 +455,60 @@ too) and the public URL, which opens in the browser with one click — only
 globe on its card and its exposed ports on the card's last line; the legend
 counts them.
 
+**Switches say what is plugged where (SNMP).** In the card of a switch, a
+router, a firewall, an access point, a server, a NAS, a virtualizer, a UPS or a
+printer, **SNMP** has DuckNote read the device every two minutes while the map
+is on screen, with the community of the settings: its interfaces and their
+counters, the LLDP and CDP neighbours, the MAC addresses learnt on each port and
+its ARP table. SNMP v2c (v1 when that is all the device speaks), and only towards local
+addresses: the community never leaves the network. From the reading the card
+proposes what the map lacks — **Collega «NAS»** for a cable that is not drawn,
+with the ports on both sides and whether LLDP, CDP or the MAC table says so;
+**Completa** for the ports and the speed of a cable already there; the port
+panel of the device — one at a time or with **Applica tutte**, which one
+**Annulla** takes back. Nothing is moved or deleted by itself: a device that
+sits under another one on the map is only pointed out.
+
+**Traffic runs on the cables.** Every cable measured by a device read via SNMP
+says in its middle how much goes down and up (`↓ 760 ↑ 41 Mbit/s`), seen from
+the device below it; yellow above 70% of the port speed, red above 90%. The
+tooltip says which port, over how long and how full it is, and the card of the
+device lists its busiest ports.
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/map-snmp-dark.png">
+  <img src="assets/readme/map-snmp-light.png" alt="An office map: Internet, a firewall and a core switch read via SNMP, with an access point, a NAS and a server below it and a printer not connected yet; the traffic written on each cable, the NAS cable in yellow at 76%; on the right the SNMP section of the switch's card, with two proposals, Collega «Stampante» from the MAC table and Cavo con «Server» from LLDP, and the busiest ports" width="900">
+</picture>
+
+*A switch read via SNMP: traffic on its cables, two proposals, its busiest ports.*
+
+</div>
+
+**Warnings point at what deserves a look.** A yellow or red sign on a card,
+with the count when there are more, and in the card the reason and what to do:
+Telnet, FTP, rsh or VNC open; risky services exposed to the Internet (red); a
+public address in http, a management page only in http; a certificate expired
+(red) or expiring within 14 days; a slow cable — below 1 Gbit/s between
+network devices, 10 or 100 Mbit/s to a computer, a server or a NAS; two devices
+with the same address; a MAC that now answers at another address (**Usa …**
+writes the new one); cameras and smart devices in the same network as servers
+and computers. The count at the bottom opens the list, red first; **Ignora**
+silences one warning of one device, and it is written in the map.
+
+**Devices belong to people.** The **Persone** tab of the library holds the
+people of the map; **Di chi**, in a device's card, picks one or writes a new
+one. A person is at home when one of their phones answers (a green dot); a
+click lights only their devices, the search finds devices by their owner and
+the CSV export has a column for it.
+
+**Wake a device up.** When a device with a MAC does not answer, a power button
+next to its MAC sends the Wake-on-LAN magic packet (UDP 9 and 7, to the
+broadcast of the local networks); 45 seconds later its address is checked
+again. On the **Rete** page the same is **Accendi (Wake-on-LAN)** in the menu
+of a host that is down.
+
 <div align="center">
 
 <picture>
@@ -473,15 +529,29 @@ Its card scans the zone's network (**Analizza la rete**), and the hosts of the
 scan that belong to it and are not on the map yet are one click away there.
 
 **Find what you are looking for.** The search lights up the devices that match
-by name, address, MAC, model, place or note, and Enter jumps from one to the
+by name, address, MAC, model, place, note or owner, and Enter jumps from one to the
 next. The **VLAN** filter keeps lit only the cables, zones and devices that
 carry the chosen VLAN.
 
-**Disponi lays the network out from the top.** Internet, then firewall,
-router, switches, then what depends on them, each centred above its own; the
-many end devices of a switch go into a grid under it, unconnected devices at
-the bottom, and zones follow their devices. With devices selected, only those
-are arranged. One `Ctrl+Z` undoes it.
+**Disponi lays the network out from the top** — or **Da sinistra a destra**,
+which the map remembers. Internet, then firewall, router, switches, then what
+depends on them, each centred above its own; the many end devices of a switch
+go into a grid under it, unconnected devices at the bottom, and zones follow
+their devices. With devices selected, only those are arranged. One `Ctrl+Z`
+undoes it.
+
+**Big groups fold into bubbles.** The devices below a switch or an access point
+go into a bubble that says how many they are, how many answer and how many do
+not; a click opens it again. A middle click on the device, **Comprimi i figli**
+in its right-click menu, or **Comprimi i gruppi grandi** under **Disponi** for
+every device with more than 8 end devices below; its ports stay lit. Bubbles
+are a way of looking: they are remembered on this computer and work in the
+view too. **Nascondi** takes a device off the map with everything below it,
+written in the map; **Mostra i nascosti**, at the bottom, brings them back
+faded.
+
+A device with notes shows a small sign on its card, with the note as its
+tooltip.
 
 **Editing feels like a drawing program.**
 
@@ -507,11 +577,18 @@ are arranged. One `Ctrl+Z` undoes it.
 - undo and redo for everything, map by map.
 
 **Export** to PNG (twice the screen resolution), to SVG (the same cards and
-cables in plain colours: it opens in any drawing program) and to two CSV files,
-the device inventory and the cable list, that Excel opens as they are.
+cables in plain colours: it opens in any drawing program), to a **draw.io**
+diagram — zones, devices with name and address, the Internet cloud, cables
+with ports and speed — to keep editing in diagrams.net, to **JSON** (devices,
+cables, zones and VLANs of the map) and to two CSV files, the device inventory
+and the cable list, that Excel opens as they are.
 
-**Not done**: the map is drawn, not discovered. DuckNote does not read LLDP,
-CDP or the MAC tables of switches; what is connected to what is up to you.
+**Not done**: SNMPv3, and SNMP towards addresses outside the local networks.
+The map is still drawn by you: SNMP proposes cables and ports, it does not
+move, replace or delete what you drew.
+
+Bubbles, people, warnings and the SNMP topology are ideas from
+[Omini](https://github.com/riccardoalv/omini), written anew for DuckNote.
 
 The logos of the VPN services come from [Simple Icons](https://simpleicons.org)
 (CC0) and, for NetBird, from its repository (BSD-3-Clause); the trademarks
@@ -804,6 +881,8 @@ Windows and the disk images on a Mac, and publishes them together with
 src/DuckNote.Core    cryptography and the encrypted container
 src/DuckNote.Scan    the scan engine, the wire protocols and how a device is
                      recognised (Resources/: the IEEE registry of card makers)
+  Snmp/                what a switch or a router tells via SNMP v1/v2c:
+                       interfaces and counters, LLDP and CDP, MAC and ARP tables
 src/DuckNote.Notes   what the note knows without a window: addresses in text,
                      code colouring, charts, the note file, the sheet tree,
                      the host filter and CSV, settings, updates
@@ -822,7 +901,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               463 tests, including the fixtures written by the
+tests/               541 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

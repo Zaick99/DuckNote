@@ -190,6 +190,9 @@ public sealed class Workspace
 
     public ScanSession Session { get; } = new();
 
+    /// <summary>Le letture SNMP chieste dalla mappa (interfacce, vicini, tabelle MAC, traffico).</summary>
+    public SnmpReader Snmp { get; } = new();
+
     public Book Book { get; private set; } = Book.Of(Doc.Empty());
 
     /// <summary>La nota e' chiusa a chiave: la cassaforte esiste ma la chiave non e' in memoria.</summary>
@@ -1013,6 +1016,26 @@ public sealed class Workspace
         return dropped;
     }
 
+    /// <summary>
+    /// Accende da lontano (Wake-on-LAN): il pacchetto magico al MAC, sulle reti locali; fra un
+    /// poco un controllo dell'indirizzo, se c'e', dice se si e' acceso.
+    /// </summary>
+    public async Task Wake(string mac, string host, string name)
+    {
+        string who = name.Length > 0 ? name : host.Length > 0 ? host : mac;
+        int sent = await DuckNote.Scan.WakeOnLan.SendAsync(mac, host);
+        Say(sent > 0
+            ? $"Pacchetto di accensione mandato a {who}: se ha il Wake-on-LAN attivo, si accende fra poco."
+            : $"Il pacchetto di accensione per {who} non è partito: nessuna rete locale disponibile.");
+
+        if (sent > 0 && host.Length > 0 && !IsLocked)
+        {
+            // il tempo di avviarsi; poi lo si controlla (anche se non e' nella nota: finisce nella Ricerca)
+            await Task.Delay(TimeSpan.FromSeconds(45));
+            ScanSoon(host);
+        }
+    }
+
     public async Task Analyse(string host)
     {
         if (Session.Show(host))
@@ -1335,6 +1358,7 @@ public sealed class Workspace
         _reservedWritten = string.Empty;
 
         Book.Forget();
+        Snmp.Forget();
         Book = Book.Of(Doc.Empty());
         Session.Clear();
         IsLocked = true;

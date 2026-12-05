@@ -737,6 +737,12 @@ public partial class NetworkPage : UserControl, IDuckPage
         MoreMenu.Items.Clear();
         MoreMenu.Items.Add(Command("Copia indirizzo", "\uE8C8", null, () => CopyAddress(row)));
 
+        // spento e col MAC: si puo' provare ad accenderlo da qui (Wake-on-LAN)
+        if (!row.IsUp && DuckNote.Scan.WakeOnLan.ParseMac(row.Mac) is not null)
+        {
+            MoreMenu.Items.Add(Command("Accendi (Wake-on-LAN)", "\uE7E8", "Green", () => _ = _ws.Wake(row.Mac, Target(row), row.Label)));
+        }
+
         if (_ws.MapHostOf(row) is { } onMap)
         {
             MoreMenu.Items.Add(Command("Mostra sulla mappa", "\uE707", "Teal", () => MapWanted?.Invoke(onMap)));

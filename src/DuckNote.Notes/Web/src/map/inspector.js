@@ -9,14 +9,17 @@ import { h, icon, fill, shortcut } from '../common/dom.js';
 import { ui as uiIcons, kinds as kindIcons } from '../common/icons.js';
 import {
   KIND, PORTED, PORT_PRESETS, CABLES, SPEEDS, TONES, membersOf, parseCidr, inCidr, isIpv4, portOf, zeroBased, physical, hostKey,
-  linkAtPort, portLabel, kindFromScan, nameFromScan, publicUrl,
+  linkAtPort, portLabel, kindFromScan, nameFromScan, publicUrl, BANDS,
 } from './model.js';
 import { show, hide } from '../common/motion.js';
 import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
 import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
+import { SNMP_KINDS, trafficText } from './snmp.js';
 
 const TONE_NAMES = { Blue: 'Blu', Teal: 'Verde acqua', Green: 'Verde', Yellow: 'Giallo', Purple: 'Viola', Pink: 'Rosa', Red: 'Rosso', Gray: 'Grigio' };
+/** Un MAC scritto in uno dei modi soliti (00:11:22:aa:bb:cc, 00-11-…, 0011.22aa.bbcc, tutto attaccato). */
+const MAC = /^\s*(?:[0-9a-f]{2}([:-]?)[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})\s*$/i;
 const STATE = {
   up: { label: 'Attivo', tone: 'Green' },
   down: { label: 'Spento', tone: 'Red' },
@@ -85,6 +88,29 @@ function doorText(door) {
   } catch {
     return 'Pagina web';
   }
+}
+
+/** La riga di stato della sezione SNMP: spento, in lettura, letto (quando, quanto) o perche' no. */
+function snmpLine(node, view) {
+  if (!node.snmp) {
+    return node.host
+      ? 'Acceso, DuckNote legge interfacce, vicini (LLDP e CDP), tabella MAC e traffico ogni due minuti, con la community delle Impostazioni.'
+      : 'Serve l\'indirizzo dell\'apparato.';
+  }
+  if (!node.host) return 'Serve l\'indirizzo dell\'apparato.';
+  const report = view?.report ?? null;
+  if (!report) return view?.busy ? 'Lettura in corso…' : 'In attesa della prima lettura.';
+  if (!report.ok) return view?.busy ? 'Lettura in corso…' : report.error || 'Nessuna risposta SNMP.';
+  const when = new Date(report.seenAt ?? Date.now()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const macs = [...report.macs.values()].reduce((sum, list) => sum + list.length, 0);
+  const parts = [
+    report.name || report.address,
+    `letto alle ${when}`,
+    `${report.interfaces.length} ${report.interfaces.length === 1 ? 'interfaccia' : 'interfacce'}`,
+    `${report.neighbors.length} ${report.neighbors.length === 1 ? 'vicino' : 'vicini'}`,
+    `${macs} MAC`,
+  ];
+  return `${parts.filter(Boolean).join(' · ')}${view?.busy ? ' · lettura in corso…' : ''}`;
 }
 
 export class Inspector {
@@ -261,6 +287,20 @@ export class Inspector {
     }, value === 0 ? '–' : String(value)));
   }
 
+  /** Nascondi (con quello che ha sotto) o Rimetti sulla mappa: si scrive nella mappa, in modifica. */
+  hideButton(id) {
+    const button = this.button(uiIcons.eyeOff, 'Nascondi', () => {
+      const node = this.store.find(id);
+      if (node) this.actions.hide?.([id], !node.hide);
+    }, { title: 'Toglie dalla mappa l\'apparato e quello che ha sotto; si rivede da «Mostra i nascosti»' });
+    this.ups.push(() => {
+      const hidden = !!this.store.find(id)?.hide;
+      button.lastChild.textContent = hidden ? 'Rimetti' : 'Nascondi';
+      button.title = hidden ? 'Rimette l\'apparato sulla mappa, con quello che ha sotto' : 'Toglie dalla mappa l\'apparato e quello che ha sotto; si rivede da «Mostra i nascosti»';
+    });
+    return button;
+  }
+
   /** keep: un comando che non cambia la mappa (il Promemoria), attivo anche in sola lettura. */
   button(path, label, onclick, { danger = false, primary = false, title, keep = false } = {}) {
     return h('button', { class: `dm-button small dm-press${keep ? ' keep' : ' edit'}${danger ? ' danger' : ''}${primary ? ' primary' : ''}`, type: 'button', title, onclick }, path ? icon(path, 13) : null, h('span', {}, label));
@@ -340,11 +380,96 @@ export class Inspector {
       offer.hidden = !more || this.store.readonly;
       offerText.textContent = more ? `Dalla rete: ${more.said.join(', ')}` : '';
     });
+    // accendere da lontano (Wake-on-LAN): per un apparato col MAC che non risponde
+    const wake = h('button', {
+      class: 'dm-tool small dm-press keep dm-wake',
+      type: 'button',
+      title: 'Accendi (Wake-on-LAN): manda il pacchetto di accensione al MAC. L\'apparato deve averlo attivo',
+      'aria-label': 'Accendi con Wake-on-LAN',
+      onclick: () => this.actions.wake?.(get()),
+    }, icon(uiIcons.power, 13));
+    this.ups.push(() => {
+      const node = get();
+      wake.hidden = !node || !MAC.test(node.mac ?? '') || this.store.stateOf(node) === 'up';
+    });
     const network = this.section('Rete', null,
       this.field('Indirizzo', host, status),
       doorsRow,
-      this.field('MAC', this.input(id, 'mac', { placeholder: '00:11:22:33:44:55', mono: true, max: 40 })),
+      this.field('MAC', h('div', { class: 'dm-unit dm-mac' }, this.input(id, 'mac', { placeholder: '00:11:22:33:44:55', mono: true, max: 40 }), wake)),
       offer);
+
+    // SNMP (snmp.js): l'interruttore, com'e' andata l'ultima lettura, le proposte (cavi che mancano,
+    // porte da completare, il pannello) e le porte con piu' traffico
+    const snmpSwitch = h('button', {
+      class: 'dm-switch dm-press edit',
+      type: 'button',
+      role: 'switch',
+      'aria-label': 'Leggi via SNMP',
+      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC e traffico ogni due minuti, con la community delle Impostazioni',
+      onclick: () => {
+        const on = !get()?.snmp;
+        this.store.update(id, { snmp: on });
+        this.store.cut();
+        if (on) this.actions.snmpRead?.(id);
+      },
+    }, h('span', { class: 'dm-switch-knob' }));
+    const snmpText = h('div', { class: 'dm-snmp-text' });
+    const snmpRead = h('button', {
+      class: 'dm-tool small dm-press keep',
+      type: 'button',
+      title: 'Leggi adesso via SNMP',
+      'aria-label': 'Leggi adesso via SNMP',
+      onclick: () => this.actions.snmpRead?.(id),
+    }, icon(uiIcons.repeat, 13));
+    const snmpState = h('div', { class: 'dm-snmp-state' }, snmpText, snmpRead);
+    const snmpOffers = h('div', { class: 'dm-snmp-offers' });
+    const snmpTop = h('div', { class: 'dm-snmp-top' });
+    const snmpSection = this.section('SNMP', snmpSwitch, snmpState, snmpOffers, snmpTop);
+    snmpSection.classList.add('dm-snmp');
+    this.ups.push(() => {
+      const node = get();
+      const readonly = this.store.readonly;
+      snmpSection.hidden = !node || !SNMP_KINDS.has(node.kind) || (readonly && !node.snmp);
+      if (snmpSection.hidden) return;
+      snmpSwitch.classList.toggle('on', node.snmp);
+      snmpSwitch.setAttribute('aria-checked', String(node.snmp));
+      snmpSwitch.disabled = readonly || (!node.host && !node.snmp);
+      snmpSection.classList.toggle('blank', !node.snmp);
+      const view = node.snmp ? this.actions.snmp?.(id) ?? null : null;
+      const report = view?.report ?? null;
+      snmpRead.hidden = !node.snmp || !node.host;
+      snmpRead.disabled = !!view?.busy;
+      snmpState.classList.toggle('bad', !!report && !report.ok && !view?.busy);
+      snmpText.textContent = snmpLine(node, view);
+      // le proposte e le porte si rifanno solo se cambiano: un clic non perde il fuoco per niente
+      const offers = readonly ? [] : view?.proposals ?? [];
+      const top = report?.ok ? view?.top ?? [] : [];
+      const uplink = view?.uplink ?? null;
+      const sig = JSON.stringify([readonly, offers.map((one) => [one.key, one.title, one.detail, one.hint]), top.map((one) => [one.index, one.name, one.inBps, one.outBps]), uplink]);
+      if (snmpSection.dataset.sig === sig) return;
+      snmpSection.dataset.sig = sig;
+      fill(snmpOffers, ...(offers.length ? [
+        h('div', { class: 'dm-snmp-head' }, h('span', {}, offers.length === 1 ? '1 proposta' : `${offers.length} proposte`),
+          offers.length > 1 ? h('button', {
+            class: 'dm-link-button',
+            type: 'button',
+            title: 'Tutte insieme; si annullano con un Annulla solo',
+            onclick: () => this.actions.snmpApply?.(id, null),
+          }, 'Applica tutte') : null),
+        ...offers.map((one) => this.offerRow(id, one)),
+      ] : []));
+      fill(snmpTop, ...(top.length ? [
+        h('div', { class: 'dm-snmp-head' }, h('span', {}, 'Porte con più traffico')),
+        // come sui cavi: ↓ verso chi sta sotto. Sulla porta verso chi sta sopra (l'uplink) ↓ e' quello che entra
+        ...top.map((one) => {
+          const up = one.index === uplink;
+          const said = up ? 'verso chi sta sopra sulla mappa: ↓ entra in questo apparato, ↑ esce' : '↓ esce dalla porta verso chi c\'è collegato, ↑ entra';
+          return h('div', { class: `dm-snmp-port${up ? ' uplink' : ''}`, title: `${one.descr || one.name}${one.alias ? ` · ${one.alias}` : ''}: ${said}` },
+            h('span', { class: 'dm-snmp-port-name' }, one.name || one.descr, one.alias ? h('span', { class: 'dm-snmp-port-alias' }, one.alias) : null),
+            h('span', { class: 'dm-snmp-port-rate' }, up ? trafficText(one.inBps, one.outBps) : trafficText(one.outBps, one.inBps)));
+        }),
+      ] : []));
+    });
 
     // esposto su Internet: l'interruttore, poi le porte aperte verso fuori e l'indirizzo pubblico
     // (un clic lo apre nel browser). Internet stesso non si espone
@@ -383,7 +508,26 @@ export class Inspector {
       exposeSection.classList.toggle('blank', !node.exposed);
     });
 
+    // di chi e': una delle persone della mappa (si sceglie o si scrive da qui)
+    const ownerName = h('span', { class: 'dm-owner-name' });
+    const ownerMore = icon(uiIcons.down, 11);
+    ownerMore.classList.add('dm-owner-more');
+    const ownerButton = h('button', {
+      class: 'dm-field dm-owner dm-press edit',
+      type: 'button',
+      'aria-haspopup': 'listbox',
+      onclick: (event) => this.ownerPicker(event.currentTarget, id),
+    }, icon(uiIcons.person, 13), ownerName, ownerMore);
+    this.ups.push(() => {
+      const node = get();
+      const person = node?.owner ? (this.store.map.people ?? []).find((one) => one.id === node.owner) : null;
+      ownerName.textContent = person ? person.name : 'Nessuno';
+      ownerButton.classList.toggle('empty', !person);
+      ownerButton.title = person ? `Di ${person.name}: cambia o togli` : 'Di nessuno: scegli una persona, o scrivine una nuova';
+    });
+
     const device = this.section('Apparato', null,
+      this.field('Di chi', ownerButton),
       this.field('Modello', this.input(id, 'model', { placeholder: 'Marca e modello' })),
       this.field('Posizione', this.input(id, 'place', { placeholder: 'es. sala server, rack 1, U12' })));
 
@@ -430,7 +574,7 @@ export class Inspector {
       lineSection.classList.toggle('blank', !node.down && !node.up && !node.isp);
       powerSection.classList.toggle('blank', !node.va && !node.runtime);
       network.classList.toggle('blank', !node.host && !node.mac);
-      device.classList.toggle('blank', !node.model && !node.place);
+      device.classList.toggle('blank', !node.model && !node.place && !node.owner);
       notes.classList.toggle('blank', !node.notes);
       const has = PORTED.has(node.kind);
       portSection.hidden = !has;
@@ -452,10 +596,46 @@ export class Inspector {
     const cables = h('div', { class: 'dm-cables' });
     this.ups.push(() => fill(cables, ...this.cables(get())));
 
+    // quello che ha sotto (nell'albero di Disponi): in una bolla o sulla mappa; anche in sola vista
+    const belowText = h('span', { class: 'dm-offer-text' });
+    const belowButton = h('button', { class: 'dm-button small dm-press keep', type: 'button', title: 'Anche col clic centrale sull\'apparato', onclick: () => {
+      const state = this.actions.below?.(id);
+      if (state) this.actions.fold?.(id, !state.folded);
+    } }, h('span', {}));
+    const below = h('div', { class: 'dm-offer dm-below' }, icon(uiIcons.group, 13), belowText, belowButton);
+    this.ups.push(() => {
+      const state = this.actions.below?.(id);
+      below.hidden = !state || state.count === 0;
+      if (!state || state.count === 0) return;
+      belowText.textContent = `${state.count === 1 ? '1 apparato' : `${state.count} apparati`} sotto${state.folded ? ', in una bolla' : ''}`;
+      belowButton.lastChild.textContent = state.folded ? 'Espandi' : 'Comprimi';
+    });
+
+    // gli avvisi (warnings.js): il motivo e cosa fare; in modifica si ignorano, uno per uno
+    const alertsList = h('div', { class: 'dm-alerts' });
+    const alertsCount = h('span', { class: 'dm-alerts-count' });
+    const alerts = this.section('Avvisi', alertsCount, alertsList);
+    alerts.classList.add('dm-alerts-sect');
+    this.ups.push(() => {
+      const readonly = this.store.readonly;
+      const list = (get() ? this.actions.warnings?.(id) ?? [] : []).filter((one) => !one.muted || !readonly);
+      const live = list.filter((one) => !one.muted);
+      alerts.hidden = list.length === 0;
+      alerts.classList.toggle('red', live.some((one) => one.level === 'red'));
+      alertsCount.textContent = live.length ? String(live.length) : '';
+      // si rifa' solo se cambia qualcosa: un clic su «Ignora» non perde il fuoco per niente
+      const sig = JSON.stringify([readonly, list.map((one) => [one.rule, one.level, one.title, one.muted, one.action?.label ?? ''])]);
+      if (alertsList.dataset.sig === sig) return;
+      alertsList.dataset.sig = sig;
+      fill(alertsList, ...list.map((one) => this.alertRow(id, one, readonly)));
+    });
+
     return [
       this.head(h('div', { class: 'dm-insp-name' }, name, kindButton), null, tile),
+      alerts,
       network,
       exposeSection,
+      snmpSection,
       lineSection,
       platformSection,
       osSection,
@@ -463,10 +643,12 @@ export class Inspector {
       powerSection,
       portSection,
       cables,
+      below,
       notes,
       this.buttons(
         this.button(uiIcons.bell, 'Promemoria', () => this.actions.remind(get()), { keep: true, title: 'Una voce nel calendario legata a questo apparato (una scadenza, un intervento)' }),
         this.button(uiIcons.duplicate, 'Duplica', () => this.actions.duplicate(), { title: `Duplica (${shortcut('D')})` }),
+        this.hideButton(id),
         this.button(uiIcons.trash, 'Elimina', () => this.actions.remove(), { danger: true, title: 'Elimina (Canc)' })),
     ];
   }
@@ -642,6 +824,123 @@ export class Inspector {
     field.focus({ preventScroll: true });
   }
 
+  /**
+   * «Di chi»: le persone della mappa da cercare, «Nessuno» e, scritto un nome che non c'e',
+   * «Aggiungi …» che la crea e le da' l'apparato.
+   */
+  /** Un avviso nella scheda: il segno, il motivo, cosa fare; in modifica l'azione e «Ignora». */
+  alertRow(id, warning, readonly) {
+    const mute = readonly ? null : h('button', {
+      class: 'dm-link-button dm-alert-mute',
+      type: 'button',
+      title: warning.muted ? 'Torna a contare questo avviso' : 'Non conta più per questo apparato: niente segno sulla scheda (qui resta, sbiadito)',
+      onclick: () => this.mute(id, warning.rule, !warning.muted),
+    }, warning.muted ? 'Riattiva' : 'Ignora');
+    const action = !readonly && warning.action && !warning.muted ? h('div', { class: 'dm-alert-tools' }, h('button', {
+      class: 'dm-button small dm-press',
+      type: 'button',
+      title: 'Aggiorna la scheda; si annulla con Annulla',
+      onclick: () => {
+        this.store.update(id, warning.action.patch);
+        this.store.cut();
+      },
+    }, h('span', {}, warning.action.label))) : null;
+    return h('div', { class: `dm-alert ${warning.level}${warning.muted ? ' muted' : ''}`, 'data-rule': warning.rule },
+      h('span', { class: 'dm-alert-icon' }, icon(uiIcons.warn, 14)),
+      h('div', { class: 'dm-alert-text' },
+        h('div', { class: 'dm-alert-line' },
+          h('div', { class: 'dm-alert-title' }, warning.title, warning.muted ? h('span', { class: 'dm-alert-muted' }, ' · ignorato') : null),
+          mute),
+        h('div', { class: 'dm-alert-hint' }, warning.hint),
+        action));
+  }
+
+  /** Una proposta SNMP: cosa, dove e da dove si sa, col pulsante che la applica (si annulla con Annulla). */
+  offerRow(id, offer) {
+    const label = offer.kind === 'link' ? 'Collega' : offer.kind === 'panel' ? 'Usa' : 'Completa';
+    return h('div', { class: `dm-snmp-offer ${offer.kind}`, 'data-key': offer.key },
+      h('span', { class: 'dm-snmp-offer-icon' }, icon(offer.kind === 'panel' ? uiIcons.table : uiIcons.link, 13)),
+      h('div', { class: 'dm-snmp-offer-text' },
+        h('div', { class: 'dm-snmp-offer-title' }, offer.title),
+        h('div', { class: 'dm-snmp-offer-detail' }, offer.detail),
+        offer.hint ? h('div', { class: 'dm-snmp-offer-hint' }, offer.hint) : null),
+      h('button', {
+        class: 'dm-button small dm-press',
+        type: 'button',
+        title: 'Si annulla con Annulla',
+        onclick: () => this.actions.snmpApply?.(id, [offer]),
+      }, h('span', {}, label)));
+  }
+
+  /** Ignora (o torna a contare) un avviso di un apparato: resta scritto nella mappa. */
+  mute(id, rule, on) {
+    const node = this.store.find(id);
+    if (!node || this.store.readonly) return;
+    const mute = new Set(node.mute ?? []);
+    if (on) mute.add(rule);
+    else mute.delete(rule);
+    this.store.update(id, { mute: [...mute] }, `${id}:mute:${rule}`);
+    this.store.cut();
+  }
+
+  ownerPicker(anchor, id) {
+    if (this.store.readonly) return;
+    const field = h('input', { class: 'dm-field', type: 'search', placeholder: 'Cerca o scrivi un nome', spellcheck: 'false', autocomplete: 'off', maxlength: 40, 'aria-label': 'Di chi è', 'data-field': 'owner-search' });
+    const list = h('div', { class: 'dm-connect-list', role: 'listbox', 'aria-label': 'Persone' });
+    let shown = [];
+    let at = 0;
+    const choose = (choice) => {
+      this.actions.popups.close();
+      let owner = choice.id;
+      if (choice.add) owner = this.actions.addPerson?.(choice.add)?.id ?? '';
+      this.store.update(id, { owner });
+      this.store.cut();
+    };
+    const render = () => {
+      const typed = field.value.trim();
+      const wanted = typed.toLowerCase();
+      const people = (this.store.map.people ?? []).filter((one) => !wanted || one.name.toLowerCase().includes(wanted));
+      const exact = (this.store.map.people ?? []).some((one) => one.name.toLowerCase() === wanted);
+      // prima le persone che corrispondono (Invio sceglie la prima), poi «Aggiungi» per un nome nuovo
+      shown = [
+        ...people.map((one) => ({ id: one.id, label: one.name, icon: uiIcons.person })),
+        ...(typed && !exact ? [{ add: typed, label: `Aggiungi «${typed}»`, icon: uiIcons.add }] : []),
+        ...(wanted ? [] : [{ id: '', label: 'Nessuno', icon: uiIcons.close }]),
+      ];
+      at = Math.min(at, Math.max(0, shown.length - 1));
+      const current = this.store.find(id)?.owner ?? '';
+      fill(list, ...shown.map((choice, index) => h('button', {
+        class: `dm-connect-item${index === at ? ' on' : ''}${!choice.add && choice.id === current ? ' current' : ''}`,
+        type: 'button',
+        role: 'option',
+        'aria-selected': String(index === at),
+        'data-owner': choice.add ? '+' : choice.id,
+        onclick: () => choose(choice),
+      }, h('span', { class: 'dm-connect-icon' }, icon(choice.icon, 13)), h('span', { class: 'dm-connect-name' }, choice.label))));
+    };
+    field.addEventListener('input', () => {
+      at = 0;
+      render();
+    });
+    field.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        at = Math.max(0, Math.min(shown.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
+        render();
+      } else if (event.key === 'Enter') {
+        if (shown[at]) choose(shown[at]);
+      } else if (event.key === 'Escape') {
+        this.actions.popups.close();
+      } else {
+        return;
+      }
+      event.preventDefault();
+    });
+    render();
+    const el = h('div', { class: 'dm-pop dm-connect-pop dm-owner-pop', role: 'dialog', 'aria-label': 'Di chi è' }, h('div', { class: 'dm-pop-title' }, 'Di chi è'), field, list);
+    this.actions.popups.open(el, anchor);
+    field.focus({ preventScroll: true });
+  }
+
   // ------------------------------------------------------------------ un cavo
 
   /**
@@ -709,6 +1008,38 @@ export class Inspector {
       if (speed.value !== v) speed.value = v;
     });
 
+    // un Wi-Fi: la rete (SSID) e la banda, scritte sul collegamento («IOT · 5 GHz»)
+    const ssidRow = this.field('Rete', this.input(id, 'ssid', { placeholder: 'es. Ufficio, IOT, Ospiti', max: 32 }));
+    const bands = h('div', { class: 'dm-picks', role: 'radiogroup', 'aria-label': 'Banda Wi-Fi' });
+    for (const band of ['', ...BANDS]) {
+      const pick = h('button', { class: 'dm-pick dm-press edit', type: 'button', role: 'radio', 'data-band': band, title: band ? `${band} GHz` : 'Banda non indicata', onclick: () => this.store.update(id, { band }) }, band ? `${band} GHz` : '–');
+      bands.append(pick);
+      this.ups.push(() => {
+        const on = (get()?.band ?? '') === band;
+        pick.classList.toggle('on', on);
+        pick.setAttribute('aria-checked', String(on));
+      });
+    }
+    const bandRow = this.field('Banda', bands);
+    // un aggregato (LAG, bond): piu' cavi uguali fanno un collegamento solo, «2 × 10G»
+    const lags = h('div', { class: 'dm-picks', role: 'radiogroup', 'aria-label': 'Cavi aggregati' });
+    for (const count of [1, 2, 4, 8]) {
+      const pick = h('button', { class: 'dm-pick dm-press edit', type: 'button', role: 'radio', 'data-lag': String(count), title: count === 1 ? 'Un cavo solo' : `${count} cavi uguali aggregati (LAG, bond)`, onclick: () => this.store.update(id, { lag: count }) }, count === 1 ? '1' : `${count} ×`);
+      lags.append(pick);
+      this.ups.push(() => {
+        const on = (get()?.lag ?? 1) === count;
+        pick.classList.toggle('on', on);
+        pick.setAttribute('aria-checked', String(on));
+      });
+    }
+    const lagRow = this.field('Cavi', lags);
+    this.ups.push(() => {
+      const link = get();
+      ssidRow.hidden = link?.kind !== 'wifi';
+      bandRow.hidden = link?.kind !== 'wifi';
+      lagRow.hidden = !link || !physical(link) || link.kind === 'wan';
+    });
+
     const swap = h('button', { class: 'dm-tool small dm-press edit', type: 'button', title: 'Scambia i due capi', onclick: () => this.store.swapEnds(id) }, icon(uiIcons.swap, 14));
     // il percorso: automatico, o disegnato a mano trascinando le maniglie dei tratti
     const routeHint = h('div', { class: 'dm-hint' });
@@ -733,7 +1064,7 @@ export class Inspector {
       labelA.textContent = wire ? 'Interfaccia' : 'Porta';
       labelB.textContent = wire ? 'Interfaccia' : 'Porta';
       portA.placeholder = link.kind === 'vpn' ? 'es. wg0, tailscale0' : link.kind === 'wifi' ? 'es. wlan0' : 'es. Gi1/0/12, eth0, porta 5';
-      portB.placeholder = link.kind === 'vpn' ? 'es. wg0' : link.kind === 'wifi' ? 'es. SSID Ufficio' : 'es. LAN1';
+      portB.placeholder = link.kind === 'vpn' ? 'es. wg0' : link.kind === 'wifi' ? 'es. wlan0' : 'es. LAN1';
     });
     // i capi: per ciascuno la porta e il lato, libero (quello rivolto all'altro apparato) o fissato
     const SIDE_SAID = { top: 'in alto', right: 'a destra', bottom: 'in basso', left: 'a sinistra' };
@@ -780,7 +1111,10 @@ export class Inspector {
       this.section('Collegamento', null,
         this.field('Tipo', kinds),
         servicesRow,
-        this.field('Velocità', speed)),
+        ssidRow,
+        bandRow,
+        this.field('Velocità', speed),
+        lagRow),
       this.section('Capi', freeAll,
         endBlock(nameA, 'sa', labelA, portA, 'a'),
         endBlock(nameB, 'sb', labelB, portB, 'b')),
