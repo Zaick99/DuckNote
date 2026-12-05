@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace DuckNote.Scan.Snmp;
 
-/// <summary>Come si fa una lettura: l'attesa fra i due campioni dei contatori, l'orologio, i limiti delle tabelle.</summary>
-public sealed class SnmpReadOptions
+/// <summary>Come si fa una lettura: l'attesa fra i due campioni dei contatori, l'orologio, i limiti delle tabelle, gli aiuti per riconoscere l'apparato.</summary>
+public sealed record SnmpReadOptions
 {
     /// <summary>Fra i due campioni dei contatori, quando la lettura di prima non puo' fare da primo.</summary>
     public TimeSpan Gap { get; init; } = TimeSpan.FromSeconds(5);
@@ -20,6 +20,18 @@ public sealed class SnmpReadOptions
     /// <summary>L'attesa fra i due campioni; le prove la sostituiscono per non aspettare davvero.</summary>
     public Func<TimeSpan, CancellationToken, Task>? Delay { get; init; }
 
+    /// <summary>Senza il traffico: niente secondo campione dei contatori (l'esplorazione di tanti apparati).</summary>
+    public bool SkipTraffic { get; init; }
+
+    /// <summary>Le marche dai MAC (OUI): una console UniFi si presenta come Linux, ma il MAC e' di Ubiquiti.</summary>
+    public IVendorLookup? Vendors { get; init; }
+
+    /// <summary>La scoperta Ubiquiti (UDP 10001) per l'indirizzo: il modello quando SNMP non lo dice. Null: niente scoperta.</summary>
+    public Func<string, CancellationToken, Task<UbiquitiInfo?>>? Ubiquiti { get; init; }
+
+    /// <summary>Il modello scritto sulla scheda della mappa ("UDM SE"): aiuta a trovare quello del catalogo.</summary>
+    public string ModelHint { get; init; } = string.Empty;
+
     public int MostInterfaces { get; init; } = 1024;
 
     public int MostNeighbors { get; init; } = 512;
@@ -27,6 +39,14 @@ public sealed class SnmpReadOptions
     public int MostMacs { get; init; } = 8192;
 
     public int MostArp { get; init; } = 4096;
+
+    /// <summary>I pezzi dell'inventario da guardare (uno chassis grande ha migliaia di sensori).</summary>
+    public int MostEntities { get; init; } = 2048;
+
+    public int MostVlans { get; init; } = 512;
+
+    /// <summary>Le VLAN di cui leggere la tabella dei MAC propria (Cisco): ognuna costa qualche richiesta.</summary>
+    public int MostVlanContexts { get; init; } = 32;
 }
 
 /// <summary>
@@ -68,6 +88,14 @@ public static partial class SnmpTopology
     private static readonly uint[] LldpRemSysName = SnmpPdu.Oid("1.0.8802.1.1.2.1.4.1.1.9");
     private static readonly uint[] LldpRemSysDesc = SnmpPdu.Oid("1.0.8802.1.1.2.1.4.1.1.10");
     private static readonly uint[] LldpRemManAddrIfSubtype = SnmpPdu.Oid("1.0.8802.1.1.2.1.4.2.1.3");
+    private static readonly uint[] LldpRemSysCapEnabled = SnmpPdu.Oid("1.0.8802.1.1.2.1.4.1.1.12");
+
+    // LLDP-MED: l'inventario che mandano telefoni e access point (stesso indice dei vicini)
+    private static readonly uint[] LldpMedRemFirmwareRev = SnmpPdu.Oid("1.0.8802.1.1.2.1.5.4795.1.3.3.1.3");
+    private static readonly uint[] LldpMedRemSoftwareRev = SnmpPdu.Oid("1.0.8802.1.1.2.1.5.4795.1.3.3.1.4");
+    private static readonly uint[] LldpMedRemSerialNum = SnmpPdu.Oid("1.0.8802.1.1.2.1.5.4795.1.3.3.1.5");
+    private static readonly uint[] LldpMedRemMfgName = SnmpPdu.Oid("1.0.8802.1.1.2.1.5.4795.1.3.3.1.6");
+    private static readonly uint[] LldpMedRemModelName = SnmpPdu.Oid("1.0.8802.1.1.2.1.5.4795.1.3.3.1.7");
 
     // CISCO-CDP-MIB: la cache dei vicini
     private static readonly uint[] CdpAddressType = SnmpPdu.Oid("1.3.6.1.4.1.9.9.23.1.2.1.1.3");
@@ -75,6 +103,8 @@ public static partial class SnmpTopology
     private static readonly uint[] CdpDeviceId = SnmpPdu.Oid("1.3.6.1.4.1.9.9.23.1.2.1.1.6");
     private static readonly uint[] CdpDevicePort = SnmpPdu.Oid("1.3.6.1.4.1.9.9.23.1.2.1.1.7");
     private static readonly uint[] CdpPlatform = SnmpPdu.Oid("1.3.6.1.4.1.9.9.23.1.2.1.1.8");
+    private static readonly uint[] CdpVersion = SnmpPdu.Oid("1.3.6.1.4.1.9.9.23.1.2.1.1.5");
+    private static readonly uint[] CdpCapabilitiesColumn = SnmpPdu.Oid("1.3.6.1.4.1.9.9.23.1.2.1.1.9");
 
     // BRIDGE-MIB e Q-BRIDGE-MIB: da porta del bridge a interfaccia, e i MAC imparati
     private static readonly uint[] Dot1dBasePortIfIndex = SnmpPdu.Oid("1.3.6.1.2.1.17.1.4.1.2");
@@ -104,10 +134,31 @@ public static partial class SnmpTopology
         options ??= new SnmpReadOptions();
         TimeProvider time = options.Time;
 
-        IReadOnlyList<SnmpBinding>? system = await session.GetAsync([SysDescr, SysObjectId, SysUpTime, SysName, SysLocation], cancellationToken).ConfigureAwait(false);
+        uint[][] group = [SysDescr, SysObjectId, SysUpTime, SysName, SysLocation];
+        IReadOnlyList<SnmpBinding>? system = await session.GetAsync(group, cancellationToken).ConfigureAwait(false);
+        if (system is null && session.Failure is null)
+        {
+            // ha risposto con un errore: in v1 basta un oggetto che manca per rifiutare tutto. Uno alla volta
+            List<SnmpBinding> found = [];
+            foreach (uint[] oid in group)
+            {
+                IReadOnlyList<SnmpBinding>? one = await session.GetAsync([oid], cancellationToken).ConfigureAwait(false);
+                if (one is not null)
+                {
+                    found.AddRange(one);
+                }
+                else if (session.Failure is not null)
+                {
+                    break;
+                }
+            }
+
+            system = found.Count > 0 ? found : null;
+        }
+
         if (system is null)
         {
-            return new SnmpReport(address) { Error = SnmpReport.NoAnswer, TakenAt = time.GetUtcNow(), Version = session.Version, Requests = session.Requests };
+            return new SnmpReport(address) { Error = session.Failure ?? SnmpReport.NoAnswer, TakenAt = time.GetUtcNow(), Version = session.Version, Requests = session.Requests };
         }
 
         SnmpValue? ticks = Find(system, SysUpTime);
@@ -120,8 +171,21 @@ public static partial class SnmpTopology
         List<SnmpInterface> interfaces = await InterfacesAsync(session, first, options.MostInterfaces, cancellationToken).ConfigureAwait(false);
         List<SnmpNeighbor> neighbors = await LldpAsync(session, interfaces, options.MostNeighbors, cancellationToken).ConfigureAwait(false);
         neighbors.AddRange(await CdpAsync(session, interfaces, options.MostNeighbors, cancellationToken).ConfigureAwait(false));
-        List<SnmpMacEntry> macs = await MacsAsync(session, interfaces, options.MostMacs, cancellationToken).ConfigureAwait(false);
+        Dictionary<int, SnmpValue> bridge = await ColumnAsync(session, Dot1dBasePortIfIndex, 4096, cancellationToken).ConfigureAwait(false);
+        (List<SnmpMacEntry> macs, bool perVlan) = await MacsAsync(session, interfaces, bridge, options.MostMacs, 0, cancellationToken).ConfigureAwait(false);
         List<SnmpArpEntry> arp = await ArpAsync(session, options.MostArp, cancellationToken).ConfigureAwait(false);
+
+        // chi e' (marca, modello, tipo), le prese vere, le VLAN; su Cisco i MAC delle altre VLAN
+        Inventory inventory = await InventoryAsync(session, system, interfaces, options, address, cancellationToken).ConfigureAwait(false);
+        (List<SnmpPort> ports, string portsFrom) = SnmpPorts.Classify(interfaces, inventory.Catalog, inventory.EntityPorts, inventory.Connectors);
+        int enterprise = SnmpDevices.EnterpriseOf(Text(system, SysObjectId));
+        VlanTable vlans = await VlansAsync(session, bridge, enterprise, options, cancellationToken).ConfigureAwait(false);
+        int extraRequests = 0;
+        if (!perVlan && vlans.Contexts.Count > 0 && macs.Count < options.MostMacs)
+        {
+            (List<SnmpMacEntry> more, extraRequests) = await VlanMacsAsync(session, vlans.Contexts, interfaces, options.MostMacs - macs.Count, options, cancellationToken).ConfigureAwait(false);
+            macs.AddRange(more);
+        }
 
         // il traffico: dalla lettura di prima se e' recente (e lo stesso apparato non si e' riavviato), o da un secondo campione
         Counters final = first;
@@ -142,7 +206,7 @@ public static partial class SnmpTopology
 
             seconds = since.TotalSeconds;
         }
-        else if (first.Any)
+        else if (first.Any && !options.SkipTraffic)
         {
             TimeSpan waited = time.GetElapsedTime(firstStamp);
             if (waited < options.Gap)
@@ -188,11 +252,22 @@ public static partial class SnmpTopology
             Location = Text(system, SysLocation),
             ObjectId = Text(system, SysObjectId),
             Uptime = uptime,
+            Vendor = inventory.Vendor,
+            Model = inventory.Model,
+            Serial = inventory.Serial,
+            Firmware = inventory.Firmware,
+            Kind = inventory.Kind,
+            Capabilities = inventory.Capabilities,
+            Ports = ports,
+            PortsFrom = portsFrom,
+            Vlans = vlans.Vlans,
+            PortVlans = vlans.Ports,
+            Ups = inventory.Ups,
             Interfaces = measured,
             Neighbors = neighbors,
             Macs = macs,
             Arp = arp,
-            Requests = session.Requests
+            Requests = session.Requests + extraRequests
         };
     }
 
@@ -303,6 +378,20 @@ public static partial class SnmpTopology
         Dictionary<int, SnmpValue> localId = await ColumnAsync(session, LldpLocPortId, 1024, cancellationToken).ConfigureAwait(false);
         Dictionary<int, SnmpValue> localDesc = await ColumnAsync(session, LldpLocPortDesc, 1024, cancellationToken).ConfigureAwait(false);
         Dictionary<string, string> managed = ManagementAddresses(await RowsAsync(session, LldpRemManAddrIfSubtype, most * 4, cancellationToken).ConfigureAwait(false));
+        Dictionary<string, SnmpValue> capabilities = Remote(await RowsAsync(session, LldpRemSysCapEnabled, most, cancellationToken).ConfigureAwait(false));
+
+        // LLDP-MED: il modello prima; se nessuno lo manda, il resto non serve
+        Dictionary<string, SnmpValue> medModel = Remote(await RowsAsync(session, LldpMedRemModelName, most, cancellationToken).ConfigureAwait(false));
+        Dictionary<string, SnmpValue> medVendor = [], medSerial = [], medSoftware = [], medFirmware = [];
+        if (medModel.Count > 0)
+        {
+            medVendor = Remote(await RowsAsync(session, LldpMedRemMfgName, most, cancellationToken).ConfigureAwait(false));
+            medSerial = Remote(await RowsAsync(session, LldpMedRemSerialNum, most, cancellationToken).ConfigureAwait(false));
+            medSoftware = Remote(await RowsAsync(session, LldpMedRemSoftwareRev, most, cancellationToken).ConfigureAwait(false));
+            medFirmware = Remote(await RowsAsync(session, LldpMedRemFirmwareRev, most, cancellationToken).ConfigureAwait(false));
+        }
+
+        string Med(Dictionary<string, SnmpValue> column, string key) => column.TryGetValue(key, out SnmpValue value) ? value.AsText(80) : string.Empty;
 
         List<SnmpNeighbor> list = [];
         foreach ((uint[] index, SnmpValue value) in chassis)
@@ -329,6 +418,8 @@ public static partial class SnmpTopology
                 localDesc.TryGetValue(portNumber, out SnmpValue ld) ? ld.AsText(80) : string.Empty,
                 out string localName);
 
+            string description = sysDesc.TryGetValue(key, out SnmpValue sd) ? sd.AsText(160) : string.Empty;
+            string vendor = Med(medVendor, key);
             list.Add(new SnmpNeighbor(
                 local?.Index ?? 0,
                 localName,
@@ -339,7 +430,14 @@ public static partial class SnmpTopology
                 RemotePort(portType.TryGetValue(key, out SnmpValue pt) ? pt.AsLong() : 0,
                     portId.TryGetValue(key, out SnmpValue pi) ? pi : default,
                     portDesc.TryGetValue(key, out SnmpValue pd) ? pd.AsText(80) : string.Empty),
-                sysDesc.TryGetValue(key, out SnmpValue sd) ? sd.AsText(160) : string.Empty));
+                description)
+            {
+                Capabilities = capabilities.TryGetValue(key, out SnmpValue caps) ? LldpCapabilities(caps) : [],
+                Vendor = VendorFromText.Identify(vendor) is { Length: > 0 } known ? known : vendor.Length > 0 ? vendor : VendorFromText.Identify(description),
+                Model = First(Med(medModel, key), SnmpDevices.ModelOf(description)),
+                Serial = Med(medSerial, key),
+                Firmware = First(Med(medSoftware, key), Med(medFirmware, key), SnmpDevices.FirmwareOf(description))
+            });
         }
 
         return list;
@@ -357,6 +455,8 @@ public static partial class SnmpTopology
         Dictionary<string, SnmpValue> addresses = Keyed(await RowsAsync(session, CdpAddress, most, cancellationToken).ConfigureAwait(false));
         Dictionary<string, SnmpValue> ports = Keyed(await RowsAsync(session, CdpDevicePort, most, cancellationToken).ConfigureAwait(false));
         Dictionary<string, SnmpValue> platforms = Keyed(await RowsAsync(session, CdpPlatform, most, cancellationToken).ConfigureAwait(false));
+        Dictionary<string, SnmpValue> versions = Keyed(await RowsAsync(session, CdpVersion, most, cancellationToken).ConfigureAwait(false));
+        Dictionary<string, SnmpValue> capabilities = Keyed(await RowsAsync(session, CdpCapabilitiesColumn, most, cancellationToken).ConfigureAwait(false));
 
         List<SnmpNeighbor> list = [];
         foreach ((uint[] index, SnmpValue value) in ids)
@@ -379,6 +479,11 @@ public static partial class SnmpTopology
                 ? string.Join('.', raw.Raw)
                 : string.Empty;
 
+            string platformText = platforms.TryGetValue(key, out SnmpValue platform) ? platform.AsText(160) : string.Empty;
+            string version = versions.TryGetValue(key, out SnmpValue v) ? v.AsText(400) : string.Empty;
+
+            // la piattaforma e' "cisco WS-C2960X-48FPD-L" o "Cisco IP Phone 8845": la marca e il modello
+            Match brand = CdpPlatformText().Match(platformText);
             list.Add(new SnmpNeighbor(
                 ifIndex,
                 local?.Name ?? ifIndex.ToString(CultureInfo.InvariantCulture),
@@ -387,7 +492,13 @@ public static partial class SnmpTopology
                 mac,
                 address,
                 ports.TryGetValue(key, out SnmpValue port) ? port.AsText(80) : string.Empty,
-                platforms.TryGetValue(key, out SnmpValue platform) ? platform.AsText(160) : string.Empty));
+                platformText)
+            {
+                Capabilities = capabilities.TryGetValue(key, out SnmpValue caps) ? CdpCapabilities(caps) : [],
+                Vendor = brand.Success ? "Cisco" : VendorFromText.Identify(platformText),
+                Model = brand.Success ? brand.Groups[1].Value.Trim() : platformText.Length <= 60 ? platformText : string.Empty,
+                Firmware = SnmpDevices.FirmwareOf(version)
+            });
         }
 
         return list;
@@ -464,13 +575,16 @@ public static partial class SnmpTopology
 
     // ------------------------------------------------------------------ tabelle MAC e ARP
 
-    private static async Task<List<SnmpMacEntry>> MacsAsync(SnmpSession session, List<SnmpInterface> interfaces, int most, CancellationToken cancellationToken)
+    /// <summary>
+    /// I MAC imparati su ogni porta. vlan: la VLAN del contesto (Cisco, una tabella per VLAN),
+    /// 0 per quello normale. Dice anche se la tabella e' quella per VLAN (Q-BRIDGE).
+    /// </summary>
+    private static async Task<(List<SnmpMacEntry> Macs, bool PerVlan)> MacsAsync(
+        SnmpSession session, List<SnmpInterface> interfaces, Dictionary<int, SnmpValue> bridge, int most, int vlan, CancellationToken cancellationToken)
     {
-        Dictionary<int, SnmpValue> bridge = await ColumnAsync(session, Dot1dBasePortIfIndex, 4096, cancellationToken).ConfigureAwait(false);
-
         // prima la tabella per VLAN (Q-BRIDGE: vlan.mac), poi quella vecchia (BRIDGE: solo mac)
         List<(uint[] Index, SnmpValue Value)> rows = await RowsAsync(session, Dot1qTpFdbPort, most, cancellationToken).ConfigureAwait(false);
-        bool perVlan = rows.Count > 0;
+        bool perVlan = rows.Count > 0 && vlan == 0;
         if (!perVlan)
         {
             rows = await RowsAsync(session, Dot1dTpFdbPort, most, cancellationToken).ConfigureAwait(false);
@@ -497,16 +611,16 @@ public static partial class SnmpTopology
             // senza la tabella delle porte del bridge, la porta e' l'interfaccia (tanti switch piccoli)
             int ifIndex = bridge.Count == 0 ? (int)port : bridge.TryGetValue((int)port, out SnmpValue mapped) ? (int)mapped.AsLong() : 0;
             string mac = SnmpValue.FormatMac(bytes);
-            int vlan = perVlan ? (int)index[0] : 0;
-            if (ifIndex <= 0 || own.Contains(mac) || !seen.Add($"{mac}/{vlan}/{ifIndex}"))
+            int learnedOn = perVlan ? (int)index[0] : vlan;
+            if (ifIndex <= 0 || own.Contains(mac) || !seen.Add($"{mac}/{learnedOn}/{ifIndex}"))
             {
                 continue;
             }
 
-            list.Add(new SnmpMacEntry(mac, ifIndex, vlan));
+            list.Add(new SnmpMacEntry(mac, ifIndex, learnedOn));
         }
 
-        return list;
+        return (list, perVlan);
     }
 
     private static async Task<List<SnmpArpEntry>> ArpAsync(SnmpSession session, int most, CancellationToken cancellationToken)
@@ -600,4 +714,7 @@ public static partial class SnmpTopology
 
     [GeneratedRegex("^SEP([0-9A-Fa-f]{12})$")]
     private static partial Regex CiscoPhone();
+
+    [GeneratedRegex(@"^cisco\s+(.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex CdpPlatformText();
 }

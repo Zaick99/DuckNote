@@ -1,5 +1,6 @@
 using DuckNote.Notes.Groups;
 using DuckNote.Notes.Hosts;
+using DuckNote.Scan;
 using DuckNote.Scan.Snmp;
 
 namespace DuckNote.App.Scanning;
@@ -78,6 +79,18 @@ public static class MapFeed
     }
 
     /// <summary>
+    /// Il modello scritto nella scheda dell'apparato, che la lettura SNMP usa quando l'apparato non
+    /// dice il suo (le console UniFi rispondono come un Linux qualunque): una riga di testo
+    /// stampabile, al massimo 120 caratteri. Vuoto se la pagina non lo manda.
+    /// </summary>
+    public static string ModelHint(string? text)
+    {
+        string line = new([.. (text ?? string.Empty).Where(ch => !char.IsControl(ch))]);
+        line = line.Trim();
+        return line.Length > 120 ? line[..120] : line;
+    }
+
+    /// <summary>
     /// La sottorete di una zona che la mappa chiede di analizzare: solo un IPv4 con il suo
     /// prefisso, da /16 (65.536 indirizzi) a /32. Il resto (nomi, intervalli scritti a mano,
     /// reti enormi) si analizza dalla pagina Rete.
@@ -140,9 +153,10 @@ public static class MapFeed
     }
 
     /// <summary>
-    /// Una lettura SNMP com'e' per la pagina (dm.snmp): chi e' l'apparato, le interfacce col
-    /// traffico, i vicini LLDP/CDP, i MAC imparati su ogni interfaccia e la tabella ARP. La
-    /// community non c'e' mai. error: perche' non c'e' niente, gia' scritto per chi legge.
+    /// Una lettura SNMP com'e' per la pagina (dm.snmp): chi e' l'apparato (marca, modello,
+    /// seriale, firmware, tipo), le prese del pannello, le interfacce col traffico, le VLAN, i
+    /// vicini LLDP/CDP, i MAC imparati su ogni interfaccia, la tabella ARP, l'UPS. La community
+    /// e le credenziali v3 non ci sono mai. error: perche' non c'e' niente, gia' scritto per chi legge.
     /// </summary>
     public static Dictionary<string, object?> Snmp(string host, SnmpReport report)
     {
@@ -151,7 +165,14 @@ public static class MapFeed
             null => string.Empty,
             SnmpReport.NotLocal => $"SNMP solo verso la rete locale: «{host}» non è un indirizzo privato.",
             SnmpReport.TooSlow => "La lettura SNMP ci ha messo troppo ed è stata interrotta.",
-            _ => "Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community nelle Impostazioni."
+            SnmpReport.V3User => "SNMPv3: l'apparato non conosce questo utente. Controlla il nome nelle Impostazioni.",
+            SnmpReport.V3Auth => "SNMPv3: la password o il tipo di autenticazione non tornano (sugli apparati UniFi è SHA).",
+            SnmpReport.V3Priv => "SNMPv3: la cifratura non torna, tipo o password (sugli apparati UniFi è AES-128 con la stessa password).",
+            SnmpReport.V3Level => "SNMPv3: l'utente sull'apparato vuole un altro livello di sicurezza (con o senza cifratura).",
+            SnmpReport.V3Context => "SNMPv3: il contesto scritto nelle Impostazioni non c'è sull'apparato.",
+            SnmpReport.V3Time => "SNMPv3: l'orologio dell'apparato non si riesce ad allineare.",
+            SnmpReport.V3Access => "SNMPv3: l'utente c'è ma non ha il permesso di leggere (la vista sull'apparato non lo include).",
+            _ => "Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community (o l'utente v3) nelle Impostazioni."
         };
 
         // i MAC per interfaccia e l'ARP per indirizzo: le chiavi non si ripetono migliaia di volte
@@ -186,8 +207,43 @@ public static class MapFeed
             ["description"] = report.Description,
             ["location"] = report.Location,
             ["uptime"] = report.Uptime is { } uptime ? (long)uptime.TotalSeconds : null,
-            ["version"] = report.Version == SnmpPdu.Version1 ? "v1" : "v2c",
+            ["version"] = report.Version switch { SnmpPdu.Version1 => "v1", SnmpPdu.Version3 => "v3", _ => "v2c" },
             ["window"] = Math.Round(report.RateSeconds),
+            ["vendor"] = report.Vendor,
+            ["model"] = report.Model,
+            ["serial"] = report.Serial,
+            ["firmware"] = report.Firmware,
+            ["kind"] = report.Kind,
+            ["capabilities"] = report.Capabilities.ToList(),
+            ["ports"] = report.Ports.Select(port => new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["index"] = port.IfIndex,
+                ["kind"] = port.Kind,
+                ["number"] = port.Number,
+                ["label"] = port.Label,
+                ["role"] = port.Role
+            }).ToList(),
+            ["portsFrom"] = report.PortsFrom,
+            ["vlans"] = report.Vlans.Select(vlan => new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["id"] = vlan.Id,
+                ["name"] = vlan.Name
+            }).ToList(),
+            ["portVlans"] = report.PortVlans.ToDictionary(
+                port => port.IfIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                port => new Dictionary<string, object>(StringComparer.Ordinal) { ["untagged"] = port.Untagged, ["tagged"] = port.Tagged.ToList() },
+                StringComparer.Ordinal),
+            ["ups"] = report.Ups is { } ups ? new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["vendor"] = ups.Vendor,
+                ["model"] = ups.Model,
+                ["firmware"] = ups.Firmware,
+                ["va"] = ups.VoltAmps,
+                ["charge"] = ups.Charge,
+                ["minutes"] = ups.Minutes,
+                ["onBattery"] = ups.OnBattery,
+                ["load"] = ups.Load
+            } : null,
             ["interfaces"] = report.Interfaces.Select(one => new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["index"] = one.Index,
@@ -210,12 +266,81 @@ public static class MapFeed
                 ["mac"] = one.Mac,
                 ["address"] = one.Address,
                 ["remotePort"] = one.Port,
-                ["description"] = one.Description
+                ["description"] = one.Description,
+                ["capabilities"] = one.Capabilities.ToList(),
+                ["vendor"] = one.Vendor,
+                ["model"] = one.Model,
+                ["serial"] = one.Serial,
+                ["firmware"] = one.Firmware
             }).ToList(),
             ["macs"] = macs,
             ["arp"] = arp
         };
     }
+
+    /// <summary>
+    /// Un passo dell'esplorazione SNMP per la pagina (dm.snmpExplore): da dove si e' partiti (come
+    /// l'ha chiesto la pagina), l'indirizzo letto, se e' quello di partenza, quanti letti, in coda e
+    /// muti, il nome dell'ultimo e le marche dei MAC che ha visto (per dare un nome agli host
+    /// trovati sulle porte). La lettura vera arriva a parte, con dm.snmp.
+    /// </summary>
+    public static Dictionary<string, object?> ExploreStep(string seed, SnmpExploreStep step, IVendorLookup? vendors = null)
+    {
+        Dictionary<string, string> names = new(StringComparer.Ordinal);
+        if (step.Report is { } report && vendors is not null)
+        {
+            IEnumerable<string> macs = report.Macs.Select(one => one.Mac).Concat(report.Arp.Select(one => one.Mac)).Concat(report.Neighbors.Select(one => one.Mac));
+            foreach (string mac in macs)
+            {
+                if (names.Count >= MostVendors)
+                {
+                    break;
+                }
+
+                if (mac.Length == 0 || names.ContainsKey(mac))
+                {
+                    continue;
+                }
+
+                string vendor = vendors.Describe(mac).Trim();
+                if (vendor.Length > 0)
+                {
+                    names[mac] = vendor.Length > 60 ? vendor[..60] : vendor;
+                }
+            }
+        }
+
+        return new(StringComparer.Ordinal)
+        {
+            ["state"] = "running",
+            ["seed"] = seed,
+            ["address"] = step.Address,
+            ["first"] = step.Seed,
+            ["done"] = step.Done,
+            ["waiting"] = step.Waiting,
+            ["silent"] = step.Silent,
+            ["name"] = step.Report?.Name ?? string.Empty,
+            ["vendors"] = names
+        };
+    }
+
+    /// <summary>Le marche dei MAC di una lettura, al massimo (una tabella MAC enorme non le manda tutte).</summary>
+    private const int MostVendors = 4096;
+
+    /// <summary>
+    /// La fine dell'esplorazione: gli indirizzi letti (il primo e' quello di partenza), quanti non
+    /// hanno risposto, se ci si e' fermati al limite. "busy" se ce n'era gia' una in corso,
+    /// "failed" se non e' potuta partire.
+    /// </summary>
+    public static Dictionary<string, object?> ExploreDone(string seed, SnmpExploreResult? result, bool failed = false) => new(StringComparer.Ordinal)
+    {
+        ["state"] = failed ? "failed" : result is null ? "busy" : "done",
+        ["seed"] = seed,
+        ["address"] = result?.Seed ?? string.Empty,
+        ["read"] = result?.Read.ToList() ?? [],
+        ["silent"] = result?.Silent ?? 0,
+        ["cut"] = result?.Cut ?? false
+    };
 
     /// <summary>
     /// I gruppi della nota per il selettore della libreria: identificativo, nome e monitoraggio.

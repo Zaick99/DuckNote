@@ -42,7 +42,13 @@ const reset = async (doc = null, options = {}) => {
   await page.mouse.move(5, 5);
 };
 const center = async (selector) => {
-  const box = await page.locator(selector).first().boundingBox();
+  // la scena ridisegna una scheda al fotogramma dopo che e' cambiata (stato, porte): misurata
+  // proprio mentre la sostituisce non ha misura. Si aspetta quel fotogramma e si riprova
+  let box = await page.locator(selector).first().boundingBox();
+  if (!box) {
+    await frame();
+    box = await page.locator(selector).first().boundingBox();
+  }
   assert(box, `${selector} non c'e'`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
@@ -983,18 +989,20 @@ await check('persone: aggiunte nella libreria, «Di chi» nella scheda, a casa c
   const csv = (await messages()).find((x) => x.t === 'export');
   const col = csv.header.indexOf('Di chi');
   assert(col >= 0 && csv.rows.find((row) => row[0] === 'iPhone di Marta')[col] === 'Marta', JSON.stringify(csv));
+  assert(csv.header.indexOf('Seriale') === csv.header.indexOf('Marca e modello') + 1 && csv.header.includes('Firmware'), JSON.stringify(csv.header));
 });
 
 await check('Wake-on-LAN: il tasto di accensione per un apparato col MAC che non risponde', async () => {
   await reset({ v: 1, current: 'mwol', maps: [{ id: 'mwol', name: 'Accendi', nodes: [
     { id: 'npcwol', kind: 'pc', name: 'PC ufficio', host: '10.0.0.40', mac: '00:11:22:aa:bb:40', x: 0, y: 0 },
     { id: 'nupwol', kind: 'pc', name: 'PC acceso', host: '10.0.0.41', mac: '00:11:22:aa:bb:41', x: 320, y: 0 },
-    { id: 'nnomac', kind: 'pc', name: 'Senza MAC', host: '10.0.0.42', x: 640, y: 0 },
+    { id: 'nnomac', kind: 'pc', name: 'Senza MAC', host: '10.0.0.42', x: 0, y: 260 },
   ], links: [], zones: [], view: { x: 200, y: 260, k: 0.8 } }] });
   await page.evaluate(() => dm.hosts([{ key: '10.0.0.40', ip: '10.0.0.40', state: 'down' }, { key: '10.0.0.41', ip: '10.0.0.41', state: 'up' }, { key: '10.0.0.42', ip: '10.0.0.42', state: 'down' }]));
   await clickNode('nupwol');
   assert(!(await page.isVisible('.dm-inspector .dm-wake')), 'il tasto c\'e\' per un apparato acceso');
   await clickNode('nnomac');
+  assert((await page.inputValue('.dm-inspector [data-field="host"]')) === '10.0.0.42', 'la scheda non e\' quella di «Senza MAC»');
   assert(!(await page.isVisible('.dm-inspector .dm-wake')), 'il tasto c\'e\' senza MAC');
   await clickNode('npcwol');
   await messages();
@@ -1131,12 +1139,13 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   ].join(' | ')));
   const all = await offers();
   assert(all.join('\n') === [
+    'Scheda: nome | sw-core · SNMP |  | Completa',
     'Pannello: 4 porte e 1 SFP | Dalle interfacce lette via SNMP |  | Usa',
     'Collega «NAS» | Gi1/0/2 ↔ eth0 · LLDP | Sulla mappa sta sotto «Router» | Collega',
     'Collega «PC» | Gi1/0/3 · tabella MAC |  | Collega',
     'Cavo con «Router» | Gi1/0/1 · 1G · tabella MAC |  | Completa',
   ].join('\n'), all.join('\n'));
-  assert((await page.textContent('.dm-inspector .dm-snmp-offers .dm-snmp-head')).includes('4 proposte'), 'manca il conto delle proposte');
+  assert((await page.textContent('.dm-inspector .dm-snmp-offers .dm-snmp-head')).includes('5 proposte'), 'manca il conto delle proposte');
   const ports = await page.$$eval('.dm-inspector .dm-snmp-port', (els) => els.map((el) => `${el.querySelector('.dm-snmp-port-name').textContent}: ${el.querySelector('.dm-snmp-port-rate').textContent}`));
   // la porta verso il router (sta sopra) si legge come il suo cavo: ↓ entra nello switch
   assert(ports.join(' | ') === 'Gi1/0/2: ↓ 300 ↑ 20 Mbit/s | Gi1/0/3: ↓ 95 Mbit/s ↑ 500 kbit/s | Gi1/0/1uplink: ↓ 1 ↑ 10 Mbit/s', ports.join(' | '));
@@ -1151,7 +1160,7 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   let m = await map();
   const pc = m.links.find((l) => [l.a, l.b].includes('npcs'));
   assert(pc && pc.a === 'nsws' && pc.pa === 'Gi1/0/3' && pc.speed === '100M' && pc.kind === 'eth', JSON.stringify(m.links));
-  assert((await offers()).length === 3, 'la proposta applicata resta');
+  assert((await offers()).length === 4, 'la proposta applicata resta');
   await page.keyboard.press(`${mod}+z`);
   assert((await map()).links.length === 2, 'Annulla non toglie il cavo proposto');
 
@@ -1161,12 +1170,12 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   const sw = m.nodes.find((n) => n.id === 'nsws');
   const nas = m.links.find((l) => l.a === 'nsws' && l.b === 'nnass');
   const uplink = m.links.find((l) => l.id === 'ls1');
-  assert(sw.ports === 4 && sw.sfp === 1, JSON.stringify(sw));
+  assert(sw.ports === 4 && sw.sfp === 1 && sw.name === 'sw-core', JSON.stringify(sw));
   assert(nas && nas.pa === 'Gi1/0/2' && nas.pb === 'eth0' && nas.speed === '1G', JSON.stringify(m.links));
   assert(m.links.some((l) => l.a === 'nsws' && l.b === 'npcs' && l.pa === 'Gi1/0/3'), JSON.stringify(m.links));
   assert(uplink.pb === 'Gi1/0/1' && uplink.speed === '1G' && !uplink.pa, JSON.stringify(uplink));
   assert(m.links.some((l) => l.id === 'ls2'), 'il cavo vecchio del NAS lo toglie chi guarda, non la proposta');
-  assert((await page.textContent('.dm-statusline')).includes('SNMP: 2 cavi nuovi e 2 correzioni'), await page.textContent('.dm-statusline'));
+  assert((await page.textContent('.dm-statusline')).includes('SNMP: 2 cavi nuovi e 3 correzioni'), await page.textContent('.dm-statusline'));
   await frame();
   assert((await offers()).length === 0, 'restano proposte dopo Applica tutte');
   // ora le porte sono scritte sui cavi: il traffico di ognuno dalla sua porta, rosso il PC al 95% dei suoi 100 Mbit/s
@@ -1174,7 +1183,7 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   assert(flows.join(' | ') === '↓ 1 ↑ 10 Mbit/s | ↓ 300 ↑ 20 Mbit/s | ↓ 95 Mbit/s ↑ 500 kbit/s red', flows.join(' | '));
   await page.keyboard.press(`${mod}+z`);
   m = await map();
-  assert(m.links.length === 2 && !m.nodes.find((n) => n.id === 'nsws').ports && !m.links.find((l) => l.id === 'ls1').pb, 'un Annulla non toglie tutto');
+  assert(m.links.length === 2 && !m.nodes.find((n) => n.id === 'nsws').ports && !m.links.find((l) => l.id === 'ls1').pb && m.nodes.find((n) => n.id === 'nsws').name === 'Switch', 'un Annulla non toglie tutto');
 
   // una lettura andata male: il motivo in rosso, niente proposte e niente traffico; «Leggi adesso» richiede
   await page.evaluate(() => dm.snmp('10.2.0.2', { ok: false, error: 'Nessuna risposta SNMP: controlla la community.' }));
@@ -1205,6 +1214,377 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   assert(!(await page.isVisible('.dm-inspector .dm-snmp-offer')), 'proposte in sola vista');
   assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi via SNMP"]'), 'l interruttore si tocca in sola vista');
   await page.click('.dm-edit-toggle');
+});
+
+await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi sulle prese giuste', async () => {
+  // una UDM SE messa sulla mappa con 48 porte (le interfacce virtuali contate come prese), uno
+  // switch UniFi su eth3 (LLDP, con modello e seriale), un NAS sulla SFP+ LAN (tabella MAC), un
+  // access point gia' collegato a eth5 senza VLAN
+  await reset({ v: 1, current: 'mudm', maps: [{ id: 'mudm', name: 'Casa', nodes: [
+    { id: 'nudm', kind: 'other', name: 'Apparato', host: '10.3.0.1', snmp: true, ports: 48, x: 0, y: 0 },
+    { id: 'nusw', kind: 'switch', name: 'Switch', host: '10.3.0.2', x: -300, y: 300 },
+    { id: 'nnas3', kind: 'nas', name: 'Archivio', host: '10.3.0.20', x: 0, y: 300 },
+    { id: 'nap3', kind: 'ap', name: 'AP', host: '10.3.0.5', x: 300, y: 300 },
+  ], links: [
+    { id: 'lap3', a: 'nudm', b: 'nap3', kind: 'eth', pa: 'eth5' },
+  ], zones: [], view: { x: 300, y: 200, k: 0.6 } }] });
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  await clickNode('nudm');
+
+  const eth = (n) => ({ index: n + 2, name: `eth${n}`, descr: `eth${n}`, type: 6, speed: n >= 9 ? 10000 : 1000, up: n === 3 || n === 5 || n === 10 });
+  const report = {
+    ok: true, address: '10.3.0.1', name: 'UDM-SE', version: 'v3', window: 120, location: 'Sitting on the Dock of the Bay',
+    vendor: 'Ubiquiti', model: 'UDM-SE', serial: '245A4C000001', firmware: '4.0.6', kind: 'router', capabilities: ['router'],
+    portsFrom: 'catalog',
+    ports: [
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ index: n + 2, kind: 'rj45', number: n + 1, label: String(n + 1), role: 'lan' })),
+      { index: 10, kind: 'rj45', number: 9, label: 'WAN', role: 'wan' },
+      { index: 11, kind: 'sfp', number: 1, label: 'SFP+ WAN', role: 'wan' },
+      { index: 12, kind: 'sfp', number: 2, label: 'SFP+ LAN', role: 'lan' },
+    ],
+    interfaces: [
+      { index: 1, name: 'lo', descr: 'lo', type: 24, speed: 10, up: true },
+      ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(eth),
+      { index: 13, name: 'br0', descr: 'br0', type: 6, speed: 1000, up: true },
+      { index: 14, name: 'switch0', descr: 'switch0', type: 6, speed: 1000, up: true },
+    ],
+    neighbors: [{ ifIndex: 5, port: 'eth3', protocol: 'lldp', name: 'USW-24-PoE', mac: '', address: '10.3.0.2', remotePort: 'Port 25',
+      capabilities: ['bridge'], vendor: 'Ubiquiti', model: 'USW-24-PoE', serial: '245A4C000002', firmware: '7.0.50' }],
+    macs: { 12: ['00:11:22:aa:cc:20'] },
+    arp: { '10.3.0.20': '00:11:22:aa:cc:20' },
+    vlans: [{ id: 1, name: 'default' }, { id: 10, name: 'Uffici' }, { id: 20, name: 'VLAN0020' }],
+    portVlans: { 5: { untagged: 1, tagged: [10, 20] }, 7: { untagged: 30, tagged: [] }, 12: { untagged: 10, tagged: [] } },
+  };
+  report.interfaces.find((one) => one.index === 12).inBps = 4e8;
+  report.interfaces.find((one) => one.index === 12).outBps = 2e7;
+  await page.evaluate((r) => dm.snmp('10.3.0.1', r), report);
+  await frame();
+  const line = (await page.textContent('.dm-inspector .dm-snmp-text')).trim();
+  assert(/^UDM-SE · Ubiquiti UDM-SE · letto alle \d\d:\d\d \(SNMPv3\) · 11 porte · 14 interfacce · 1 vicino · 1 MAC$/.test(line), line);
+
+  const offers = () => page.$$eval('.dm-inspector .dm-snmp-offer', (els) => els.map((el) => [
+    el.querySelector('.dm-snmp-offer-title').textContent,
+    el.querySelector('.dm-snmp-offer-detail').textContent,
+    el.querySelector('.dm-snmp-offer-hint')?.textContent ?? '',
+    el.querySelector('button').textContent,
+  ].join(' | ')));
+  const all = await offers();
+  assert(all.join('\n') === [
+    'Scheda: modello, tipo, nome, seriale, firmware | Ubiquiti UDM-SE · Router · UDM-SE · S/N 245A4C000001 · firmware 4.0.6 · SNMP |  | Completa',
+    'Scheda di «Switch»: modello, nome, seriale, firmware | Ubiquiti USW-24-PoE · USW-24-PoE · S/N 245A4C000002 · firmware 7.0.50 · LLDP |  | Completa',
+    'Pannello: 9 porte e 2 SFP (ora 48) | Dal modello Ubiquiti UDM-SE | I cavi sulle porte che non ci sono più restano, col loro nome | Usa',
+    '2 VLAN nella mappa | 10 Uffici · 20 · configurate sull\'apparato |  | Aggiungi',
+    'Collega «Archivio» | sfp2 (SFP+ LAN) · VLAN 10 · tabella MAC |  | Collega',
+    'Collega «Switch» | eth3 (4) ↔ Port 25 · VLAN 1,10,20 · LLDP |  | Collega',
+    'VLAN sul cavo con «AP» | eth5 30 · SNMP |  | Completa',
+  ].join('\n'), all.join('\n'));
+
+  await page.click('.dm-inspector .dm-snmp-offers button:has-text("Applica tutte")');
+  const m = await map();
+  const udm = m.nodes.find((n) => n.id === 'nudm');
+  assert(udm.kind === 'router' && udm.name === 'UDM-SE' && udm.model === 'Ubiquiti UDM-SE' && udm.serial === '245A4C000001' && udm.firmware === '4.0.6', JSON.stringify(udm));
+  assert(udm.ports === 9 && udm.sfp === 2 && udm.place === '', JSON.stringify(udm));
+  const usw = m.nodes.find((n) => n.id === 'nusw');
+  assert(usw.kind === 'switch' && usw.name === 'USW-24-PoE' && usw.model === 'Ubiquiti USW-24-PoE' && usw.serial === '245A4C000002' && usw.firmware === '7.0.50', JSON.stringify(usw));
+  assert(JSON.stringify(m.vlans.map((v) => [v.id, v.name])) === '[[10,"Uffici"],[20,""]]', JSON.stringify(m.vlans));
+  const toSwitch = m.links.find((l) => l.a === 'nudm' && l.b === 'nusw');
+  const toNas = m.links.find((l) => l.a === 'nudm' && l.b === 'nnas3');
+  assert(toSwitch && toSwitch.pa === 'eth3' && toSwitch.pb === 'Port 25' && toSwitch.vlan === '1,10,20' && toSwitch.speed === '1G', JSON.stringify(toSwitch));
+  assert(toNas && toNas.pa === 'sfp2' && toNas.vlan === '10' && toNas.speed === '10G', JSON.stringify(toNas));
+  assert(m.links.find((l) => l.id === 'lap3').vlan === '30', 'la VLAN del cavo dell AP');
+  assert((await page.textContent('.dm-statusline')).includes('SNMP: 2 cavi nuovi, 2 VLAN nuove e 4 correzioni'), await page.textContent('.dm-statusline'));
+
+  // i cavi stanno sulle prese giuste: eth3 la 4, eth5 la 6, sfp2 la seconda gabbia
+  await frame();
+  const asides = await page.$$eval('.dm-inspector .dm-sect-aside', (els) => els.map((el) => el.textContent));
+  assert(asides.includes('8 libere su 11'), JSON.stringify(asides));
+  const taken = await page.$$eval('.dm-inspector .dm-port-cell.on', (els) => els.map((el) => el.title).sort());
+  assert(JSON.stringify(taken) === JSON.stringify(['Porta 4: USW-24-PoE · VLAN 1,10,20 · 1G', 'Porta 6: AP · VLAN 30', 'SFP 2: Archivio · VLAN 10 · 10G']), JSON.stringify(taken));
+  // il traffico sul cavo del NAS si legge dalla SFP+ LAN (eth10), anche se il cavo dice sfp2
+  assert((await page.textContent('.dm-link-labels[data-id="' + toNas.id + '"] .dm-link-traffic')).trim() === '↓ 20 ↑ 400 Mbit/s', 'traffico sul cavo del NAS');
+  assert((await offers()).length === 0, 'restano proposte dopo Applica tutte');
+
+  // la lettura dopo: il modello scritto sulla scheda va all'app, per riconoscere quello vero
+  await messages();
+  await page.click('.dm-inspector button[aria-label="Leggi adesso via SNMP"]');
+  assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.3.0.1","model":"Ubiquiti UDM-SE"}]', 'il modello non va all app');
+
+  // Annulla: tutto in un passo
+  await page.keyboard.press(`${mod}+z`);
+  const back = await map();
+  assert(back.nodes.find((n) => n.id === 'nudm').ports === 48 && back.links.length === 1 && (back.vlans ?? []).length === 0 && !back.links[0].vlan, 'un Annulla non toglie tutto');
+});
+
+await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, host sulle porte, un passo di Annulla', async () => {
+  // sulla mappa solo la UDM SE (letta via SNMP) e il NAS gia' disegnato senza cavi
+  await reset({ v: 1, current: 'mexp', maps: [{ id: 'mexp', name: 'Casa', nodes: [
+    { id: 'nudm', kind: 'router', name: 'UDM-SE', host: '10.3.0.1', model: 'Ubiquiti UDM-SE', snmp: true, ports: 9, sfp: 2, x: 0, y: 0 },
+    { id: 'nnas', kind: 'nas', name: 'Archivio', host: '10.3.0.20', x: 400, y: 0 },
+  ], links: [], zones: [], view: { x: 300, y: 200, k: 0.6 } }] });
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  await clickNode('nudm');
+  assert(await page.isVisible('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'manca il pulsante Esplora');
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  const asked = (await messages()).filter((x) => x.t === 'snmp-explore');
+  assert(JSON.stringify(asked) === '[{"t":"snmp-explore","host":"10.3.0.1","model":"Ubiquiti UDM-SE"}]', JSON.stringify(asked));
+
+  const mac = (n) => `00:11:22:aa:00:${n.toString(16).padStart(2, '0')}`;
+  const udm = {
+    ok: true, address: '10.3.0.1', name: 'UDM-SE', version: 'v3', window: 0, vendor: 'Ubiquiti', model: 'UDM-SE', serial: '245A4C000001',
+    firmware: '4.0.6', kind: 'router', capabilities: ['router'], portsFrom: 'catalog',
+    ports: [
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ index: n + 2, kind: 'rj45', number: n + 1, label: String(n + 1), role: 'lan' })),
+      { index: 10, kind: 'rj45', number: 9, label: 'WAN', role: 'wan' },
+      { index: 11, kind: 'sfp', number: 1, label: 'SFP+ WAN', role: 'wan' },
+      { index: 12, kind: 'sfp', number: 2, label: 'SFP+ LAN', role: 'lan' },
+    ],
+    interfaces: [{ index: 1, name: 'lo', descr: 'lo', type: 24, speed: 10, up: true },
+      ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ index: n + 2, name: `eth${n}`, descr: `eth${n}`, type: 6, speed: n >= 9 ? 10000 : 1000, up: n === 3 || n === 10, mac: mac(0x10 + n) }))],
+    neighbors: [{ ifIndex: 5, port: 'eth3', protocol: 'lldp', name: 'USW-24-PoE', mac: mac(0x20), address: '10.3.0.2', remotePort: 'Port 25', capabilities: ['bridge'], vendor: 'Ubiquiti', model: 'USW-24-PoE', serial: '245A4C000002', firmware: '7.0.50' }],
+    // eth3 vede tutto quello che sta dietro allo switch, la SFP+ LAN il NAS
+    macs: { 5: [mac(0x20), mac(0x30), mac(0x40), mac(0x41), mac(0x50), mac(0x51), mac(0x52), mac(0x60), mac(0x70), mac(0x71), mac(0x72)], 12: [mac(0x80)] },
+    arp: { '10.3.0.2': mac(0x20), '10.3.0.5': mac(0x30), '10.3.0.40': mac(0x40), '10.3.0.41': mac(0x41), '10.3.0.50': mac(0x50), '10.3.0.51': mac(0x51), '10.3.0.52': mac(0x52), '10.3.0.60': mac(0x60), '10.3.0.70': mac(0x70), '10.3.0.71': mac(0x71), '10.3.0.20': mac(0x80) },
+    vlans: [{ id: 1, name: 'default' }, { id: 10, name: 'Uffici' }, { id: 20, name: 'Ospiti' }],
+    portVlans: { 5: { untagged: 1, tagged: [10, 20] } },
+  };
+  const usw = {
+    ok: true, address: '10.3.0.2', name: 'USW-24-PoE', version: 'v3', window: 0, vendor: 'Ubiquiti', model: 'USW-24-PoE', serial: '245A4C000002',
+    firmware: '7.0.50', kind: 'switch', capabilities: ['bridge'], portsFrom: 'catalog',
+    ports: [...Array.from({ length: 24 }, (_, i) => ({ index: i + 1, kind: 'rj45', number: i + 1, label: String(i + 1), role: '' })),
+      { index: 25, kind: 'sfp', number: 1, label: 'SFP+ 1', role: '' }, { index: 26, kind: 'sfp', number: 2, label: 'SFP+ 2', role: '' }],
+    interfaces: Array.from({ length: 26 }, (_, i) => ({ index: i + 1, name: `Port ${i + 1}`, descr: `Port ${i + 1}`, type: 6, speed: i >= 24 ? 10000 : 1000, up: [5, 7, 10, 12, 25].includes(i + 1), mac: mac(0x20) })),
+    neighbors: [
+      { ifIndex: 25, port: 'Port 25', protocol: 'lldp', name: 'UDM-SE', mac: mac(0x13), address: '10.3.0.1', remotePort: 'eth3', capabilities: ['router'] },
+      { ifIndex: 5, port: 'Port 5', protocol: 'lldp', name: 'U6-Pro', mac: mac(0x30), address: '10.3.0.5', remotePort: 'eth0', capabilities: ['ap', 'bridge'] },
+      // un telefono: «bridge» per la porta del PC, ma resta un telefono (col PC dietro)
+      { ifIndex: 7, port: 'Port 7', protocol: 'lldp', name: 'SIP-T46U', mac: mac(0x40), address: '10.3.0.40', remotePort: 'WAN PORT', capabilities: ['bridge', 'phone'], vendor: 'Yealink', model: 'SIP-T46U' },
+    ],
+    macs: { 25: [mac(0x13)], 5: [mac(0x30), mac(0x70), mac(0x71), mac(0x72)], 7: [mac(0x40), mac(0x41)], 10: [mac(0x50), mac(0x51), mac(0x52)], 12: [mac(0x60)] },
+    vlans: [{ id: 1, name: 'default' }, { id: 10, name: 'Uffici' }],
+    portVlans: { 25: { untagged: 1, tagged: [10, 20] }, 7: { untagged: 10, tagged: [] } },
+  };
+  const ap = {
+    ok: true, address: '10.3.0.5', name: 'U6-Pro', version: 'v3', window: 0, vendor: 'Ubiquiti', model: 'U6-Pro', serial: '245A4C000005',
+    firmware: '6.6.55', kind: 'ap', capabilities: ['ap', 'bridge'],
+    interfaces: [
+      { index: 2, name: 'eth0', descr: 'eth0', type: 6, speed: 1000, up: true, mac: mac(0x30) },
+      { index: 3, name: 'ra0', descr: 'ra0', type: 6, speed: 0, up: true, mac: mac(0x31) },
+      { index: 4, name: 'rai0', descr: 'rai0', type: 6, speed: 0, up: true, mac: mac(0x32) },
+    ],
+    neighbors: [{ ifIndex: 2, port: 'eth0', protocol: 'lldp', name: 'USW-24-PoE', mac: mac(0x20), address: '10.3.0.2', remotePort: 'Port 5', capabilities: ['bridge'] }],
+    macs: { 2: [mac(0x20), mac(0x13), mac(0x60)], 3: [mac(0x70), mac(0x71)], 4: [mac(0x72)] },
+  };
+  const vendors = { [mac(0x50)]: 'Brother Industries, Ltd.', [mac(0x51)]: 'Hangzhou Hikvision Digital Technology Co.,Ltd.', [mac(0x52)]: 'Dell Inc.', [mac(0x60)]: 'Super Micro Computer, Inc.', [mac(0x41)]: 'Dell Inc.', [mac(0x70)]: 'Apple, Inc.', [mac(0x71)]: 'Samsung Electronics Co.,Ltd' };
+
+  // l'app: ogni lettura con dm.snmp, poi il passo
+  const step = (report, done, waiting, silent) => page.evaluate(([r, s]) => {
+    dm.snmp(r.address, r);
+    dm.snmpExplore(s);
+  }, [report, { state: 'running', seed: '10.3.0.1', address: report.address, first: report === udm, done, waiting, silent, name: report.name, vendors }]);
+  await step(udm, 1, 1, 0);
+  await frame();
+  const running = (await page.textContent('.dm-inspector .dm-snmp-explore-text')).trim();
+  assert(running === 'Esplorazione in corso: 1 apparato letto · 1 in coda…', running);
+  assert(!(await page.isVisible('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")')), 'il pulsante resta mentre esplora');
+  assert((await page.textContent('.dm-statusline')).includes('Esplorazione SNMP: 1 letto…'), await page.textContent('.dm-statusline'));
+  await step(usw, 2, 2, 0);
+  await page.evaluate(() => dm.snmpExplore({ state: 'running', seed: '10.3.0.1', address: '10.3.0.40', done: 2, waiting: 1, silent: 1, name: '', vendors: {} }));
+  await step(ap, 3, 0, 1);
+  // un passo di un'altra esplorazione (un altro apparato) non conta
+  await page.evaluate(() => dm.snmpExplore({ state: 'done', seed: '10.9.9.9', read: ['10.9.9.9'], silent: 0, cut: false }));
+  assert(!(await page.isVisible('.dm-explore-pop')), 'la fine di un altra esplorazione apre il riepilogo');
+  await page.evaluate(() => dm.snmpExplore({ state: 'done', seed: '10.3.0.1', address: '10.3.0.1', read: ['10.3.0.1', '10.3.0.2', '10.3.0.5'], silent: 1, cut: false }));
+
+  // finita: il riepilogo si apre da solo, coi gruppi (i client Wi-Fi non scelti)
+  await page.waitForSelector('.dm-explore-pop');
+  const groups = await page.$$eval('.dm-explore-pop .dm-explore-row', (els) => els.map((el) => `${el.getAttribute('aria-checked')} ${el.querySelector('.dm-explore-title').textContent} | ${el.querySelector('.dm-explore-detail').textContent}`));
+  assert(groups.join('\n') === [
+    'true Apparati di rete2 | USW-24-PoE (10.3.0.2) · U6-Pro (10.3.0.5)',
+    'true Cavi fra gli apparati3 | UDM-SE eth3 ↔ USW-24-PoE sfp1 · USW-24-PoE Port 5 ↔ U6-Pro eth0 · UDM-SE sfp2 ↔ Archivio',
+    'true Host sulle porte6 | SIP-T46U (10.3.0.40) · Super Micro Computer (10.3.0.60) · Dell (10.3.0.41) · Brother Industries (10.3.0.50) · e altri 2',
+    'true Switch non gestiti1 | porta 10 di «USW-24-PoE»: 3 apparati',
+    'false Client Wi-Fi3 | Apple (10.3.0.70) · Samsung (10.3.0.71) · Host 0072',
+    'true Schede e cavi già sulla mappa1 | UDM-SE',
+    'true VLAN2 | 10 Uffici · 20 Ospiti',
+  ].join('\n'), groups.join('\n'));
+  assert((await page.textContent('.dm-explore-pop .dm-pop-text')).startsWith('3 apparati letti · 1 non ha risposto.'), await page.textContent('.dm-explore-pop .dm-pop-text'));
+  const go = '.dm-explore-pop .dm-pop-buttons .dm-button.primary';
+  const before = (await page.textContent(go)).trim();
+  await page.click('.dm-explore-pop .dm-explore-row:has-text("Client Wi-Fi")');
+  const after = (await page.textContent(go)).trim();
+  assert(before === 'Aggiungi (22)' && after === 'Aggiungi (28)', `${before} → ${after}`);
+  await page.click(go);
+  assert(!(await page.isVisible('.dm-explore-pop')), 'il riepilogo resta aperto');
+
+  const m = await map();
+  const by = (name) => m.nodes.find((n) => n.name === name);
+  const between = (a, b) => m.links.find((l) => (l.a === a.id && l.b === b.id) || (l.a === b.id && l.b === a.id));
+  const end = (link, node) => (link.a === node.id ? link.pa : link.pb);
+  const udmNode = m.nodes.find((n) => n.id === 'nudm');
+  const sw = by('USW-24-PoE');
+  const u6 = by('U6-Pro');
+  assert(sw && sw.kind === 'switch' && sw.host === '10.3.0.2' && sw.model === 'Ubiquiti USW-24-PoE' && sw.serial === '245A4C000002' && sw.ports === 24 && sw.sfp === 2 && sw.snmp === true, JSON.stringify(sw));
+  assert(u6 && u6.kind === 'ap' && u6.ports === 1 && u6.snmp === true, JSON.stringify(u6));
+  assert(udmNode.serial === '245A4C000001' && udmNode.firmware === '4.0.6', JSON.stringify(udmNode));
+  // il cavo fra la UDM e lo switch: eth3 da una parte, la prima SFP+ (Port 25) dall'altra
+  const uplink = between(udmNode, sw);
+  assert(uplink && end(uplink, udmNode) === 'eth3' && end(uplink, sw) === 'sfp1' && uplink.kind === 'eth' && uplink.vlan === '1,10,20' && uplink.speed === '1G', JSON.stringify(uplink));
+  const toAp = between(sw, u6);
+  assert(toAp && end(toAp, sw) === 'Port 5' && end(toAp, u6) === 'eth0' && toAp.kind === 'eth', JSON.stringify(toAp));
+  // il NAS che c'era: un cavo sulla SFP+ LAN, nessun doppione
+  const nas = between(udmNode, m.nodes.find((n) => n.id === 'nnas'));
+  assert(nas && end(nas, udmNode) === 'sfp2' && nas.speed === '10G' && m.nodes.filter((n) => n.host === '10.3.0.20').length === 1, JSON.stringify(nas));
+  // il telefono sulla porta 7 col PC dietro
+  const phone = by('SIP-T46U');
+  const pc = m.nodes.find((n) => n.host === '10.3.0.41');
+  assert(phone && phone.kind === 'phone' && end(between(sw, phone), sw) === 'Port 7' && between(sw, phone).vlan === '10', JSON.stringify(phone));
+  assert(pc && pc.kind === 'pc' && between(phone, pc)?.kind === 'eth' && !between(sw, pc), JSON.stringify(pc));
+  // sulla porta 10 tre apparati che nessuno presenta: uno switch non gestito da 5 porte
+  const hub = by('Switch non gestito');
+  assert(hub && hub.kind === 'switch' && hub.ports === 5 && /porta 10 di «USW-24-PoE»/.test(hub.notes) && end(between(sw, hub), sw) === 'Port 10', JSON.stringify(hub));
+  const behind = m.links.filter((l) => l.a === hub.id || l.b === hub.id).map((l) => m.nodes.find((n) => n.id === (l.a === hub.id ? l.b : l.a)));
+  assert(JSON.stringify(behind.map((n) => n.kind).sort()) === '["camera","pc","printer","switch"]', JSON.stringify(behind.map((n) => [n.name, n.kind])));
+  const server = m.nodes.find((n) => n.host === '10.3.0.60');
+  assert(server && server.kind === 'server' && end(between(sw, server), sw) === 'Port 12', JSON.stringify(server));
+  // i client Wi-Fi sull'access point, senza porte
+  const wifi = m.links.filter((l) => (l.a === u6.id || l.b === u6.id) && l.kind === 'wifi');
+  assert(wifi.length === 3 && wifi.every((l) => !l.pa && !l.pb), JSON.stringify(wifi));
+  assert(JSON.stringify((m.vlans ?? []).map((v) => [v.id, v.name])) === '[[10,"Uffici"],[20,"Ospiti"]]', JSON.stringify(m.vlans));
+  assert(m.nodes.length === 14 && m.links.length === 13, `${m.nodes.length} apparati, ${m.links.length} cavi`);
+  // la UDM resta dov'era; nessuno sopra a un altro
+  assert(udmNode.x === 0 && udmNode.y === 0, JSON.stringify([udmNode.x, udmNode.y]));
+  const boxes = await page.$$eval('.dm-node', (els) => els.map((el) => { const r = el.getBoundingClientRect(); return [el.dataset.id, r.left, r.top, r.right, r.bottom]; }));
+  for (const [i, p] of boxes.entries()) {
+    for (const q of boxes.slice(i + 1)) {
+      assert(p[3] <= q[1] + 1 || q[3] <= p[1] + 1 || p[4] <= q[2] + 1 || q[4] <= p[2] + 1, `${p[0]} sopra a ${q[0]}`);
+    }
+  }
+  assert((await page.textContent('.dm-statusline')).includes('Esplorazione: 12 apparati, 13 cavi, 2 VLAN e 1 scheda completata'), await page.textContent('.dm-statusline'));
+
+  // rivedere dopo: quello che e' gia' sulla mappa non si propone di nuovo
+  await clickNode('nudm');
+  assert((await page.textContent('.dm-inspector .dm-snmp-explore-text')).includes('3 apparati letti · 1 non ha risposto'), await page.textContent('.dm-inspector .dm-snmp-explore-text'));
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Rivedi")');
+  assert(!(await page.isVisible('.dm-explore-pop')), 'si ripropone quello che c e gia');
+  assert((await page.textContent('.dm-statusline')).includes('La mappa ha già tutto'), await page.textContent('.dm-statusline'));
+
+  // un'altra esplorazione, una settimana dopo: un apparato nuovo sulla porta 10 va dietro allo
+  // switch non gestito di prima (non ne nasce un altro), il resto non si ripropone
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  usw.macs[10] = [...usw.macs[10], mac(0x53)];
+  udm.macs[5] = [...udm.macs[5], mac(0x53)];
+  udm.arp['10.3.0.53'] = mac(0x53);
+  await step(udm, 1, 1, 0);
+  await step(usw, 2, 1, 0);
+  await step(ap, 3, 0, 0);
+  await page.evaluate(() => dm.snmpExplore({ state: 'done', seed: '10.3.0.1', address: '10.3.0.1', read: ['10.3.0.1', '10.3.0.2', '10.3.0.5'], silent: 0, cut: false }));
+  await page.waitForSelector('.dm-explore-pop');
+  const again = await page.$$eval('.dm-explore-pop .dm-explore-row', (els) => els.map((el) => `${el.querySelector('.dm-explore-title').textContent} | ${el.querySelector('.dm-explore-detail').textContent}`));
+  assert(JSON.stringify(again) === '["Host sulle porte1 | 10.3.0.53"]', JSON.stringify(again));
+  await page.click(go);
+  const later = await map();
+  const added = later.nodes.find((n) => n.host === '10.3.0.53');
+  const hubLater = later.nodes.find((n) => n.name === 'Switch non gestito');
+  assert(added && later.nodes.filter((n) => n.name.startsWith('Switch non gestito')).length === 1, JSON.stringify(later.nodes.map((n) => n.name)));
+  assert(later.links.some((l) => (l.a === hubLater.id && l.b === added.id) || (l.b === hubLater.id && l.a === added.id)), 'il nuovo non sta dietro allo switch non gestito');
+  await page.keyboard.press(`${mod}+z`);
+  assert((await map()).nodes.length === 14, 'Annulla della seconda esplorazione');
+
+  // un Annulla toglie tutto
+  await page.keyboard.press(`${mod}+z`);
+  const back = await map();
+  assert(back.nodes.length === 2 && back.links.length === 0 && (back.vlans ?? []).length === 0 && !back.nodes.find((n) => n.id === 'nudm').serial, JSON.stringify(back.nodes.map((n) => n.name)));
+  await clickNode('nudm');
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Rivedi")');
+  await page.waitForSelector('.dm-explore-pop');
+  assert((await page.$$('.dm-explore-pop .dm-explore-row')).length === 7, 'dopo Annulla il riepilogo non torna intero');
+  await page.keyboard.press('Escape');
+
+  // in sola vista l'esplorazione non c'e'
+  await page.evaluate(() => dm.mode('view'));
+  await clickNode('nudm');
+  assert(!(await page.isVisible('.dm-inspector .dm-snmp-explore')), 'Esplora in sola vista');
+  await page.evaluate(() => dm.mode('edit'));
+});
+
+await check('Esplora: due switch Cisco dietro uno switch che non si presenta (LLDP e CDP sulla stessa porta)', async () => {
+  await reset({ v: 1, current: 'mexp3', maps: [{ id: 'mexp3', name: 'Sede', nodes: [
+    { id: 'ncore', kind: 'switch', name: 'core', host: '10.5.0.1', snmp: true, x: 0, y: 0 },
+    { id: 'nold', kind: 'pc', name: 'Vecchio', x: 300, y: 0 },
+    { id: 'nold2', kind: 'pc', name: 'Vecchio 2', x: 600, y: 0 },
+    { id: 'nold3', kind: 'pc', name: 'Vecchio 3', x: 900, y: 0 },
+  ], links: [], zones: [], view: { x: 300, y: 200, k: 0.7 } }] });
+  await clickNode('ncore');
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  const mac = (n) => `00:11:22:bb:00:${n.toString(16).padStart(2, '0')}`;
+  const core = {
+    ok: true, address: '10.5.0.1', name: 'core', vendor: 'Cisco', model: 'C9300-24T', serial: 'FOC1', capabilities: ['bridge', 'router'], kind: 'switch',
+    interfaces: Array.from({ length: 6 }, (_, i) => ({ index: i + 1, name: `Gi1/0/${i + 1}`, descr: `GigabitEthernet1/0/${i + 1}`, type: 6, speed: 1000, up: true, mac: mac(0x10 + i) })),
+    neighbors: [
+      { ifIndex: 4, port: 'Gi1/0/4', protocol: 'lldp', name: 'sw-a', mac: mac(0x20), address: '10.5.0.2', remotePort: 'Gi0/1', capabilities: ['bridge'] },
+      { ifIndex: 4, port: 'Gi1/0/4', protocol: 'cdp', name: 'sw-b.example.local', address: '10.5.0.3', remotePort: 'GigabitEthernet0/2', capabilities: ['bridge'], model: 'cisco WS-C2960-8TC-L' },
+    ],
+    macs: { 4: [mac(0x20), mac(0x30)] },
+    arp: { '10.5.0.2': mac(0x20), '10.5.0.3': mac(0x30) },
+  };
+  const swa = {
+    ok: true, address: '10.5.0.2', name: 'sw-a', vendor: 'Cisco', model: 'C1000-8T', serial: 'FOC2', capabilities: ['bridge'], kind: 'switch',
+    interfaces: Array.from({ length: 8 }, (_, i) => ({ index: i + 1, name: `Gi0/${i + 1}`, descr: `GigabitEthernet0/${i + 1}`, type: 6, speed: 1000, up: i === 0, mac: mac(0x20) })),
+    neighbors: [{ ifIndex: 1, port: 'Gi0/1', protocol: 'lldp', name: 'core', mac: mac(0x13), address: '10.5.0.1', remotePort: 'Gi1/0/4', capabilities: ['bridge', 'router'] }],
+    macs: { 1: [mac(0x13), mac(0x30)] },
+  };
+  await page.evaluate(([a, b]) => {
+    dm.snmp(a.address, a);
+    dm.snmpExplore({ state: 'running', seed: '10.5.0.1', address: a.address, done: 1, waiting: 2, silent: 0, name: a.name, vendors: {} });
+    dm.snmp(b.address, b);
+    dm.snmpExplore({ state: 'running', seed: '10.5.0.1', address: b.address, done: 2, waiting: 0, silent: 1, name: b.name, vendors: {} });
+    dm.snmpExplore({ state: 'done', seed: '10.5.0.1', address: '10.5.0.1', read: ['10.5.0.1', '10.5.0.2'], silent: 1, cut: true });
+  }, [core, swa]);
+  await page.waitForSelector('.dm-explore-pop');
+  assert((await page.textContent('.dm-explore-pop .dm-explore-cut')).includes('64 apparati'), 'non dice che si e fermata');
+  await page.click('.dm-explore-pop .dm-pop-buttons .dm-button.primary');
+  const m = await map();
+  const by = (name) => m.nodes.find((n) => n.name === name);
+  const hub = by('Switch non gestito');
+  const swaNode = by('sw-a');
+  const swbNode = by('sw-b');
+  const between = (a, b) => m.links.find((l) => (l.a === a.id && l.b === b.id) || (l.a === b.id && l.b === a.id));
+  const coreNode = m.nodes.find((n) => n.id === 'ncore');
+  assert(hub && swaNode && swbNode && swaNode.model === 'Cisco C1000-8T' && swaNode.ports === 8, JSON.stringify(m.nodes.map((n) => n.name)));
+  const up = between(coreNode, hub);
+  assert(up && (up.a === coreNode.id ? up.pa : up.pb) === 'Gi1/0/4', JSON.stringify(up));
+  const toA = between(hub, swaNode);
+  const toB = between(hub, swbNode);
+  assert(toA && (toA.a === swaNode.id ? toA.pa : toA.pb) === 'Gi0/1', JSON.stringify(toA));
+  assert(toB && (toB.a === swbNode.id ? toB.pa : toB.pb) === 'GigabitEthernet0/2', JSON.stringify(toB));
+  // sw-a vede core via LLDP attraverso lo switch muto: non e' un cavo diretto
+  assert(!between(coreNode, swaNode) && m.links.length === 3, JSON.stringify(m.links));
+  // su una mappa gia' piena gli apparati che c'erano restano dove sono
+  assert(JSON.stringify(['ncore', 'nold', 'nold2', 'nold3'].map((id) => m.nodes.find((n) => n.id === id)).map((n) => [n.x, n.y])) === '[[0,0],[300,0],[600,0],[900,0]]', JSON.stringify(m.nodes.map((n) => [n.name, n.x, n.y])));
+  await page.keyboard.press(`${mod}+z`);
+  assert((await map()).nodes.length === 4 && (await map()).links.length === 0, 'Annulla');
+});
+
+await check('Esplora: una per volta, l app occupata o una UDM che non risponde', async () => {
+  await reset({ v: 1, current: 'mexp2', maps: [{ id: 'mexp2', name: 'Casa', nodes: [
+    { id: 'nr1', kind: 'router', name: 'R1', host: '10.4.0.1', snmp: true, x: 0, y: 0 },
+    { id: 'nr2', kind: 'switch', name: 'S2', host: '10.4.0.2', snmp: true, x: 400, y: 0 },
+  ], links: [], zones: [], view: { x: 300, y: 200, k: 0.8 } }] });
+  await clickNode('nr1');
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  // un altro apparato non parte finche' questa non finisce
+  await clickNode('nr2');
+  assert(await page.isDisabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'due esplorazioni insieme');
+  // l'apparato non risponde: lo dice, e niente riepilogo
+  await page.evaluate(() => dm.snmpExplore({ state: 'done', seed: '10.4.0.1', address: '10.4.0.1', read: [], silent: 1, cut: false }));
+  assert(!(await page.isVisible('.dm-explore-pop')), 'riepilogo senza letture');
+  assert((await page.textContent('.dm-statusline')).includes('R1 non ha risposto via SNMP'), await page.textContent('.dm-statusline'));
+  assert(await page.isEnabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'finita, non si riparte');
+  // l'app ne ha gia' una in corso (un'altra finestra): lo dice
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  await page.evaluate(() => dm.snmpExplore({ state: 'busy', seed: '10.4.0.2', read: [], silent: 0, cut: false }));
+  assert((await page.textContent('.dm-statusline')).includes('già un\'esplorazione in corso'), await page.textContent('.dm-statusline'));
+  assert(await page.isEnabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'occupata, non si riparte');
 });
 
 await check('scritto l indirizzo, la scheda si completa da sola dalla rete (subito o dopo il controllo)', async () => {

@@ -53,6 +53,9 @@ public sealed class ScanSession : Observable
     /// <summary>Quanti produttori conosce la tabella dei MAC (integrata, piu' oui.txt se c'e').</summary>
     public int Vendors => _vendors.Count;
 
+    /// <summary>La tabella dei produttori, per chi deve riconoscere una marca da un MAC (le letture SNMP).</summary>
+    public IVendorLookup VendorLookup => _vendors;
+
     /// <summary>Rilegge la tabella dei produttori dopo che oui.txt e' stato aggiornato.</summary>
     public void ReloadVendors() => _vendors = new OuiVendorLookup(File.Exists(AppPaths.Oui) ? AppPaths.Oui : null);
 

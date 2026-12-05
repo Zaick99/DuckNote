@@ -220,7 +220,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
             : Task.FromResult(BannerFindings.Empty);
 
         Task<IReadOnlyDictionary<string, string>> snmp = options.ProbeSnmp
-            ? SnmpProbe.AskAsync(address, options.SnmpCommunity, TimeSpan.FromMilliseconds(900), cancellationToken)
+            ? SnmpProbe.AskAsync(address, options.SnmpCommunity, options.SnmpV3, TimeSpan.FromMilliseconds(900), cancellationToken)
             : Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
 
         Task<SsdpFindings> ssdp = options.ProbeSsdp

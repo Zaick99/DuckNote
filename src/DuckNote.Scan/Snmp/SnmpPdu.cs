@@ -148,29 +148,46 @@ public sealed record SnmpResponse(int Version, int RequestId, int ErrorStatus, i
 
 /// <summary>
 /// I messaggi SNMP v1 e v2c (RFC 3416) in BER: le richieste Get, GetNext e GetBulk, e la lettura
-/// delle risposte. Niente di piu': SNMPv3 (utenti, cifratura) non c'e'.
+/// delle risposte. I messaggi di SNMPv3 (utenti, firma, cifratura) sono in <see cref="SnmpV3"/>,
+/// con la stessa PDU dentro.
 /// </summary>
 public static class SnmpPdu
 {
     public const int Version1 = 0;
     public const int Version2c = 1;
+    public const int Version3 = 3;
 
     public const byte Get = 0xA0;
     public const byte GetNext = 0xA1;
     public const byte Response = 0xA2;
     public const byte GetBulk = 0xA5;
 
+    /// <summary>Il rapporto di SNMPv3: l'agente dice perche' non risponde (utente, firma, orologio...).</summary>
+    public const byte Report = 0xA8;
+
     /// <summary>Errori della risposta: troppo grande per un pacchetto, nome sconosciuto (v1: fine della tabella).</summary>
     public const int TooBig = 1;
     public const int NoSuchName = 2;
 
-    private const byte IntegerTag = 0x02;
-    private const byte OctetStringTag = 0x04;
-    private const byte NullTag = 0x05;
-    private const byte OidTag = 0x06;
-    private const byte SequenceTag = 0x30;
+    /// <summary>SNMPv3: l'utente c'e' ma non puo' leggere (la vista VACM non glielo permette).</summary>
+    public const int AuthorizationError = 16;
 
-    public static byte[] Request(int version, string community, byte type, int requestId, IReadOnlyList<uint[]> oids, int nonRepeaters = 0, int maxRepetitions = 0)
+    internal const byte IntegerTag = 0x02;
+    internal const byte OctetStringTag = 0x04;
+    internal const byte NullTag = 0x05;
+    internal const byte OidTag = 0x06;
+    internal const byte SequenceTag = 0x30;
+
+    public static byte[] Request(int version, string community, byte type, int requestId, IReadOnlyList<uint[]> oids, int nonRepeaters = 0, int maxRepetitions = 0) =>
+        Tlv(SequenceTag,
+        [
+            .. Tlv(IntegerTag, EncodeInteger(version)),
+            .. Tlv(OctetStringTag, Encoding.UTF8.GetBytes(community)),
+            .. Pdu(type, requestId, oids, nonRepeaters, maxRepetitions)
+        ]);
+
+    /// <summary>La PDU di una richiesta (uguale in v1, v2c e v3): id, i due campi dell'errore, gli OID con NULL.</summary>
+    internal static byte[] Pdu(byte type, int requestId, IReadOnlyList<uint[]> oids, int nonRepeaters = 0, int maxRepetitions = 0)
     {
         List<byte> varbinds = [];
         foreach (uint[] oid in oids)
@@ -180,19 +197,12 @@ public static class SnmpPdu
 
         // in GetBulk i due campi dell'errore sono non-repeaters e max-repetitions
         bool bulk = type == GetBulk;
-        byte[] pdu =
+        return Tlv(type,
         [
             .. Tlv(IntegerTag, EncodeInteger(requestId)),
             .. Tlv(IntegerTag, EncodeInteger(bulk ? nonRepeaters : 0)),
             .. Tlv(IntegerTag, EncodeInteger(bulk ? maxRepetitions : 0)),
             .. Tlv(SequenceTag, [.. varbinds])
-        ];
-
-        return Tlv(SequenceTag,
-        [
-            .. Tlv(IntegerTag, EncodeInteger(version)),
-            .. Tlv(OctetStringTag, Encoding.UTF8.GetBytes(community)),
-            .. Tlv(type, pdu)
         ]);
     }
 
@@ -218,46 +228,51 @@ public static class SnmpPdu
                 return null;
             }
 
-            ReadOnlySpan<byte> fields = body.Slice(pdu.Start, pdu.Length);
-            int f = 0;
-            Element id = Read(fields, ref f);
-            Element status = Read(fields, ref f);
-            Element index = Read(fields, ref f);
-            Element list = Read(fields, ref f);
-            if (list.Tag != SequenceTag)
-            {
-                return null;
-            }
-
-            List<SnmpBinding> bindings = [];
-            ReadOnlySpan<byte> pairs = fields.Slice(list.Start, list.Length);
-            int p = 0;
-            while (p < pairs.Length)
-            {
-                Element pair = Read(pairs, ref p);
-                ReadOnlySpan<byte> both = pairs.Slice(pair.Start, pair.Length);
-                int b = 0;
-                Element name = Read(both, ref b);
-                Element value = Read(both, ref b);
-                if (pair.Tag != SequenceTag || name.Tag != OidTag)
-                {
-                    return null;
-                }
-
-                bindings.Add(new SnmpBinding(DecodeOid(both.Slice(name.Start, name.Length)), new SnmpValue(value.Tag, both.Slice(value.Start, value.Length).ToArray())));
-            }
-
-            return new SnmpResponse(
-                (int)Integer(body.Slice(version.Start, version.Length)),
-                (int)Integer(fields.Slice(id.Start, id.Length)),
-                (int)Integer(fields.Slice(status.Start, status.Length)),
-                (int)Integer(fields.Slice(index.Start, index.Length)),
-                bindings);
+            return ParsePdu(body.Slice(pdu.Start, pdu.Length), (int)Integer(body.Slice(version.Start, version.Length)));
         }
         catch (FormatException)
         {
             return null;
         }
+    }
+
+    /// <summary>I campi di una PDU di risposta (o di un rapporto v3): id, errore, indice, le coppie OID-valore.</summary>
+    internal static SnmpResponse? ParsePdu(ReadOnlySpan<byte> fields, int version)
+    {
+        int f = 0;
+        Element id = Read(fields, ref f);
+        Element status = Read(fields, ref f);
+        Element index = Read(fields, ref f);
+        Element list = Read(fields, ref f);
+        if (id.Tag != IntegerTag || status.Tag != IntegerTag || index.Tag != IntegerTag || list.Tag != SequenceTag)
+        {
+            return null;
+        }
+
+        List<SnmpBinding> bindings = [];
+        ReadOnlySpan<byte> pairs = fields.Slice(list.Start, list.Length);
+        int p = 0;
+        while (p < pairs.Length)
+        {
+            Element pair = Read(pairs, ref p);
+            ReadOnlySpan<byte> both = pairs.Slice(pair.Start, pair.Length);
+            int b = 0;
+            Element name = Read(both, ref b);
+            Element value = Read(both, ref b);
+            if (pair.Tag != SequenceTag || name.Tag != OidTag)
+            {
+                return null;
+            }
+
+            bindings.Add(new SnmpBinding(DecodeOid(both.Slice(name.Start, name.Length)), new SnmpValue(value.Tag, both.Slice(value.Start, value.Length).ToArray())));
+        }
+
+        return new SnmpResponse(
+            version,
+            (int)Integer(fields.Slice(id.Start, id.Length)),
+            (int)Integer(fields.Slice(status.Start, status.Length)),
+            (int)Integer(fields.Slice(index.Start, index.Length)),
+            bindings);
     }
 
     // ------------------------------------------------------------------ OID
@@ -360,9 +375,12 @@ public static class SnmpPdu
 
     // ------------------------------------------------------------------ BER
 
-    private readonly record struct Element(byte Tag, int Start, int Length);
+    internal readonly record struct Element(byte Tag, int Start, int Length)
+    {
+        public int End => Start + Length;
+    }
 
-    private static Element Read(ReadOnlySpan<byte> data, ref int at)
+    internal static Element Read(ReadOnlySpan<byte> data, ref int at)
     {
         if (at + 2 > data.Length)
         {
@@ -396,7 +414,7 @@ public static class SnmpPdu
         return element;
     }
 
-    private static long Integer(ReadOnlySpan<byte> raw)
+    internal static long Integer(ReadOnlySpan<byte> raw)
     {
         if (raw.Length is 0 or > 8)
         {
@@ -412,7 +430,7 @@ public static class SnmpPdu
         return value;
     }
 
-    private static byte[] Tlv(byte tag, ReadOnlySpan<byte> value)
+    internal static byte[] Tlv(byte tag, ReadOnlySpan<byte> value)
     {
         List<byte> encoded = [tag];
         if (value.Length < 0x80)
@@ -435,7 +453,7 @@ public static class SnmpPdu
         return [.. encoded];
     }
 
-    private static byte[] EncodeInteger(long value)
+    internal static byte[] EncodeInteger(long value)
     {
         List<byte> bytes = [];
         long rest = value;

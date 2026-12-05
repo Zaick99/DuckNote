@@ -11,6 +11,7 @@ using DuckNote.App.Theme;
 using DuckNote.App.Ui;
 using DuckNote.Notes.Settings;
 using DuckNote.Notes.Updates;
+using DuckNote.Scan.Snmp;
 
 namespace DuckNote.App.Pages;
 
@@ -118,6 +119,17 @@ public partial class SettingsPage : UserControl, IDuckPage
         Banners.IsChecked = S.ProbeBanners;
         Snmp.IsChecked = S.ProbeSnmp;
         Community.Text = S.SnmpCommunity;
+        SnmpVersionBox.ItemsSource = SnmpVersions.Select(item => item.Label).ToList();
+        SnmpAuthBox.ItemsSource = SnmpAuths.Select(item => SnmpCredentials.Label(item)).ToList();
+        SnmpPrivBox.ItemsSource = SnmpPrivs.Select(item => SnmpCredentials.Label(item)).ToList();
+        SnmpVersionBox.SelectedIndex = Math.Max(0, Array.FindIndex(SnmpVersions, item => item.Value == S.SnmpVersion));
+        SnmpAuthBox.SelectedIndex = Math.Max(0, Array.IndexOf(SnmpAuths, SnmpCredentials.ParseAuth(S.SnmpAuthProtocol)));
+        SnmpPrivBox.SelectedIndex = Math.Max(0, Array.IndexOf(SnmpPrivs, SnmpCredentials.ParsePriv(S.SnmpPrivProtocol)));
+        SnmpUser.Text = S.SnmpUser;
+        SnmpAuthPwd.Password = S.SnmpAuthPassword;
+        SnmpPrivPwd.Password = S.SnmpPrivPassword;
+        SnmpContext.Text = S.SnmpContext;
+        ShowSnmpV3();
         Shares.IsChecked = S.ProbeShares;
         Wmi.IsChecked = S.ProbeWmi;
         CheckUpdates.IsChecked = S.CheckUpdates;
@@ -249,7 +261,44 @@ public partial class SettingsPage : UserControl, IDuckPage
     {
         S.DnsServer = DnsServer.Text.Trim();
         S.SnmpCommunity = Community.Text.Trim().Length > 0 ? Community.Text.Trim() : "public";
+        S.SnmpUser = SnmpUser.Text.Trim();
+        S.SnmpAuthPassword = SnmpAuthPwd.Password;
+        S.SnmpPrivPassword = SnmpPrivPwd.Password;
+        S.SnmpContext = SnmpContext.Text.Trim();
         S.Save();
+
+        // i protocolli v3 trovati con le credenziali di prima non valgono piu'
+        _ws.Snmp.Forget();
+    }
+
+    /// <summary>Le versioni di SNMP come le scrive l'impostazione e come si leggono.</summary>
+    private static readonly (string Value, string Label)[] SnmpVersions = [("2c", "1 e 2c (community)"), ("3", "3 (utente)"), ("3+2c", "3, poi 2c")];
+
+    private static readonly SnmpAuth[] SnmpAuths = [SnmpAuth.Auto, SnmpAuth.Md5, SnmpAuth.Sha1, SnmpAuth.Sha224, SnmpAuth.Sha256, SnmpAuth.Sha384, SnmpAuth.Sha512];
+
+    private static readonly SnmpPriv[] SnmpPrivs = [SnmpPriv.Auto, SnmpPriv.None, SnmpPriv.Des, SnmpPriv.Aes128, SnmpPriv.Aes192, SnmpPriv.Aes256, SnmpPriv.Aes192Cisco, SnmpPriv.Aes256Cisco];
+
+    /// <summary>Versione, autenticazione o cifratura scelte da un menu.</summary>
+    private void OnSnmpChoice(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        S.SnmpVersion = SnmpVersions[Math.Max(0, SnmpVersionBox.SelectedIndex)].Value;
+        S.SnmpAuthProtocol = SnmpCredentials.Name(SnmpAuths[Math.Max(0, SnmpAuthBox.SelectedIndex)]);
+        S.SnmpPrivProtocol = SnmpCredentials.Name(SnmpPrivs[Math.Max(0, SnmpPrivBox.SelectedIndex)]);
+        S.Save();
+        _ws.Snmp.Forget();
+        ShowSnmpV3();
+    }
+
+    /// <summary>La community serve con v1 e v2c, l'utente solo con la versione 3.</summary>
+    private void ShowSnmpV3()
+    {
+        SnmpCommunityRows.Visibility = S.SnmpVersion == "3" ? Visibility.Collapsed : Visibility.Visible;
+        SnmpV3Rows.Visibility = S.SnmpVersion == "2c" ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>Un numero fuori misura torna nel suo intervallo; uno illeggibile resta quello di prima.</summary>

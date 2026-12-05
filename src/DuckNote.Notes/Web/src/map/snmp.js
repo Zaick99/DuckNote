@@ -1,9 +1,10 @@
 // SNMP sulla mappa. Gli apparati con l'interruttore SNMP acceso si fanno leggere dall'app
-// (dm.snmp): interfacce coi contatori, vicini LLDP e CDP, MAC imparati su ogni porta, tabella
-// ARP. Da qui vengono le proposte di collegamento (chi sta su quale porta) e il traffico sui cavi,
-// visto da chi sta sotto: ↓ verso di lui, ↑ da lui.
+// (dm.snmp): marca, modello, seriale e firmware, le porte vere del pannello, interfacce coi
+// contatori, vicini LLDP e CDP, MAC imparati su ogni porta, tabella ARP, VLAN, dati dell'UPS. Da
+// qui vengono le proposte (la scheda, il pannello, i cavi che mancano e le loro porte, le VLAN) e
+// il traffico sui cavi, visto da chi sta sotto: ↓ verso di lui, ↑ da lui.
 
-import { KINDS, SPEEDS, isIpv4, physical } from './model.js';
+import { KINDS, KIND, SPEEDS, isIpv4, physical, portNumber, sfpNumber } from './model.js';
 
 /** Gli apparati che si leggono via SNMP: la rete, i server, le stampanti; non i PC o le VM. */
 export const SNMP_KINDS = new Set(['firewall', 'router', 'switch', 'ap', 'server', 'nas', 'hypervisor', 'ups', 'printer', 'other']);
@@ -28,11 +29,16 @@ export function macKey(value) {
   return hex.match(/../g).join(':');
 }
 
+/** Le capacita' che i vicini LLDP e CDP dicono di avere. */
+const CAPABILITIES = new Set(['other', 'repeater', 'bridge', 'ap', 'router', 'phone', 'docsis', 'station']);
+const PORTS_FROM = new Set(['catalog', 'entity', 'interfaces']);
+
 /** La lettura che arriva dall'app, ripulita: niente che non sia del tipo giusto. */
 export function normalizeReport(raw) {
   const o = raw && typeof raw === 'object' ? raw : {};
-  const text = (value, max = 200) => (typeof value === 'string' ? value.slice(0, max) : '');
+  const text = (value, max = 200) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max).trim() : '');
   const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  const caps = (value) => [...new Set((Array.isArray(value) ? value : []).filter((one) => CAPABILITIES.has(one)))];
   const interfaces = (Array.isArray(o.interfaces) ? o.interfaces : []).slice(0, 2048).map((one) => ({
     index: num(one?.index) ?? 0,
     name: text(one?.name, 80),
@@ -54,6 +60,11 @@ export function normalizeReport(raw) {
     address: isIpv4(one?.address) ? one.address.trim() : '',
     remotePort: text(one?.remotePort, 80),
     description: text(one?.description, 160),
+    capabilities: caps(one?.capabilities),
+    vendor: text(one?.vendor, 60),
+    model: text(one?.model, 80),
+    serial: text(one?.serial, 60),
+    firmware: text(one?.firmware, 60),
   }));
   const macs = new Map();
   if (o.macs && typeof o.macs === 'object') {
@@ -70,6 +81,43 @@ export function normalizeReport(raw) {
       if (isIpv4(ip) && key) arp.set(ip, key);
     }
   }
+  // le porte del pannello: rame e gabbie SFP, ciascuna col suo numero (da 1) e la sua interfaccia
+  const seen = new Set();
+  const ports = (Array.isArray(o.ports) ? o.ports : []).slice(0, 160).map((one) => ({
+    index: Math.max(0, Math.round(num(one?.index) ?? 0)),
+    kind: one?.kind === 'sfp' ? 'sfp' : 'rj45',
+    number: Math.round(num(one?.number) ?? 0),
+    label: text(one?.label, 40),
+    role: one?.role === 'wan' || one?.role === 'lan' ? one.role : '',
+  })).filter((one) => {
+    const key = `${one.kind}${one.number}`;
+    if (one.number < 1 || one.number > 128 || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const vlanId = (value) => (Number.isInteger(value) && value >= 1 && value <= 4094 ? value : 0);
+  const vlans = (Array.isArray(o.vlans) ? o.vlans : []).slice(0, 512)
+    .map((one) => ({ id: vlanId(one?.id), name: text(one?.name, 60) }))
+    .filter((one) => one.id > 0);
+  const portVlans = new Map();
+  if (o.portVlans && typeof o.portVlans === 'object') {
+    for (const [index, value] of Object.entries(o.portVlans)) {
+      const n = Number(index);
+      if (!Number.isInteger(n) || n <= 0 || !value || typeof value !== 'object') continue;
+      const tagged = [...new Set((Array.isArray(value.tagged) ? value.tagged : []).slice(0, 256).map(vlanId).filter(Boolean))].sort((a, b) => a - b);
+      portVlans.set(n, { untagged: vlanId(value.untagged), tagged });
+    }
+  }
+  const ups = o.ups && typeof o.ups === 'object' ? {
+    vendor: text(o.ups.vendor, 60),
+    model: text(o.ups.model, 80),
+    firmware: text(o.ups.firmware, 60),
+    va: Math.max(0, Math.round(num(o.ups.va) ?? 0)),
+    charge: (num(o.ups.charge) ?? -1) >= 0 ? num(o.ups.charge) : null,
+    minutes: Math.max(0, Math.round(num(o.ups.minutes) ?? 0)),
+    onBattery: o.ups.onBattery === true,
+    load: (num(o.ups.load) ?? -1) >= 0 ? num(o.ups.load) : null,
+  } : null;
   return {
     ok: o.ok === true,
     error: text(o.error, 300),
@@ -78,8 +126,19 @@ export function normalizeReport(raw) {
     description: text(o.description, 300),
     location: text(o.location, 120),
     uptime: num(o.uptime),
-    version: o.version === 'v1' ? 'v1' : 'v2c',
+    version: o.version === 'v1' || o.version === 'v3' ? o.version : 'v2c',
     window: Math.max(0, num(o.window) ?? 0),
+    vendor: text(o.vendor, 60),
+    model: text(o.model, 80),
+    serial: text(o.serial, 60),
+    firmware: text(o.firmware, 60),
+    kind: KIND[o.kind] && o.kind !== 'internet' ? o.kind : '',
+    capabilities: caps(o.capabilities),
+    ports,
+    portsFrom: PORTS_FROM.has(o.portsFrom) ? o.portsFrom : '',
+    vlans,
+    portVlans,
+    ups,
     interfaces,
     neighbors,
     macs,
@@ -116,8 +175,9 @@ const SFP_NAME = /^(te|tw|twe|fo|hu|xe|et-|sfp|qsfp)/;
 
 /**
  * L'interfaccia che il nome della porta di un cavo indica: lo stesso nome, la stessa descrizione
- * o alias, lo stesso nome in forma corta; un numero solo (la presa del pannello) va bene se una
- * sola presa di rete finisce con quel numero (prima il rame).
+ * o alias, lo stesso nome in forma corta. Se la lettura conosce il pannello (le porte vere), il
+ * nome della presa («WAN», «SFP+ LAN»), il suo numero («5») o la gabbia («sfp2»); se no, un
+ * numero solo va bene se una sola presa di rete finisce con quel numero (prima il rame).
  */
 export function interfaceFor(report, label) {
   const wanted = String(label ?? '').trim();
@@ -128,6 +188,13 @@ export function interfaceFor(report, label) {
   const canon = portCanon(wanted);
   const same = report.interfaces.find((one) => portCanon(one.name) === canon || portCanon(one.descr) === canon);
   if (same) return same;
+  if (report.portsFrom) {
+    const cage = sfpNumber(wanted);
+    const copper = /^\d{1,3}$/.test(wanted) ? Number(wanted) : null;
+    const port = report.ports.find((one) => one.label && one.label.toLowerCase() === lower)
+      ?? report.ports.find((one) => (one.kind === 'sfp' && one.number === cage) || (one.kind === 'rj45' && one.number === copper));
+    return port ? report.interfaces.find((one) => one.index === port.index) ?? null : null;
+  }
   if (!/^\d{1,3}$/.test(wanted)) return null;
   const n = Number(wanted);
   const ending = report.interfaces.filter((one) => ETHERNET.has(one.type) && Number(/(\d+)\s*$/.exec(one.name || one.descr)?.[1]) === n);
@@ -136,8 +203,50 @@ export function interfaceFor(report, label) {
   return copper.length === 1 ? copper[0] : null;
 }
 
-/** Il nome da scrivere sul cavo per un'interfaccia: il nome corto (ifName), o la descrizione. */
+/** Il nome di un'interfaccia: il nome corto (ifName), o la descrizione. */
 const labelOf = (iface) => iface?.name || iface?.descr || '';
+
+const ETH = /^eth\d+$/i;
+const jackCache = new WeakMap();
+
+/**
+ * Le prese del pannello di una lettura, per interfaccia: { port, label }. label e' il nome da
+ * scrivere sul cavo perche' finisca sulla presa giusta della scheda: il nome dell'interfaccia se
+ * il pannello lo legge come quella presa (Gi1/0/5 e' la 5; eth0 la 1, se tutte le prese in rame
+ * sono eth contate da zero), se no il numero della presa (le gabbie «sfp1», «sfp2»): sulla UDM SE
+ * eth0-eth8 restano tali, eth9 ed eth10 (le SFP+) diventano sfp1 e sfp2.
+ */
+function jacksOf(report) {
+  if (!report?.portsFrom) return new Map();
+  let jacks = jackCache.get(report);
+  if (jacks) return jacks;
+  jacks = new Map();
+  const byIndex = new Map(report.interfaces.map((one) => [one.index, one]));
+  const nameOf = (port) => labelOf(byIndex.get(port.index));
+  const copper = report.ports.filter((port) => port.kind === 'rj45');
+  const eth = copper.length > 0 && copper.every((port) => ETH.test(nameOf(port)) && portNumber(nameOf(port)) === port.number - 1);
+  for (const port of report.ports) {
+    if (port.index <= 0) continue;
+    const name = nameOf(port);
+    const label = port.kind === 'sfp'
+      ? (name && sfpNumber(name) === port.number ? name : `sfp${port.number}`)
+      : eth || (name && !ETH.test(name) && portNumber(name) === port.number) ? name : String(port.number);
+    jacks.set(port.index, { port, label });
+  }
+  jackCache.set(report, jacks);
+  return jacks;
+}
+
+/** Il nome da scrivere sul cavo per un'interfaccia: quello della sua presa sul pannello, o il suo. */
+export function cableLabel(report, iface) {
+  if (!iface) return '';
+  return jacksOf(report).get(iface.index)?.label ?? labelOf(iface);
+}
+
+/** La presa del pannello di un'interfaccia (null se non e' una porta del pannello). */
+export function jackOf(report, iface) {
+  return iface ? jacksOf(report).get(iface.index)?.port ?? null : null;
+}
 
 /** La velocita' di un'interfaccia come quelle dei cavi («1G», «10G»); vuota se non e' una di quelle. */
 export function speedOf(iface) {
@@ -152,7 +261,7 @@ const SPEED_MBPS = { '10M': 10, '100M': 100, '1G': 1000, '2.5G': 2500, '5G': 500
 // ------------------------------------------------------------------ chi c'e' sulle porte
 
 /** Il nome breve per confrontare: minuscolo, senza dominio e senza il seriale fra parentesi dei CDP. */
-const shortName = (value) => {
+export const shortName = (value) => {
   const name = String(value ?? '').trim().toLowerCase().replace(/\(.*\)\s*$/, '').split('.')[0].trim();
   return name.length >= 3 && !GENERIC.has(name) && !isIpv4(value) ? name : '';
 };
@@ -161,7 +270,7 @@ const shortName = (value) => {
  * Gli apparati della mappa per indirizzo, nome e MAC (con i MAC delle tabelle ARP lette): un
  * valore che indica due apparati diversi non indica nessuno.
  */
-function nodeIndex(map, hostOf, reports) {
+export function nodeIndex(map, hostOf, reports) {
   const byIp = new Map();
   const byName = new Map();
   const byMac = new Map();
@@ -223,14 +332,15 @@ export function attachedTo(map, node, report, { hostOf, tree, reports = [report]
   if (!report?.ok) return result;
   const index = nodeIndex(map, hostOf, reports);
   const byIndex = new Map(report.interfaces.map((one) => [one.index, one]));
-  const add = (other, iface, label, remote, via) => {
+  const add = (other, iface, label, remote, via, neighbor = null) => {
     let entry = result.get(other.id);
-    if (!entry) result.set(other.id, (entry = { other, ports: [], remote: '', via }));
+    if (!entry) result.set(other.id, (entry = { other, ports: [], remote: '', via, neighbor }));
     // un vicino che si presenta conta piu' di un MAC visto passare
-    if (via !== 'mac' && entry.via === 'mac') Object.assign(entry, { ports: [], remote: '', via });
+    if (via !== 'mac' && entry.via === 'mac') Object.assign(entry, { ports: [], remote: '', via, neighbor });
     if (via === 'mac' && entry.via !== 'mac') return;
     if (label && !entry.ports.some((port) => port.label === label)) entry.ports.push({ iface, label });
     if (!entry.remote && remote) entry.remote = remote;
+    if (!entry.neighbor && neighbor) entry.neighbor = neighbor;
   };
 
   const known = new Set();
@@ -239,7 +349,7 @@ export function attachedTo(map, node, report, { hostOf, tree, reports = [report]
     if (!other || other.id === node.id) continue;
     const iface = byIndex.get(neighbor.ifIndex) ?? interfaceFor(report, neighbor.port);
     if (iface) known.add(iface.index);
-    add(other, iface, labelOf(iface) || neighbor.port, neighbor.remotePort, neighbor.protocol);
+    add(other, iface, cableLabel(report, iface) || neighbor.port, neighbor.remotePort, neighbor.protocol, neighbor);
   }
 
   const managed = new Set([...index.byMac.values()].filter(Boolean).map((one) => one.id));
@@ -251,7 +361,7 @@ export function attachedTo(map, node, report, { hostOf, tree, reports = [report]
     const other = head ? map.nodes.find((one) => one.id === head) : null;
     if (!other || other.kind === 'internet') continue;
     const iface = byIndex.get(ifIndex) ?? null;
-    add(other, iface, labelOf(iface) || String(ifIndex), '', 'mac');
+    add(other, iface, cableLabel(report, iface) || String(ifIndex), '', 'mac');
   }
 
   for (const entry of result.values()) entry.ports.sort((p, q) => p.label.localeCompare(q.label, 'it', { numeric: true }));
@@ -263,41 +373,231 @@ export function attachedTo(map, node, report, { hostOf, tree, reports = [report]
 const VIA = { lldp: 'LLDP', cdp: 'CDP', mac: 'tabella MAC' };
 const nameOf = (node) => node?.name || KINDS.find((kind) => kind.id === node?.kind)?.label || 'apparato';
 
-/** Le prese di rete del pannello che le interfacce dicono: rame e SFP (le VLAN, i loopback e gli aggregati no). */
+/**
+ * Le prese di rete del pannello: quelle della lettura (dal catalogo dei modelli, dall'inventario
+ * ENTITY-MIB o dalle interfacce fisiche, mai i bridge, le VLAN e i tunnel); senza, contate dalle
+ * interfacce. from: da dove si sa ('catalog', 'entity', 'interfaces', '').
+ */
 export function panelFrom(report) {
+  if (report?.portsFrom) {
+    const copper = report.ports.filter((port) => port.kind === 'rj45').length;
+    return { copper: Math.min(copper, 128), sfp: Math.min(report.ports.length - copper, 16), from: report.portsFrom };
+  }
   let copper = 0;
   let sfp = 0;
   for (const one of report?.interfaces ?? []) {
     const canon = portCanon(one.name || one.descr);
-    if (!ETHERNET.has(one.type) || /^(vlan|po|lo|mgmt|cpu|br|bond|veth|docker|virbr|tap|tun)/.test(canon)) continue;
+    // le radio di un access point (ra0, wifi0, ath0: per net-snmp sono «ethernet») non sono prese
+    if (!ETHERNET.has(one.type) || wireless(one) || /^(vlan|po|lo|mgmt|cpu|br|bond|veth|docker|virbr|tap|tun)/.test(canon)) continue;
     if (SFP_NAME.test(canon) || /sfp|fib(er|re)/i.test(one.descr)) sfp++;
     else copper++;
   }
-  return { copper: Math.min(copper, 128), sfp: Math.min(sfp, 16) };
+  return { copper: Math.min(copper, 128), sfp: Math.min(sfp, 16), from: '' };
+}
+
+/** Marca e modello come si scrivono sulla scheda: «Ubiquiti UDM-SE», senza ripetere la marca. */
+export function modelText(vendor, model) {
+  const v = String(vendor ?? '').trim();
+  const m = String(model ?? '').trim();
+  if (!m) return v;
+  return !v || m.toLowerCase().startsWith(v.toLowerCase()) ? m : `${v} ${m}`;
+}
+
+/** Le posizioni di serie (sysLocation) che non dicono niente: net-snmp, Cisco, firmware vari. */
+const NO_PLACE = /^(unknown|unknow|not ?set|none|n\/?a|-+|\?+|default( location)?|location|my location|sitting on the dock of the bay|.*\b(change ?me|configure)\b.*)$/i;
+
+/** La posizione scritta sull'apparato (sysLocation), se dice qualcosa. */
+export function placeOf(value) {
+  const place = String(value ?? '').trim();
+  return place && !NO_PLACE.test(place) ? place.slice(0, 160) : '';
+}
+
+/** Un'interfaccia radio (Wi-Fi): il tipo IF-MIB, o il nome (wlan0, ath0, ra0, rai0, wifi0...). */
+export function wireless(iface, label = '') {
+  return WIRELESS.has(iface?.type) || /^(wlan|wl\d|ath|wifi|radio|ra\d|rai\d|apcli|wds)/i.test(label || labelOf(iface));
+}
+
+const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Un nome scritto da nessuno: vuoto, l'indirizzo, o di serie («Switch 2», «Apparato»). */
+function plainName(node) {
+  const name = String(node?.name ?? '').trim();
+  if (!name || isIpv4(name) || name === String(node?.host ?? '').trim()) return true;
+  return new RegExp(`^(Host|Apparato|${escape(KIND[node.kind]?.label ?? 'Altro')})( \\d+)?$`, 'i').test(name);
+}
+
+/** Il nome di sistema (sysName) sulla scheda: senza dominio, se resta un nome vero. */
+export function systemName(value) {
+  // CDP aggiunge il seriale fra parentesi al nome (Nexus: «sw-core(FOC1234X5YZ)»)
+  const name = String(value ?? '').replace(/\(.*\)\s*$/, '').trim();
+  if (!name || isIpv4(name)) return '';
+  const short = name.split('.')[0];
+  return (short.length >= 2 ? short : name).slice(0, 160);
+}
+
+/** Il tipo di un vicino da quello che dice di saper fare (LLDP, CDP); vuoto se non e' chiaro. */
+export function kindFromCapabilities(capabilities) {
+  const caps = capabilities ?? [];
+  if (caps.includes('ap')) return 'ap';
+  if (caps.includes('phone')) return 'phone';
+  if (caps.includes('router') && !caps.includes('bridge')) return 'router';
+  if (caps.includes('bridge') && !caps.includes('router')) return 'switch';
+  return '';
 }
 
 /**
- * Le proposte per un apparato letto via SNMP: i cavi che mancano (Collega), le porte e le
- * velocita' che mancano o non tornano sui cavi che ci sono (Completa), il pannello delle porte se
- * non e' ancora scritto. Ognuna: { key, kind, title, detail, hint, apply: { links, patches } }.
+ * Quello che una lettura (o un vicino LLDP/CDP) sa della scheda di un apparato e la scheda no:
+ * solo i campi vuoti, il tipo se e' «Altro», il nome se e' di serie. Per un UPS anche potenza e
+ * autonomia. { patch, said, shown } o null.
+ */
+export function cardPatch(node, data) {
+  const patch = {};
+  const said = [];
+  const shown = [];
+  const model = modelText(data.vendor, data.model).slice(0, 160);
+  if (!node.model && model) {
+    patch.model = model;
+    said.push('modello');
+    shown.push(model);
+  }
+  if (node.kind === 'other' && data.kind && KIND[data.kind] && !['other', 'internet'].includes(data.kind)) {
+    patch.kind = data.kind;
+    said.push('tipo');
+    shown.push(KIND[data.kind].label);
+  }
+  const name = systemName(data.name);
+  if (name && name.toLowerCase() !== String(node.name ?? '').trim().toLowerCase() && plainName(node)) {
+    patch.name = name;
+    said.push('nome');
+    shown.push(name);
+  }
+  const place = placeOf(data.place);
+  if (!node.place && place) {
+    patch.place = place;
+    said.push('posizione');
+    shown.push(patch.place);
+  }
+  if (!node.serial && data.serial) {
+    patch.serial = String(data.serial).trim().slice(0, 80);
+    said.push('seriale');
+    shown.push(`S/N ${patch.serial}`);
+  }
+  if (!node.firmware && data.firmware) {
+    patch.firmware = String(data.firmware).trim().slice(0, 80);
+    said.push('firmware');
+    shown.push(`firmware ${patch.firmware}`);
+  }
+  if ((patch.kind ?? node.kind) === 'ups') {
+    if (!node.va && data.va > 0) {
+      patch.va = Math.min(100000, Math.round(data.va));
+      said.push('potenza');
+      shown.push(`${patch.va} VA`);
+    }
+    if (!node.runtime && data.runtime > 0) {
+      patch.runtime = Math.min(10000, Math.round(data.runtime));
+      said.push('autonomia');
+      shown.push(`${patch.runtime} min`);
+    }
+  }
+  return said.length ? { patch, said, shown } : null;
+}
+
+/** Le VLAN di una porta come si scrivono sul cavo: «10», «1,10,20», «100-110»; niente per la sola VLAN 1. */
+export function vlanText(entry) {
+  if (!entry) return '';
+  const ids = [...new Set([entry.untagged, ...(entry.tagged ?? [])].filter((id) => id >= 1 && id <= 4094))].sort((a, b) => a - b);
+  if (ids.length === 0 || (ids.length === 1 && ids[0] === 1)) return '';
+  const parts = [];
+  for (let i = 0; i < ids.length;) {
+    let j = i;
+    while (j + 1 < ids.length && ids[j + 1] === ids[j] + 1) j++;
+    parts.push(j - i >= 2 ? `${ids[i]}-${ids[j]}` : ids.slice(i, j + 1).join(','));
+    i = j + 1;
+  }
+  const text = parts.join(',');
+  return text.length <= 120 ? text : 'trunk';
+}
+
+/** Il nome di una VLAN da tenere: non quelli di serie («VLAN0010», «default»). */
+export const vlanName = (name) => (/^(vlan[\s_-]*0*\d+|default)$/i.test(String(name ?? '').trim()) ? '' : String(name ?? '').trim().slice(0, 40));
+
+const plural = (n, one, many) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+const listed = (items, most, rest) => `${items.slice(0, most).join(' · ')}${items.length > most ? ` · e ${rest(items.length - most)}` : ''}`;
+
+/**
+ * Le proposte per un apparato letto via SNMP: la scheda (modello, tipo, nome, posizione,
+ * seriale, firmware, l'UPS) sua e dei vicini che si presentano, il pannello delle porte, le VLAN
+ * della mappa, i cavi che mancano (Collega), le porte e le velocita' che mancano o non tornano
+ * sui cavi che ci sono, le VLAN dei cavi. Solo i campi vuoti: niente di scritto a mano si perde.
+ * Ognuna: { key, kind, title, detail, hint, apply: { links, patches, vlans? } }.
  */
 export function proposalsFor(map, node, report, context) {
   if (!report?.ok) return [];
   const out = [];
   const tree = context.tree;
-  for (const entry of attachedTo(map, node, report, context).values()) {
-    const { other, ports, remote, via } = entry;
+
+  const card = cardPatch(node, {
+    vendor: report.vendor || report.ups?.vendor,
+    model: report.model || report.ups?.model,
+    kind: report.kind,
+    name: report.name,
+    place: report.location,
+    serial: report.serial,
+    firmware: report.firmware || report.ups?.firmware,
+    va: report.ups?.va ?? 0,
+    runtime: report.ups?.minutes ?? 0,
+  });
+  if (card) {
+    out.push({
+      key: `card:${node.id}`,
+      kind: 'card',
+      other: node.id,
+      title: `Scheda: ${card.said.join(', ')}`,
+      detail: `${card.shown.join(' · ')} · SNMP`,
+      hint: '',
+      apply: { links: [], patches: [{ id: node.id, patch: card.patch }] },
+    });
+  }
+
+  const attached = attachedTo(map, node, report, context);
+  for (const entry of attached.values()) {
+    const { other, ports, remote, via, neighbor } = entry;
+    // quello che un vicino dice di se' (LLDP-MED, CDP) va sulla sua scheda
+    if (neighbor && via !== 'mac') {
+      const theirs = cardPatch(other, {
+        vendor: neighbor.vendor,
+        model: neighbor.model,
+        kind: kindFromCapabilities(neighbor.capabilities),
+        name: neighbor.name,
+        serial: neighbor.serial,
+        firmware: neighbor.firmware,
+      });
+      if (theirs) {
+        out.push({
+          key: `card:${other.id}`,
+          kind: 'card',
+          other: other.id,
+          title: `Scheda di «${nameOf(other)}»: ${theirs.said.join(', ')}`,
+          detail: `${theirs.shown.join(' · ')} · ${VIA[via]}`,
+          hint: '',
+          apply: { links: [], patches: [{ id: other.id, patch: theirs.patch }] },
+        });
+      }
+    }
     if (ports.length === 0) continue;
     const first = ports[0];
     const speed = speedOf(first.iface);
     const between = map.links.filter((link) => (link.a === node.id && link.b === other.id) || (link.a === other.id && link.b === node.id));
-    const where = `${ports.map((port) => port.label).join(', ')}${remote ? ` ↔ ${remote}` : ''}`;
+    const jack = jackOf(report, first.iface);
+    const where = `${ports.map((port) => port.label).join(', ')}${jack?.label && jack.label !== first.label ? ` (${jack.label})` : ''}${remote ? ` ↔ ${remote}` : ''}`;
     if (between.length === 0) {
-      const wifi = WIRELESS.has(first.iface?.type) || /^(wlan|wl\d|ath|wifi|radio|ra\d)/i.test(first.label);
+      const wifi = wireless(first.iface, first.label);
       const kind = wifi ? 'wifi' : context.kindBetween?.(node, other) === 'virt' ? 'virt' : 'eth';
       const extra = { kind, pa: first.label, pb: remote };
       if (speed && kind !== 'virt') extra.speed = speed;
       if (ports.length > 1 && kind === 'eth') extra.lag = Math.min(8, ports.length);
+      const vlan = kind === 'eth' && first.iface ? vlanText(report.portVlans.get(first.iface.index)) : '';
+      if (vlan) extra.vlan = vlan;
       // sulla mappa sta gia' sotto a un altro: lo si dice (il cavo vecchio lo toglie chi guarda)
       const parent = tree?.parent?.get(other.id);
       const elsewhere = parent && parent !== node.id ? map.nodes.find((one) => one.id === parent) : null;
@@ -306,7 +606,7 @@ export function proposalsFor(map, node, report, context) {
         kind: 'link',
         other: other.id,
         title: `Collega «${nameOf(other)}»`,
-        detail: `${where} · ${VIA[via]}`,
+        detail: `${where}${vlan ? ` · VLAN ${vlan}` : ''} · ${VIA[via]}`,
         hint: elsewhere ? `Sulla mappa sta sotto «${nameOf(elsewhere)}»` : '',
         apply: { links: [{ a: node.id, b: other.id, extra }], patches: [] },
       });
@@ -319,7 +619,8 @@ export function proposalsFor(map, node, report, context) {
     const theirs = mine === 'pa' ? 'pb' : 'pa';
     const patch = {};
     const current = link[mine] ? interfaceFor(report, link[mine]) : null;
-    if (!link[mine] || (first.iface && current?.index !== first.iface.index)) patch[mine] = first.label;
+    // il Wi-Fi, le VPN e i collegamenti virtuali non hanno prese
+    if (physical(link) && (!link[mine] || (first.iface && current?.index !== first.iface.index))) patch[mine] = first.label;
     if (remote && !link[theirs] && physical(link)) patch[theirs] = remote;
     if (!link.speed && speed && physical(link)) patch.speed = speed;
     if (ports.length > 1 && physical(link) && (link.lag ?? 1) < ports.length) patch.lag = Math.min(8, ports.length);
@@ -341,24 +642,69 @@ export function proposalsFor(map, node, report, context) {
     });
   }
 
-  // il pannello: quante prese, se l'apparato non le ha ancora
-  if (!node.ports && !node.sfp) {
-    const { copper, sfp } = panelFrom(report);
-    if (copper + sfp > 0) {
+  // il pannello: quante prese, se l'apparato non le ha ancora o se il modello dice altro
+  const { copper, sfp, from } = panelFrom(report);
+  const sure = from === 'catalog' || from === 'entity';
+  if (copper + sfp > 0 && ((!node.ports && !node.sfp) || (sure && (node.ports !== copper || node.sfp !== sfp)))) {
+    const had = node.ports || node.sfp ? ` (ora ${node.ports}${node.sfp ? ` e ${node.sfp} SFP` : ''})` : '';
+    out.push({
+      key: `panel:${node.id}`,
+      kind: 'panel',
+      other: node.id,
+      title: `Pannello: ${plural(copper, 'porta', 'porte')}${sfp ? ` e ${sfp} SFP` : ''}${had}`,
+      detail: from === 'catalog' ? `Dal modello ${modelText(report.vendor, report.model) || 'riconosciuto'}`
+        : from === 'entity' ? 'Dall\'inventario dell\'apparato (ENTITY-MIB)'
+          : from === 'interfaces' ? 'Dalle interfacce fisiche lette via SNMP' : 'Dalle interfacce lette via SNMP',
+      hint: had ? 'I cavi sulle porte che non ci sono più restano, col loro nome' : '',
+      apply: { links: [], patches: [{ id: node.id, patch: { ports: copper, sfp } }] },
+    });
+  }
+
+  // le VLAN che l'apparato conosce e la mappa no (la 1, quella di sempre, no)
+  const known = new Set((map.vlans ?? []).map((vlan) => vlan.id));
+  const room = Math.max(0, 512 - (map.vlans?.length ?? 0));
+  const fresh = report.vlans.filter((vlan) => vlan.id !== 1 && !known.has(vlan.id)).slice(0, room)
+    .map((vlan) => ({ id: vlan.id, name: vlanName(vlan.name) }));
+  if (fresh.length) {
+    out.push({
+      key: `vlans:${node.id}`,
+      kind: 'vlans',
+      other: node.id,
+      title: fresh.length === 1 ? `VLAN ${fresh[0].id}${fresh[0].name ? ` «${fresh[0].name}»` : ''} nella mappa` : `${fresh.length} VLAN nella mappa`,
+      detail: `${listed(fresh.map((vlan) => (vlan.name ? `${vlan.id} ${vlan.name}` : String(vlan.id))), 5, (n) => (n === 1 ? 'un\'altra' : `altre ${n}`))} · configurate sull'apparato`,
+      hint: '',
+      apply: { links: [], patches: [], vlans: fresh },
+    });
+  }
+
+  // le VLAN dei cavi che non le hanno scritte: quelle della porta (untagged e tagged)
+  if (report.portVlans.size) {
+    const changes = [];
+    for (const link of map.links) {
+      if (!physical(link) || link.vlan || (link.a !== node.id && link.b !== node.id)) continue;
+      const mine = link.a === node.id ? link.pa : link.pb;
+      const otherId = link.a === node.id ? link.b : link.a;
+      const iface = mine ? interfaceFor(report, mine) : attached.get(otherId)?.ports[0]?.iface ?? null;
+      const text = iface ? vlanText(report.portVlans.get(iface.index)) : '';
+      if (text) changes.push({ link, text, other: map.nodes.find((one) => one.id === otherId), label: mine || cableLabel(report, iface) });
+    }
+    if (changes.length) {
       out.push({
-        key: `panel:${node.id}`,
-        kind: 'panel',
+        key: `vlan:${node.id}`,
+        kind: 'vlan',
         other: node.id,
-        title: `Pannello: ${copper} ${copper === 1 ? 'porta' : 'porte'}${sfp ? ` e ${sfp} SFP` : ''}`,
-        detail: 'Dalle interfacce lette via SNMP',
+        title: changes.length === 1 ? `VLAN sul cavo con «${nameOf(changes[0].other)}»` : `VLAN su ${changes.length} cavi`,
+        detail: `${listed(changes.map((one) => `${one.label} ${one.text}`), 4, (n) => (n === 1 ? 'un altro' : `altri ${n}`))} · SNMP`,
         hint: '',
-        apply: { links: [], patches: [{ id: node.id, patch: { ports: copper, sfp } }] },
+        apply: { links: [], patches: changes.map((one) => ({ id: one.link.id, patch: { vlan: one.text } })) },
       });
     }
   }
 
-  const order = { panel: 0, link: 1, ports: 2 };
-  return out.sort((p, q) => order[p.kind] - order[q.kind] || p.title.localeCompare(q.title, 'it', { numeric: true }));
+  // prima la scheda dell'apparato, poi quelle dei vicini, il pannello, le VLAN, i cavi
+  const order = { card: 0, panel: 2, vlans: 3, link: 4, ports: 5, vlan: 6 };
+  const rank = (one) => (one.kind === 'card' && one.other !== node.id ? 1 : order[one.kind]);
+  return out.sort((p, q) => rank(p) - rank(q) || p.title.localeCompare(q.title, 'it', { numeric: true }));
 }
 
 // ------------------------------------------------------------------ traffico

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using DuckNote.App.Scanning;
+using DuckNote.Scan;
 using DuckNote.Scan.Snmp;
 
 namespace DuckNote.Notes.Tests;
@@ -55,10 +56,90 @@ public class MapSnmpTests
         Assert.Equal("00:aa:bb:cc:dd:02", feed.GetProperty("arp").GetProperty("192.168.1.20").GetString());
     }
 
+    [Fact]
+    public void The_page_gets_model_serial_ports_vlans_and_the_ups()
+    {
+        SnmpReport report = new("192.168.1.1")
+        {
+            Version = SnmpPdu.Version3,
+            Vendor = "Ubiquiti",
+            Model = "UDM-SE",
+            Serial = "245A4C000001",
+            Firmware = "4.0.6",
+            Kind = "router",
+            Capabilities = ["router"],
+            Ports = [new SnmpPort(2, "rj45", 1, "1", "lan"), new SnmpPort(10, "rj45", 9, "WAN", "wan"), new SnmpPort(12, "sfp", 2, "SFP+ LAN", "lan")],
+            PortsFrom = "catalog",
+            Vlans = [new SnmpVlan(10, "Uffici")],
+            PortVlans = [new SnmpPortVlan(5, 1, [10, 20])],
+            Ups = new SnmpUps("Eaton", "5P 1550", "2.1", 1550, 100, 42, false, 23),
+            Neighbors = [new SnmpNeighbor(5, "eth3", "lldp", "USW-24-PoE", string.Empty, "192.168.1.2", "Port 25", string.Empty)
+            {
+                Capabilities = ["bridge"],
+                Vendor = "Ubiquiti",
+                Model = "USW-24-PoE",
+                Serial = "245A4C000002",
+                Firmware = "7.0.50"
+            }]
+        };
+
+        using JsonDocument json = JsonDocument.Parse(JsonSerializer.Serialize(MapFeed.Snmp("udm", report)));
+        JsonElement feed = json.RootElement;
+
+        Assert.Equal("v3", feed.GetProperty("version").GetString());
+        Assert.Equal(("Ubiquiti", "UDM-SE", "245A4C000001", "4.0.6", "router", "catalog"),
+            (feed.GetProperty("vendor").GetString(), feed.GetProperty("model").GetString(), feed.GetProperty("serial").GetString(),
+             feed.GetProperty("firmware").GetString(), feed.GetProperty("kind").GetString(), feed.GetProperty("portsFrom").GetString()));
+        Assert.Equal(["router"], feed.GetProperty("capabilities").EnumerateArray().Select(one => one.GetString()));
+
+        JsonElement wan = feed.GetProperty("ports")[1];
+        Assert.Equal((10, "rj45", 9, "WAN", "wan"), (wan.GetProperty("index").GetInt32(), wan.GetProperty("kind").GetString(), wan.GetProperty("number").GetInt32(), wan.GetProperty("label").GetString(), wan.GetProperty("role").GetString()));
+        Assert.Equal("sfp", feed.GetProperty("ports")[2].GetProperty("kind").GetString());
+
+        Assert.Equal((10, "Uffici"), (feed.GetProperty("vlans")[0].GetProperty("id").GetInt32(), feed.GetProperty("vlans")[0].GetProperty("name").GetString()));
+        JsonElement trunk = feed.GetProperty("portVlans").GetProperty("5");
+        Assert.Equal(1, trunk.GetProperty("untagged").GetInt32());
+        Assert.Equal([10, 20], trunk.GetProperty("tagged").EnumerateArray().Select(one => one.GetInt32()));
+
+        JsonElement ups = feed.GetProperty("ups");
+        Assert.Equal((1550, 42, false, 23), (ups.GetProperty("va").GetInt32(), ups.GetProperty("minutes").GetInt32(), ups.GetProperty("onBattery").GetBoolean(), ups.GetProperty("load").GetInt32()));
+
+        JsonElement neighbour = feed.GetProperty("neighbors")[0];
+        Assert.Equal(("Ubiquiti", "USW-24-PoE", "245A4C000002", "7.0.50"),
+            (neighbour.GetProperty("vendor").GetString(), neighbour.GetProperty("model").GetString(), neighbour.GetProperty("serial").GetString(), neighbour.GetProperty("firmware").GetString()));
+        Assert.Equal(["bridge"], neighbour.GetProperty("capabilities").EnumerateArray().Select(one => one.GetString()));
+    }
+
+    [Fact]
+    public void A_reading_without_ups_sends_null()
+    {
+        Dictionary<string, object?> feed = MapFeed.Snmp("sw", new SnmpReport("192.168.1.2"));
+
+        Assert.Null(feed["ups"]);
+        Assert.Equal(string.Empty, feed["portsFrom"]);
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("  Ubiquiti UDM-SE  ", "Ubiquiti UDM-SE")]
+    [InlineData("UDM\nSE\u0000", "UDMSE")]
+    public void The_model_hint_from_the_page_is_one_clean_line(string? written, string expected)
+    {
+        Assert.Equal(expected, MapFeed.ModelHint(written));
+        Assert.Equal(120, MapFeed.ModelHint(new string('x', 500)).Length);
+    }
+
     [Theory]
     [InlineData(SnmpReport.NoAnswer, "community")]
     [InlineData(SnmpReport.NotLocal, "rete locale")]
     [InlineData(SnmpReport.TooSlow, "troppo")]
+    [InlineData(SnmpReport.V3User, "utente")]
+    [InlineData(SnmpReport.V3Auth, "SHA")]
+    [InlineData(SnmpReport.V3Priv, "AES-128")]
+    [InlineData(SnmpReport.V3Level, "livello")]
+    [InlineData(SnmpReport.V3Context, "contesto")]
+    [InlineData(SnmpReport.V3Time, "orologio")]
+    [InlineData(SnmpReport.V3Access, "permesso")]
     public void A_failed_reading_says_why_in_words(string error, string words)
     {
         Dictionary<string, object?> feed = MapFeed.Snmp("8.8.8.8", new SnmpReport("8.8.8.8") { Error = error });
@@ -77,6 +158,20 @@ public class MapSnmpTests
         Assert.NotNull(feed);
         Assert.False((bool)feed["ok"]!);
         Assert.Contains("rete locale", (string)feed["error"]!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_reader_never_sends_the_v3_user_outside_the_local_network()
+    {
+        SnmpReader reader = new(transport: _ => throw new InvalidOperationException("Nessun pacchetto deve partire."));
+        SnmpCredentials v3 = new() { Version = 3, User = "duck", AuthPassword = "segreta-auth" };
+
+        Dictionary<string, object?>? feed = await reader.ReadAsync("8.8.8.8", v3, "UDM SE");
+
+        Assert.NotNull(feed);
+        Assert.False((bool)feed["ok"]!);
+        Assert.Contains("rete locale", (string)feed["error"]!, StringComparison.Ordinal);
+        Assert.DoesNotContain("segreta", JsonSerializer.Serialize(feed), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -101,6 +196,94 @@ public class MapSnmpTests
 
         // finita quella, se ne puo' chiedere un'altra
         Assert.NotNull(await reader.ReadAsync("sw-core", "public"));
+    }
+
+    [Fact]
+    public async Task One_exploration_at_a_time_and_only_towards_the_local_network()
+    {
+        TaskCompletionSource<byte[]?> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<IPEndPoint> asked = [];
+        SnmpReader reader = new(
+            transport: endpoint =>
+            {
+                lock (asked)
+                {
+                    asked.Add(endpoint);
+                }
+
+                return new GateTransport(gate.Task);
+            },
+            resolve: (host, _) => Task.FromResult<IPAddress?>(host == "sw-core" ? IPAddress.Parse("192.168.1.1") : null));
+        List<SnmpExploreStep> steps = [];
+
+        Task<SnmpExploreResult?> first = reader.ExploreAsync(" sw-core ", SnmpCredentials.FromCommunity("public"), "UDM SE", new Steps(steps));
+        SnmpExploreResult? busy = await reader.ExploreAsync("sw-core", SnmpCredentials.FromCommunity("public"), string.Empty, null);
+        gate.SetResult(null);
+        SnmpExploreResult? done = await first;
+
+        Assert.Null(busy);
+        Assert.NotNull(done);
+        Assert.Empty(done.Read);
+        Assert.Equal(1, done.Silent);
+        Assert.False(done.Cut);
+        Assert.Equal([new IPEndPoint(IPAddress.Parse("192.168.1.1"), 161)], asked.Distinct());
+        Assert.Single(steps);
+        Assert.Null(steps[0].Report);
+
+        // un nome che non porta alla rete locale: nessun pacchetto, un muto
+        SnmpExploreResult? outside = await reader.ExploreAsync("example.com", SnmpCredentials.FromCommunity("public"), string.Empty, null);
+        Assert.NotNull(outside);
+        Assert.Empty(outside.Read);
+        Assert.Equal(1, outside.Silent);
+        Assert.Single(asked.Distinct());
+    }
+
+    [Fact]
+    public void The_exploration_reaches_the_page_as_steps_and_an_end()
+    {
+        SnmpReport report = new("10.3.0.2")
+        {
+            Name = "USW-24-PoE",
+            Macs = [new SnmpMacEntry("3c:22:fb:00:00:01", 3, 1), new SnmpMacEntry("00:11:22:00:00:09", 4, 1)],
+            Arp = [new SnmpArpEntry("10.3.0.50", "3c:22:fb:00:00:01", 3)]
+        };
+        Dictionary<string, object?> step = MapFeed.ExploreStep("udm", new SnmpExploreStep("10.3.0.2", report, 2, 3, 1), new Vendors());
+        Assert.Equal("running", step["state"]);
+        Assert.Equal(false, step["first"]);
+        Assert.Equal(new Dictionary<string, string> { ["3c:22:fb:00:00:01"] = "Apple, Inc." }, step["vendors"]);
+        Assert.Equal(true, MapFeed.ExploreStep("udm", new SnmpExploreStep("10.3.0.1", null, 0, 0, 1) { Seed = true })["first"]);
+        Assert.Equal("udm", step["seed"]);
+        Assert.Equal("10.3.0.2", step["address"]);
+        Assert.Equal(2, step["done"]);
+        Assert.Equal(3, step["waiting"]);
+        Assert.Equal(1, step["silent"]);
+        Assert.Equal("USW-24-PoE", step["name"]);
+
+        Dictionary<string, object?> silent = MapFeed.ExploreStep("udm", new SnmpExploreStep("10.3.0.9", null, 2, 0, 2));
+        Assert.Equal(string.Empty, silent["name"]);
+
+        string done = JsonSerializer.Serialize(MapFeed.ExploreDone("udm", new SnmpExploreResult("10.3.0.1", ["10.3.0.1", "10.3.0.2"], 1, true)));
+        Assert.Equal("""{"state":"done","seed":"udm","address":"10.3.0.1","read":["10.3.0.1","10.3.0.2"],"silent":1,"cut":true}""", done);
+        Assert.Equal("busy", MapFeed.ExploreDone("udm", null)["state"]);
+        Assert.Equal("failed", MapFeed.ExploreDone("udm", null, failed: true)["state"]);
+    }
+
+    /// <summary>Le marche dei MAC: solo Apple (3c:22:fb).</summary>
+    private sealed class Vendors : IVendorLookup
+    {
+        public string Describe(string mac) => mac.StartsWith("3c:22:fb", StringComparison.OrdinalIgnoreCase) ? "Apple, Inc." : string.Empty;
+    }
+
+    /// <summary>I passi come arrivano, subito.</summary>
+    private sealed class Steps(List<SnmpExploreStep> steps) : IProgress<SnmpExploreStep>
+    {
+        public void Report(SnmpExploreStep value)
+        {
+            lock (steps)
+            {
+                steps.Add(value);
+            }
+        }
     }
 
     private sealed class GateTransport(Task<byte[]?> gate) : ISnmpTransport

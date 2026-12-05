@@ -15,6 +15,7 @@ using DuckNote.Desktop.Views;
 using DuckNote.Notes.Settings;
 using DuckNote.Notes.Updates;
 using DuckNote.Desktop.Updates;
+using DuckNote.Scan.Snmp;
 
 namespace DuckNote.Desktop.Pages;
 
@@ -83,6 +84,15 @@ public sealed class SettingsPage : UserControl, IDuckPage
     private readonly OnOff _banners;
     private readonly OnOff _snmp;
     private readonly TextBox _community = new() { Width = 150, PlaceholderText = "public", Height = 32 };
+    private readonly ComboBox _snmpVersion = Choices("Versione SNMP", SnmpVersions.Select(item => item.Label));
+    private readonly TextBox _snmpUser = new() { Width = 150, PlaceholderText = "utente", Height = 32 };
+    private readonly ComboBox _snmpAuth = Choices("Autenticazione SNMPv3", SnmpAuths.Select(item => SnmpCredentials.Label(item)));
+    private readonly TextBox _snmpAuthPwd = new() { Width = 150, Height = 32, PasswordChar = '●' };
+    private readonly ComboBox _snmpPriv = Choices("Cifratura SNMPv3", SnmpPrivs.Select(item => SnmpCredentials.Label(item)));
+    private readonly TextBox _snmpPrivPwd = new() { Width = 150, Height = 32, PasswordChar = '●' };
+    private readonly TextBox _snmpContext = new() { Width = 150, PlaceholderText = "nessuno", Height = 32 };
+    private readonly StackPanel _snmpCommunityRows = new();
+    private readonly StackPanel _snmpV3Rows = new();
     private readonly OnOff _shares;
     private readonly OnOff _wmi;
 
@@ -147,8 +157,22 @@ public sealed class SettingsPage : UserControl, IDuckPage
         Confirmed(_ports, OnPorts);
         Confirmed(_dnsServer, OnTexts);
         Confirmed(_community, OnTexts);
+        foreach (TextBox v3 in new[] { _snmpUser, _snmpAuthPwd, _snmpPrivPwd, _snmpContext })
+        {
+            Confirmed(v3, OnTexts);
+        }
+
+        foreach (ComboBox choice in new[] { _snmpVersion, _snmpAuth, _snmpPriv })
+        {
+            choice.SelectionChanged += (_, _) => OnSnmpChoice();
+        }
+
+        Avalonia.Automation.AutomationProperties.SetName(_snmpAuthPwd, "Password di autenticazione SNMPv3");
+        Avalonia.Automation.AutomationProperties.SetName(_snmpPrivPwd, "Password di cifratura SNMPv3");
         _dnsServer.FontFamily = Mono;
         _community.FontFamily = Mono;
+        _snmpUser.FontFamily = Mono;
+        _snmpContext.FontFamily = Mono;
         _ports.FontFamily = Mono;
         _fingerprint.FontFamily = Mono;
         _dataFolder.FontFamily = Mono;
@@ -353,6 +377,14 @@ public sealed class SettingsPage : UserControl, IDuckPage
         _banners.IsChecked = S.ProbeBanners;
         _snmp.IsChecked = S.ProbeSnmp;
         _community.Text = S.SnmpCommunity;
+        _snmpVersion.SelectedIndex = Math.Max(0, Array.FindIndex(SnmpVersions, item => item.Value == S.SnmpVersion));
+        _snmpAuth.SelectedIndex = Math.Max(0, Array.IndexOf(SnmpAuths, SnmpCredentials.ParseAuth(S.SnmpAuthProtocol)));
+        _snmpPriv.SelectedIndex = Math.Max(0, Array.IndexOf(SnmpPrivs, SnmpCredentials.ParsePriv(S.SnmpPrivProtocol)));
+        _snmpUser.Text = S.SnmpUser;
+        _snmpAuthPwd.Text = S.SnmpAuthPassword;
+        _snmpPrivPwd.Text = S.SnmpPrivPassword;
+        _snmpContext.Text = S.SnmpContext;
+        ShowSnmpV3();
         _shares.IsChecked = S.ProbeShares;
         _wmi.IsChecked = S.ProbeWmi;
         _checkUpdates.IsChecked = S.CheckUpdates;
@@ -477,7 +509,62 @@ public sealed class SettingsPage : UserControl, IDuckPage
         S.DnsServer = _dnsServer.Text?.Trim() ?? string.Empty;
         string community = _community.Text?.Trim() ?? string.Empty;
         S.SnmpCommunity = community.Length > 0 ? community : "public";
+        S.SnmpUser = _snmpUser.Text?.Trim() ?? string.Empty;
+        S.SnmpAuthPassword = _snmpAuthPwd.Text ?? string.Empty;
+        S.SnmpPrivPassword = _snmpPrivPwd.Text ?? string.Empty;
+        S.SnmpContext = _snmpContext.Text?.Trim() ?? string.Empty;
         S.Save();
+
+        // i protocolli v3 trovati con le credenziali di prima non valgono piu'
+        _ws.Snmp.Forget();
+    }
+
+    /// <summary>Le versioni di SNMP come le scrive l'impostazione e come si leggono.</summary>
+    private static readonly (string Value, string Label)[] SnmpVersions = [("2c", "1 e 2c (community)"), ("3", "3 (utente)"), ("3+2c", "3, poi 2c")];
+
+    private static readonly SnmpAuth[] SnmpAuths = [SnmpAuth.Auto, SnmpAuth.Md5, SnmpAuth.Sha1, SnmpAuth.Sha224, SnmpAuth.Sha256, SnmpAuth.Sha384, SnmpAuth.Sha512];
+
+    private static readonly SnmpPriv[] SnmpPrivs = [SnmpPriv.Auto, SnmpPriv.None, SnmpPriv.Des, SnmpPriv.Aes128, SnmpPriv.Aes192, SnmpPriv.Aes256, SnmpPriv.Aes192Cisco, SnmpPriv.Aes256Cisco];
+
+    /// <summary>Versione, autenticazione o cifratura scelte da un menu.</summary>
+    private void OnSnmpChoice()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        S.SnmpVersion = SnmpVersions[Math.Max(0, _snmpVersion.SelectedIndex)].Value;
+        S.SnmpAuthProtocol = SnmpCredentials.Name(SnmpAuths[Math.Max(0, _snmpAuth.SelectedIndex)]);
+        S.SnmpPrivProtocol = SnmpCredentials.Name(SnmpPrivs[Math.Max(0, _snmpPriv.SelectedIndex)]);
+        S.Save();
+        _ws.Snmp.Forget();
+        ShowSnmpV3();
+    }
+
+    /// <summary>La community serve con v1 e v2c, l'utente solo con la versione 3.</summary>
+    private void ShowSnmpV3()
+    {
+        _snmpCommunityRows.IsVisible = S.SnmpVersion != "3";
+        _snmpV3Rows.IsVisible = S.SnmpVersion != "2c";
+    }
+
+    /// <summary>Un menu a tendina largo come le caselle delle impostazioni.</summary>
+    private static ComboBox Choices(string name, IEnumerable<string> items)
+    {
+        ComboBox box = new() { Width = 150, Height = 32, ItemsSource = items.ToList(), SelectedIndex = 0 };
+        Avalonia.Automation.AutomationProperties.SetName(box, name);
+        return box;
+    }
+
+    /// <summary>Righe che si nascondono insieme, ognuna col suo separatore davanti.</summary>
+    private static void Fill(StackPanel panel, params Control[] rows)
+    {
+        foreach (Control row in rows)
+        {
+            panel.Children.Add(Kit.Sep());
+            panel.Children.Add(row);
+        }
     }
 
     /// <summary>Un numero fuori misura torna nel suo intervallo; uno illeggibile resta quello di prima.</summary>
@@ -663,12 +750,22 @@ public sealed class SettingsPage : UserControl, IDuckPage
 
     private Border Services()
     {
+        Grid version = Kit.Row("Versione SNMP", "Per la mappa e l'analisi. Gli apparati UniFi usano v3 con SHA e AES-128.", _snmpVersion);
+        Fill(_snmpCommunityRows, Kit.Row("Community SNMP", null, _community));
+        Fill(_snmpV3Rows,
+            Kit.Row("Utente SNMPv3", null, _snmpUser),
+            Kit.Row("Autenticazione", "Automatica: la cerca DuckNote.", _snmpAuth),
+            Kit.Row("Password", "Vuota: niente firma né cifratura. Cifrata sul disco solo con la cassaforte.", _snmpAuthPwd),
+            Kit.Row("Cifratura", null, _snmpPriv),
+            Kit.Row("Password di cifratura", "Vuota: la stessa dell'autenticazione.", _snmpPrivPwd),
+            Kit.Row("Contesto", "Quasi sempre vuoto.", _snmpContext));
+
         List<Control> rows =
         [
             Kit.Row("Descrizione via SSDP/UPnP", null, _ssdp),
             Kit.Row("Banner, titolo web e certificato TLS", null, _banners),
-            Kit.Row("Interrogazione SNMP v2c", null, _snmp),
-            Kit.Row("Community SNMP", null, _community),
+            Kit.Row("Interrogazione SNMP", null, _snmp),
+            version,
             Kit.Row("Condivisioni SMB", OperatingSystem.IsMacOS() ? "Più lento. Usa smbutil del sistema." : "Più lento.", _shares)
         ];
 
@@ -678,7 +775,13 @@ public sealed class SettingsPage : UserControl, IDuckPage
             rows.Add(Kit.Row("Inventario via WMI/WinRM", "Credenziali dell'utente corrente; fuori dominio serve un account locale.", _wmi));
         }
 
-        return Kit.Group([.. rows]);
+        // community e utente v3 dopo la versione: si mostrano a seconda di quella scelta
+        Border group = Kit.Group([.. rows]);
+        Avalonia.Controls.Controls lines = ((StackPanel)group.Child!).Children;
+        int after = lines.IndexOf(version) + 1;
+        lines.Insert(after, _snmpV3Rows);
+        lines.Insert(after, _snmpCommunityRows);
+        return group;
     }
 
     private static ScrollViewer Panel(Control content) => new() { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsVisible = false };

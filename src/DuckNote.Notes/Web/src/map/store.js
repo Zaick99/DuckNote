@@ -379,13 +379,17 @@ export class Store {
   }
 
   /**
-   * Le proposte SNMP in un passo solo di Annulla: cavi nuovi ([{ a, b, extra }]) e modifiche a
-   * cavi e apparati ([{ id, patch }]). Torna i cavi aggiunti.
+   * Le proposte SNMP in un passo solo di Annulla: cavi nuovi ([{ a, b, extra }]), modifiche a
+   * cavi e apparati ([{ id, patch }]) e VLAN nuove per la mappa ([{ id, name }], solo i numeri
+   * che non ci sono). Torna i cavi aggiunti.
    */
-  applyAll({ links = [], patches = [] } = {}) {
+  applyAll({ links = [], patches = [], vlans = [] } = {}) {
     const fresh = links.filter(({ a, b }) => a !== b && this.node(a) && this.node(b));
     const edits = patches.filter(({ id, patch }) => this.find(id) && patch && typeof patch === 'object');
-    if ((fresh.length === 0 && edits.length === 0) || !this.begin()) return [];
+    const known = new Set((this.map.vlans ?? []).map((vlan) => vlan.id));
+    const newVlans = vlans.map((vlan) => normalizeVlan(vlan)).filter((vlan) => vlan && !known.has(vlan.id));
+    if ((fresh.length === 0 && edits.length === 0 && newVlans.length === 0) || !this.begin()) return [];
+    if (newVlans.length) this.map.vlans = normalizeVlans([...(this.map.vlans ?? []), ...newVlans]);
     const added = fresh.map(({ a, b, extra = {} }) => normalizeLink({ kind: this.kindBetween(this.node(a), this.node(b)), ...extra, id: uid('l'), a, b }));
     this.map.links.push(...added);
     for (const { id, patch } of edits) {
@@ -400,12 +404,82 @@ export class Store {
     return added;
   }
 
+  /**
+   * L'esplorazione SNMP in un passo solo di Annulla (explore.js): apparati nuovi ([{ ref, needs,
+   * anchor, data }] in ordine; chi pende (needs) da uno che non c'e' resta fuori), cavi fra id
+   * della mappa e ref dei nuovi ([{ a, b, extra }], mai due fra gli stessi apparati), modifiche
+   * ([{ id, patch }]) e VLAN nuove. place(map, [{ node, anchor }]) mette gli apparati nuovi prima
+   * che la mappa si ridisegni. Torna { nodes, links, refs } o null se non c'era niente da fare.
+   */
+  applyExplore({ nodes = [], links = [], patches = [], vlans = [] } = {}, place = null) {
+    // prima si decide cosa entra: niente da fare, niente passo di Annulla
+    const going = [];
+    const planned = new Set();
+    for (const one of nodes) {
+      if (!one?.ref || !one.data || (one.needs && !planned.has(one.needs) && !this.node(one.needs))) continue;
+      planned.add(one.ref);
+      going.push(one);
+    }
+    const there = (ref) => planned.has(ref) || !!this.node(ref);
+    const cables = links.filter(({ a, b }) => a && b && a !== b && there(a) && there(b));
+    const edits = patches.filter(({ id, patch }) => this.find(id) && patch && typeof patch === 'object');
+    const known = new Set((this.map.vlans ?? []).map((vlan) => vlan.id));
+    const newVlans = vlans.map((vlan) => normalizeVlan(vlan)).filter((vlan) => vlan && !known.has(vlan.id));
+    if (going.length + cables.length + edits.length + newVlans.length === 0 || !this.begin()) return null;
+
+    const ids = new Map();
+    const resolve = (ref) => (ids.has(ref) ? ids.get(ref) : this.node(ref) ? ref : null);
+    const added = [];
+    for (const one of going) {
+      const base = String(one.data.name ?? '').trim() || KIND[one.data.kind]?.label || 'Apparato';
+      const node = normalizeNode({ ...one.data, name: this.freeNodeName(base), id: uid('n'), x: 0, y: 0 });
+      this.map.nodes.push(node);
+      ids.set(one.ref, node.id);
+      added.push({ node, anchor: one.anchor });
+    }
+    const pairs = new Set(this.map.links.map((link) => [link.a, link.b].sort().join('|')));
+    const addedLinks = [];
+    for (const { a, b, extra = {} } of cables) {
+      const ra = resolve(a);
+      const rb = resolve(b);
+      const key = [ra, rb].sort().join('|');
+      if (!ra || !rb || ra === rb || pairs.has(key)) continue;
+      pairs.add(key);
+      const link = normalizeLink({ kind: this.kindBetween(this.node(ra), this.node(rb)), ...extra, id: uid('l'), a: ra, b: rb });
+      this.map.links.push(link);
+      addedLinks.push(link);
+    }
+    for (const { id, patch } of edits) {
+      const item = this.find(id);
+      const type = this.typeOf(id);
+      const next = type === 'node' ? normalizeNode({ ...item, ...patch }) : type === 'link' ? normalizeLink({ ...item, ...patch }) : null;
+      if (!next) continue;
+      for (const field of Object.keys(patch)) item[field] = next[field];
+    }
+    if (newVlans.length) this.map.vlans = normalizeVlans([...(this.map.vlans ?? []), ...newVlans]);
+    place?.(this.map, added.map(({ node, anchor }) => ({ node, anchor: anchor ? resolve(anchor) : null })));
+    this.cut();
+    this.emit('map');
+    return { nodes: added.map(({ node }) => node), links: addedLinks, refs: going.map((one) => one.ref) };
+  }
+
   // ------------------------------------------------------------------ SNMP
 
   /** Una lettura SNMP arrivata dall'app (gia' ripulita) per un indirizzo. */
   setSnmp(host, report) {
     const key = hostKey(host);
     if (!key) return;
+    // una lettura senza il traffico (l'esplorazione non aspetta il secondo campione): resta quello
+    // della lettura di prima, finche' la prossima non lo rimisura
+    const before = this.snmp.get(key);
+    if (report?.ok && !report.window && before?.ok && before.window && before.address === report.address) {
+      const rates = new Map(before.interfaces.map((one) => [one.index, one]));
+      report = {
+        ...report,
+        window: before.window,
+        interfaces: report.interfaces.map((one) => (rates.has(one.index) ? { ...one, inBps: rates.get(one.index).inBps, outBps: rates.get(one.index).outBps } : one)),
+      };
+    }
     this.snmp.set(key, { ...report, seenAt: Date.now() });
     this.snmpBusy.delete(key);
     this.snmpRevision++;

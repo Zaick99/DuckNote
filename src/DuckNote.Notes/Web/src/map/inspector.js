@@ -15,7 +15,7 @@ import { show, hide } from '../common/motion.js';
 import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
 import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
-import { SNMP_KINDS, trafficText } from './snmp.js';
+import { SNMP_KINDS, trafficText, modelText } from './snmp.js';
 
 const TONE_NAMES = { Blue: 'Blu', Teal: 'Verde acqua', Green: 'Verde', Yellow: 'Giallo', Purple: 'Viola', Pink: 'Rosa', Red: 'Rosso', Gray: 'Grigio' };
 /** Un MAC scritto in uno dei modi soliti (00:11:22:aa:bb:cc, 00-11-…, 0011.22aa.bbcc, tutto attaccato). */
@@ -94,7 +94,7 @@ function doorText(door) {
 function snmpLine(node, view) {
   if (!node.snmp) {
     return node.host
-      ? 'Acceso, DuckNote legge interfacce, vicini (LLDP e CDP), tabella MAC e traffico ogni due minuti, con la community delle Impostazioni.'
+      ? 'Acceso, DuckNote legge modello, porte, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con la community o l\'utente v3 delle Impostazioni.'
       : 'Serve l\'indirizzo dell\'apparato.';
   }
   if (!node.host) return 'Serve l\'indirizzo dell\'apparato.';
@@ -103,9 +103,12 @@ function snmpLine(node, view) {
   if (!report.ok) return view?.busy ? 'Lettura in corso…' : report.error || 'Nessuna risposta SNMP.';
   const when = new Date(report.seenAt ?? Date.now()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   const macs = [...report.macs.values()].reduce((sum, list) => sum + list.length, 0);
+  const model = modelText(report.vendor, report.model);
   const parts = [
     report.name || report.address,
-    `letto alle ${when}`,
+    model,
+    `letto alle ${when}${report.version === 'v3' ? ' (SNMPv3)' : ''}`,
+    report.ports?.length ? `${report.ports.length} ${report.ports.length === 1 ? 'porta' : 'porte'}` : '',
     `${report.interfaces.length} ${report.interfaces.length === 1 ? 'interfaccia' : 'interfacce'}`,
     `${report.neighbors.length} ${report.neighbors.length === 1 ? 'vicino' : 'vicini'}`,
     `${macs} MAC`,
@@ -405,7 +408,7 @@ export class Inspector {
       type: 'button',
       role: 'switch',
       'aria-label': 'Leggi via SNMP',
-      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC e traffico ogni due minuti, con la community delle Impostazioni',
+      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con la community o l\'utente SNMPv3 delle Impostazioni',
       onclick: () => {
         const on = !get()?.snmp;
         this.store.update(id, { snmp: on });
@@ -422,9 +425,27 @@ export class Inspector {
       onclick: () => this.actions.snmpRead?.(id),
     }, icon(uiIcons.repeat, 13));
     const snmpState = h('div', { class: 'dm-snmp-state' }, snmpText, snmpRead);
+    // l'esplorazione a cascata da qui (explore.js): il pulsante, come va, «Rivedi» quando e' finita
+    const exploreTitle = 'Legge questo apparato e poi, a cascata, i vicini LLDP e CDP della rete locale (al massimo 64 apparati): si vede cosa manca alla mappa e si sceglie cosa aggiungere';
+    const exploreGo = h('button', {
+      class: 'dm-button small dm-press',
+      type: 'button',
+      title: exploreTitle,
+      onclick: () => this.actions.snmpExplore?.(id),
+    }, icon(uiIcons.network, 13), h('span', {}, 'Esplora la rete da qui'));
+    const exploreText = h('span', { class: 'dm-snmp-explore-text', role: 'status' });
+    const exploreSee = h('button', {
+      class: 'dm-link-button',
+      type: 'button',
+      title: 'Quello che l\'esplorazione ha trovato e alla mappa manca',
+      'aria-haspopup': 'dialog',
+      onclick: (event) => this.actions.exploreReview?.(event.currentTarget),
+    }, 'Rivedi');
+    const exploreLine = h('div', { class: 'dm-snmp-explore-line' }, h('span', { class: 'dm-explore-spin', 'aria-hidden': 'true' }), exploreText, exploreSee);
+    const exploreRow = h('div', { class: 'dm-snmp-explore' }, exploreGo, exploreLine);
     const snmpOffers = h('div', { class: 'dm-snmp-offers' });
     const snmpTop = h('div', { class: 'dm-snmp-top' });
-    const snmpSection = this.section('SNMP', snmpSwitch, snmpState, snmpOffers, snmpTop);
+    const snmpSection = this.section('SNMP', snmpSwitch, snmpState, exploreRow, snmpOffers, snmpTop);
     snmpSection.classList.add('dm-snmp');
     this.ups.push(() => {
       const node = get();
@@ -441,6 +462,18 @@ export class Inspector {
       snmpRead.disabled = !!view?.busy;
       snmpState.classList.toggle('bad', !!report && !report.ok && !view?.busy);
       snmpText.textContent = snmpLine(node, view);
+      // in modifica, con l'interruttore acceso e l'indirizzo: da qui si esplora (una esplorazione per volta)
+      const explore = !readonly && node.snmp && node.host ? this.actions.explore?.(id) ?? null : null;
+      exploreRow.hidden = !explore;
+      if (explore) {
+        exploreRow.classList.toggle('running', explore.state === 'running');
+        exploreGo.hidden = explore.state === 'running';
+        exploreGo.disabled = explore.state === 'other';
+        exploreGo.title = explore.state === 'other' ? 'C\'è già un\'esplorazione in corso, da un altro apparato' : exploreTitle;
+        exploreText.textContent = explore.text;
+        exploreLine.hidden = !explore.text;
+        exploreSee.hidden = explore.state !== 'done';
+      }
       // le proposte e le porte si rifanno solo se cambiano: un clic non perde il fuoco per niente
       const offers = readonly ? [] : view?.proposals ?? [];
       const top = report?.ok ? view?.top ?? [] : [];
@@ -529,7 +562,9 @@ export class Inspector {
     const device = this.section('Apparato', null,
       this.field('Di chi', ownerButton),
       this.field('Modello', this.input(id, 'model', { placeholder: 'Marca e modello' })),
-      this.field('Posizione', this.input(id, 'place', { placeholder: 'es. sala server, rack 1, U12' })));
+      this.field('Posizione', this.input(id, 'place', { placeholder: 'es. sala server, rack 1, U12' })),
+      this.field('Seriale', this.input(id, 'serial', { placeholder: 'Numero di serie', mono: true, max: 80 })),
+      this.field('Firmware', this.input(id, 'firmware', { placeholder: 'Versione', mono: true, max: 80 })));
 
     // le porte di ogni apparato (tranne Internet): un numero scritto o una scelta rapida per il
     // tipo; le gabbie SFP (fibra, uplink) stanno sul pannello in un gruppo a parte
@@ -574,7 +609,7 @@ export class Inspector {
       lineSection.classList.toggle('blank', !node.down && !node.up && !node.isp);
       powerSection.classList.toggle('blank', !node.va && !node.runtime);
       network.classList.toggle('blank', !node.host && !node.mac);
-      device.classList.toggle('blank', !node.model && !node.place && !node.owner);
+      device.classList.toggle('blank', !node.model && !node.place && !node.owner && !node.serial && !node.firmware);
       notes.classList.toggle('blank', !node.notes);
       const has = PORTED.has(node.kind);
       portSection.hidden = !has;
@@ -857,9 +892,10 @@ export class Inspector {
 
   /** Una proposta SNMP: cosa, dove e da dove si sa, col pulsante che la applica (si annulla con Annulla). */
   offerRow(id, offer) {
-    const label = offer.kind === 'link' ? 'Collega' : offer.kind === 'panel' ? 'Usa' : 'Completa';
+    const label = offer.kind === 'link' ? 'Collega' : offer.kind === 'panel' ? 'Usa' : offer.kind === 'vlans' ? 'Aggiungi' : 'Completa';
+    const glyph = { panel: uiIcons.table, card: uiIcons.pen, vlans: uiIcons.network, vlan: uiIcons.network }[offer.kind] ?? uiIcons.link;
     return h('div', { class: `dm-snmp-offer ${offer.kind}`, 'data-key': offer.key },
-      h('span', { class: 'dm-snmp-offer-icon' }, icon(offer.kind === 'panel' ? uiIcons.table : uiIcons.link, 13)),
+      h('span', { class: 'dm-snmp-offer-icon' }, icon(glyph, 13)),
       h('div', { class: 'dm-snmp-offer-text' },
         h('div', { class: 'dm-snmp-offer-title' }, offer.title),
         h('div', { class: 'dm-snmp-offer-detail' }, offer.detail),
