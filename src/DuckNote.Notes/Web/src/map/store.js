@@ -4,7 +4,7 @@
 
 import {
   NODE_W, NODE_H, GRID, KIND, blankDoc, blankMap, normalizeDoc, normalizeMap, normalizeNode, normalizeLink, normalizeZone,
-  normalizeVlan, normalizeVlans, replaceVlan,
+  normalizeVlan, normalizeVlans, replaceVlan, normalizePeople,
   uid, centerOf, membersOf, boundsOf, hostKey, kindFromScan, nameFromScan, inCidr, isIpv4,
 } from './model.js';
 
@@ -38,7 +38,7 @@ class History {
   }
 }
 
-const photoOf = (map) => JSON.stringify({ name: map.name, nodes: map.nodes, links: map.links, zones: map.zones, vlans: map.vlans ?? [] });
+const photoOf = (map) => JSON.stringify({ name: map.name, nodes: map.nodes, links: map.links, zones: map.zones, vlans: map.vlans ?? [], people: map.people ?? [], orient: map.orient });
 
 export class Store {
   constructor() {
@@ -53,6 +53,11 @@ export class Store {
     this.revision = 0;
     // cambia a ogni stato nuovo degli host: i cavi giu' diventano rossi, le linguette dicono UP o DOWN
     this.hostsRevision = 0;
+    // le letture SNMP (snmp.js) per indirizzo, quando sono arrivate, e quelle chieste e non ancora
+    // tornate; non si salvano con la mappa
+    this.snmp = new Map();
+    this.snmpBusy = new Map();
+    this.snmpRevision = 0;
   }
 
   get map() {
@@ -93,6 +98,9 @@ export class Store {
     this.hosts = [];
     this.groups = [];
     this.states.clear();
+    this.snmp.clear();
+    this.snmpBusy.clear();
+    this.snmpRevision++;
     this.hostsRevision++;
     this.emit('doc');
   }
@@ -207,6 +215,8 @@ export class Store {
     map.links = again.links;
     map.zones = again.zones;
     map.vlans = again.vlans;
+    map.people = again.people;
+    map.orient = again.orient;
     for (const id of [...this.sel]) if (!this.find(id)) this.sel.delete(id);
     this.emit('doc');
     this.emit('map');
@@ -246,6 +256,49 @@ export class Store {
       for (const link of this.map.links) if (link.vlan) link.vlan = replaceVlan(link.vlan, id);
       for (const zone of this.map.zones) if (zone.vlan) zone.vlan = replaceVlan(zone.vlan, id);
     }
+    this.cut();
+    this.emit('map');
+  }
+
+  // ------------------------------------------------------------------ persone della mappa
+
+  /** La persona col nome dato (maiuscole o minuscole non contano), o null. */
+  personNamed(name) {
+    const wanted = String(name ?? '').trim().toLowerCase();
+    return (this.map.people ?? []).find((person) => person.name.toLowerCase() === wanted) ?? null;
+  }
+
+  /** Una persona nuova; se il nome c'e' gia' torna quella. Null senza nome o in sola lettura. */
+  addPerson(name, key) {
+    const clean = String(name ?? '').trim().slice(0, 40);
+    if (!clean) return null;
+    const known = this.personNamed(clean);
+    if (known) return known;
+    if (!this.begin(key)) return null;
+    const id = uid('p');
+    this.map.people = normalizePeople([...(this.map.people ?? []), { id, name: clean }]);
+    this.emit('map');
+    return this.map.people.find((person) => person.id === id) ?? null;
+  }
+
+  /** Un nome nuovo a una persona (non vuoto, non gia' di un'altra). */
+  renamePerson(id, name, key) {
+    const clean = String(name ?? '').trim().slice(0, 40);
+    const person = (this.map.people ?? []).find((one) => one.id === id);
+    if (!person || !clean || person.name === clean) return false;
+    const other = this.personNamed(clean);
+    if (other && other.id !== id) return false;
+    if (!this.begin(key)) return false;
+    person.name = clean;
+    this.emit('map');
+    return true;
+  }
+
+  /** Toglie una persona: i suoi apparati restano, di nessuno. */
+  removePerson(id) {
+    if (!(this.map.people ?? []).some((one) => one.id === id) || !this.begin()) return;
+    this.map.people = this.map.people.filter((one) => one.id !== id);
+    for (const node of this.map.nodes) if (node.owner === id) node.owner = '';
     this.cut();
     this.emit('map');
   }
@@ -323,6 +376,52 @@ export class Store {
     const wireless = (from.kind === 'ap') !== (to.kind === 'ap') && [from, to].some((n) => ['laptop', 'phone', 'iot', 'camera', 'printer'].includes(n.kind));
     const wan = [from.kind, to.kind].includes('internet');
     return wireless ? 'wifi' : wan ? 'wan' : 'eth';
+  }
+
+  /**
+   * Le proposte SNMP in un passo solo di Annulla: cavi nuovi ([{ a, b, extra }]) e modifiche a
+   * cavi e apparati ([{ id, patch }]). Torna i cavi aggiunti.
+   */
+  applyAll({ links = [], patches = [] } = {}) {
+    const fresh = links.filter(({ a, b }) => a !== b && this.node(a) && this.node(b));
+    const edits = patches.filter(({ id, patch }) => this.find(id) && patch && typeof patch === 'object');
+    if ((fresh.length === 0 && edits.length === 0) || !this.begin()) return [];
+    const added = fresh.map(({ a, b, extra = {} }) => normalizeLink({ kind: this.kindBetween(this.node(a), this.node(b)), ...extra, id: uid('l'), a, b }));
+    this.map.links.push(...added);
+    for (const { id, patch } of edits) {
+      const item = this.find(id);
+      const type = this.typeOf(id);
+      const next = type === 'node' ? normalizeNode({ ...item, ...patch }) : type === 'link' ? normalizeLink({ ...item, ...patch }) : null;
+      if (!next) continue;
+      for (const field of Object.keys(patch)) item[field] = next[field];
+    }
+    this.cut();
+    this.emit('map');
+    return added;
+  }
+
+  // ------------------------------------------------------------------ SNMP
+
+  /** Una lettura SNMP arrivata dall'app (gia' ripulita) per un indirizzo. */
+  setSnmp(host, report) {
+    const key = hostKey(host);
+    if (!key) return;
+    this.snmp.set(key, { ...report, seenAt: Date.now() });
+    this.snmpBusy.delete(key);
+    this.snmpRevision++;
+    this.emit('snmp');
+  }
+
+  /** La lettura SNMP di un apparato (per indirizzo), se l'interruttore e' acceso. */
+  snmpOf(node) {
+    const key = node?.snmp ? hostKey(node.host) : '';
+    return key ? this.snmp.get(key) ?? null : null;
+  }
+
+  /** La lettura di un apparato e' stata chiesta e non e' ancora tornata. */
+  snmpWaiting(node, lost) {
+    const at = this.snmpBusy.get(hostKey(node?.host));
+    return !!at && Date.now() - at < lost;
   }
 
   /** Un cavo fra due apparati: il tipo dipende da chi collega (un access point va in Wi-Fi). */

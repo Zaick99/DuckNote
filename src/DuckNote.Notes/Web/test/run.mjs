@@ -736,8 +736,8 @@ await check('esposto su Internet: interruttore, porte esposte, URL apribile, seg
   assert(!(await page.isVisible('.dm-inspector .dm-switch')), 'Internet ha l interruttore');
   await clickNode('nnas1');
   assert(!(await page.isVisible('.dm-inspector [data-field="expose"]')), 'i campi si vedono a interruttore spento');
-  await page.click('.dm-inspector .dm-switch');
-  assert((await page.getAttribute('.dm-inspector .dm-switch', 'aria-checked')) === 'true', 'l interruttore non si accende');
+  await page.click('.dm-inspector .dm-expose .dm-switch');
+  assert((await page.getAttribute('.dm-inspector .dm-expose .dm-switch', 'aria-checked')) === 'true', 'l interruttore non si accende');
   await page.fill('.dm-inspector [data-field="expose"]', '443 8443/TCP, 443; 70000 51820/udp');
   await page.keyboard.press('Enter');
   await frame();
@@ -769,11 +769,442 @@ await check('esposto su Internet: interruttore, porte esposte, URL apribile, seg
   assert(await page.isDisabled('.dm-inspector .dm-expose button[aria-label="Apri l\'indirizzo pubblico"]'), 'si puo aprire un indirizzo non web');
   await page.screenshot({ path: `${out}esposto.png` });
   // spento: il segno sparisce, i dati restano per quando si riaccende
-  await page.click('.dm-inspector .dm-switch');
+  await page.click('.dm-inspector .dm-expose .dm-switch');
   node = (await map()).nodes.find((n) => n.id === 'nnas1');
   assert(node.exposed === false && node.expose === '443, 8443/tcp, 51820/udp', JSON.stringify(node));
   await frame();
   assert(!(await page.evaluate(() => !!document.querySelector('[data-id="nnas1"] .dm-node-exposed'))), 'il segno resta a interruttore spento');
+});
+
+await check('bolle: i figli di uno switch in una bolla (clic centrale, menu, soglia) e le sue prese restano accese', async () => {
+  const pcs = Array.from({ length: 10 }, (_, i) => ({ id: `npcb${i}`, kind: 'pc', name: `PC ${i + 1}`, x: -400 + (i % 5) * 260, y: 420 + Math.floor(i / 5) * 160 }));
+  await reset({ v: 1, current: 'mfold', maps: [{ id: 'mfold', name: 'Bolle', nodes: [
+    { id: 'nswf', kind: 'switch', name: 'Switch', x: 0, y: 150, ports: 16 },
+    { id: 'ninetf', kind: 'internet', name: 'Internet', x: 40, y: -120 },
+    ...pcs,
+  ], links: [
+    { id: 'lupf', a: 'ninetf', b: 'nswf', kind: 'wan' },
+    ...pcs.map((pc, i) => ({ id: `lpcb${i}`, a: 'nswf', b: pc.id, kind: 'eth', pa: `Gi1/0/${i + 1}` })),
+  ], zones: [], view: { x: 520, y: 80, k: 0.55 } }] });
+  await frame();
+  const jacks = async () => page.$$eval('[data-id="nswf"] .dm-jack.used', (els) => els.length);
+  const litBefore = await jacks();
+  assert(litBefore === 10, `prese accese: ${litBefore}`);
+  // clic centrale sullo switch: i figli in una bolla
+  const at = await body('nswf');
+  await page.mouse.click(at.x, at.y, { button: 'middle' });
+  await frame();
+  assert(await page.isVisible('.dm-bubble'), 'nessuna bolla');
+  assert((await page.textContent('.dm-bubble')).includes('10 apparati'), await page.textContent('.dm-bubble'));
+  assert(!(await page.evaluate(() => !!document.querySelector('[data-id="npcb0"]'))), 'i PC sono ancora sulla mappa');
+  assert((await jacks()) === 10, 'le prese dei PC compressi si sono spente');
+  assert((await page.textContent('.dm-statusline')).includes('1 bolla'), await page.textContent('.dm-statusline'));
+  await page.screenshot({ path: `${out}bolla.png` });
+  // la bolla si riapre con un clic
+  await page.click('.dm-bubble');
+  await frame();
+  assert(!(await page.isVisible('.dm-bubble')) && await page.evaluate(() => !!document.querySelector('[data-id="npcb0"]')), 'la bolla non si riapre');
+  // dal menu del destro, e la scelta resta (in questo computer) a mappa ricaricata
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  await page.click('.dm-menu-row:has-text("Comprimi i figli (10)")');
+  await page.evaluate((d) => dm.load(d, { mode: 'view' }), await page.evaluate(() => dm.doc()));
+  await frame();
+  assert(await page.isVisible('.dm-bubble'), 'la bolla non e\' stata ricordata');
+  await page.click('.dm-bubble');
+  // la soglia automatica: piu' di 8 apparati finali sotto lo switch vanno da soli in una bolla
+  await page.mouse.click(5, 300, { button: 'right' });
+  await page.click('.dm-menu-row:has-text("Comprimi i gruppi grandi")');
+  await frame();
+  assert(await page.isVisible('.dm-bubble'), 'la soglia automatica non comprime');
+  await page.mouse.click(5, 300, { button: 'right' });
+  await page.click('.dm-menu-row:has-text("Espandi tutti i gruppi")');
+  await frame();
+  assert(!(await page.isVisible('.dm-bubble')), 'Espandi tutti i gruppi non riapre');
+  // la soglia si rispegne: le prove dopo non devono trovarsi bolle da sole
+  await page.mouse.click(5, 300, { button: 'right' });
+  await page.click('.dm-menu-row:has-text("Comprimi i gruppi grandi")');
+});
+
+await check('nascondi un apparato con quello che ha sotto, e «Mostra i nascosti» li fa rivedere sbiaditi', async () => {
+  await reset({ v: 1, current: 'mhide', maps: [{ id: 'mhide', name: 'Nascosti', nodes: [
+    { id: 'nfwh', kind: 'firewall', name: 'Firewall', x: 0, y: 0 },
+    { id: 'nswh', kind: 'switch', name: 'Switch lab', x: 0, y: 220 },
+    { id: 'npch', kind: 'pc', name: 'PC lab', x: 0, y: 420 },
+  ], links: [{ id: 'lfwh', a: 'nfwh', b: 'nswh', kind: 'eth' }, { id: 'lswh', a: 'nswh', b: 'npch', kind: 'eth' }], zones: [], view: { x: 300, y: 60, k: 0.8 } }] });
+  await frame();
+  const at = await body('nswh');
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  await page.click('.dm-menu-row:has-text("Nascondi")');
+  await frame();
+  const m = await map();
+  assert(m.nodes.find((n) => n.id === 'nswh').hide === true && !m.nodes.find((n) => n.id === 'npch').hide, JSON.stringify(m.nodes));
+  assert(!(await page.evaluate(() => !!document.querySelector('[data-id="nswh"]') || !!document.querySelector('[data-id="npch"]'))), 'restano sulla mappa');
+  assert((await page.textContent('.dm-statusline')).includes('2 nascosti'), await page.textContent('.dm-statusline'));
+  await page.click('.dm-status-link:has-text("2 nascosti")');
+  await frame();
+  assert(await page.evaluate(() => document.querySelector('[data-id="nswh"]')?.classList.contains('ghost') && document.querySelector('[data-id="npch"]')?.classList.contains('ghost')), 'i nascosti non tornano sbiaditi');
+  // dalla scheda: Rimetti
+  await clickNode('nswh');
+  await page.click('.dm-inspector button:has-text("Rimetti")');
+  assert(!(await map()).nodes.find((n) => n.id === 'nswh').hide, 'non si rimette');
+  await frame();
+  assert(!(await page.evaluate(() => document.querySelector('[data-id="nswh"]').classList.contains('ghost'))), 'resta sbiadito');
+});
+
+await check('Disponi da sinistra a destra, e ritorno dall\'alto in basso', async () => {
+  await reset({ v: 1, current: 'mrt', maps: [{ id: 'mrt', name: 'Verso', nodes: [
+    { id: 'nint', kind: 'internet', name: 'Internet', x: 0, y: 0 },
+    { id: 'nfwr', kind: 'firewall', name: 'Firewall', x: 900, y: 600 },
+    { id: 'npcr', kind: 'pc', name: 'PC', x: -300, y: 900 },
+  ], links: [{ id: 'lir', a: 'nint', b: 'nfwr', kind: 'wan' }, { id: 'lfr', a: 'nfwr', b: 'npcr', kind: 'eth' }], zones: [], view: { x: 300, y: 200, k: 0.5 } }] });
+  await page.click('.dm-tool.dm-split');
+  await page.click('.dm-menu-row:has-text("Da sinistra a destra")');
+  let m = await map();
+  const pos = (id) => m.nodes.find((n) => n.id === id);
+  assert(m.orient === 'right', `verso: ${m.orient}`);
+  assert(pos('nint').x < pos('nfwr').x && pos('nfwr').x < pos('npcr').x, JSON.stringify(m.nodes.map((n) => [n.id, n.x, n.y])));
+  await page.click('.dm-tool.dm-split');
+  await page.click('.dm-menu-row:has-text("Dall\'alto in basso")');
+  m = await map();
+  assert(m.orient === 'down' && pos('nint').y < pos('nfwr').y && pos('nfwr').y < pos('npcr').y, JSON.stringify(m.nodes.map((n) => [n.id, n.x, n.y])));
+});
+
+await check('esporta in draw.io e in JSON; nota sulla scheda; Wi-Fi con rete e banda; cavi aggregati', async () => {
+  await reset({ v: 1, current: 'mdio', maps: [{ id: 'mdio', name: 'Export & co', nodes: [
+    { id: 'nindio', kind: 'internet', name: 'Internet', x: 0, y: -200 },
+    { id: 'nswdio', kind: 'switch', name: 'Core', host: '10.0.0.2', x: 0, y: 0, notes: 'Nel rack, U12 <grande>' },
+    { id: 'napdio', kind: 'ap', name: 'AP', x: 400, y: 0 },
+    { id: 'nphdio', kind: 'phone', name: 'Telefono', x: 400, y: 260 },
+    { id: 'nsvdio', kind: 'server', name: 'Server', x: -400, y: 260 },
+    { id: 'nhiddio', kind: 'pc', name: 'Nascosto', x: 0, y: 500, hide: true },
+  ], links: [
+    { id: 'lwdio', a: 'nindio', b: 'nswdio', kind: 'wan' },
+    { id: 'lapdio', a: 'nswdio', b: 'napdio', kind: 'eth', speed: '1G' },
+    { id: 'lwfdio', a: 'napdio', b: 'nphdio', kind: 'wifi', ssid: 'IOT', band: '5' },
+    { id: 'llagdio', a: 'nswdio', b: 'nsvdio', kind: 'eth', speed: '10G', lag: 2, pa: 'Te1/0/1', pb: 'bond0' },
+  ], zones: [{ id: 'zdio', name: 'Ufficio', x: -500, y: -60, w: 1100, h: 520, cidr: '10.0.0.0/24', vlan: '10', tone: 'Blue' }], view: { x: 500, y: 300, k: 0.6 } }] });
+  await frame();
+  // la nota si legge col mouse sopra il segno
+  assert((await page.textContent('[data-id="nswdio"] .dm-node-note title')).startsWith('Nel rack, U12'), 'manca il segno della nota');
+  // le scritte dei collegamenti: rete e banda del Wi-Fi, «2 × 10G» per l'aggregato
+  const labels = await page.$$eval('.dm-link-labels', (els) => Object.fromEntries(els.map((el) => [el.dataset.id, el.textContent])));
+  assert(labels.lwfdio === 'IOT · 5 GHz' && labels.llagdio === '2 × 10G', JSON.stringify(labels));
+  // nella scheda del cavo si cambiano
+  await page.click('[data-id="lwfdio"] .dm-link-hit', { force: true });
+  await page.click('.dm-inspector [data-band="2.4"]');
+  assert((await map()).links.find((l) => l.id === 'lwfdio').band === '2.4', 'la banda non cambia');
+  await page.click('[data-id="llagdio"] .dm-link-hit', { force: true });
+  await page.click('.dm-inspector [data-lag="4"]');
+  assert((await map()).links.find((l) => l.id === 'llagdio').lag === 4, 'l aggregato non cambia');
+  // draw.io: zone, apparati (senza il nascosto), cavi con porte e velocita'
+  await messages();
+  await page.click('.dm-tool:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Diagramma draw.io")');
+  let sent = (await messages()).filter((x) => x.t === 'export');
+  assert(sent.length === 1 && sent[0].format === 'drawio' && sent[0].name.endsWith('.drawio'), JSON.stringify(sent.map((x) => [x.format, x.name])));
+  const xml = sent[0].text;
+  assert(xml.startsWith('<?xml') && xml.includes('<mxfile host="DuckNote"') && xml.includes('id="z-zdio"') && xml.includes('shape=cloud'), xml.slice(0, 400));
+  assert(xml.includes('value="Core&#xa;10.0.0.2"') && !xml.includes('Nascosto'), 'apparati sbagliati nel diagramma');
+  assert(xml.includes('Te1/0/1 ↔ bond0 | 4 × 10G') && xml.includes('source="n-nswdio" target="n-nsvdio"'), 'cavo sbagliato nel diagramma');
+  const parsed = await page.evaluate((text) => new DOMParser().parseFromString(text, 'application/xml').querySelector('parsererror') === null, xml);
+  assert(parsed, 'il diagramma non e\' XML valido');
+  // JSON: gli stessi dati degli appunti della mappa
+  await page.click('.dm-tool:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Dati della mappa (JSON)")');
+  sent = (await messages()).filter((x) => x.t === 'export');
+  const data = JSON.parse(sent[0].text);
+  assert(sent[0].format === 'json' && data.ducknoteMap === 1 && data.nodes.length === 6 && data.links.length === 4 && data.zones.length === 1, sent[0].text.slice(0, 200));
+});
+
+await check('persone: aggiunte nella libreria, «Di chi» nella scheda, a casa col telefono, filtro, rinomina e annulla', async () => {
+  await reset({ v: 1, current: 'mppl', maps: [{ id: 'mppl', name: 'Persone', nodes: [
+    { id: 'nphppl', kind: 'phone', name: 'iPhone di Marta', host: '10.0.0.31', x: 0, y: 0 },
+    { id: 'nlpppl', kind: 'laptop', name: 'Portatile', host: '10.0.0.32', x: 320, y: 0 },
+    { id: 'nsvppl', kind: 'server', name: 'Server', host: '10.0.0.2', x: 640, y: 0 },
+  ], links: [], zones: [], view: { x: 200, y: 260, k: 0.8 } }] });
+  await page.evaluate(() => dm.hosts([{ key: '10.0.0.31', ip: '10.0.0.31', state: 'up' }, { key: '10.0.0.32', ip: '10.0.0.32', state: 'up' }, { key: '10.0.0.2', ip: '10.0.0.2', state: 'up' }]));
+  await page.click('.dm-library-tabs button:has-text("Persone")');
+  for (const name of ['Marta', 'Luca']) {
+    await page.fill('[data-field="person-name"]', name);
+    await page.keyboard.press('Enter');
+  }
+  let m = await map();
+  assert(m.people.map((one) => one.name).join(',') === 'Marta,Luca', JSON.stringify(m.people));
+  // «Di chi» nella scheda: una persona che c'e', e una nuova scritta li'
+  await clickNode('nphppl');
+  await page.click('.dm-inspector .dm-owner');
+  await page.fill('[data-field="owner-search"]', 'mar');
+  await page.keyboard.press('Enter');
+  await clickNode('nlpppl');
+  await page.click('.dm-inspector .dm-owner');
+  await page.fill('[data-field="owner-search"]', 'Giulia');
+  await page.keyboard.press('Enter');
+  m = await map();
+  const marta = m.people.find((one) => one.name === 'Marta');
+  const giulia = m.people.find((one) => one.name === 'Giulia');
+  assert(giulia && m.nodes.find((n) => n.id === 'nphppl').owner === marta.id && m.nodes.find((n) => n.id === 'nlpppl').owner === giulia.id, JSON.stringify(m));
+  // a casa: il telefono di Marta risponde; Giulia ha solo un portatile (non si sa); Luca nessun apparato
+  await page.click('.dm-library-tabs button:has-text("Persone")');
+  const dots = await page.$$eval('.dm-people .dm-person', (els) => Object.fromEntries(els.map((el) => [el.querySelector('.dm-person-name')?.textContent, el.querySelector('.dm-person-dot').className])));
+  assert(dots.Marta.includes('home') && dots.Giulia.includes('unknown') && dots.Luca.includes('unknown'), JSON.stringify(dots));
+  // un clic su Marta: solo i suoi apparati accesi, e l'elenco sotto di lei
+  await page.click(`.dm-person[data-person="${marta.id}"] .dm-person-head`);
+  await frame();
+  const dim = await page.$$eval('.dm-node', (els) => Object.fromEntries(els.map((el) => [el.dataset.id, el.classList.contains('dim')])));
+  assert(!dim.nphppl && dim.nlpppl && dim.nsvppl, JSON.stringify(dim));
+  assert((await page.textContent(`.dm-person[data-person="${marta.id}"]`)).includes('iPhone di Marta'), 'manca l elenco dei suoi apparati');
+  assert((await page.textContent('.dm-statusline')).includes('Solo di Marta'), await page.textContent('.dm-statusline'));
+  await page.click('.dm-status-link:has-text("Solo di Marta")');
+  await frame();
+  assert(!(await page.evaluate(() => document.querySelector('[data-id="nsvppl"]').classList.contains('dim'))), 'il filtro resta');
+  // rinomina e togli (i suoi apparati restano, di nessuno); Annulla la riporta
+  await page.hover(`.dm-person[data-person="${giulia.id}"]`);
+  await page.click(`.dm-person[data-person="${giulia.id}"] button[aria-label="Rinomina Giulia"]`);
+  await page.fill('[data-field="person-rename"]', 'Giulia R.');
+  await page.keyboard.press('Enter');
+  assert((await map()).people.some((one) => one.name === 'Giulia R.'), 'non si rinomina');
+  await page.hover(`.dm-person[data-person="${giulia.id}"]`);
+  await page.click(`.dm-person[data-person="${giulia.id}"] button[aria-label="Togli Giulia R."]`);
+  await page.click('.dm-ask button:has-text("Togli")');
+  m = await map();
+  assert(!m.people.some((one) => one.id === giulia.id) && m.nodes.find((n) => n.id === 'nlpppl').owner === '', JSON.stringify(m));
+  await page.keyboard.press(`${mod}+z`);
+  m = await map();
+  assert(m.people.some((one) => one.id === giulia.id) && m.nodes.find((n) => n.id === 'nlpppl').owner === giulia.id, 'Annulla non la riporta');
+  // in vista: il riquadro Persone a destra
+  await page.click('.dm-edit-toggle');
+  await frame();
+  assert(await page.isVisible('.dm-over-people'), 'manca il riquadro Persone in vista');
+  assert((await page.textContent('.dm-over-people')).includes('Marta'), await page.textContent('.dm-over-people'));
+  // l'inventario CSV dice di chi e'
+  await messages();
+  await page.click('.dm-tool:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Inventario apparati")');
+  const csv = (await messages()).find((x) => x.t === 'export');
+  const col = csv.header.indexOf('Di chi');
+  assert(col >= 0 && csv.rows.find((row) => row[0] === 'iPhone di Marta')[col] === 'Marta', JSON.stringify(csv));
+});
+
+await check('Wake-on-LAN: il tasto di accensione per un apparato col MAC che non risponde', async () => {
+  await reset({ v: 1, current: 'mwol', maps: [{ id: 'mwol', name: 'Accendi', nodes: [
+    { id: 'npcwol', kind: 'pc', name: 'PC ufficio', host: '10.0.0.40', mac: '00:11:22:aa:bb:40', x: 0, y: 0 },
+    { id: 'nupwol', kind: 'pc', name: 'PC acceso', host: '10.0.0.41', mac: '00:11:22:aa:bb:41', x: 320, y: 0 },
+    { id: 'nnomac', kind: 'pc', name: 'Senza MAC', host: '10.0.0.42', x: 640, y: 0 },
+  ], links: [], zones: [], view: { x: 200, y: 260, k: 0.8 } }] });
+  await page.evaluate(() => dm.hosts([{ key: '10.0.0.40', ip: '10.0.0.40', state: 'down' }, { key: '10.0.0.41', ip: '10.0.0.41', state: 'up' }, { key: '10.0.0.42', ip: '10.0.0.42', state: 'down' }]));
+  await clickNode('nupwol');
+  assert(!(await page.isVisible('.dm-inspector .dm-wake')), 'il tasto c\'e\' per un apparato acceso');
+  await clickNode('nnomac');
+  assert(!(await page.isVisible('.dm-inspector .dm-wake')), 'il tasto c\'e\' senza MAC');
+  await clickNode('npcwol');
+  await messages();
+  await page.click('.dm-inspector .dm-wake');
+  const sent = (await messages()).filter((x) => x.t === 'wake');
+  assert(sent.length === 1 && sent[0].mac === '00:11:22:aa:bb:40' && sent[0].host === '10.0.0.40' && sent[0].name === 'PC ufficio', JSON.stringify(sent));
+});
+
+await check('avvisi: segno giallo o rosso sulle schede, motivo e consiglio, Usa e Ignora, elenco in basso', async () => {
+  await reset({ v: 1, current: 'mwarn', maps: [{ id: 'mwarn', name: 'Avvisi', vlans: [{ id: 10, name: 'Server' }], nodes: [
+    { id: 'nrtw', kind: 'router', name: 'Router', host: '10.1.0.1', x: 300, y: -240 },
+    { id: 'nswa', kind: 'switch', name: 'Switch A', host: '10.1.0.2', x: 300, y: 0 },
+    { id: 'nnasw', kind: 'nas', name: 'NAS', host: '10.1.0.10', exposed: true, expose: '443, 23', url: 'http://nas.example.com', x: -60, y: 260 },
+    { id: 'ncamw', kind: 'camera', name: 'Telecamera', host: '10.1.0.20', x: 300, y: 260 },
+    { id: 'npcw', kind: 'pc', name: 'PC', host: '10.1.0.30', mac: '00:11:22:aa:bb:30', x: 660, y: 260 },
+    { id: 'ndupw', kind: 'server', name: 'Doppione', host: '10.1.0.10', x: 1020, y: 260 },
+  ], links: [
+    { id: 'lw1', a: 'nrtw', b: 'nswa', kind: 'eth', speed: '100M' },
+    { id: 'lw2', a: 'nswa', b: 'npcw', kind: 'eth', speed: '100M' },
+    { id: 'lw3', a: 'nswa', b: 'ncamw', kind: 'eth', speed: '100M' },
+  ], zones: [{ id: 'zw1', name: 'Casa', cidr: '10.1.0.0/24', x: -120, y: -320, w: 1440, h: 760 }], view: { x: 160, y: 300, k: 0.55 } }] });
+  const soon = new Date(Date.now() + 6 * 86400000);
+  const day = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`;
+  await page.evaluate((tls) => dm.hosts([
+    { key: '10.1.0.1', ip: '10.1.0.1', state: 'up', ports: [53, 80], tls },
+    { key: '10.1.0.2', ip: '10.1.0.2', state: 'up', ports: [22, 23] },
+    { key: '10.1.0.10', ip: '10.1.0.10', state: 'up', ports: [23, 443], tls: '2020-01-31' },
+    { key: '10.1.0.20', ip: '10.1.0.20', state: 'up', ports: [554] },
+    { key: '10.1.0.30', ip: '10.1.0.30', state: 'down' },
+    { key: '10.1.0.57', ip: '10.1.0.57', state: 'up', mac: '00-11-22-AA-BB-30' },
+  ]), day);
+  await frame();
+  // i segni: rosso sul NAS (esposto con Telnet, certificato scaduto), gialli altrove, col numero se piu' d'uno
+  assert(await page.isVisible('[data-id="nnasw"] .dm-node-warn.red'), 'manca il segno rosso sul NAS');
+  assert((await page.textContent('[data-id="nswa"] .dm-node-warn.yellow text')).trim() === '2', 'lo switch ha Telnet e il cavo lento');
+  // il doppione ha lo stesso indirizzo del NAS: della scansione eredita Telnet e il certificato
+  assert((await page.textContent('[data-id="ndupw"] .dm-node-warn.red text')).trim() === '3', 'il doppione');
+  assert(await page.isVisible('[data-id="ncamw"] .dm-node-warn.yellow'), 'la telecamera nella rete dei server');
+  assert(!(await page.isVisible('[data-id="ncamw"] .dm-node-warn.red')), 'la telecamera non e da rosso');
+  const status = (await page.textContent('.dm-status-warn.red')).trim();
+  assert(status === '14 avvisi', status);
+
+  // la scheda del PC: cavo a 100 e indirizzo cambiato, con «Usa ...»
+  await clickNode('npcw');
+  assert(await page.isVisible('.dm-inspector .dm-alert[data-rule="moved"]'), 'manca l avviso dell indirizzo cambiato');
+  assert((await page.textContent('.dm-inspector .dm-alert[data-rule="slow-link"]')).includes('Cavo a 100 Mbit/s'), 'manca il cavo lento');
+  await page.click('.dm-inspector .dm-alert[data-rule="moved"] button:has-text("Usa 10.1.0.57")');
+  assert((await map()).nodes.find((n) => n.id === 'npcw').host === '10.1.0.57', 'Usa non ha cambiato l indirizzo');
+  await frame();
+  assert(!(await page.isVisible('.dm-inspector .dm-alert[data-rule="moved"]')), 'l avviso resta dopo Usa');
+
+  // la scheda del NAS: i rossi prima, il consiglio, poi Ignora (scritto nella mappa) e Annulla
+  await clickNode('nnasw');
+  const rules = await page.$$eval('.dm-inspector .dm-alert', (els) => els.map((el) => `${el.dataset.rule}:${el.classList.contains('red') ? 'red' : 'yellow'}`));
+  assert(rules.join(',') === 'exposed-insecure:red,cert-expired:red,public-http:yellow,same-host:yellow', rules.join(','));
+  assert((await page.textContent('.dm-inspector .dm-alert[data-rule="exposed-insecure"]')).includes('Esposto su Internet con Telnet'), 'il motivo');
+  assert((await page.textContent('.dm-inspector .dm-alert[data-rule="same-host"]')).includes('«Doppione»'), 'con chi ha lo stesso indirizzo');
+  await page.click('.dm-inspector .dm-alert[data-rule="cert-expired"] .dm-alert-mute');
+  assert((await map()).nodes.find((n) => n.id === 'nnasw').mute.join() === 'cert-expired', 'Ignora non e scritto');
+  assert(await page.isVisible('.dm-inspector .dm-alert.muted[data-rule="cert-expired"]'), 'l ignorato non resta sbiadito');
+  await frame();
+  assert((await page.textContent('.dm-status-warn')).trim() === '12 avvisi', 'gli avvisi contano ancora gli ignorati o l indirizzo cambiato');
+  await page.keyboard.press(`${mod}+z`);
+  assert((await map()).nodes.find((n) => n.id === 'nnasw').mute.length === 0, 'Annulla non toglie Ignora');
+
+  // l'elenco in basso: i rossi prima; un clic porta all'apparato e ne apre la scheda
+  await page.click('.dm-status-warn');
+  const first = await page.$$eval('.dm-warn-pop .dm-warn-row', (els) => els.map((el) => `${el.classList.contains('red') ? 'R' : 'Y'} ${el.querySelector('.dm-warn-name').textContent}`));
+  assert(first.slice(0, 3).join() === 'R Doppione,R NAS,R NAS' && first.slice(3).every((row) => row.startsWith('Y')), first.join(' | '));
+  await page.click('.dm-warn-pop .dm-warn-row:has-text("Telecamera")');
+  assert(await page.isVisible('.dm-inspector .dm-alert[data-rule="iot-servers"]'), 'l elenco non ha aperto la telecamera');
+  assert((await page.textContent('.dm-inspector .dm-alert[data-rule="iot-servers"]')).includes('Nella stessa rete di «NAS», «PC» e un altro'), await page.textContent('.dm-inspector .dm-alert[data-rule="iot-servers"]'));
+
+  // in sola vista: niente Ignora e niente Usa, gli ignorati spariscono
+  await clickNode('nnasw');
+  await page.click('.dm-inspector .dm-alert[data-rule="public-http"] .dm-alert-mute');
+  await page.click('.dm-edit-toggle');
+  await clickNode('nnasw');
+  assert(!(await page.isVisible('.dm-inspector .dm-alert-mute')), 'Ignora in sola vista');
+  assert(!(await page.isVisible('.dm-inspector .dm-alert[data-rule="public-http"]')), 'l ignorato si vede in sola vista');
+  assert(await page.isVisible('.dm-inspector .dm-alert[data-rule="exposed-insecure"]'), 'gli avvisi spariscono in sola vista');
+  await page.click('.dm-edit-toggle');
+});
+
+await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte in un Annulla, traffico sui cavi', async () => {
+  // la mappa sbaglia: il NAS sta sotto il router, ma LLDP lo vede sulla Gi1/0/2 dello switch; il PC
+  // non e' collegato e la tabella MAC lo vede sulla Gi1/0/3; il cavo router-switch non ha porte
+  await reset({ v: 1, current: 'msnmp', maps: [{ id: 'msnmp', name: 'SNMP', nodes: [
+    { id: 'nrts', kind: 'router', name: 'Router', host: '10.2.0.1', x: 300, y: -260 },
+    { id: 'nsws', kind: 'switch', name: 'Switch', host: '10.2.0.2', snmp: true, x: 300, y: 0 },
+    { id: 'nnass', kind: 'nas', name: 'NAS', host: '10.2.0.20', x: -60, y: 260 },
+    { id: 'npcs', kind: 'pc', name: 'PC', host: '10.2.0.30', mac: '00:11:22:aa:bb:31', x: 560, y: 260 },
+  ], links: [
+    { id: 'ls1', a: 'nrts', b: 'nsws', kind: 'eth' },
+    { id: 'ls2', a: 'nrts', b: 'nnass', kind: 'eth' },
+  ], zones: [], view: { x: 140, y: 260, k: 0.7 } }] });
+
+  // la lettura parte da sola per gli apparati con l'interruttore acceso
+  const asked = [];
+  for (let i = 0; i < 30 && !asked.some((x) => x.t === 'snmp'); i++) {
+    asked.push(...await messages());
+    await page.waitForTimeout(100);
+  }
+  const first = asked.filter((x) => x.t === 'snmp');
+  assert(first.length === 1 && first[0].host === '10.2.0.2', JSON.stringify(first));
+  await clickNode('nsws');
+  assert((await page.textContent('.dm-inspector .dm-snmp-text')).trim() === 'Lettura in corso…', await page.textContent('.dm-inspector .dm-snmp-text'));
+
+  const report = {
+    ok: true, address: '10.2.0.2', name: 'sw-core', version: 'v2c', window: 120,
+    interfaces: [
+      { index: 1, name: 'Gi1/0/1', descr: 'GigabitEthernet1/0/1', alias: 'uplink', type: 6, speed: 1000, up: true, inBps: 1e6, outBps: 1e7 },
+      { index: 2, name: 'Gi1/0/2', descr: 'GigabitEthernet1/0/2', type: 6, speed: 1000, up: true, inBps: 2e7, outBps: 3e8 },
+      { index: 3, name: 'Gi1/0/3', descr: 'GigabitEthernet1/0/3', type: 6, speed: 100, up: true, inBps: 5e5, outBps: 95e6 },
+      { index: 4, name: 'Gi1/0/4', descr: 'GigabitEthernet1/0/4', type: 6, speed: 1000, up: false },
+      { index: 49, name: 'Te1/1/1', descr: 'TenGigabitEthernet1/1/1', type: 6, speed: 10000, up: false },
+      { index: 100, name: 'Vlan1', descr: 'Vlan1', type: 53, speed: 1000, up: true },
+    ],
+    neighbors: [{ ifIndex: 2, port: 'Gi1/0/2', protocol: 'lldp', name: 'nas.example.local', mac: '', address: '10.2.0.20', remotePort: 'eth0' }],
+    macs: { 1: ['00:11:22:aa:bb:01'], 3: ['00:11:22:aa:bb:31'] },
+    arp: { '10.2.0.1': '00:11:22:aa:bb:01' },
+  };
+  await page.evaluate((r) => dm.snmp('10.2.0.2', r), report);
+  await frame();
+  const line = (await page.textContent('.dm-inspector .dm-snmp-text')).trim();
+  assert(/^sw-core · letto alle \d\d:\d\d · 6 interfacce · 1 vicino · 2 MAC$/.test(line), line);
+
+  // le proposte: il pannello, i due cavi che mancano (con dove sta il NAS ora), le porte del cavo che c'e'
+  const offers = () => page.$$eval('.dm-inspector .dm-snmp-offer', (els) => els.map((el) => [
+    el.querySelector('.dm-snmp-offer-title').textContent,
+    el.querySelector('.dm-snmp-offer-detail').textContent,
+    el.querySelector('.dm-snmp-offer-hint')?.textContent ?? '',
+    el.querySelector('button').textContent,
+  ].join(' | ')));
+  const all = await offers();
+  assert(all.join('\n') === [
+    'Pannello: 4 porte e 1 SFP | Dalle interfacce lette via SNMP |  | Usa',
+    'Collega «NAS» | Gi1/0/2 ↔ eth0 · LLDP | Sulla mappa sta sotto «Router» | Collega',
+    'Collega «PC» | Gi1/0/3 · tabella MAC |  | Collega',
+    'Cavo con «Router» | Gi1/0/1 · 1G · tabella MAC |  | Completa',
+  ].join('\n'), all.join('\n'));
+  assert((await page.textContent('.dm-inspector .dm-snmp-offers .dm-snmp-head')).includes('4 proposte'), 'manca il conto delle proposte');
+  const ports = await page.$$eval('.dm-inspector .dm-snmp-port', (els) => els.map((el) => `${el.querySelector('.dm-snmp-port-name').textContent}: ${el.querySelector('.dm-snmp-port-rate').textContent}`));
+  // la porta verso il router (sta sopra) si legge come il suo cavo: ↓ entra nello switch
+  assert(ports.join(' | ') === 'Gi1/0/2: ↓ 300 ↑ 20 Mbit/s | Gi1/0/3: ↓ 95 Mbit/s ↑ 500 kbit/s | Gi1/0/1uplink: ↓ 1 ↑ 10 Mbit/s', ports.join(' | '));
+
+  // il traffico sul cavo router-switch, visto dallo switch (che sta sotto): ↓ entra nella sua porta
+  assert((await page.textContent('.dm-link-labels[data-id="ls1"] .dm-link-traffic')).trim() === '↓ 1 ↑ 10 Mbit/s', 'traffico sul cavo router-switch');
+  assert((await page.textContent('.dm-link[data-id="ls1"] > title')).includes('sulla porta Gi1/0/1 di «Switch»'), 'il titolo del cavo non racconta il traffico');
+  assert(!(await page.isVisible('.dm-link-labels[data-id="ls2"] .dm-link-traffic')), 'traffico su un cavo che nessuno misura');
+
+  // una proposta sola, poi Annulla
+  await page.click('.dm-inspector .dm-snmp-offer[data-key="link:npcs"] button');
+  let m = await map();
+  const pc = m.links.find((l) => [l.a, l.b].includes('npcs'));
+  assert(pc && pc.a === 'nsws' && pc.pa === 'Gi1/0/3' && pc.speed === '100M' && pc.kind === 'eth', JSON.stringify(m.links));
+  assert((await offers()).length === 3, 'la proposta applicata resta');
+  await page.keyboard.press(`${mod}+z`);
+  assert((await map()).links.length === 2, 'Annulla non toglie il cavo proposto');
+
+  // Applica tutte: un passo solo di Annulla
+  await page.click('.dm-inspector .dm-snmp-offers button:has-text("Applica tutte")');
+  m = await map();
+  const sw = m.nodes.find((n) => n.id === 'nsws');
+  const nas = m.links.find((l) => l.a === 'nsws' && l.b === 'nnass');
+  const uplink = m.links.find((l) => l.id === 'ls1');
+  assert(sw.ports === 4 && sw.sfp === 1, JSON.stringify(sw));
+  assert(nas && nas.pa === 'Gi1/0/2' && nas.pb === 'eth0' && nas.speed === '1G', JSON.stringify(m.links));
+  assert(m.links.some((l) => l.a === 'nsws' && l.b === 'npcs' && l.pa === 'Gi1/0/3'), JSON.stringify(m.links));
+  assert(uplink.pb === 'Gi1/0/1' && uplink.speed === '1G' && !uplink.pa, JSON.stringify(uplink));
+  assert(m.links.some((l) => l.id === 'ls2'), 'il cavo vecchio del NAS lo toglie chi guarda, non la proposta');
+  assert((await page.textContent('.dm-statusline')).includes('SNMP: 2 cavi nuovi e 2 correzioni'), await page.textContent('.dm-statusline'));
+  await frame();
+  assert((await offers()).length === 0, 'restano proposte dopo Applica tutte');
+  // ora le porte sono scritte sui cavi: il traffico di ognuno dalla sua porta, rosso il PC al 95% dei suoi 100 Mbit/s
+  const flows = await page.$$eval('.dm-link-labels .dm-link-traffic', (els) => els.filter((el) => el.style.display !== 'none' && el.textContent).map((el) => `${el.textContent}${el.classList.contains('red') ? ' red' : ''}`).sort());
+  assert(flows.join(' | ') === '↓ 1 ↑ 10 Mbit/s | ↓ 300 ↑ 20 Mbit/s | ↓ 95 Mbit/s ↑ 500 kbit/s red', flows.join(' | '));
+  await page.keyboard.press(`${mod}+z`);
+  m = await map();
+  assert(m.links.length === 2 && !m.nodes.find((n) => n.id === 'nsws').ports && !m.links.find((l) => l.id === 'ls1').pb, 'un Annulla non toglie tutto');
+
+  // una lettura andata male: il motivo in rosso, niente proposte e niente traffico; «Leggi adesso» richiede
+  await page.evaluate(() => dm.snmp('10.2.0.2', { ok: false, error: 'Nessuna risposta SNMP: controlla la community.' }));
+  await frame();
+  assert(await page.isVisible('.dm-inspector .dm-snmp-state.bad'), 'l errore non e in rosso');
+  assert((await page.textContent('.dm-inspector .dm-snmp-text')).trim() === 'Nessuna risposta SNMP: controlla la community.', 'il motivo');
+  assert((await offers()).length === 0 && !(await page.isVisible('.dm-link-labels[data-id="ls1"] .dm-link-traffic')), 'proposte o traffico da una lettura fallita');
+  await messages();
+  await page.click('.dm-inspector button[aria-label="Leggi adesso via SNMP"]');
+  assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.2"}]', 'Leggi adesso non chiede la lettura');
+  assert((await page.textContent('.dm-inspector .dm-snmp-text')).trim() === 'Lettura in corso…', 'non dice che sta leggendo');
+  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi adesso via SNMP"]'), 'una seconda lettura mentre la prima e in giro');
+
+  // l'interruttore: spento dice cosa fa, acceso chiede subito la lettura; il PC non ha la sezione
+  await clickNode('nnass');
+  assert((await page.textContent('.dm-inspector .dm-snmp-text')).includes('LLDP e CDP'), 'spento non dice cosa fa');
+  await page.click('.dm-inspector button[aria-label="Leggi via SNMP"]');
+  assert((await map()).nodes.find((n) => n.id === 'nnass').snmp === true, 'l interruttore non e scritto');
+  assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.20"}]', 'acceso non chiede la lettura');
+  await clickNode('npcs');
+  assert(!(await page.isVisible('.dm-inspector .dm-snmp')), 'un PC non si legge via SNMP');
+
+  // in sola vista: la lettura si vede, le proposte no
+  await page.evaluate((r) => dm.snmp('10.2.0.2', r), report);
+  await page.click('.dm-edit-toggle');
+  await clickNode('nsws');
+  assert((await page.textContent('.dm-inspector .dm-snmp-text')).startsWith('sw-core'), 'in sola vista la lettura non si vede');
+  assert(!(await page.isVisible('.dm-inspector .dm-snmp-offer')), 'proposte in sola vista');
+  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi via SNMP"]'), 'l interruttore si tocca in sola vista');
+  await page.click('.dm-edit-toggle');
 });
 
 await check('scritto l indirizzo, la scheda si completa da sola dalla rete (subito o dopo il controllo)', async () => {

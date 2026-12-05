@@ -76,7 +76,8 @@ public static partial class HostDoors
         return doors;
     }
 
-    private static IEnumerable<int> Ports(string? written) =>
+    /// <summary>Le porte scritte in una riga ("22, 80, 443"): solo i numeri da 1 a 65535.</summary>
+    public static IEnumerable<int> Ports(string? written) =>
         Number().Matches(written ?? string.Empty)
             .Select(match => int.TryParse(match.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int port) ? port : 0)
             .Where(port => port is > 0 and < 65536);

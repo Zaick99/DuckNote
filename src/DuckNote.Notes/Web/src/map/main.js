@@ -14,8 +14,11 @@ import { Library, segments, toolButton, textButton } from './panels.js';
 import { Inspector, fromNetwork } from './inspector.js';
 import { Overview } from './overview.js';
 import { PortTip } from './porttip.js';
-import { arrange } from './layout.js';
-import { mapPng, mapSvg, devicesTable, linksTable, fileName } from './exporter.js';
+import { arrange, under } from './layout.js';
+import { Folds } from './fold.js';
+import { countOf } from './warnings.js';
+import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf } from './snmp.js';
+import { mapPng, mapSvg, mapDrawio, mapJson, withoutHidden, devicesTable, linksTable, fileName } from './exporter.js';
 import { pressable, stop, pageAway, pageArrive } from '../common/motion.js';
 import { send, takeOutbox, activity, windowKey, applyTheme } from '../common/bridge.js';
 
@@ -56,6 +59,10 @@ function focusSink() {
   sink.select();
 }
 
+// cosa e' compresso in bolle: una scelta di chi guarda, ricordata in questo computer (fold.js)
+const folds = new Folds();
+scene.folds = folds;
+
 const pointer = new Pointer(scene, store, {
   mode: () => mode,
   focusSink,
@@ -66,6 +73,7 @@ const pointer = new Pointer(scene, store, {
   changedView: () => viewChanged(),
   hint: (text, tone) => hint(text, tone),
   zoneDrawn: (rect, at) => zoneDrawn(rect, at),
+  fold: (id, folded) => fold(id, folded),
 });
 
 // ------------------------------------------------------------------ barra in alto
@@ -100,7 +108,10 @@ const searchBox = h('label', { class: 'dm-search-box' }, icon(uiIcons.search, 13
 // quello che si dice a chi non vede la mappa: l'apparato raggiunto, il ritorno alla vista intera
 const spoken = h('div', { class: 'dm-sr', 'aria-live': 'polite', role: 'status' });
 document.body.append(spoken);
-const layoutButton = textButton(uiIcons.layout, 'Disponi', 'Mette in ordine la mappa: dall\'alto (Internet) verso il basso (gli apparati finali)', () => arrangeNow());
+const layoutButton = textButton(uiIcons.layout, 'Disponi', 'Mette in ordine la mappa nel verso scelto: dall\'alto (Internet) in basso, o da sinistra a destra', () => arrangeNow());
+// accanto a Disponi: il verso, e le bolle e i nascosti (anche col destro sulla mappa vuota)
+const layoutMenuButton = toolButton(uiIcons.down, 'Verso di Disponi, gruppi compressi e apparati nascosti', () => (popups.current?.anchor === layoutMenuButton ? popups.close() : layoutMenu(layoutMenuButton)));
+layoutMenuButton.classList.add('dm-split');
 const exportButton = textButton(uiIcons.export, 'Esporta', 'Immagine, disegno o inventario', () => (popups.current?.anchor === exportButton ? popups.close() : exportMenu()));
 exportButton.dataset.menuAlign = 'right';
 const readonlyChip = h('span', { class: 'dm-chip tone-Orange', hidden: true }, 'Sola lettura');
@@ -117,7 +128,7 @@ toolbar.append(
   editOnly(modes.el), editOnly(zoneButton), editOnly(h('span', { class: 'dm-sep' })),
   editOnly(undoButton), editOnly(redoButton), readonlyChip,
   h('span', { class: 'dm-spacer' }),
-  vlanButton, searchBox, editOnly(layoutButton), exportButton, editButton);
+  vlanButton, searchBox, editOnly(layoutButton), editOnly(layoutMenuButton), exportButton, editButton);
 
 // ------------------------------------------------------------------ libreria, scheda, zoom
 
@@ -129,6 +140,9 @@ const library = new Library(store, canvas, {
   openNetwork: () => send({ t: 'network' }),
   vlan: () => scene.filter.vlan,
   pickVlan: (id) => setVlan(id),
+  person: () => scene.filter.person,
+  pickPerson: (id) => setPerson(id),
+  stateOf: (node) => store.stateOf(node),
 }, popups);
 
 const inspector = new Inspector(store, {
@@ -137,6 +151,34 @@ const inspector = new Inspector(store, {
   check: (host) => send({ t: 'check', host }),
   reveal: (host) => send({ t: 'reveal', host }),
   open: (host, kind, label) => send({ t: 'open', host, kind, label }),
+  // le bolle e i nascosti (fold.js): quanti ha sotto e se sono in una bolla
+  below: (id) => {
+    const seen = scene.visible();
+    return { count: under(seen.tree, id).length, folded: seen.bubbles.some((bubble) => bubble.id === id) };
+  },
+  fold: (id, folded) => fold(id, folded),
+  hide: (ids, hidden) => hideNodes(ids, hidden),
+  // Wake-on-LAN: la pagina dice il MAC, l'app lo ricontrolla e manda il pacchetto magico
+  wake: (node) => {
+    if (!node?.mac) return;
+    send({ t: 'wake', mac: node.mac, host: node.host, name: node.name || KIND[node.kind]?.label || '' });
+    hint(`Pacchetto di accensione mandato a ${node.name || 'l\'apparato'}: se lo accetta, fra poco risponde`);
+  },
+  // gli avvisi dell'apparato (warnings.js), per la sezione «Avvisi» della scheda
+  warnings: (id) => scene.warnings().get(id) ?? [],
+  // SNMP (snmp.js): la lettura con le sue proposte, leggere adesso, applicare le proposte
+  snmp: (id) => snmpView(id),
+  snmpRead: (id) => {
+    const node = store.node(id);
+    if (node?.snmp && node.host) askSnmp(node, true);
+  },
+  snmpApply: (id, list) => applySnmp(id, list),
+  // le persone della mappa, per la voce «Di chi» della scheda
+  addPerson: (name) => {
+    const person = store.addPerson(name);
+    store.cut();
+    return person;
+  },
   // l'indirizzo pubblico di un apparato esposto: l'app lo ricontrolla (solo http e https) e lo apre
   openUrl: (href) => send({ t: 'url', href }),
   autofill: (id) => autofill(id),
@@ -177,6 +219,8 @@ const empty = h('div', { class: 'dm-empty', hidden: true },
 const overview = new Overview(store, {
   vlan: () => scene.filter.vlan,
   pickVlan: (id) => setVlan(id),
+  person: () => scene.filter.person,
+  pickPerson: (id) => setPerson(id),
   frameZone: (zone) => scene.frameRect(zone, { maxZoom: 1.15, right: covered() }),
   stateOf: (node) => store.stateOf(node),
 });
@@ -231,6 +275,11 @@ store.on((what) => {
   } else if (what === 'hosts') {
     scene.invalidate();
     fillPending();
+  } else if (what === 'snmp') {
+    // una lettura SNMP: il traffico sui cavi e la scheda dell'apparato; il resto non cambia
+    scene.invalidate();
+    inspector.refresh(what);
+    return;
   } else if (what === 'doc') {
     showChrome();
   }
@@ -240,6 +289,7 @@ store.on((what) => {
   if (what !== 'select') {
     library.renderHosts();
     library.renderVlans();
+    library.renderPeople();
     overview.render();
   } else showStatus();
 });
@@ -335,13 +385,62 @@ function showStatus() {
   if (map.zones.length) parts.push(plural(map.zones.length, 'zona', 'zone'));
   const down = map.nodes.filter((node) => store.stateOf(node) === 'down').length;
   const sel = store.sel.size;
-  fill(statusLine, 
+  const seen = scene.visible();
+  const hidden = seen.hidden.size;
+  const personOn = scene.filter.person ? (map.people ?? []).find((one) => one.id === scene.filter.person) : null;
+  // gli avvisi delle schede: quanti (gli ignorati e i nascosti non contano); un clic li elenca
+  const warned = countOf(scene.warnings(), seen.hidden);
+  const level = warned.red ? 'red' : 'yellow';
+  fill(statusLine,
     h('span', {}, parts.join(' · ')),
     down ? h('span', { class: 'dm-status-down' }, h('span', { class: 'dm-dot st-down' }), plural(down, 'spento', 'spenti')) : null,
+    warned.total ? h('button', {
+      class: `dm-status-link dm-status-warn ${level}`,
+      type: 'button',
+      title: warned.red ? `${plural(warned.red, 'rosso', 'rossi')}, ${plural(warned.yellow, 'giallo', 'gialli')}: l'elenco, un clic porta all'apparato` : 'L\'elenco degli avvisi: un clic porta all\'apparato',
+      'aria-haspopup': 'dialog',
+      onclick: (event) => warningsPop(event.currentTarget),
+    }, h('span', { class: `dm-warn-dot ${level}` }), plural(warned.total, 'avviso', 'avvisi')) : null,
+    hidden ? h('button', { class: 'dm-status-link', type: 'button', title: scene.showHidden ? 'Toglie di nuovo dalla mappa gli apparati nascosti' : 'Rimette sulla mappa, sbiaditi, gli apparati nascosti', onclick: () => toggleHidden() },
+      scene.showHidden ? `Nascondi di nuovo (${hidden})` : plural(hidden, 'nascosto', 'nascosti')) : null,
+    seen.bubbles.length ? h('button', { class: 'dm-status-link', type: 'button', title: 'Riapre tutte le bolle', onclick: () => openAll() }, plural(seen.bubbles.length, 'bolla', 'bolle')) : null,
+    personOn ? h('button', { class: 'dm-status-link', type: 'button', title: 'Torna a vedere tutta la mappa', onclick: () => setPerson(null) }, `Solo di ${personOn.name} ×`) : null,
     sel > 1 ? h('span', {}, `${sel} selezionati`) : null,
     mode === 'connect' ? h('span', { class: 'dm-status-hint' }, 'Trascina da un apparato all\'altro per collegarli. Esc per tornare a Sposta.') : null,
     mode === 'zone' ? h('span', { class: 'dm-status-hint' }, 'Trascina sulla mappa per disegnare la zona. Esc per annullare.') : null,
     passing ? h('span', { class: `dm-status-pass ${passing.tone}` }, passing.text) : null);
+}
+
+/** L'elenco degli avvisi della mappa, i rossi prima: un clic porta all'apparato e ne apre la scheda. */
+function warningsPop(anchor) {
+  const seen = scene.visible();
+  const rows = [];
+  for (const [id, list] of scene.warnings()) {
+    const node = store.node(id);
+    if (!node || seen.hidden.has(id)) continue;
+    for (const one of list) if (!one.muted) rows.push({ node, one });
+  }
+  rows.sort((a, b) => (a.one.level === b.one.level ? 0 : a.one.level === 'red' ? -1 : 1)
+    || (a.node.name || '').localeCompare(b.node.name || '', 'it', { numeric: true }));
+  if (!rows.length) return;
+  const list = h('div', { class: 'dm-warn-list', role: 'list' }, ...rows.slice(0, 200).map(({ node, one }) => h('button', {
+    class: `dm-warn-row ${one.level}`,
+    type: 'button',
+    role: 'listitem',
+    title: one.hint,
+    onclick: () => {
+      popups.close();
+      reveal(node.id);
+    },
+  },
+  h('span', { class: 'dm-warn-icon' }, icon(uiIcons.warn, 13)),
+  h('span', { class: 'dm-warn-text' },
+    h('span', { class: 'dm-warn-name' }, node.name || KIND[node.kind]?.label || 'Apparato'),
+    h('span', { class: 'dm-warn-title' }, one.title)))));
+  const el = h('div', { class: 'dm-pop dm-warn-pop', role: 'dialog', 'aria-label': 'Avvisi della mappa' },
+    h('div', { class: 'dm-pop-title' }, 'Avvisi della mappa'), list);
+  popups.open(el, anchor);
+  list.querySelector('button')?.focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------------ modi, libreria, zoom
@@ -395,7 +494,7 @@ function zoomTo(k) {
 }
 
 function fitAll(animate = true) {
-  const box = boundsOf(store.map);
+  const box = boundsOf(scene.visible().shown);
   // in vista i riquadri delle reti e della legenda stanno a destra: la mappa si inquadra accanto
   if (box) scene.frameRect(box, { animate, right: covered() });
   else {
@@ -473,7 +572,7 @@ function addHosts(list) {
   if (ids.length === 0) return;
   for (const id of ids) scene.pulse.add(id);
   scene.render();
-  const box = boundsOf(store.map);
+  const box = boundsOf(scene.visible().shown);
   if (box) scene.frameRect(box);
 }
 
@@ -609,9 +708,116 @@ function connectSelected() {
 function reveal(id) {
   const item = store.find(id);
   if (!item) return;
+  if (store.typeOf(id) === 'node') showNode(id);
   store.select([id]);
   scene.centerOn(store.typeOf(id) === 'node' ? centerOf(item) : { x: item.x + item.w / 2, y: item.y + item.h / 2 });
   viewChanged();
+}
+
+// ------------------------------------------------------------------ bolle e nascosti
+
+/** Un apparato da raggiungere (ricerca, pagina Rete): si aprono le bolle sopra di lui e, se e' nascosto, si mostrano i nascosti. */
+function showNode(id) {
+  const seen = scene.visible();
+  if (seen.ids.has(id)) return;
+  if (seen.hidden.has(id)) scene.showHidden = true;
+  for (let up = seen.tree.parent.get(id); up; up = seen.tree.parent.get(up)) {
+    if (seen.bubbles.some((bubble) => bubble.id === up) || seen.folded.has(up)) folds.set(store.map.id, up, false);
+  }
+  folds.set(store.map.id, id, false);
+  afterFold();
+}
+
+/** I figli di un apparato in una bolla, o di nuovo sulla mappa (senza folded si alterna). Anche in sola vista. */
+function fold(id, folded = null) {
+  const seen = scene.visible();
+  if (!store.find(id) || (seen.tree.children.get(id) ?? []).length === 0) return;
+  const now = seen.bubbles.some((bubble) => bubble.id === id);
+  const next = folded == null ? !now : folded;
+  if (next === now) return;
+  folds.set(store.map.id, id, next);
+  if (next) {
+    // chi finisce nella bolla non resta scelto
+    const inside = new Set(under(seen.tree, id));
+    const keep = [...store.sel].filter((one) => !inside.has(one));
+    if (keep.length !== store.sel.size) store.select(keep);
+  }
+  afterFold();
+}
+
+/** Tutte le bolle riaperte (anche quelle della soglia automatica). */
+function openAll() {
+  folds.openAll(store.map.id, scene.visible().bubbles.map((bubble) => bubble.id));
+  afterFold();
+}
+
+function setAutoFold(on) {
+  folds.setAuto(on);
+  afterFold();
+  hint(on ? `Gli apparati con più di 8 apparati finali sotto si comprimono in una bolla` : 'Le bolle automatiche sono spente: restano solo quelle fatte a mano');
+}
+
+function afterFold() {
+  scene.invalidate();
+  showStatus();
+  inspector.refresh('select');
+}
+
+/** Nasconde (o rimette sulla mappa) gli apparati, con tutto quello che hanno sotto. Si scrive nella mappa: in modifica. */
+function hideNodes(ids, hide = true) {
+  if (store.readonly || ids.length === 0) return;
+  const key = `hide:${Date.now()}`;
+  for (const id of ids) store.update(id, { hide }, key);
+  store.cut();
+  if (hide && !scene.showHidden) {
+    const seen = scene.visible();
+    const keep = [...store.sel].filter((one) => seen.ids.has(one) || store.typeOf(one) !== 'node');
+    store.select(keep);
+    const count = seen.hidden.size;
+    hint(`${count === 1 ? '1 apparato nascosto' : `${count} apparati nascosti`}: si rivedono da «Mostra i nascosti», in basso`);
+  }
+  showStatus();
+}
+
+function toggleHidden(on = !scene.showHidden) {
+  scene.showHidden = on;
+  if (!on) {
+    const seen = scene.visible();
+    const keep = [...store.sel].filter((one) => seen.ids.has(one) || store.typeOf(one) !== 'node');
+    if (keep.length !== store.sel.size) store.select(keep);
+  }
+  scene.invalidate();
+  showStatus();
+}
+
+/** Il verso di Disponi (scritto nella mappa) e subito una nuova disposizione. */
+function setOrient(orient) {
+  if (store.readonly) return;
+  if (store.map.orient !== orient) {
+    store.map.orient = orient;
+    store.emit('map');
+  }
+  arrangeNow();
+}
+
+/** Il menu accanto a Disponi (e quello del destro sulla mappa vuota): verso, bolle, nascosti. */
+function layoutItems() {
+  const seen = scene.visible();
+  const ro = store.readonly;
+  const hidden = seen.hidden.size;
+  return [
+    ro ? null : { header: 'Disponi' },
+    ro ? null : { label: 'Dall\'alto in basso', icon: uiIcons.layout, checked: store.map.orient !== 'right', action: () => setOrient('down') },
+    ro ? null : { label: 'Da sinistra a destra', icon: uiIcons.layoutRight, checked: store.map.orient === 'right', action: () => setOrient('right') },
+    ro ? null : 'sep',
+    { label: 'Comprimi i gruppi grandi', icon: uiIcons.group, checked: folds.auto, title: 'Più di 8 apparati finali sotto lo stesso apparato vanno in una bolla', action: () => setAutoFold(!folds.auto) },
+    { label: 'Espandi tutti i gruppi', icon: uiIcons.fit, disabled: seen.bubbles.length === 0, action: () => openAll() },
+    hidden ? { label: scene.showHidden ? 'Nascondi di nuovo i nascosti' : `Mostra i nascosti (${hidden})`, icon: scene.showHidden ? uiIcons.eyeOff : uiIcons.eye, action: () => toggleHidden() } : null,
+  ];
+}
+
+function layoutMenu(anchor) {
+  popups.menu(anchor, layoutItems(), { width: 250 });
 }
 
 // ------------------------------------------------------------------ modificare
@@ -677,7 +883,7 @@ function arrangeNow(selectionOnly = false) {
   const map = store.map;
   const chosen = store.selected('node').map((node) => node.id);
   const only = selectionOnly || chosen.length >= 2 ? new Set(chosen) : null;
-  const positions = arrange(map, only);
+  const positions = arrange(map, only, map.orient);
   if (!positions || !store.begin()) return;
   // disposti gli apparati, i cavi che toccano tornano al percorso automatico
   for (const link of map.links) if (link.points?.length && (positions.has(link.a) || positions.has(link.b))) link.points = [];
@@ -828,7 +1034,7 @@ document.addEventListener('keydown', (event) => {
     removeSelection();
   } else if (key === 'Escape') {
     if (mode === 'connect' || mode === 'zone') setMode('move');
-    else if (scene.filter.text || scene.filter.vlan != null) clearFilters();
+    else if (scene.filter.text || scene.filter.vlan != null || scene.filter.person) clearFilters();
     else store.deselect();
   } else if (key.startsWith('Arrow')) {
     event.preventDefault();
@@ -876,7 +1082,22 @@ function clearFilters() {
   search.value = '';
   scene.filter.text = '';
   setVlan(null);
+  setPerson(null);
   scene.invalidate();
+}
+
+/** Solo gli apparati di una persona accesi sulla mappa (null: tutta la mappa), inquadrati. */
+function setPerson(id) {
+  const person = id ? (store.map.people ?? []).find((one) => one.id === id) : null;
+  scene.filter.person = person?.id ?? null;
+  scene.invalidate();
+  overview?.render();
+  library?.renderPeople();
+  showStatus();
+  if (!person) return;
+  const mine = new Set(store.map.nodes.filter((node) => node.owner === person.id && scene.isShown(node.id)).map((node) => node.id));
+  const box = mine.size ? boundsOf(store.map, mine) : null;
+  if (box) scene.frameRect(box, { maxZoom: 1.15, right: covered() });
 }
 
 let hits = [];
@@ -1047,22 +1268,29 @@ function exportMenu() {
     { header: 'Esporta la mappa' },
     { label: 'Immagine PNG', icon: uiIcons.image, disabled: blank, action: () => exportPng() },
     { label: 'Disegno SVG', icon: uiIcons.pen, disabled: blank, action: () => exportSvg() },
+    { label: 'Diagramma draw.io', icon: uiIcons.layout, disabled: blank, title: 'Si apre e si modifica in draw.io (diagrams.net)', action: () => send({ t: 'export', format: 'drawio', name: fileName(map, '', 'drawio'), text: mapDrawio(map, store, { hidden: scene.showHidden ? null : scene.visible().hidden }) }) },
     'sep',
     { label: 'Inventario apparati (CSV)', icon: uiIcons.table, disabled: map.nodes.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'apparati', 'csv'), ...devicesTable(map, store) }) },
     { label: 'Elenco cavi (CSV)', icon: uiIcons.link, disabled: map.links.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'cavi', 'csv'), ...linksTable(map) }) },
-  ], { width: 240 });
+    { label: 'Dati della mappa (JSON)', icon: uiIcons.copy, disabled: blank, title: 'Apparati, cavi, zone e VLAN di questa mappa', action: () => send({ t: 'export', format: 'json', name: fileName(map, '', 'json'), text: mapJson(map) }) },
+  ], { width: 250 });
+}
+
+/** Quello che si esporta come immagine: tutta la mappa, bolle aperte, senza i nascosti (a meno che si stiano mostrando). */
+function exportable() {
+  return scene.showHidden ? store.map : withoutHidden(store.map, scene.visible().hidden);
 }
 
 async function exportPng() {
   try {
-    send({ t: 'export', format: 'png', name: fileName(store.map, '', 'png'), data: await mapPng(store.map, store) });
+    send({ t: 'export', format: 'png', name: fileName(store.map, '', 'png'), data: await mapPng(exportable(), store) });
   } catch (problem) {
     send({ t: 'error', text: `L'immagine non si è potuta creare: ${problem?.message ?? problem}` });
   }
 }
 
 function exportSvg() {
-  send({ t: 'export', format: 'svg', name: fileName(store.map, '', 'svg'), text: mapSvg(store.map, store).svg });
+  send({ t: 'export', format: 'svg', name: fileName(store.map, '', 'svg'), text: mapSvg(exportable(), store).svg });
 }
 
 function contextMenu(x, y, hit, world) {
@@ -1077,7 +1305,9 @@ function contextMenu(x, y, hit, world) {
       node?.host ? { label: 'Controlla adesso', icon: uiIcons.pulse, action: () => send({ t: 'check', host: node.host }) } : null,
       node?.host ? { label: 'Apri nella pagina Rete', icon: uiIcons.open, action: () => send({ t: 'reveal', host: node.host }) } : null,
       'sep',
+      ...foldItems(hit.id),
       store.selected('node').length >= 1 ? { label: 'Raggruppa in una zona', icon: uiIcons.zone, disabled: ro, action: () => addZone() } : null,
+      ro ? null : { label: node?.hide ? 'Rimetti sulla mappa' : 'Nascondi', icon: node?.hide ? uiIcons.eye : uiIcons.eyeOff, title: 'Con tutto quello che ha sotto; si rivede da «Mostra i nascosti»', action: () => hideNodes(store.selected('node').map((one) => one.id), !node?.hide) },
       { label: 'Elimina', icon: uiIcons.trash, danger: true, disabled: ro, action: () => removeSelection() },
     ];
   } else if (hit.type === 'link') {
@@ -1105,9 +1335,82 @@ function contextMenu(x, y, hit, world) {
       { label: 'Seleziona tutto', icon: uiIcons.pointer, hint: shortcut('A'), action: () => store.selectAll() },
       { label: 'Adatta alla finestra', icon: uiIcons.fit, hint: shortcut('0'), action: () => fitAll() },
       { label: 'Disponi', icon: uiIcons.layout, disabled: ro, action: () => arrangeNow() },
+      'sep',
+      ...layoutItems().filter((item) => item && typeof item === 'object' && !item.header && item.icon !== uiIcons.layout && item.icon !== uiIcons.layoutRight),
     ];
   }
-  popups.menu({ x, y }, items, { width: 230 });
+  popups.menu({ x, y }, items, { width: 240 });
+}
+
+/** Comprimi o espandi i figli di un apparato (se ne ha), nel menu del destro. */
+function foldItems(id) {
+  const seen = scene.visible();
+  const kids = under(seen.tree, id).length;
+  if (kids === 0) return [];
+  const folded = seen.bubbles.some((bubble) => bubble.id === id);
+  return [{
+    label: folded ? `Espandi i figli (${kids})` : `Comprimi i figli (${kids})`,
+    icon: uiIcons.group,
+    hint: 'clic centrale',
+    action: () => fold(id, !folded),
+  }];
+}
+
+// ------------------------------------------------------------------ SNMP
+
+/** Gli apparati da leggere via SNMP: l'interruttore acceso, un indirizzo, un tipo che lo prevede. */
+const snmpNodes = () => store.map.nodes.filter((node) => node.snmp && node.host && SNMP_KINDS.has(node.kind));
+
+/**
+ * Chiede all'app la lettura di un apparato (torna con dm.snmp). Non se ce n'e' gia' una in giro;
+ * non se l'ultima e' di meno di due minuti fa, a meno di force (il pulsante «Leggi adesso»).
+ */
+function askSnmp(node, force = false) {
+  const key = hostKey(node.host);
+  if (!key || store.snmpWaiting(node, SNMP_LOST)) return;
+  const last = store.snmp.get(key);
+  if (!force && last && Date.now() - last.seenAt < SNMP_EVERY - 5000) return;
+  store.snmpBusy.set(key, Date.now());
+  send({ t: 'snmp', host: node.host.trim() });
+  inspector.refresh('snmp');
+}
+
+/** Il giro delle letture: solo mentre la mappa si vede, ogni apparato ogni due minuti. */
+function snmpTick() {
+  if (!front) return;
+  for (const node of snmpNodes()) askSnmp(node);
+}
+
+setInterval(snmpTick, 15_000);
+
+/** La lettura di un apparato per la sua scheda: com'e' andata, se e' in corso, le proposte, le porte piu' trafficate. */
+function snmpView(id) {
+  const node = store.node(id);
+  if (!node) return null;
+  const report = store.snmpOf(node);
+  const busy = store.snmpWaiting(node, SNMP_LOST);
+  if (!report?.ok) return { report, busy, proposals: [], top: [], uplink: null };
+  const context = {
+    hostOf: (one) => store.hostOf(one),
+    tree: scene.visible().tree,
+    reports: snmpNodes().map((one) => store.snmpOf(one)).filter((one) => one?.ok),
+    kindBetween: (a, b) => store.kindBetween(a, b),
+  };
+  const proposals = store.readonly ? [] : proposalsFor(store.map, node, report, context);
+  return { report, busy, proposals, top: busiest(report), uplink: uplinkOf(store.map, node, report, context)?.index ?? null };
+}
+
+/** Applica le proposte SNMP di un apparato (tutte, se list e' null): un passo solo di Annulla. */
+function applySnmp(id, list) {
+  if (store.readonly) return;
+  const chosen = list ?? snmpView(id)?.proposals ?? [];
+  if (chosen.length === 0) return;
+  const before = store.map.links.length;
+  store.applyAll({ links: chosen.flatMap((one) => one.apply.links), patches: chosen.flatMap((one) => one.apply.patches) });
+  const added = store.map.links.length - before;
+  const fixed = chosen.filter((one) => one.kind !== 'link').length;
+  const said = [added ? (added === 1 ? '1 cavo nuovo' : `${added} cavi nuovi`) : '', fixed ? (fixed === 1 ? '1 correzione' : `${fixed} correzioni`) : ''].filter(Boolean).join(' e ');
+  if (said) hint(`SNMP: ${said}. Si annulla con Annulla`);
 }
 
 // ------------------------------------------------------------------ cosa chiede la finestra
@@ -1127,6 +1430,8 @@ window.dm = {
     damaged = !!options.readonly;
     store.readonly = true;
     editing = false;
+    // i nascosti si rivedono per un po': un'altra nota (o la stessa riaperta) riparte senza
+    scene.showHidden = false;
     if (options.hosts) store.setHosts(options.hosts, options.groups);
     store.load(raw);
     clearFilters();
@@ -1138,6 +1443,7 @@ window.dm = {
     showMap();
     library.renderHosts();
     if (options.focus) focusSink();
+    setTimeout(snmpTick, 1200);
     return true;
   },
 
@@ -1148,6 +1454,8 @@ window.dm = {
   shown(fade = false) {
     front = true;
     pageArrive(app, fade);
+    // tornando sulla mappa, le letture SNMP vecchie si rifanno subito
+    setTimeout(snmpTick, 600);
     if (pendingEnter) {
       pendingEnter = false;
       scene.enter();
@@ -1161,6 +1469,15 @@ window.dm = {
     pageAway(app);
     pointer.cancel();
     popups.close();
+    return true;
+  },
+
+  /**
+   * Una lettura SNMP chiesta con { t: 'snmp', host }: { ok, error, name, interfaces, neighbors,
+   * macs, arp, window, ... } (MapFeed.Snmp). Si tiene per indirizzo, non si salva.
+   */
+  snmp(host, report) {
+    store.setSnmp(host, normalizeReport(report));
     return true;
   },
 

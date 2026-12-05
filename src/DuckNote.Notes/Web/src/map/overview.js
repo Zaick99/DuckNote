@@ -10,6 +10,7 @@ import { parseVlans, PORTED, mapVlans } from './model.js';
 import { vlanTones, wireOf, strokeOf, toneVar, DASH, kindColor, CABLE_KINDS, exposedMarkup } from './scene.js';
 import { CABLE } from './model.js';
 import { brandColor, logoSvg } from './vpn.js';
+import { peopleOf, homeDot, devicesText } from './people.js';
 
 /** Le velocita' nell'ordine della legenda. */
 const SPEED_ORDER = ['10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
@@ -87,14 +88,15 @@ export function legendOf(map, stateOf) {
 }
 
 export class Overview {
-  /** actions: { vlan(): numero acceso o null, pickVlan(id), frameZone(zone), stateOf(node) } */
+  /** actions: { vlan(): numero acceso o null, pickVlan(id), frameZone(zone), stateOf(node), person(), pickPerson(id) } */
   constructor(store, actions) {
     this.store = store;
     this.actions = actions;
     this.closed = remembered();
     this.nets = h('section', { class: 'dm-over-card dm-nets' });
     this.legend = h('section', { class: 'dm-over-card dm-legend' });
-    this.el = h('div', { class: 'dm-overview', 'aria-label': 'Reti e legenda' }, this.nets, this.legend);
+    this.people = h('section', { class: 'dm-over-card dm-over-people' });
+    this.el = h('div', { class: 'dm-overview', 'aria-label': 'Reti, persone e legenda' }, this.nets, this.people, this.legend);
   }
 
   toggle(which) {
@@ -162,7 +164,25 @@ export class Overview {
       fill(this.legend, this.head('legend', 'Legenda'), this.closed.legend ? null : h('div', { class: 'dm-legend-list' }, ...items.map((item) => h('div', { class: 'dm-legend-row', 'data-legend': item.key },
         item.sample, h('span', { class: 'dm-legend-label' }, item.label)))));
     }
-    this.el.hidden = this.nets.hidden && this.legend.hidden;
+    // le persone: chi e' a casa e quanti apparati ha; un clic accende solo i suoi
+    const people = peopleOf(map, (node) => this.actions.stateOf(node));
+    const person = this.actions.person?.() ?? null;
+    this.people.hidden = people.length === 0;
+    // una mappa senza persone: il riquadro si svuota (non tiene quelle della mappa di prima)
+    if (!people.length) fill(this.people);
+    else {
+      fill(this.people, this.head('people', 'Persone'), this.closed.people ? null : h('div', { class: 'dm-net-list' }, ...people.map((one) => {
+        const on = person === one.id;
+        return h('button', {
+          class: `dm-net dm-over-person${on ? ' on' : ''}${person && !on ? ' off' : ''}`,
+          type: 'button',
+          'data-person': one.id,
+          title: on ? 'Torna a vedere tutta la mappa' : `Accende sulla mappa solo gli apparati di ${one.name}`,
+          onclick: () => this.actions.pickPerson?.(on ? null : one.id),
+        }, homeDot(one), h('span', { class: 'dm-net-text' }, h('span', { class: 'dm-net-name' }, one.name), h('span', { class: 'dm-over-person-count' }, devicesText(one))));
+      })));
+    }
+    this.el.hidden = this.nets.hidden && this.legend.hidden && this.people.hidden;
   }
 }
 

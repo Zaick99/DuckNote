@@ -6,7 +6,8 @@
 
 /* I colori di Vantage (github.com/levi-xy/vantage, licenza MIT): la tela, le schede, le prese e
    i cavi li prendono da qui, chiari e scuri; il resto della pagina resta nel tema di DuckNote. */
-.dm-app {
+/* anche i popup (fuori dalla mappa) li vedono: l'elenco degli avvisi, i riquadri delle porte */
+.dm-app, .dm-popups {
   --vt-canvas: #e3e8ef;
   --vt-panel: #ffffff;
   --vt-inset: #f0f3f7;
@@ -21,6 +22,12 @@
   --vt-crit: #d93f3f;
   --vt-crit-text: #b42323;
   --vt-warn: #b7791f;
+  --vt-warn-text: #8a5300;
+  /* il traffico letto via SNMP, a meta' dei cavi */
+  --vt-flow: #1450b8;
+  /* il segno degli avvisi: il punto esclamativo sul tondo rosso o giallo */
+  --vt-crit-on: #ffffff;
+  --vt-warn-on: #ffffff;
   --vt-port-off: #97a3b5;
   --vt-dots: #c5cdd8;
   --vt-tone-Blue: #2563eb;
@@ -34,7 +41,7 @@
   --vt-tone-Indigo: #4f46e5;
   --vt-tone-Orange: #c2410c;
 }
-:root[data-theme="dark"] .dm-app {
+:root[data-theme="dark"] .dm-app, :root[data-theme="dark"] .dm-popups {
   --vt-canvas: #0a0d12;
   --vt-panel: #11161d;
   --vt-inset: #0d1117;
@@ -49,6 +56,10 @@
   --vt-crit: #f87171;
   --vt-crit-text: #fca5a5;
   --vt-warn: #fbbf24;
+  --vt-warn-text: #fcd34d;
+  --vt-flow: #7db7ff;
+  --vt-crit-on: #2a0b0b;
+  --vt-warn-on: #231800;
   --vt-port-off: #4a5566;
   --vt-dots: #1c2430;
   --vt-tone-Blue: #60a5fa;
@@ -83,7 +94,9 @@
 .narrow.library-open .dm-library { display: flex; }
 /* le due linguette della libreria: gli apparati e gli host, le VLAN della mappa */
 .dm-library-tabs { display: flex; width: 100%; margin: 0 0 8px; }
-.dm-library-tabs .dm-segment-item { flex: 1; justify-content: center; }
+.dm-library-tabs .dm-segment-item { flex: 1; min-width: 0; justify-content: center; padding: 0 6px; }
+/* tre linguette in 200 px: solo le parole */
+.dm-library-tabs .dm-segment-item .dm-icon { display: none; }
 .dm-library-page { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; }
 
 /* la scheda VLAN: una riga per VLAN, col colore a sinistra come le reti della vista */
@@ -269,8 +282,10 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-link.selected .dm-link-halo { stroke: var(--vt-in); stroke-opacity: 0.35; }
 .dm-link-labels { pointer-events: none; }
 .dm-link-speed { font-family: var(--font-text); }
+/* il traffico letto via SNMP, a meta' del cavo: cifre di larghezza fissa, non ballano a ogni lettura */
+.dm-link-traffic { font-family: var(--font-text); font-variant-numeric: tabular-nums; }
 /* da lontano le velocita' si nascondono; i loghi delle VPN restano finche' si riconoscono */
-.lod-far .dm-link-speed { display: none; }
+.lod-far .dm-link-speed, .lod-far .dm-link-traffic { display: none; }
 .lod-tiny .dm-link-badge { display: none; }
 
 /* gli apparati: il disegno (colori compresi) lo fa scene.js; qui solo scelta, mouse e distanza */
@@ -636,7 +651,8 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .viewing .dm-inspector .dm-tone.edit:not(.on) { display: none; }
 .viewing .dm-inspector .dm-choice.edit:disabled, .viewing .dm-inspector .dm-tone.edit:disabled { opacity: 1; }
 .viewing .dm-inspector .dm-row:has(> .dm-field:placeholder-shown),
-.viewing .dm-inspector .dm-row:has(> textarea:placeholder-shown) { display: none; }
+.viewing .dm-inspector .dm-row:has(> textarea:placeholder-shown),
+.viewing .dm-inspector .dm-row:has(> .dm-unit > .dm-field:placeholder-shown) { display: none; }
 .viewing .dm-inspector .dm-field:disabled {
   opacity: 1;
   border-color: transparent;
@@ -748,3 +764,132 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-expose .dm-unit .dm-field { flex: 1; min-width: 0; height: 28px; }
 .dm-expose .dm-unit .dm-tool:disabled { opacity: 0.4; }
 @media (prefers-reduced-motion: reduce) { .dm-switch, .dm-switch-knob { transition: none; } }
+
+/* le bolle degli apparati compressi (fold.js): un clic le riapre */
+.dm-bubble { cursor: pointer; }
+.dm-bubble:hover .dm-bubble-body { stroke: var(--vt-in); }
+.dm-bubble:hover .dm-bubble-open circle { fill: var(--vt-in); }
+.dm-bubble:hover .dm-bubble-open path { stroke: #fff; }
+/* gli apparati nascosti, quando si chiede di vederli: sbiaditi, col bordo tratteggiato */
+.dm-node.ghost { opacity: 0.45; }
+.dm-node.ghost .dm-node-card { stroke-dasharray: 4 3; }
+/* nella riga in basso: i nascosti e le bolle, da cliccare (la riga non prende il mouse, loro si') */
+.dm-status-link { pointer-events: auto; border: 0; background: none; padding: 0 2px; color: var(--c-AccentInk, var(--c-Accent)); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.dm-status-link:hover { color: var(--c-Accent); }
+.dm-status-link:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: 2px; border-radius: 4px; }
+/* il pulsantino accanto a Disponi: verso, bolle e nascosti */
+.dm-tool.dm-split { width: 22px; min-width: 22px; margin-left: -6px; }
+
+/* le persone della mappa: il pallino verde a casa (un telefono risponde), grigio fuori, vuoto se non si sa */
+.dm-person-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; }
+.dm-person-dot.home { background: var(--c-Green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-Green) 22%, transparent); }
+.dm-person-dot.away { background: var(--c-LabelTertiary); }
+.dm-person-dot.unknown { border: 1.5px solid var(--c-LabelTertiary); }
+.dm-person-new { display: flex; gap: 6px; margin-bottom: 8px; }
+.dm-person-new .dm-field { flex: 1; min-width: 0; height: 28px; }
+.dm-people { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.dm-person { border-radius: 8px; }
+.dm-person.on { background: var(--c-AccentSoft); }
+.dm-person-line { display: flex; align-items: center; gap: 4px; }
+.dm-person-head, .dm-person-edit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--c-Label); font: inherit; text-align: left; cursor: pointer; }
+.dm-person-head:hover { background: var(--c-BgHover, var(--c-BgFieldAlt)); }
+.dm-person-head:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: -2px; }
+.dm-person-edit .dm-field { flex: 1; min-width: 0; height: 26px; }
+.dm-person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dm-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.dm-person-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-LabelTertiary); font-size: 11.5px; }
+.dm-person-tools { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms ease; }
+.dm-person:hover .dm-person-tools, .dm-person-tools:focus-within { opacity: 1; }
+.dm-person-devices { display: flex; flex-direction: column; padding: 0 4px 6px 12px; }
+.dm-person-device { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--c-LabelSecondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.dm-person-device:hover { background: var(--c-BgFieldAlt); color: var(--c-Label); }
+.dm-person-device-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dm-person-device-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-person-device-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-LabelTertiary); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+.dm-over-person { --net: var(--c-Accent); align-items: center; padding-left: 10px; }
+.dm-over-person .dm-net-text { padding-left: 9px; }
+.dm-over-person-count { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vt-muted); font-size: 11.5px; }
+/* «Di chi»: un campo che apre l'elenco delle persone */
+.dm-owner { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; cursor: pointer; text-align: left; }
+.dm-owner .dm-owner-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-owner.empty .dm-owner-name { color: var(--c-LabelTertiary); }
+.dm-owner:disabled { cursor: default; }
+/* in sola vista: il nome e basta, e niente riga se non e' di nessuno */
+.viewing .dm-inspector .dm-owner .dm-owner-more { display: none; }
+.viewing .dm-inspector .dm-row:has(> .dm-owner.empty) { display: none; }
+.dm-connect-item.current .dm-connect-name { font-weight: 700; }
+/* il tasto di accensione accanto al MAC (Wake-on-LAN) */
+/* il MAC prende tutta la riga; il tasto di accensione gli sta accanto quando serve */
+.dm-mac .dm-field { flex: 1; min-width: 0; width: auto; }
+.dm-unit .dm-wake { flex: none; color: var(--c-Green); }
+.dm-unit .dm-field + .dm-wake { margin-left: -2px; }
+
+
+/* ------------------------------------------------------------------ gli avvisi (warnings.js) */
+
+.dm-node-warn { cursor: help; }
+.dm-node-warn text { font-family: var(--font-ui, inherit); }
+.dm-node-warn.red text { fill: var(--vt-crit-on); }
+.dm-node-warn.yellow text { fill: var(--vt-warn-on); }
+
+/* la sezione della scheda: un riquadro tenue per avviso, il segno, il motivo e cosa fare */
+.dm-alerts-sect .dm-sect-head { color: var(--vt-warn); }
+.dm-alerts-sect.red .dm-sect-head { color: var(--c-Red); }
+.dm-alerts-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dm-alerts { display: flex; flex-direction: column; gap: 6px; }
+.dm-alert { display: flex; gap: 8px; padding: 8px 10px 8px 8px; border-radius: 8px; border: 1px solid var(--t-Yellow-border); background: var(--t-Yellow-soft); }
+.dm-alert.red { border-color: var(--c-RedBorder); background: var(--c-RedSoft); }
+.dm-alert.muted { border-color: var(--c-Separator); background: var(--c-BgFieldAlt); opacity: 0.75; }
+.dm-alert-icon { flex: none; padding-top: 1px; color: var(--vt-warn); }
+.dm-alert.red .dm-alert-icon { color: var(--c-Red); }
+.dm-alert.muted .dm-alert-icon { color: var(--c-LabelTertiary); }
+.dm-alert-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dm-alert-line { display: flex; align-items: flex-start; gap: 8px; }
+.dm-alert-title { flex: 1; min-width: 0; color: var(--c-Label); font-size: 12.5px; font-weight: 600; line-height: 16px; overflow-wrap: anywhere; }
+.dm-alert-muted { color: var(--c-LabelTertiary); font-weight: 400; }
+.dm-alert-hint { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
+.dm-alert-tools { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.dm-alert-tools .dm-button { height: 24px; }
+.dm-alert-mute { flex: none; margin: -1px -4px 0 0; }
+
+/* SNMP nella scheda: com'e' andata la lettura, le proposte coi loro pulsanti, le porte piu' trafficate */
+.dm-snmp-state { display: flex; align-items: flex-start; gap: 8px; color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
+.dm-snmp-text { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
+.dm-snmp-state.bad .dm-snmp-text { color: var(--c-Red); }
+.dm-snmp-state .dm-tool:disabled { opacity: 0.4; }
+.dm-snmp.blank .dm-snmp-text { padding-top: 0; }
+.dm-snmp-offers, .dm-snmp-top { display: flex; flex-direction: column; gap: 6px; }
+.dm-snmp-offers:empty, .dm-snmp-top:empty { display: none; }
+.dm-snmp-head { display: flex; align-items: center; gap: 8px; margin-top: 2px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+.dm-snmp-head .dm-link-button { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.dm-snmp-offer { display: flex; align-items: center; gap: 8px; padding: 7px 7px 7px 9px; border-radius: 8px; background: var(--c-BgFieldAlt); }
+.dm-snmp-offer-icon { flex: none; color: var(--c-Accent); }
+.dm-snmp-offer-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dm-snmp-offer-title { color: var(--c-Label); font-size: 12.5px; font-weight: 600; line-height: 16px; overflow-wrap: anywhere; }
+.dm-snmp-offer-detail { color: var(--c-LabelSecondary); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 15px; overflow-wrap: anywhere; }
+.dm-snmp-offer.panel .dm-snmp-offer-detail { font-family: var(--font-text); }
+.dm-snmp-offer-hint { color: var(--vt-warn-text); font-size: 11px; line-height: 15px; }
+.dm-snmp-offer .dm-button { flex: none; height: 24px; }
+.dm-snmp-port { display: flex; align-items: baseline; gap: 8px; padding: 3px 2px; border-bottom: 1px solid var(--c-Separator); font-size: 12px; }
+.dm-snmp-port:last-child { border-bottom: 0; }
+.dm-snmp-port-name { flex: 1; min-width: 0; overflow: hidden; color: var(--c-Label); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.dm-snmp-port-alias { margin-left: 6px; color: var(--c-LabelTertiary); font-family: var(--font-text); }
+.dm-snmp-port-rate { flex: none; color: var(--vt-flow); font-size: 11.5px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.viewing .dm-inspector .dm-snmp-offers { display: none; }
+
+/* il conteggio nella barra in basso e l'elenco che apre */
+.dm-status-warn { display: inline-flex; align-items: center; gap: 5px; }
+.dm-status-warn.yellow { color: var(--vt-warn); }
+.dm-status-warn.red { color: var(--c-Red); }
+.dm-warn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vt-warn); }
+.dm-warn-dot.red { background: var(--c-Red); }
+.dm-warn-pop { width: 320px; max-width: calc(100vw - 24px); padding: 6px; }
+.dm-warn-pop .dm-pop-title { padding: 2px 4px 6px; }
+.dm-warn-list { display: flex; flex-direction: column; gap: 2px; max-height: min(360px, 60vh); overflow-y: auto; }
+.dm-warn-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 0; border-radius: 7px; background: none; color: var(--c-Label); font: inherit; text-align: left; cursor: pointer; }
+.dm-warn-row:hover, .dm-warn-row:focus-visible { background: var(--c-BgHover, var(--c-BgFieldAlt)); outline: none; }
+.dm-warn-icon { flex: none; padding-top: 1px; color: var(--vt-warn); }
+.dm-warn-row.red .dm-warn-icon { color: var(--c-Red); }
+.dm-warn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dm-warn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.dm-warn-title { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }

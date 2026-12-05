@@ -164,6 +164,31 @@ public sealed class MapPage : UserControl, IDuckPage
 
     private static string Js(object? value) => JsonSerializer.Serialize(value);
 
+    /// <summary>
+    /// Una lettura SNMP chiesta dalla pagina; la risposta torna con dm.snmp. Se per lo stesso
+    /// apparato ce n'e' gia' una in corso, la pagina riceve quella.
+    /// </summary>
+    private async void ReadSnmp(string host)
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        try
+        {
+            Dictionary<string, object?>? report = await _ws.Snmp.ReadAsync(host, _ws.Settings.SnmpCommunity);
+            if (report is not null && !_ws.IsLocked)
+            {
+                Call($"dm.snmp({Js(host)}, {Js(report)})");
+            }
+        }
+        catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException)
+        {
+            _ws.Say($"Lettura SNMP di {host} non riuscita: {problem.Message}");
+        }
+    }
+
     private void PushTheme() => Call($"dm.theme({Js(Palette.Css())}, {Js(Palette.Effective == "dark")})");
 
     private void PushHosts()
@@ -350,6 +375,17 @@ public sealed class MapPage : UserControl, IDuckPage
                 _ = OpenDoor(host, kind, message["label"]?.GetValue<string>() ?? string.Empty);
                 break;
 
+            // accendere da lontano: la pagina dice il MAC, qui lo si ricontrolla e si manda il pacchetto magico
+            case "wake" when DuckNote.Scan.WakeOnLan.ParseMac(message["mac"]?.GetValue<string>()) is not null:
+                _ = _ws.Wake(message["mac"]!.GetValue<string>(), message["host"]?.GetValue<string>() ?? string.Empty, message["name"]?.GetValue<string>() ?? string.Empty);
+                break;
+
+            // la lettura SNMP di un apparato (interfacce, vicini LLDP/CDP, tabelle MAC, traffico): l'app la
+            // fa solo verso la rete locale, con la community delle Impostazioni, e la rimanda alla pagina
+            case "snmp" when message["host"]?.GetValue<string>() is { Length: > 0 and <= 253 } host:
+                ReadSnmp(host);
+                break;
+
             // l'URL pubblico di un apparato esposto: solo una pagina web, aperta dal browser
             case "url" when DuckNote.App.Scanning.MapFeed.PublicUrl(message["href"]?.GetValue<string>()) is { } address:
                 _ = OpenUrl(address);
@@ -365,7 +401,7 @@ public sealed class MapPage : UserControl, IDuckPage
         }
     }
 
-    /// <summary>Un'esportazione della pagina (PNG, SVG o CSV) in un file scelto da chi la chiede.</summary>
+    /// <summary>Un'esportazione della pagina (PNG, SVG, draw.io, JSON o CSV) in un file scelto da chi la chiede.</summary>
     private async Task Export(JsonNode message)
     {
         string format = message["format"]?.GetValue<string>() ?? string.Empty;
@@ -385,6 +421,17 @@ public sealed class MapPage : UserControl, IDuckPage
                 case "svg":
                     bytes = System.Text.Encoding.UTF8.GetBytes(message["text"]?.GetValue<string>() ?? string.Empty);
                     type = new FilePickerFileType("Disegno SVG") { Patterns = ["*.svg"], AppleUniformTypeIdentifiers = ["public.svg-image"], MimeTypes = ["image/svg+xml"] };
+                    break;
+
+                // il diagramma di draw.io e i dati della mappa: testo che la pagina ha gia' scritto
+                case "drawio":
+                    bytes = System.Text.Encoding.UTF8.GetBytes(message["text"]?.GetValue<string>() ?? string.Empty);
+                    type = new FilePickerFileType("Diagramma draw.io") { Patterns = ["*.drawio"], MimeTypes = ["application/vnd.jgraph.mxfile"] };
+                    break;
+
+                case "json":
+                    bytes = System.Text.Encoding.UTF8.GetBytes(message["text"]?.GetValue<string>() ?? string.Empty);
+                    type = new FilePickerFileType("Dati JSON") { Patterns = ["*.json"], AppleUniformTypeIdentifiers = ["public.json"], MimeTypes = ["application/json"] };
                     break;
 
                 case "csv":

@@ -1,5 +1,6 @@
 using DuckNote.Notes.Groups;
 using DuckNote.Notes.Hosts;
+using DuckNote.Scan.Snmp;
 
 namespace DuckNote.App.Scanning;
 
@@ -9,7 +10,9 @@ namespace DuckNote.App.Scanning;
 /// ("nota" per quelli scritti nella nota). Serve alla libreria "Dalla rete" e al colore degli
 /// apparati. Niente WPF qui: lo usano le due app. Per ogni host anche le sue aperture (pagina
 /// web, condivisioni, SSH, desktop remoto), solo tipo e nome: la pagina chiede di aprirne una e
-/// l'app la ricalcola qui (<see cref="Door"/>), mai un indirizzo che arrivi dalla pagina.
+/// l'app la ricalcola qui (<see cref="Door"/>), mai un indirizzo che arrivi dalla pagina. Le
+/// porte aperte e la scadenza del certificato servono agli avvisi sulle schede. Le letture SNMP
+/// arrivano alla pagina da <see cref="Snmp"/>.
 /// </summary>
 public static class MapFeed
 {
@@ -59,6 +62,9 @@ public static class MapFeed
                 ["model"] = row.Model,
                 ["state"] = row.IsUp ? "up" : row.IsDown ? "down" : row.IsChecked ? "wait" : "unknown",
                 ["rtt"] = row.IsUp ? row.RoundTripShort : string.Empty,
+                // per gli avvisi sulle schede: le porte aperte e quando scade il certificato
+                ["ports"] = HostDoors.Ports(row.OpenPorts).Distinct().Order().Take(64).ToList(),
+                ["tls"] = row.TlsExpiry,
                 ["groups"] = member,
                 ["doors"] = Doors(row).Select(door => new Dictionary<string, string>(StringComparer.Ordinal)
                 {
@@ -131,6 +137,84 @@ public static class MapFeed
 
         IReadOnlyList<HostDoor> doors = Doors(row);
         return doors.FirstOrDefault(door => door.Kind == kind && door.Label == label) ?? doors.FirstOrDefault(door => door.Kind == kind);
+    }
+
+    /// <summary>
+    /// Una lettura SNMP com'e' per la pagina (dm.snmp): chi e' l'apparato, le interfacce col
+    /// traffico, i vicini LLDP/CDP, i MAC imparati su ogni interfaccia e la tabella ARP. La
+    /// community non c'e' mai. error: perche' non c'e' niente, gia' scritto per chi legge.
+    /// </summary>
+    public static Dictionary<string, object?> Snmp(string host, SnmpReport report)
+    {
+        string error = report.Error switch
+        {
+            null => string.Empty,
+            SnmpReport.NotLocal => $"SNMP solo verso la rete locale: «{host}» non è un indirizzo privato.",
+            SnmpReport.TooSlow => "La lettura SNMP ci ha messo troppo ed è stata interrotta.",
+            _ => "Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community nelle Impostazioni."
+        };
+
+        // i MAC per interfaccia e l'ARP per indirizzo: le chiavi non si ripetono migliaia di volte
+        Dictionary<string, List<string>> macs = new(StringComparer.Ordinal);
+        foreach (SnmpMacEntry entry in report.Macs)
+        {
+            string key = entry.IfIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!macs.TryGetValue(key, out List<string>? list))
+            {
+                macs[key] = list = [];
+            }
+
+            if (!list.Contains(entry.Mac, StringComparer.Ordinal))
+            {
+                list.Add(entry.Mac);
+            }
+        }
+
+        Dictionary<string, string> arp = new(StringComparer.Ordinal);
+        foreach (SnmpArpEntry entry in report.Arp)
+        {
+            arp.TryAdd(entry.Ip, entry.Mac);
+        }
+
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["ok"] = report.Ok,
+            ["error"] = error,
+            ["at"] = report.TakenAt.ToUnixTimeMilliseconds(),
+            ["address"] = report.Address,
+            ["name"] = report.Name,
+            ["description"] = report.Description,
+            ["location"] = report.Location,
+            ["uptime"] = report.Uptime is { } uptime ? (long)uptime.TotalSeconds : null,
+            ["version"] = report.Version == SnmpPdu.Version1 ? "v1" : "v2c",
+            ["window"] = Math.Round(report.RateSeconds),
+            ["interfaces"] = report.Interfaces.Select(one => new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["index"] = one.Index,
+                ["name"] = one.Name,
+                ["descr"] = one.Description,
+                ["alias"] = one.Alias,
+                ["type"] = one.Type,
+                ["speed"] = one.SpeedMbps,
+                ["mac"] = one.Mac,
+                ["up"] = one.IsUp,
+                ["inBps"] = one.InBps is { } inBps ? Math.Round(inBps) : null,
+                ["outBps"] = one.OutBps is { } outBps ? Math.Round(outBps) : null
+            }).ToList(),
+            ["neighbors"] = report.Neighbors.Select(one => new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["ifIndex"] = one.IfIndex,
+                ["port"] = one.LocalPort,
+                ["protocol"] = one.Protocol,
+                ["name"] = one.Name,
+                ["mac"] = one.Mac,
+                ["address"] = one.Address,
+                ["remotePort"] = one.Port,
+                ["description"] = one.Description
+            }).ToList(),
+            ["macs"] = macs,
+            ["arp"] = arp
+        };
     }
 
     /// <summary>

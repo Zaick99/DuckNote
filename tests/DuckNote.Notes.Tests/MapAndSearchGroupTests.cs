@@ -95,6 +95,24 @@ public class MapAndSearchGroupTests
     }
 
     [Fact]
+    public void The_map_feed_carries_the_open_ports_and_the_certificate_for_the_card_warnings()
+    {
+        ScanSession session = new();
+        session.Rows.Add(HostRow.FromRecord(new Dictionary<string, string>
+        {
+            ["IP"] = "10.0.1.5", ["Rank"] = "0", ["OpenPorts"] = "443, 23, 80, 23", ["TlsExpiry"] = "2027-01-31"
+        }));
+        session.Rows.Add(Found("10.0.1.6"));
+
+        Dictionary<string, Dictionary<string, object>> feed = MapFeed.Hosts(session, new GroupHosts([])).ToDictionary(host => (string)host["key"]);
+
+        Assert.Equal([23, 80, 443], (List<int>)feed["10.0.1.5"]["ports"]);
+        Assert.Equal("2027-01-31", feed["10.0.1.5"]["tls"]);
+        Assert.Empty((List<int>)feed["10.0.1.6"]["ports"]);
+        Assert.Equal(string.Empty, feed["10.0.1.6"]["tls"]);
+    }
+
+    [Fact]
     public void A_check_asked_by_hand_does_not_tie_a_host_to_the_note()
     {
         ScanSession session = new();

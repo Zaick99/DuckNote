@@ -22,6 +22,14 @@ export const ui = {
   pointer: 'M3.5,2 L12.5,8.6 L8.4,9.3 L10.6,13.6 L8.8,14.5 L6.6,10.2 L3.5,12.9 Z',
   zone: 'M2,4.5 V2 H4.5 M6.75,2 H9.25 M11.5,2 H14 V4.5 M14,6.75 V9.25 M14,11.5 V14 H11.5 M9.25,14 H6.75 M4.5,14 H2 V11.5 M2,9.25 V6.75',
   layout: 'M6,1.5 H10 V4.5 H6 Z M1.5,11.5 H5.5 V14.5 H1.5 Z M10.5,11.5 H14.5 V14.5 H10.5 Z M8,4.5 V8 M3.5,11.5 V8 H12.5 V11.5',
+  // lo stesso albero disteso, da sinistra a destra (il verso di Disponi)
+  layoutRight: 'M1.5,6 V10 H4.5 V6 Z M11.5,1.5 V5.5 H14.5 V1.5 Z M11.5,10.5 V14.5 H14.5 V10.5 Z M4.5,8 H8 M11.5,3.5 H8 V12.5 H11.5',
+  // un occhio, e un occhio sbarrato: rimettere sulla mappa, nascondere
+  eye: 'M1.5,8 C3.5,4.5 5.8,3 8,3 C10.2,3 12.5,4.5 14.5,8 C12.5,11.5 10.2,13 8,13 C5.8,13 3.5,11.5 1.5,8 Z M8,5.8 A2.2,2.2 0 1 1 7.99,5.8 Z',
+  eyeOff: 'M1.5,8 C3.5,4.5 5.8,3 8,3 C10.2,3 12.5,4.5 14.5,8 C12.5,11.5 10.2,13 8,13 C5.8,13 3.5,11.5 1.5,8 Z M8,5.8 A2.2,2.2 0 1 1 7.99,5.8 Z M2.5,2.5 L13.5,13.5',
+  // una persona (le persone della mappa) e il tasto di accensione (Wake-on-LAN)
+  person: 'M8,2.2 A2.9,2.9 0 1 1 7.99,2.2 Z M2.5,14 C2.5,10.7 5,8.9 8,8.9 C11,8.9 13.5,10.7 13.5,14',
+  power: 'M8,1.8 V7.6 M4.6,3.9 A5.3,5.3 0 1 0 11.4,3.9',
   fit: 'M2,6 V2 H6 M10,2 H14 V6 M14,10 V14 H10 M6,14 H2 V10',
   library: 'M2,2.5 H6.5 V7 H2 Z M9.5,2.5 H14 V7 H9.5 Z M2,9 H6.5 V13.5 H2 Z M9.5,9 H14 V13.5 H9.5 Z',
   map: 'M2.5,2.5 H6 V6 H2.5 Z M10,2.5 H13.5 V6 H10 Z M6.25,10 H9.75 V13.5 H6.25 Z M6,4.25 H10 M4.25,6 L7,10 M11.75,6 L9,10',
@@ -39,6 +47,7 @@ export const ui = {
   spreadH: 'M1.5,2 V14 M14.5,2 V14 M5.5,5 H7.5 V11 H5.5 Z M9.5,5 H11.5 V11 H9.5 Z',
   spreadV: 'M2,1.5 H14 M2,14.5 H14 M5,5.5 V7.5 H11 V5.5 Z M5,9.5 V11.5 H11 V9.5 Z',
   info: 'M8,1.5 A6.5,6.5 0 1 1 7.99,1.5 Z M8,7.2 V11.5 M8,4.6 h0.1',
+  warn: 'M8,1.8 L14.6,13.6 H1.4 Z M8,6.2 V9.6 M8,11.7 h0.1',
   duplicate: 'M5,5 H13.5 V13.5 H5 Z M9.25,7.25 V11.25 M7.25,9.25 H11.25 M3,11 H2.5 V2.5 H11 V3',
   pen: 'M10.5,2.5 L13.5,5.5 L5.5,13.5 L2,14 L2.5,10.5 Z M9,4 L12,7',
   group: 'M8,1.8 L14.5,5 L8,8.2 L1.5,5 Z M1.5,8 L8,11.2 L14.5,8 M1.5,11 L8,14.2 L14.5,11',
