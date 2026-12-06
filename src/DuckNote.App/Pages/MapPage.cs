@@ -68,6 +68,7 @@ public sealed class MapPage : UserControl, IDuckPage
         };
 
         ws.NoteReplaced += () => Dispatcher.BeginInvoke(() => Load(focus: false));
+        ws.AccessChanged += () => Dispatcher.BeginInvoke(PushAccess);
         ws.HostsChanged += () =>
         {
             if (!_hosts.IsEnabled)
@@ -289,12 +290,21 @@ public sealed class MapPage : UserControl, IDuckPage
 
     private static string Js(object? value) => JsonSerializer.Serialize(value);
 
+    /// <summary>Un testo corto dalla pagina (il nome di un accesso, un MAC): stringa, al massimo 64 caratteri; vuoto altrimenti.</summary>
+    private static string Short(JsonNode? node)
+    {
+        string text = node is JsonValue value && value.TryGetValue(out string? found) ? found ?? string.Empty : string.Empty;
+        return text.Length <= 64 ? text.Trim() : string.Empty;
+    }
+
     /// <summary>
-    /// Una lettura SNMP chiesta dalla pagina, con la versione e le credenziali delle Impostazioni
-    /// e il modello scritto nella scheda (se l'apparato non dice il suo); la risposta torna con
-    /// dm.snmp. Se per lo stesso apparato ce n'e' gia' una in corso, la pagina riceve quella.
+    /// Una lettura chiesta dalla pagina, con l'accesso dell'apparato: quello scelto sulla scheda,
+    /// quello che copre il suo indirizzo, o l'SNMP predefinito delle Impostazioni (SNMP v1, v2c, v3 o
+    /// l'API UniFi e MikroTik). Il modello scritto nella scheda aiuta chi non dice il suo, il MAC
+    /// trova l'apparato fra quelli della console. La risposta torna con dm.snmp; se per lo stesso
+    /// apparato ce n'e' gia' una in corso, la pagina riceve quella.
     /// </summary>
-    private async void ReadSnmp(string host, string model)
+    private async void ReadSnmp(string host, string model, string access, string mac)
     {
         if (_ws.IsLocked)
         {
@@ -303,24 +313,27 @@ public sealed class MapPage : UserControl, IDuckPage
 
         try
         {
-            Dictionary<string, object?>? report = await _ws.Snmp.ReadAsync(host, _ws.Settings.ToSnmpCredentials(), model);
+            DuckNote.Scan.Api.DeviceAccess how = DuckNote.Notes.Settings.AccessProfiles.Resolve(_ws.Settings, access, host);
+            Dictionary<string, object?>? report = await _ws.Snmp.ReadAsync(host, how, model, mac);
             if (report is not null && !_ws.IsLocked)
             {
                 Call($"dm.snmp({Js(host)}, {Js(report)})");
             }
         }
-        catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException)
+        catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException or System.Net.Http.HttpRequestException)
         {
-            _ws.Say($"Lettura SNMP di {host} non riuscita: {problem.Message}");
+            _ws.Say($"Lettura di {host} non riuscita: {problem.Message}");
         }
     }
 
     /// <summary>
-    /// L'esplorazione SNMP chiesta dalla scheda di un apparato: ogni apparato letto arriva alla
-    /// pagina con dm.snmp appena c'e', il giro con dm.snmpExplore; alla fine la pagina propone cosa
-    /// aggiungere. Le letture passano dal thread dell'interfaccia (Progress) nell'ordine in cui arrivano.
+    /// L'esplorazione chiesta dalla scheda di un apparato: ogni apparato letto arriva alla pagina con
+    /// dm.snmp appena c'e', il giro con dm.snmpExplore; alla fine la pagina propone cosa aggiungere.
+    /// Da una console UniFi con l'API arrivano tutti i suoi apparati; altrimenti si va a cascata coi
+    /// vicini, ognuno col suo accesso. Le letture passano dal thread dell'interfaccia (Progress)
+    /// nell'ordine in cui arrivano. Se intanto la mappa non e' davanti, alla fine c'e' un avviso.
     /// </summary>
-    private async void ExploreSnmp(string host, string model)
+    private async void ExploreSnmp(string host, string model, string access, string mac)
     {
         if (_ws.IsLocked)
         {
@@ -348,23 +361,64 @@ public sealed class MapPage : UserControl, IDuckPage
             Call($"dm.snmpExplore({Js(MapFeed.ExploreStep(host, step, _ws.Session.VendorLookup))})");
         });
 
+        // gli accessi di adesso, copiati: l'esplorazione li usa fuori dal thread dell'interfaccia
+        List<DuckNote.Notes.Settings.AccessProfile> profiles = [.. _ws.Settings.AccessProfiles.Select(one => one.Copy())];
+        DuckNote.Scan.Snmp.SnmpCredentials fallback = _ws.Settings.ToSnmpCredentials();
+        DuckNote.Scan.Api.DeviceAccess AccessFor(string? chosen, string address) =>
+            DuckNote.Notes.Settings.AccessProfiles.For(profiles, chosen, address)?.ToDeviceAccess() ?? DuckNote.Scan.Api.DeviceAccess.Of(fallback);
+
         try
         {
-            DuckNote.Scan.Snmp.SnmpExploreResult? result = await _ws.Snmp.ExploreAsync(host, _ws.Settings.ToSnmpCredentials(), model, progress);
+            DuckNote.Scan.Snmp.SnmpExploreResult? result = await _ws.Snmp.ExploreAsync(host, AccessFor(access, host), address => AccessFor(null, address), model, mac, progress);
             if (!_ws.IsLocked)
             {
                 Call($"dm.snmpExplore({Js(MapFeed.ExploreDone(host, result))})");
+                Announce(host, result);
             }
         }
-        catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException)
+        catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException or System.Net.Http.HttpRequestException)
         {
-            _ws.Say($"Esplorazione SNMP da {host} non riuscita: {problem.Message}");
+            _ws.Say($"Esplorazione da {host} non riuscita: {problem.Message}");
             if (!_ws.IsLocked)
             {
                 Call($"dm.snmpExplore({Js(MapFeed.ExploreDone(host, null, failed: true))})");
             }
         }
     }
+
+    /// <summary>
+    /// La fine di un'esplorazione mentre la mappa non e' davanti: un avviso con quanti apparati ha
+    /// letto; un clic riporta alla mappa, sull'apparato da cui si e' partiti.
+    /// </summary>
+    private void Announce(string host, DuckNote.Scan.Snmp.SnmpExploreResult? result)
+    {
+        if (_front || result is null)
+        {
+            return;
+        }
+
+        if (result.Read.Count == 0)
+        {
+            Toast.Warning("Esplorazione finita", $"Da {host} non ha risposto nessun apparato: controlla l'accesso nella sua scheda.", () => ShowWanted?.Invoke(host), tab: "Mappa");
+            return;
+        }
+
+        string read = result.Read.Count == 1 ? "1 apparato letto" : $"{result.Read.Count} apparati letti";
+        string silent = result.Silent switch { 0 => string.Empty, 1 => ", 1 senza risposta", _ => $", {result.Silent} senza risposta" };
+        Toast.Success("Esplorazione finita", $"Da {host}: {read}{silent}. Le proposte sono nella scheda dell'apparato.", () => ShowWanted?.Invoke(host), tab: "Mappa");
+    }
+
+    /// <summary>Gli accessi delle Impostazioni (nome, tipo, riassunto: mai le credenziali) per il menu della scheda.</summary>
+    private void PushAccess()
+    {
+        if (_ready && !_ws.IsLocked)
+        {
+            Call($"dm.access({Js(DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles))})");
+        }
+    }
+
+    /// <summary>La mappa chiede di tornare davanti (un clic sull'avviso della fine di un'esplorazione).</summary>
+    public event Action<string>? ShowWanted;
 
     private void PushTheme() => Call($"dm.theme({Js(MapWeb.ThemeCss(ThemeManager.Effective))}, {Js(ThemeManager.Effective == "dark")})");
 
@@ -395,7 +449,8 @@ public sealed class MapPage : UserControl, IDuckPage
             ["readonly"] = _ws.IsDamaged,
             ["focus"] = focus && _front,
             ["hosts"] = MapFeed.Hosts(_ws.Session, _ws.Groups),
-            ["groups"] = MapFeed.Groups(_ws.Groups)
+            ["groups"] = MapFeed.Groups(_ws.Groups),
+            ["access"] = DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles)
         });
 
         Call($"dm.load({_ws.MapJson ?? "null"}, {options})");
@@ -520,15 +575,16 @@ public sealed class MapPage : UserControl, IDuckPage
                 _ = _ws.Wake(message["mac"]!.GetValue<string>(), message["host"]?.GetValue<string>() ?? string.Empty, message["name"]?.GetValue<string>() ?? string.Empty);
                 break;
 
-            // la lettura SNMP di un apparato (interfacce, vicini LLDP/CDP, tabelle MAC, traffico): l'app la
-            // fa solo verso la rete locale, con la community o l'utente v3 delle Impostazioni, e la rimanda alla pagina
+            // la lettura di un apparato (interfacce, vicini LLDP/CDP, tabelle MAC, traffico, dischi): l'app la
+            // fa solo verso la rete locale, con l'accesso scelto sulla scheda (solo il nome: SNMP v1/v2c/v3 o
+            // API, le credenziali restano nelle Impostazioni) o quello che copre l'indirizzo, e la rimanda alla pagina
             case "snmp" when message["host"]?.GetValue<string>() is { Length: > 0 and <= 253 } host:
-                ReadSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()));
+                ReadSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()), Short(message["access"]), Short(message["mac"]));
                 break;
 
             // l'esplorazione a cascata (LLDP e CDP) da un apparato: anche questa solo verso la rete locale
             case "snmp-explore" when message["host"]?.GetValue<string>() is { Length: > 0 and <= 253 } host:
-                ExploreSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()));
+                ExploreSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()), Short(message["access"]), Short(message["mac"]));
                 break;
 
             // l'URL pubblico di un apparato esposto: solo una pagina web, aperta dal browser

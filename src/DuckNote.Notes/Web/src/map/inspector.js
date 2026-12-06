@@ -9,13 +9,14 @@ import { h, icon, fill, shortcut } from '../common/dom.js';
 import { ui as uiIcons, kinds as kindIcons } from '../common/icons.js';
 import {
   KIND, PORTED, PORT_PRESETS, CABLES, SPEEDS, TONES, membersOf, parseCidr, inCidr, isIpv4, portOf, zeroBased, physical, hostKey,
-  linkAtPort, portLabel, kindFromScan, nameFromScan, publicUrl, BANDS,
+  linkAtPort, portLabel, kindFromScan, nameFromScan, publicUrl, BANDS, BAY_KINDS, MOST_BAYS,
 } from './model.js';
 import { show, hide } from '../common/motion.js';
 import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
 import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
-import { SNMP_KINDS, trafficText, modelText } from './snmp.js';
+import { SNMP_KINDS, trafficText, modelText, bytesText } from './snmp.js';
+import { vendorFound, vendorSvg } from './vendors.js';
 
 const TONE_NAMES = { Blue: 'Blu', Teal: 'Verde acqua', Green: 'Verde', Yellow: 'Giallo', Purple: 'Viola', Pink: 'Rosa', Red: 'Rosso', Gray: 'Grigio' };
 /** Un MAC scritto in uno dei modi soliti (00:11:22:aa:bb:cc, 00-11-…, 0011.22aa.bbcc, tutto attaccato). */
@@ -90,11 +91,116 @@ function doorText(door) {
   }
 }
 
+/** Come si legge un apparato con il suo accesso: «SNMP», «API UniFi», «API MikroTik». */
+function readVia(access) {
+  if (access?.kind === 'unifi') return 'API UniFi';
+  if (access?.kind === 'mikrotik') return 'API MikroTik';
+  return 'SNMP';
+}
+
+/** Un accesso in breve, per il menu: «API UniFi», «SNMPv3», «SNMP v2c» (il resto va sotto). */
+function accessShort(access) {
+  if (access?.kind !== 'snmp') return readVia(access);
+  return String(access.label ?? '').split(' · ')[0].trim() || 'SNMP';
+}
+
+/** Come e' stata fatta una lettura: dall'API della marca, o la versione SNMP se non e' la solita. */
+function readHow(report) {
+  if (report.source === 'unifi') return ' dall\'API UniFi';
+  if (report.source === 'mikrotik') return ' dall\'API MikroTik';
+  if (report.version === 'v3') return ' (SNMPv3)';
+  return report.version === 'v1' ? ' (SNMP v1)' : '';
+}
+
+/** Quanto tempo, detto in breve: «40 s», «12 min», «2 h 5 min». */
+function durationText(seconds) {
+  if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  const minutes = Math.round((seconds % 3600) / 60);
+  return `${Math.floor(seconds / 3600)} h${minutes ? ` ${minutes} min` : ''}`;
+}
+
+const UPS_SOURCE_TEXT = {
+  line: 'Dalla rete elettrica',
+  battery: 'A batteria',
+  bypass: 'In bypass: la batteria non protegge',
+  boost: 'Dalla rete, alza la tensione bassa',
+  trim: 'Dalla rete, abbassa la tensione alta',
+  eco: 'Dalla rete, in modalità eco',
+  test: 'Prova della batteria in corso',
+  off: 'Uscita spenta',
+};
+const UPS_BATTERY_TEXT = { ok: 'Buona', low: 'Scarica', depleted: 'Esaurita', fault: 'Guasta', absent: 'Manca' };
+const UPS_TEST_TEXT = { pass: 'Passata', warning: 'Con avvisi', failed: 'Fallita', running: 'In corso' };
+
+/**
+ * Cosa dire di un UPS letto, per la sezione «Batteria»: il livello (high, mid, low, bad), lo
+ * stato (line, discharging), la riga sotto la percentuale, la nota del titolo e i valori.
+ */
+function upsView(power) {
+  const bad = power.replace || power.battery === 'fault' || power.battery === 'depleted' || power.battery === 'absent';
+  const low = (power.charge != null && power.charge < 20) || power.battery === 'low';
+  const level = bad ? 'bad' : low ? 'low' : power.charge != null && power.charge < 50 ? 'mid' : 'high';
+  const state = power.onBattery ? 'discharging' : power.source === 'bypass' ? 'bypass' : 'line';
+  const away = power.onBattery && power.secondsOnBattery ? ` da ${durationText(power.secondsOnBattery)}` : '';
+  const stateText = `${UPS_SOURCE_TEXT[power.source] ?? (power.onBattery ? 'A batteria' : 'Corrente: non lo dice')}${away}`;
+  const stats = [];
+  if (power.minutes != null) stats.push(['Autonomia', `${power.minutes} min`, power.onBattery ? (low ? 'red' : 'yellow') : '']);
+  if (power.load != null) stats.push(['Carico', `${power.load}%${power.watts ? ` · ${power.watts} W` : ''}`, power.load >= 100 ? 'red' : power.load >= 85 ? 'yellow' : '']);
+  else if (power.watts) stats.push(['Potenza', `${power.watts} W`, '']);
+  if (power.inputVolts || power.outputVolts) stats.push(['Tensione', [power.inputVolts ? `${power.inputVolts} V in` : '', power.outputVolts ? `${power.outputVolts} V out` : ''].filter(Boolean).join(' · '), '']);
+  if (power.celsius != null) stats.push(['Temperatura', `${power.celsius} °C`, power.celsius >= 45 ? 'yellow' : '']);
+  if (power.battery || power.replace) stats.push(['Stato', power.replace ? 'Da sostituire' : UPS_BATTERY_TEXT[power.battery], bad ? 'red' : low ? 'yellow' : '']);
+  if (power.test) stats.push(['Ultima prova', UPS_TEST_TEXT[power.test], power.test === 'failed' ? 'red' : power.test === 'warning' ? 'yellow' : '']);
+  const alert = power.onBattery || bad || low;
+  const aside = power.onBattery ? 'a batteria' : bad ? (power.replace ? 'da sostituire' : UPS_BATTERY_TEXT[power.battery]?.toLowerCase() ?? '') : power.va ? `${power.va} VA` : '';
+  const label = [`Batteria ${power.charge != null ? `${power.charge}%` : 'non letta'}`, stateText].join(', ');
+  return { level, state, stateText, stats, aside, alert, label };
+}
+
+const DISK_STATE = { ok: 'Funziona', warning: 'Da controllare', failed: 'Guasto', empty: 'Vuoto' };
+const DISK_KIND = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' };
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Un disco del NAS nella scheda: l'alloggiamento, il modello, misura, tipo e temperatura, lo stato. */
+function diskRow(disk) {
+  const said = DISK_STATE[disk.state] ?? DISK_STATE.ok;
+  const empty = disk.state === 'empty';
+  const detail = [disk.bytes ? bytesText(disk.bytes) : '', DISK_KIND[disk.kind] ?? '', disk.celsius ? `${disk.celsius} °C` : '', disk.detail && !same(disk.detail, said) ? disk.detail : said].filter(Boolean).join(' · ');
+  return h('div', { class: `dm-disk ${disk.state}`, title: `Alloggiamento ${disk.slot || '?'}: ${empty ? 'vuoto' : detail}` },
+    h('span', { class: 'dm-disk-slot' }, disk.slot ? String(disk.slot) : '–'),
+    h('span', { class: 'dm-disk-text' },
+      h('span', { class: 'dm-disk-name' }, empty ? 'Vuoto' : disk.model || disk.name || 'Disco'),
+      empty ? null : h('span', { class: 'dm-disk-detail' }, detail)),
+    h('span', { class: 'dm-disk-led', 'aria-label': said }));
+}
+
+/** Un volume (o un gruppo RAID): nome e livello, quanto e' pieno (con la barra), lo stato. */
+function volumeRow(volume) {
+  const said = DISK_STATE[volume.state] ?? DISK_STATE.ok;
+  const used = volume.bytes > 0 ? Math.min(1, Math.max(0, (volume.bytes - volume.free) / volume.bytes)) : 0;
+  const size = volume.bytes ? `${bytesText(Math.max(0, volume.bytes - volume.free))} usati di ${bytesText(volume.bytes)}` : '';
+  const state = volume.detail && !same(volume.detail, said) ? volume.detail : volume.state === 'ok' ? '' : said;
+  return h('div', { class: `dm-disk dm-volume ${volume.state}${used >= 0.9 ? ' full' : ''}` },
+    h('span', { class: 'dm-disk-slot' }, icon(kindIcons.nas, 12, 24)),
+    h('span', { class: 'dm-disk-text' },
+      h('span', { class: 'dm-disk-name' }, [volume.name || 'Volume', volume.level].filter(Boolean).join(' · ')),
+      h('span', { class: 'dm-disk-detail' }, [size, state].filter(Boolean).join(' · ') || said),
+      volume.bytes ? h('span', { class: 'dm-volume-bar', role: 'img', 'aria-label': `${Math.round(used * 100)}% usato` }, h('span', { style: { width: `${Math.round(used * 1000) / 10}%` } })) : null),
+    h('span', { class: 'dm-disk-led', 'aria-label': said }));
+}
+
+/** Chi dice i nomi: «SNMP», o l'API se l'hanno detti tutti lei («l'API UniFi»). */
+function readSource(names) {
+  const from = [...new Set(names.map((one) => one.from))];
+  return from.length === 1 && from[0].startsWith('API') ? `l'${from[0]}` : 'SNMP';
+}
+
 /** La riga di stato della sezione SNMP: spento, in lettura, letto (quando, quanto) o perche' no. */
 function snmpLine(node, view) {
   if (!node.snmp) {
     return node.host
-      ? 'Acceso, DuckNote legge modello, porte, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con la community o l\'utente v3 delle Impostazioni.'
+      ? 'Acceso, DuckNote legge modello, porte, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto qui sotto.'
       : 'Serve l\'indirizzo dell\'apparato.';
   }
   if (!node.host) return 'Serve l\'indirizzo dell\'apparato.';
@@ -107,13 +213,50 @@ function snmpLine(node, view) {
   const parts = [
     report.name || report.address,
     model,
-    `letto alle ${when}${report.version === 'v3' ? ' (SNMPv3)' : ''}`,
+    `letto alle ${when}${readHow(report)}${report.access ? ` con «${report.access}»` : ''}`,
     report.ports?.length ? `${report.ports.length} ${report.ports.length === 1 ? 'porta' : 'porte'}` : '',
+    report.disks?.length ? `${report.disks.length} ${report.disks.length === 1 ? 'disco' : 'dischi'}` : '',
     `${report.interfaces.length} ${report.interfaces.length === 1 ? 'interfaccia' : 'interfacce'}`,
     `${report.neighbors.length} ${report.neighbors.length === 1 ? 'vicino' : 'vicini'}`,
     `${macs} MAC`,
   ];
   return `${parts.filter(Boolean).join(' · ')}${view?.busy ? ' · lettura in corso…' : ''}`;
+}
+
+/** Da dove arriva la marca riconosciuta, detto sotto il modello. */
+const VENDOR_FROM = { model: 'dal modello', snmp: 'dalla lettura SNMP', api: 'dalla lettura API', mac: "dall'indirizzo MAC" };
+
+/** La larghezza della scheda: quella di sempre, e quanto si puo' stringere o allargare tirandone il bordo. */
+const WIDTH = { normal: 320, least: 300, most: 640 };
+const WIDTH_KEY = 'dm-inspector-width';
+
+/** La larghezza scelta l'ultima volta, se il browser la ricorda. */
+function savedWidth() {
+  try {
+    const width = Number.parseInt(localStorage.getItem(WIDTH_KEY) ?? '', 10);
+    return Number.isFinite(width) ? width : WIDTH.normal;
+  } catch {
+    return WIDTH.normal;
+  }
+}
+
+/**
+ * Le colonne della griglia delle porte, come sul pannello dell'apparato: fino a 8 porte in una
+ * fila, poi due file; se la scheda e' stretta piu' file, tutte piene uguali. Conta il rame (le SFP
+ * vanno sotto), width e' lo spazio in pixel.
+ */
+export function portColumns(ports, sfp, width) {
+  const count = ports || sfp;
+  const fit = Math.max(4, Math.floor((width + 3) / 22));
+  const rows = Math.max(count > 8 ? 2 : 1, Math.ceil(count / fit));
+  return Math.max(4, Math.ceil(count / rows));
+}
+
+/** Le colonne alla griglia delle porte (data-ports, data-sfp); le caselle non passano i 53 px. */
+function setPortColumns(grid, width) {
+  const columns = portColumns(Number(grid.dataset.ports) || 0, Number(grid.dataset.sfp) || 0, width);
+  grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+  grid.style.maxWidth = `${columns * 56}px`;
 }
 
 export class Inspector {
@@ -128,7 +271,82 @@ export class Inspector {
     this.visible = false;
     this.ups = [];
     this.body = h('div', { class: 'dm-insp-body' });
-    this.el = h('aside', { class: 'dm-inspector', hidden: true, 'aria-label': 'Scheda' }, this.body);
+    // il bordo sinistro si tira per allargare la scheda (anche con le frecce, quando ha il focus)
+    this.grip = h('div', {
+      class: 'dm-insp-grip',
+      role: 'separator',
+      tabindex: '0',
+      'aria-orientation': 'vertical',
+      'aria-label': 'Larghezza della scheda',
+      'aria-valuemin': String(WIDTH.least),
+      title: 'Trascina per allargare o stringere la scheda; doppio clic per la larghezza normale',
+    });
+    this.el = h('aside', { class: 'dm-inspector', hidden: true, 'aria-label': 'Scheda' }, this.grip, h('div', { class: 'dm-insp-scroll' }, this.body));
+    this.resize(savedWidth(), false);
+    this.grip.addEventListener('pointerdown', (event) => this.drag(event));
+    this.grip.addEventListener('dblclick', () => this.resize(WIDTH.normal));
+    this.grip.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 64 : 16;
+      const to = { ArrowLeft: this.width + step, ArrowRight: this.width - step, Home: WIDTH.least, End: Infinity }[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.resize(Math.min(this.widest(), to));
+    });
+    // le porte si dispongono secondo lo spazio: quando la scheda si allarga o compare la barra
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.layoutPorts()).observe(this.body);
+  }
+
+  /** Quanto si puo' allargare la scheda: al piu' 640 px e il 60% della mappa, mai meno della normale. */
+  widest() {
+    const room = this.el.parentElement?.clientWidth || window.innerWidth || 1200;
+    return Math.max(WIDTH.normal, Math.min(WIDTH.most, Math.round(room * 0.6), room - 24));
+  }
+
+  /** La larghezza della scheda; save la ricorda per la prossima volta (quella normale non si scrive). */
+  resize(width, save = true) {
+    this.width = Math.round(Math.max(WIDTH.least, Math.min(WIDTH.most, width)));
+    this.el.style.width = `${this.width}px`;
+    this.grip.setAttribute('aria-valuenow', String(this.width));
+    this.grip.setAttribute('aria-valuemax', String(this.el.isConnected ? this.widest() : WIDTH.most));
+    if (!save) return;
+    try {
+      if (this.width === WIDTH.normal) localStorage.removeItem(WIDTH_KEY);
+      else localStorage.setItem(WIDTH_KEY, String(this.width));
+    } catch {
+      // il browser non la ricorda: vale per questa volta
+    }
+  }
+
+  /** Il bordo sinistro tirato col mouse: verso la mappa la scheda si allarga. */
+  drag(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const grip = this.grip;
+    const start = event.clientX;
+    const from = this.el.getBoundingClientRect().width;
+    const most = this.widest();
+    grip.setPointerCapture?.(event.pointerId);
+    this.el.classList.add('resizing');
+    const move = (e) => this.resize(Math.min(most, from + start - e.clientX), false);
+    const end = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', end);
+      grip.removeEventListener('pointercancel', end);
+      this.el.classList.remove('resizing');
+      this.resize(this.width);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  }
+
+  /** Le griglie delle porte nella scheda: le colonne secondo lo spazio che c'e'. */
+  layoutPorts() {
+    for (const grid of this.body.querySelectorAll('.dm-ports-grid[data-ports]')) {
+      const width = grid.parentElement?.clientWidth ?? 0;
+      if (width > 0) setPortColumns(grid, width);
+    }
   }
 
   refresh(what) {
@@ -198,6 +416,11 @@ export class Inspector {
     return h('label', { class: 'dm-frow' }, h('span', { class: 'dm-flabel' }, textValue), control, below ? h('div', { class: 'dm-fbelow' }, below) : null);
   }
 
+  /** Due righe che vanno affiancate quando la scheda e' larga (Seriale e Firmware, Download e Upload). */
+  pair(...rows) {
+    return h('div', { class: 'dm-fpair' }, ...rows);
+  }
+
   /** Un gruppo della scheda: il titolo (con quello che va a destra, aside) e le sue righe. */
   section(title, aside, ...rows) {
     return h('section', { class: 'dm-sect' }, h('div', { class: 'dm-sect-head' }, h('span', {}, title), aside ?? null), ...rows);
@@ -258,7 +481,19 @@ export class Inspector {
 
   notes(id, bare = false) {
     const el = h('textarea', { class: 'dm-field notes', rows: 3, placeholder: 'Note: credenziali no, ma tutto il resto si', spellcheck: 'true', 'data-field': 'notes', maxlength: 4000 });
-    el.addEventListener('input', () => this.store.update(id, { notes: el.value }, `${id}:notes`));
+    // il riquadro cresce col testo (fino a 320 px, poi scorre)
+    let fitted = null;
+    const fit = () => {
+      if (!el.isConnected || fitted === el.value) return;
+      el.style.height = 'auto';
+      if (!el.scrollHeight) return;
+      el.style.height = `${Math.min(el.scrollHeight + 2, 320)}px`;
+      fitted = el.value;
+    };
+    el.addEventListener('input', () => {
+      this.store.update(id, { notes: el.value }, `${id}:notes`);
+      fit();
+    });
     el.addEventListener('blur', () => this.store.cut());
     el.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
@@ -270,6 +505,7 @@ export class Inspector {
       if (document.activeElement === el) return;
       const v = this.store.find(id)?.notes ?? '';
       if (el.value !== v) el.value = v;
+      fit();
     });
     return bare ? el : this.label('Note', el);
   }
@@ -278,14 +514,14 @@ export class Inspector {
     return h('div', { class: 'dm-insp-actions' }, ...items);
   }
 
-  /** Le scelte rapide di un numero (le porte): un clic lo scrive, quello in uso e' acceso. */
-  picks(id, field, current, values) {
+  /** Le scelte rapide di un numero (le porte, gli alloggiamenti): un clic lo scrive, quello in uso e' acceso. */
+  picks(id, field, current, values, said = null) {
     return [0, ...values].map((value) => h('button', {
       class: `dm-pick dm-press edit${current === value ? ' on' : ''}`,
       type: 'button',
       'data-pick': `${field}-${value}`,
       disabled: this.store.readonly,
-      title: value === 0 ? (field === 'sfp' ? 'Nessuna porta SFP' : 'Nessuna porta') : `${value} ${field === 'sfp' ? (value === 1 ? 'porta SFP' : 'porte SFP') : (value === 1 ? 'porta' : 'porte')}`,
+      title: said ? said(value) : value === 0 ? (field === 'sfp' ? 'Nessuna porta SFP' : 'Nessuna porta') : `${value} ${field === 'sfp' ? (value === 1 ? 'porta SFP' : 'porte SFP') : (value === 1 ? 'porta' : 'porte')}`,
       onclick: () => this.store.update(id, { [field]: value }),
     }, value === 0 ? '–' : String(value)));
   }
@@ -408,7 +644,7 @@ export class Inspector {
       type: 'button',
       role: 'switch',
       'aria-label': 'Leggi via SNMP',
-      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con la community o l\'utente SNMPv3 delle Impostazioni',
+      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto (SNMP v1, v2c, v3 o l\'API della marca)',
       onclick: () => {
         const on = !get()?.snmp;
         this.store.update(id, { snmp: on });
@@ -445,13 +681,36 @@ export class Inspector {
     const exploreRow = h('div', { class: 'dm-snmp-explore' }, exploreGo, exploreLine);
     const snmpOffers = h('div', { class: 'dm-snmp-offers' });
     const snmpTop = h('div', { class: 'dm-snmp-top' });
-    const snmpSection = this.section('SNMP', snmpSwitch, snmpState, exploreRow, snmpOffers, snmpTop);
+    // con quale accesso delle Impostazioni (solo il nome: le credenziali restano all'app)
+    const accessBox = h('select', { class: 'dm-field', 'data-field': 'access', 'aria-label': 'Accesso per leggere l\'apparato' });
+    accessBox.addEventListener('change', () => {
+      const node = get();
+      if (!node || this.store.readonly) return;
+      this.store.update(id, { access: accessBox.value });
+      this.store.cut();
+      // la lettura di prima era con l'altro accesso: si rifa' subito
+      if (node.snmp && node.host) this.actions.snmpRead?.(id);
+    });
+    const accessNote = h('span', {});
+    const accessRow = this.field('Accesso', accessBox, accessNote);
+    accessRow.classList.add('dm-access-row');
+    const snmpSection = this.section('SNMP', snmpSwitch, accessRow, snmpState, exploreRow, snmpOffers, snmpTop);
     snmpSection.classList.add('dm-snmp');
+    const snmpTitle = snmpSection.querySelector('.dm-sect-head span');
     this.ups.push(() => {
       const node = get();
       const readonly = this.store.readonly;
       snmpSection.hidden = !node || !SNMP_KINDS.has(node.kind) || (readonly && !node.snmp);
       if (snmpSection.hidden) return;
+      const chosen = this.store.accessOf(node);
+      const via = readVia(chosen);
+      snmpTitle.textContent = via;
+      snmpSwitch.setAttribute('aria-label', `Leggi via ${via}`);
+      snmpRead.title = `Leggi adesso via ${via}`;
+      snmpRead.setAttribute('aria-label', `Leggi adesso via ${via}`);
+      this.accessOptions(accessBox, accessNote, node, chosen);
+      accessBox.disabled = readonly;
+      accessRow.hidden = readonly && !node.access;
       snmpSwitch.classList.toggle('on', node.snmp);
       snmpSwitch.setAttribute('aria-checked', String(node.snmp));
       snmpSwitch.disabled = readonly || (!node.host && !node.snmp);
@@ -559,12 +818,29 @@ export class Inspector {
       ownerButton.title = person ? `Di ${person.name}: cambia o togli` : 'Di nessuno: scegli una persona, o scrivine una nuova';
     });
 
+    // la marca riconosciuta (il logo sulla scheda) e da dove: si cambia scrivendo marca e modello
+    const brandMark = h('span', { class: 'dm-brand-mark' });
+    const brandText = h('span', { class: 'dm-brand-said' });
+    const brandLine = h('div', { class: 'dm-brand-found', title: 'Il logo sulla scheda: per cambiarlo scrivi marca e modello' }, brandMark, brandText);
+    this.ups.push(() => {
+      const node = get();
+      const found = node ? vendorFound(node, this.store.hostOf(node), this.store.snmpOf?.(node)) : null;
+      brandLine.hidden = !found;
+      if (!found) return;
+      if (brandLine.dataset.vendor !== found.vendor.id) {
+        brandMark.replaceChildren(vendorSvg(found.vendor, 13));
+        brandLine.dataset.vendor = found.vendor.id;
+      }
+      brandText.textContent = `${found.vendor.label} · ${VENDOR_FROM[found.from]}`;
+    });
+
     const device = this.section('Apparato', null,
       this.field('Di chi', ownerButton),
-      this.field('Modello', this.input(id, 'model', { placeholder: 'Marca e modello' })),
+      this.field('Modello', this.input(id, 'model', { placeholder: 'Marca e modello' }), brandLine),
       this.field('Posizione', this.input(id, 'place', { placeholder: 'es. sala server, rack 1, U12' })),
-      this.field('Seriale', this.input(id, 'serial', { placeholder: 'Numero di serie', mono: true, max: 80 })),
-      this.field('Firmware', this.input(id, 'firmware', { placeholder: 'Versione', mono: true, max: 80 })));
+      this.pair(
+        this.field('Seriale', this.input(id, 'serial', { placeholder: 'Numero di serie', mono: true, max: 80 })),
+        this.field('Firmware', this.input(id, 'firmware', { placeholder: 'Versione', mono: true, max: 80 }))));
 
     // le porte di ogni apparato (tranne Internet): un numero scritto o una scelta rapida per il
     // tipo; le gabbie SFP (fibra, uplink) stanno sul pannello in un gruppo a parte
@@ -579,6 +855,35 @@ export class Inspector {
       this.field('SFP', h('div', { class: 'dm-port-count' }, sfp, sfpPicks)),
       panel);
 
+    // un NAS (o un server): quanti alloggiamenti (i cassetti sulla scheda), e i dischi e i volumi
+    // che dice la lettura, ciascuno col suo stato
+    const bays = this.input(id, 'bays', { type: 'number', min: 0, max: MOST_BAYS, step: 1, mono: true });
+    const bayPicks = h('div', { class: 'dm-picks' });
+    const disksList = h('div', { class: 'dm-disks' });
+    const disksAside = h('span', { class: 'dm-sect-aside' });
+    const storageSection = this.section('Dischi', disksAside,
+      this.field('Vani', h('div', { class: 'dm-port-count', title: 'Gli alloggiamenti per i dischi: i cassetti sulla scheda' }, bays, bayPicks)),
+      disksList);
+    this.ups.push(() => {
+      const node = get();
+      storageSection.hidden = !node || !BAY_KINDS.has(node.kind);
+      if (storageSection.hidden) return;
+      fill(bayPicks, ...this.picks(id, 'bays', node.bays, [2, 4, 6, 8, 12], (value) => (value === 0 ? 'Nessun alloggiamento sulla scheda' : `${value} alloggiamenti`)));
+      const storage = this.actions.storage?.(id) ?? null;
+      const present = storage ? storage.disks.filter((disk) => disk.state !== 'empty') : [];
+      const failed = present.filter((disk) => disk.state === 'failed').length;
+      disksAside.textContent = storage?.disks.length
+        ? `${present.length} ${present.length === 1 ? 'disco' : 'dischi'}${node.bays ? ` su ${node.bays}` : ''}${failed ? `, ${failed} ${failed === 1 ? 'guasto' : 'guasti'}` : ''}`
+        : '';
+      disksAside.classList.toggle('red', failed > 0);
+      storageSection.classList.toggle('blank', !node.bays && !storage);
+      disksList.hidden = !storage;
+      const sig = JSON.stringify(storage);
+      if (disksList.dataset.sig === sig) return;
+      disksList.dataset.sig = sig;
+      fill(disksList, ...(storage ? [...storage.disks.map((disk) => diskRow(disk)), ...storage.volumes.map((volume) => volumeRow(volume))] : []));
+    });
+
     const notes = this.section('Note', null, this.notes(id, true));
 
     // il virtualizzatore: la sua piattaforma (logo sulla scheda e sui collegamenti verso le VM)
@@ -589,13 +894,45 @@ export class Inspector {
     const osSection = this.section('Sistema', null, osGrid);
     // Internet: la velocita' della linea e chi la da'
     const lineSection = this.section('Linea', null,
-      this.field('Download', h('div', { class: 'dm-unit' }, this.input(id, 'down', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s'))),
-      this.field('Upload', h('div', { class: 'dm-unit' }, this.input(id, 'up', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s'))),
+      this.pair(
+        this.field('Download', h('div', { class: 'dm-unit' }, this.input(id, 'down', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s'))),
+        this.field('Upload', h('div', { class: 'dm-unit' }, this.input(id, 'up', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s')))),
       this.field('Operatore', this.input(id, 'isp', { placeholder: 'es. fibra FTTH, 4G di scorta', max: 60 })));
     // un UPS: quanto regge
     const powerSection = this.section('Alimentazione', null,
-      this.field('Potenza', h('div', { class: 'dm-unit' }, this.input(id, 'va', { type: 'number', min: 0, max: 100000, step: 50, mono: true }), h('span', {}, 'VA'))),
-      this.field('Autonomia', h('div', { class: 'dm-unit' }, this.input(id, 'runtime', { type: 'number', min: 0, max: 10000, step: 1, mono: true }), h('span', {}, 'min'))));
+      this.pair(
+        this.field('Potenza', h('div', { class: 'dm-unit' }, this.input(id, 'va', { type: 'number', min: 0, max: 100000, step: 50, mono: true }), h('span', {}, 'VA'))),
+        this.field('Autonomia', h('div', { class: 'dm-unit' }, this.input(id, 'runtime', { type: 'number', min: 0, max: 10000, step: 1, mono: true }), h('span', {}, 'min')))));
+
+    // un UPS letto: la batteria (quanto e' carica, quanto regge), la corrente, il carico e lo stato
+    const gaugeFill = h('span', { class: 'dm-ups-fill' });
+    const gaugeBig = h('span', { class: 'dm-ups-big' });
+    const gaugeState = h('span', { class: 'dm-ups-state' });
+    const gauge = h('div', { class: 'dm-ups-gauge', role: 'img' }, h('span', { class: 'dm-ups-cell' }, gaugeFill), gaugeBig, gaugeState);
+    const upsStats = h('div', { class: 'dm-ups-stats' });
+    const upsAlarms = h('div', { class: 'dm-ups-alarms' });
+    const upsAside = h('span', { class: 'dm-sect-aside' });
+    const batterySection = this.section('Batteria', upsAside, gauge, upsStats, upsAlarms);
+    this.ups.push(() => {
+      const node = get();
+      const power = node?.kind === 'ups' ? this.actions.power?.(id) ?? null : null;
+      batterySection.hidden = !power;
+      if (!power) return;
+      const sig = JSON.stringify(power);
+      if (batterySection.dataset.sig === sig) return;
+      batterySection.dataset.sig = sig;
+      const view = upsView(power);
+      gauge.className = `dm-ups-gauge ${view.level} ${view.state}`;
+      gauge.setAttribute('aria-label', view.label);
+      gaugeFill.style.width = `${power.charge ?? 0}%`;
+      gaugeBig.textContent = power.charge != null ? `${power.charge}%` : '–';
+      gaugeState.textContent = view.stateText;
+      upsAside.textContent = view.aside;
+      upsAside.classList.toggle('red', view.alert);
+      fill(upsStats, ...view.stats.map(([label, value, tone]) => h('div', { class: `dm-ups-stat${tone ? ` ${tone}` : ''}` }, h('span', { class: 'dm-ups-stat-label' }, label), h('span', { class: 'dm-ups-stat-value' }, value))));
+      fill(upsAlarms, ...power.alarms.map((alarm) => h('span', { class: 'dm-ups-alarm' }, icon(uiIcons.warn, 11), h('span', {}, alarm))));
+      upsAlarms.hidden = power.alarms.length === 0;
+    });
 
     this.ups.push(() => {
       const node = get();
@@ -622,7 +959,8 @@ export class Inspector {
       if (node.ports || node.sfp) {
         const { cells, total, used } = this.panel(node);
         fill(panel, ...cells);
-        free.textContent = `${total - used} libere su ${total}`;
+        this.layoutPorts();
+        free.textContent = `${total - used} ${total - used === 1 ? 'libera' : 'libere'} su ${total}`;
       } else {
         free.textContent = '';
       }
@@ -668,6 +1006,7 @@ export class Inspector {
     return [
       this.head(h('div', { class: 'dm-insp-name' }, name, kindButton), null, tile),
       alerts,
+      this.fromSnmp([id]),
       network,
       exposeSection,
       snmpSection,
@@ -675,8 +1014,10 @@ export class Inspector {
       platformSection,
       osSection,
       device,
+      batterySection,
       powerSection,
       portSection,
+      storageSection,
       cables,
       below,
       notes,
@@ -766,7 +1107,7 @@ export class Inspector {
     return {
       total,
       used: used.size,
-      cells: [h('div', { class: 'dm-ports-grid', style: { gridTemplateColumns: `repeat(${Math.min(12, Math.max(4, Math.ceil(total / 2)))}, 1fr)` } }, ...cells),
+      cells: [h('div', { class: 'dm-ports-grid', dataset: { ports: node.ports, sfp: node.sfp } }, ...cells),
         h('div', { class: 'dm-hint', title: `La porta di un cavo si conta dal numero in fondo al nome: ${named}.` }, `Il numero in fondo al nome è la porta (${named.split(';')[0]}).`)],
     };
   }
@@ -890,12 +1231,121 @@ export class Inspector {
         action));
   }
 
+  /**
+   * «Rinomina da SNMP» e «Collega da SNMP» per gli apparati ids: il nome che le letture sanno
+   * (sysName, i vicini LLDP, CDP e MNDP, i client della console UniFi) e i cavi che vedono, con le
+   * porte. Si vedono solo in modifica e quando cambierebbero qualcosa; un passo di Annulla.
+   */
+  fromSnmp(ids) {
+    const rename = this.button(null, 'Rinomina da SNMP', () => this.actions.renameFromSnmp?.(ids));
+    const connect = this.button(null, 'Collega da SNMP', () => this.actions.connectFromSnmp?.(ids));
+    const said = h('span', { class: 'dm-from-snmp-text' });
+    const row = h('div', { class: 'dm-from-snmp', role: 'group', 'aria-label': 'Dalle letture SNMP' },
+      h('span', { class: 'dm-from-snmp-icon', 'aria-hidden': 'true' }, icon(uiIcons.network, 13)), said, h('span', { class: 'dm-from-snmp-buttons' }, rename, connect));
+    this.ups.push(() => {
+      const readonly = this.store.readonly;
+      const names = readonly ? [] : this.actions.snmpRenames?.(ids) ?? [];
+      const cables = readonly ? 0 : this.actions.snmpCables?.(ids) ?? 0;
+      rename.hidden = names.length === 0;
+      connect.hidden = cables === 0;
+      row.hidden = rename.hidden && connect.hidden;
+      if (row.hidden) return;
+      rename.title = names.length === 1 ? `Diventa «${names[0].name}», il nome che dice ${names[0].from}` : `${names.length} apparati prendono il nome che dicono SNMP e l'API della marca`;
+      connect.title = cables === 1 ? 'Un cavo (o le sue porte) da quello che vedono le letture' : `${cables} cavi (o le loro porte) da quello che vedono le letture`;
+      const parts = [];
+      if (names.length === 1 && ids.length === 1) parts.push(`si chiama «${names[0].name}»`);
+      else if (names.length) parts.push(names.length === 1 ? '1 nome nuovo' : `${names.length} nomi nuovi`);
+      if (cables) parts.push(cables === 1 ? '1 cavo' : `${cables} cavi`);
+      said.textContent = `Secondo ${readSource(names)}: ${parts.join(', ')}`;
+    });
+    return row;
+  }
+
+  /**
+   * Piu' apparati che si leggono, insieme: la lettura accesa per tutti (o spenta) e lo stesso
+   * accesso a tutti, ognuno un passo di Annulla; le letture ripartono con l'accesso nuovo.
+   */
+  manyRead(ids) {
+    const nodes = () => ids.map((id) => this.store.find(id)).filter(Boolean);
+    const toggle = h('button', {
+      class: 'dm-switch dm-press edit',
+      type: 'button',
+      role: 'switch',
+      'aria-label': 'Leggi tutti gli apparati scelti',
+      title: 'Accende (o spegne) la lettura di tutti quelli scelti che hanno un indirizzo',
+      onclick: () => this.actions.setRead?.(ids, !nodes().filter((one) => one.host).every((one) => one.snmp)),
+    }, h('span', { class: 'dm-switch-knob' }));
+    const box = h('select', { class: 'dm-field', 'data-field': 'access-many', 'aria-label': 'Accesso degli apparati scelti' });
+    box.addEventListener('change', () => {
+      if (box.value !== '*') this.actions.setAccess?.(ids, box.value);
+    });
+    const note = h('span', {});
+    const row = this.field('Accesso', box, note);
+    row.classList.add('dm-access-row');
+    const said = h('div', { class: 'dm-snmp-text dm-many-read-text' });
+    this.ups.push(() => {
+      const list = this.store.access;
+      const all = nodes();
+      const hosted = all.filter((one) => one.host);
+      const on = hosted.filter((one) => one.snmp).length;
+      toggle.classList.toggle('on', hosted.length > 0 && on === hosted.length);
+      toggle.setAttribute('aria-checked', on === 0 ? 'false' : on === hosted.length ? 'true' : 'mixed');
+      toggle.disabled = hosted.length === 0;
+      said.textContent = hosted.length === 0 ? 'Nessuno ha un indirizzo.'
+        : `${on === hosted.length ? 'Si leggono tutti' : on === 0 ? 'Nessuno si legge' : `Se ne leggono ${on} su ${hosted.length}`}${hosted.length < all.length ? ` (${all.length - hosted.length} senza indirizzo)` : ''}.`;
+      const values = [...new Set(all.map((one) => one.access ?? ''))];
+      const lone = values.length === 1 ? values[0] : null;
+      const known = lone ? list.find((one) => one.name.toLowerCase() === lone.toLowerCase()) : null;
+      const missing = lone && !known ? lone : '';
+      const sig = JSON.stringify([list, values.length > 1, missing]);
+      if (box.dataset.sig !== sig) {
+        box.dataset.sig = sig;
+        fill(box,
+          values.length > 1 ? h('option', { value: '*' }, 'Diversi') : null,
+          h('option', { value: '' }, 'Automatico'),
+          ...list.map((one) => h('option', { value: one.name, title: one.label }, `${one.name} · ${accessShort(one)}`)),
+          missing ? h('option', { value: missing }, `${missing} · non c'è più nelle Impostazioni`) : null);
+      }
+      const value = values.length > 1 ? '*' : known?.name ?? missing;
+      if (box.value !== value) box.value = value;
+      note.textContent = values.length > 1 ? 'Ognuno ha il suo: se ne sceglie uno per tutti.' : `Per tutti i ${all.length} scelti che si leggono.`;
+    });
+    const section = this.section('SNMP e API', toggle, said, row);
+    section.classList.add('dm-snmp');
+    return section;
+  }
+
+  /**
+   * Il menu «Accesso» della scheda: Automatico (quello che vale per l'indirizzo, o l'SNMP
+   * predefinito) e gli accessi delle Impostazioni; uno scelto che non c'e' piu' resta, segnato.
+   * Si rifa' solo se cambia: un menu aperto non si chiude da solo a ogni lettura.
+   */
+  accessOptions(box, note, node, chosen) {
+    const list = this.store.access;
+    const missing = node.access && !chosen ? node.access : '';
+    const sig = JSON.stringify([list, missing]);
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      fill(box,
+        h('option', { value: '' }, 'Automatico'),
+        ...list.map((one) => h('option', { value: one.name, title: one.label }, `${one.name} · ${accessShort(one)}`)),
+        missing ? h('option', { value: missing }, `${missing} · non c'è più nelle Impostazioni`) : null);
+    }
+    const value = chosen?.name ?? missing;
+    if (box.value !== value) box.value = value;
+    note.textContent = missing
+      ? 'Nelle Impostazioni › Accessi non c\'è più (o la cassaforte è chiusa): si legge con l\'SNMP predefinito.'
+      : chosen ? chosen.label || readVia(chosen)
+        : list.length ? 'Quello che nelle Impostazioni › Accessi vale per questo indirizzo; se nessuno, l\'SNMP predefinito.'
+          : 'L\'SNMP predefinito. Community, utenti v3 e chiavi API si aggiungono in Impostazioni › Accessi.';
+  }
+
   /** Una proposta SNMP: cosa, dove e da dove si sa, col pulsante che la applica (si annulla con Annulla). */
   offerRow(id, offer) {
-    const label = offer.kind === 'link' ? 'Collega' : offer.kind === 'panel' ? 'Usa' : offer.kind === 'vlans' ? 'Aggiungi' : 'Completa';
+    const label = offer.kind === 'link' ? 'Collega' : offer.kind === 'panel' || offer.kind === 'bays' ? 'Usa' : offer.kind === 'vlans' ? 'Aggiungi' : 'Completa';
     const glyph = { panel: uiIcons.table, card: uiIcons.pen, vlans: uiIcons.network, vlan: uiIcons.network }[offer.kind] ?? uiIcons.link;
     return h('div', { class: `dm-snmp-offer ${offer.kind}`, 'data-key': offer.key },
-      h('span', { class: 'dm-snmp-offer-icon' }, icon(glyph, 13)),
+      h('span', { class: 'dm-snmp-offer-icon' }, offer.kind === 'bays' ? icon(kindIcons.nas, 13, 24) : icon(glyph, 13)),
       h('div', { class: 'dm-snmp-offer-text' },
         h('div', { class: 'dm-snmp-offer-title' }, offer.title),
         h('div', { class: 'dm-snmp-offer-detail' }, offer.detail),
@@ -1198,9 +1648,11 @@ export class Inspector {
     for (let n = 1; n <= node.sfp; n++) cell('cage', n);
     const total = node.ports + node.sfp;
     const free = cells.filter((one) => !one.disabled).length;
+    const grid = h('div', { class: 'dm-ports-grid', dataset: { ports: node.ports, sfp: node.sfp } }, ...cells);
     const el = h('div', { class: 'dm-pop dm-port-pop', role: 'dialog', 'aria-label': `Porte di ${node.name || 'apparato'}` },
-      h('div', { class: 'dm-pop-title' }, `Porta su ${node.name || 'apparato'}`, h('span', { class: 'dm-pop-sub' }, `${free} libere su ${total}`)),
-      h('div', { class: 'dm-ports-grid', style: { gridTemplateColumns: `repeat(${Math.min(12, Math.max(4, Math.ceil(total / 2)))}, 1fr)` } }, ...cells));
+      h('div', { class: 'dm-pop-title' }, `Porta su ${node.name || 'apparato'}`, h('span', { class: 'dm-pop-sub' }, `${free} ${free === 1 ? 'libera' : 'libere'} su ${total}`)),
+      grid);
+    setPortColumns(grid, 296);
     this.actions.popups.open(el, anchor);
     (el.querySelector('.dm-port-cell.here') ?? el.querySelector('.dm-port-cell:not(:disabled)'))?.focus({ preventScroll: true });
   }
@@ -1307,6 +1759,10 @@ export class Inspector {
         h('button', { class: 'dm-tool dm-press', type: 'button', title: 'Stessa distanza in orizzontale', onclick: () => this.actions.spread('x') }, icon(uiIcons.spreadH, 16)),
         h('button', { class: 'dm-tool dm-press', type: 'button', title: 'Stessa distanza in verticale', onclick: () => this.actions.spread('y') }, icon(uiIcons.spreadV, 16)))));
     }
+    if (nodes.length >= 1) out.push(this.fromSnmp(nodes));
+    // la lettura di tutti quelli che si leggono (router, firewall, switch, NAS...): accesa o spenta, con quale accesso
+    const readable = nodes.filter((id) => SNMP_KINDS.has(this.store.find(id)?.kind));
+    if (readable.length >= 2 && !this.store.readonly) out.push(this.manyRead(readable));
     const actions = [];
     if (nodes.length === 2) actions.push(this.button(uiIcons.link, 'Collega', () => this.actions.connectSelected(), { primary: true }));
     if (nodes.length >= 2 && !this.store.readonly) {

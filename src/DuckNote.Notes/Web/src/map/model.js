@@ -40,6 +40,18 @@ const GROUP_GAP = 14;
 const GROUP = 8;
 /** La cornice incassata attorno alle prese (margine compreso il bordo). */
 export const INSET = 9;
+/** Gli alloggiamenti dei dischi (NAS e server): un cassetto stretto e alto, su due file oltre gli 8. */
+const BAY_W = 14;
+const BAY_H = 42;
+const BAY_ROW_H = 30;
+const BAY_GAP = 4;
+/** I tipi che hanno alloggiamenti per i dischi, e quanti al massimo. */
+export const BAY_KINDS = new Set(['nas', 'server']);
+export const MOST_BAYS = 24;
+/** La batteria di un UPS sul pannello: il corpo (col polo a destra), quanto la carica. */
+const BATTERY_W = 44;
+const BATTERY_H = 24;
+const BATTERY_NUB = 4;
 
 /** Le misure "di prima" per un apparato nuovo, quando non si sa ancora che cosa sara'. */
 export const NODE_W = CARD_W;
@@ -106,7 +118,9 @@ export const CABLE = Object.fromEntries(CABLES.map((cable) => [cable.id, cable])
 
 export const SPEEDS = ['', '10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
 /** Le regole degli avvisi sulle schede (warnings.js): quelle che si possono ignorare, apparato per apparato. */
-export const WARNING_RULES = ['exposed-insecure', 'insecure', 'plain-admin', 'cert-expired', 'cert-expiring', 'public-http', 'slow-uplink', 'slow-link', 'moved', 'same-host', 'iot-servers'];
+export const WARNING_RULES = ['exposed-insecure', 'insecure', 'plain-admin', 'cert-expired', 'cert-expiring', 'public-http', 'slow-uplink', 'slow-link', 'moved', 'same-host', 'iot-servers',
+  // dalle letture SNMP: i dischi e i volumi di un NAS, la batteria e la corrente di un UPS
+  'disk-failed', 'disk-warning', 'volume-degraded', 'volume-full', 'ups-battery', 'ups-low', 'ups-replace', 'ups-load', 'ups-test', 'ups-alarm'];
 /** Le bande Wi-Fi di un collegamento senza fili, in GHz. */
 export const BANDS = ['2.4', '5', '6'];
 
@@ -235,6 +249,8 @@ export function normalizeNode(raw, fresh = (id, prefix) => (typeof id === 'strin
     notes: str(o.notes, LIMITS.notes),
     ports: Math.round(num(o.ports, 0, 128, 0)),
     sfp: Math.round(num(o.sfp, 0, 16, 0)),
+    // gli alloggiamenti dei dischi di un NAS (o di un server): quanti, scritti a mano o dalla lettura
+    bays: Math.round(num(o.bays, 0, MOST_BAYS, 0)),
     // la piattaforma di un virtualizzatore (proxmox, vmware, docker...) e il sistema operativo di
     // computer, telefoni, server e VM: i loro loghi (brands.js)
     platform: typeof o.platform === 'string' && /^[a-z0-9]{2,16}$/.test(o.platform) ? o.platform : '',
@@ -258,6 +274,9 @@ export function normalizeNode(raw, fresh = (id, prefix) => (typeof id === 'strin
     mute: Array.isArray(o.mute) ? [...new Set(o.mute.filter((rule) => WARNING_RULES.includes(rule)))] : [],
     // letto via SNMP (snmp.js): interfacce, vicini, tabella MAC e traffico, ogni due minuti
     snmp: o.snmp === true,
+    // con quale accesso delle Impostazioni (SNMP v1/v2c/v3, API UniFi o MikroTik): solo il nome,
+    // le credenziali restano nell'app. Vuoto: quello che vale per l'indirizzo, o il predefinito
+    access: str(o.access, 60),
   };
 }
 
@@ -377,10 +396,55 @@ export function panelOf(node) {
   if (!PORTED.has(node?.kind)) return null;
   const ports = node.ports > 0 ? node.ports : 0;
   const sfp = node.sfp > 0 ? node.sfp : 0;
-  if (ports === 0 && sfp === 0) return null;
-  const key = `${ports}:${sfp}`;
+  const bays = BAY_KINDS.has(node.kind) && node.bays > 0 ? Math.min(node.bays, MOST_BAYS) : 0;
+  // un UPS ha sempre la sua batteria: piena quanto dice la lettura, vuota se non si sa
+  const battery = node.kind === 'ups';
+  if (ports === 0 && sfp === 0 && bays === 0 && !battery) return null;
+  const key = `${ports}:${sfp}:${bays}:${battery ? 'b' : ''}`;
   if (panels.has(key)) return panels.get(key);
+  const jacks = ports || sfp ? portsPanel(ports, sfp) : null;
+  const panel = bays ? withBays(jacks, bays) : battery ? withBattery(jacks) : jacks;
+  panels.set(key, panel);
+  return panel;
+}
 
+/** La batteria dell'UPS davanti alle prese: a sinistra, centrata in altezza; le prese a destra. */
+function withBattery(ports) {
+  const height = Math.max(BATTERY_H, ports?.height ?? 0);
+  const width = BATTERY_W + BATTERY_NUB;
+  const battery = { x: 0, y: (height - BATTERY_H) / 2, w: BATTERY_W, h: BATTERY_H, nub: BATTERY_NUB };
+  if (!ports) return { jacks: [], bays: [], battery, width, height, rows: 1, scale: 1, flags: { numbers: false, captions: false } };
+  const dx = width + GROUP_GAP;
+  const dy = (height - ports.height) / 2;
+  const jacks = ports.jacks.map((jack) => ({ ...jack, x: jack.x + dx, y: jack.y + dy }));
+  return { ...ports, jacks, battery, width: dx + ports.width, height };
+}
+
+/**
+ * Gli alloggiamenti dei dischi davanti alle prese: i cassetti a sinistra (su due file oltre gli
+ * 8), alti quanto il pannello; le prese a destra, centrate in altezza. bays: [{ n, x, y, w, h }].
+ */
+function withBays(ports, count) {
+  const rows = count > 8 ? 2 : 1;
+  const perRow = Math.ceil(count / rows);
+  const own = rows === 1 ? BAY_H : 2 * BAY_ROW_H + ROW_GAP;
+  const height = Math.max(own, ports?.height ?? 0);
+  const trayH = (height - (rows - 1) * ROW_GAP) / rows;
+  const width = perRow * BAY_W + (perRow - 1) * BAY_GAP;
+  const bays = [];
+  for (let k = 0; k < count; k++) {
+    const row = Math.floor(k / perRow);
+    bays.push({ n: k + 1, x: (k % perRow) * (BAY_W + BAY_GAP), y: row * (trayH + ROW_GAP), w: BAY_W, h: trayH, row });
+  }
+  if (!ports) return { jacks: [], bays, battery: null, width, height, rows: 1, scale: 1, flags: { numbers: false, captions: false } };
+  const dx = width + GROUP_GAP;
+  const dy = (height - ports.height) / 2;
+  const jacks = ports.jacks.map((jack) => ({ ...jack, x: jack.x + dx, y: jack.y + dy }));
+  return { ...ports, jacks, bays, width: dx + ports.width, height };
+}
+
+/** Le prese del pannello: rame e gabbie SFP, a gruppi, su una o due file. */
+function portsPanel(ports, sfp) {
   const total = ports + sfp;
   const rows = ports > 8 || sfp > 4 || total > 10 ? 2 : 1;
   const scale = total <= 10 ? 1 : total <= 30 ? 0.78 : 0.66;
@@ -440,9 +504,7 @@ export function panelOf(node) {
     }
     x += cols * cellW + GROUP_GAP;
   }
-  const panel = { jacks, width: x - GROUP_GAP, height, rows, scale, flags };
-  panels.set(key, panel);
-  return panel;
+  return { jacks, bays: [], battery: null, width: x - GROUP_GAP, height, rows, scale, flags };
 }
 
 /** La cornice del pannello nella scheda: a destra, sotto al bordo di sopra (coordinate dell'apparato). */

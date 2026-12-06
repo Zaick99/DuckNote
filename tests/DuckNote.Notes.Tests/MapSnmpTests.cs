@@ -72,7 +72,19 @@ public class MapSnmpTests
             PortsFrom = "catalog",
             Vlans = [new SnmpVlan(10, "Uffici")],
             PortVlans = [new SnmpPortVlan(5, 1, [10, 20])],
-            Ups = new SnmpUps("Eaton", "5P 1550", "2.1", 1550, 100, 42, false, 23),
+            Ups = new SnmpUps("Eaton", "5P 1550", "2.1", 1550, 100, 42, false, 23)
+            {
+                Battery = "ok",
+                Replace = true,
+                Source = "line",
+                Celsius = 28,
+                InputVolts = 229,
+                OutputVolts = 230,
+                Watts = 610,
+                SecondsOnBattery = 0,
+                Test = "pass",
+                Alarms = ["Batteria da sostituire"],
+            },
             Neighbors = [new SnmpNeighbor(5, "eth3", "lldp", "USW-24-PoE", string.Empty, "192.168.1.2", "Port 25", string.Empty)
             {
                 Capabilities = ["bridge"],
@@ -103,6 +115,9 @@ public class MapSnmpTests
 
         JsonElement ups = feed.GetProperty("ups");
         Assert.Equal((1550, 42, false, 23), (ups.GetProperty("va").GetInt32(), ups.GetProperty("minutes").GetInt32(), ups.GetProperty("onBattery").GetBoolean(), ups.GetProperty("load").GetInt32()));
+        Assert.Equal(("ok", true, "line", "pass"), (ups.GetProperty("battery").GetString(), ups.GetProperty("replace").GetBoolean(), ups.GetProperty("source").GetString(), ups.GetProperty("test").GetString()));
+        Assert.Equal((28, 229, 230, 610, 0), (ups.GetProperty("celsius").GetInt32(), ups.GetProperty("inputVolts").GetInt32(), ups.GetProperty("outputVolts").GetInt32(), ups.GetProperty("watts").GetInt32(), ups.GetProperty("secondsOnBattery").GetInt32()));
+        Assert.Equal(["Batteria da sostituire"], ups.GetProperty("alarms").EnumerateArray().Select(one => one.GetString()));
 
         JsonElement neighbour = feed.GetProperty("neighbors")[0];
         Assert.Equal(("Ubiquiti", "USW-24-PoE", "245A4C000002", "7.0.50"),
@@ -228,7 +243,11 @@ public class MapSnmpTests
         Assert.False(done.Cut);
         Assert.Equal([new IPEndPoint(IPAddress.Parse("192.168.1.1"), 161)], asked.Distinct());
         Assert.Single(steps);
-        Assert.Null(steps[0].Report);
+        // la partenza che non risponde arriva con la sua lettura fallita: la scheda dice perche'
+        Assert.True(steps[0].Seed);
+        Assert.NotNull(steps[0].Report);
+        Assert.False(steps[0].Report!.Ok);
+        Assert.Equal(SnmpReport.NoAnswer, steps[0].Report!.Error);
 
         // un nome che non porta alla rete locale: nessun pacchetto, un muto
         SnmpExploreResult? outside = await reader.ExploreAsync("example.com", SnmpCredentials.FromCommunity("public"), string.Empty, null);

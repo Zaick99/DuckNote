@@ -260,6 +260,33 @@ span.dm-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px
 .dm-ask .dm-field { margin: 0 0 2px; }
 .dm-pop-buttons { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; }
 
+/* un riquadro nella forma degli avvisi di DuckNote (e delle schede della mappa): la linguetta col
+   tipo e l'ora nel tono, il corpo con la riga d'accento, la tessera dell'icona, il titolo e il
+   testo; sotto, quello che serve (un elenco, i pulsanti) */
+.dm-pop.dm-notice { padding: 0; border: 0; background: transparent; box-shadow: none; filter: drop-shadow(0 6px 12px var(--c-Shadow)); }
+.dm-notice { --tone: var(--c-Blue); --tone-soft: var(--t-Blue-soft); }
+.dm-notice.tone-green { --tone: var(--c-Green); --tone-soft: var(--c-GreenSoft); }
+.dm-notice.tone-orange { --tone: var(--c-Orange); --tone-soft: var(--c-OrangeSoft); }
+.dm-notice.tone-yellow { --tone: var(--c-Yellow); --tone-soft: var(--t-Yellow-soft); }
+.dm-notice.tone-red { --tone: var(--c-Red); --tone-soft: var(--c-RedSoft); }
+.dm-notice-tab { position: relative; z-index: 1; display: inline-flex; align-items: baseline; gap: 7px; margin: 0 0 -1px 10px; padding: 3px 10px 4px; border: 1px solid var(--c-Separator); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--c-BgElevated); }
+.dm-notice-kind { color: var(--c-Label); font-size: 11.5px; font-weight: 600; }
+.dm-notice-time { color: var(--tone); font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dm-notice-face { position: relative; padding: 12px 8px 10px 12px; border: 1px solid var(--c-Separator); border-radius: 10px; background: var(--c-BgElevated); }
+.dm-notice-face::before { content: ''; position: absolute; top: 0; left: 10px; right: 10px; height: 2px; border-radius: 1px; background: var(--tone); opacity: 0.6; }
+.dm-notice-head { display: flex; align-items: flex-start; gap: 12px; padding-right: 2px; }
+.dm-notice-tile { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--tone-soft); color: var(--tone); }
+.dm-notice-tile .dm-icon { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.dm-notice-text { flex: 1; min-width: 0; padding-top: 1px; }
+.dm-notice-title { color: var(--c-Label); font-size: 13px; font-weight: 600; line-height: 17px; overflow-wrap: anywhere; }
+.dm-notice-said { margin-top: 2px; color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
+.dm-notice-close { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: -2px -2px 0 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--c-LabelTertiary); cursor: default; }
+.dm-notice-close:hover { background: var(--c-BgHover); color: var(--c-Label); }
+.dm-notice-close:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: 0; }
+.dm-notice-close .dm-icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.dm-notice-body { margin: 10px -2px 0 -4px; }
+.dm-notice .dm-pop-buttons { padding: 10px 2px 0 0; }
+
 
 /* finestre strette: la ricerca si accorcia, i testi dei pulsanti se ne vanno */
 @media (max-width: 860px) {

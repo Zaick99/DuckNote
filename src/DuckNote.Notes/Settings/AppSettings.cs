@@ -62,6 +62,13 @@ public sealed class AppSettings
     public string SnmpPrivPassword { get; set; } = string.Empty;
 
     public string SnmpContext { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gli accessi per apparato (SNMP v1, v2c, v3 o l'API UniFi e MikroTik), con un nome: la mappa
+    /// tiene solo quello. Valori riservati: con la cassaforte stanno nel contenitore.
+    /// </summary>
+    public List<AccessProfile> AccessProfiles { get; set; } = [];
+
     public bool ProbeBanners { get; set; } = true;
     public bool ProbeShares { get; set; }
     public bool ProbeWmi { get; set; }
@@ -190,11 +197,33 @@ public sealed class AppSettings
         SnmpPrivProtocol = SnmpCredentials.Name(SnmpCredentials.ParsePriv(SnmpPrivProtocol));
         SnmpPrivPassword ??= string.Empty;
         SnmpContext ??= string.Empty;
+        AccessProfiles = SaneProfiles(AccessProfiles);
         Ports ??= string.Empty;
         LastRange ??= string.Empty;
         IgnoredHosts ??= string.Empty;
 
         return this;
+    }
+
+    /// <summary>Gli accessi senza buchi: niente righe vuote, niente nomi ripetuti, al massimo <see cref="Settings.AccessProfiles.Most"/>.</summary>
+    public static List<AccessProfile> SaneProfiles(IEnumerable<AccessProfile?>? profiles)
+    {
+        List<AccessProfile> list = [];
+        foreach (AccessProfile? one in profiles ?? [])
+        {
+            if (one is null || list.Count >= Settings.AccessProfiles.Most)
+            {
+                continue;
+            }
+
+            one.Sane();
+            if (one.Name.Length > 0 && !list.Any(known => string.Equals(known.Name, one.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                list.Add(one);
+            }
+        }
+
+        return list;
     }
 
     public IReadOnlyList<int> PortList()

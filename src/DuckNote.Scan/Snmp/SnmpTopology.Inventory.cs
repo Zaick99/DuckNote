@@ -31,6 +31,15 @@ public static partial class SnmpTopology
     private static readonly uint[] UpsOutputSource = SnmpPdu.Oid("1.3.6.1.2.1.33.1.4.1.0");
     private static readonly uint[] UpsOutputLoad = SnmpPdu.Oid("1.3.6.1.2.1.33.1.4.4.1.5.1");
     private static readonly uint[] UpsOutputVa = SnmpPdu.Oid("1.3.6.1.2.1.33.1.9.5.0");
+    private static readonly uint[] UpsSecondsOnBattery = SnmpPdu.Oid("1.3.6.1.2.1.33.1.2.2.0");
+    private static readonly uint[] UpsBatteryTemperature = SnmpPdu.Oid("1.3.6.1.2.1.33.1.2.7.0");
+    private static readonly uint[] UpsInputVoltage = SnmpPdu.Oid("1.3.6.1.2.1.33.1.3.3.1.3.1");
+    private static readonly uint[] UpsOutputVoltage = SnmpPdu.Oid("1.3.6.1.2.1.33.1.4.4.1.2.1");
+    private static readonly uint[] UpsOutputPower = SnmpPdu.Oid("1.3.6.1.2.1.33.1.4.4.1.4.1");
+    private static readonly uint[] UpsAlarmsPresent = SnmpPdu.Oid("1.3.6.1.2.1.33.1.6.1.0");
+    private static readonly uint[] UpsAlarmDescr = SnmpPdu.Oid("1.3.6.1.2.1.33.1.6.2.1.2");
+    private static readonly uint[] UpsTestResult = SnmpPdu.Oid("1.3.6.1.2.1.33.1.7.3.0");
+    private const string UpsWellKnownAlarm = "1.3.6.1.2.1.33.1.6.3.";
 
     // APC PowerNet-MIB
     private static readonly uint[] ApcModel = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.1.1.1.0");
@@ -40,6 +49,13 @@ public static partial class SnmpTopology
     private static readonly uint[] ApcRuntime = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.2.2.3.0");
     private static readonly uint[] ApcOutputStatus = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.4.1.1.0");
     private static readonly uint[] ApcLoad = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.4.2.3.0");
+    private static readonly uint[] ApcBatteryStatus = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.2.1.1.0");
+    private static readonly uint[] ApcTimeOnBattery = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.2.1.2.0");
+    private static readonly uint[] ApcBatteryTemperature = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.2.2.2.0");
+    private static readonly uint[] ApcReplaceBattery = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.2.2.4.0");
+    private static readonly uint[] ApcInputVoltage = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.3.2.1.0");
+    private static readonly uint[] ApcOutputVoltage = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.4.2.1.0");
+    private static readonly uint[] ApcTestResult = SnmpPdu.Oid("1.3.6.1.4.1.318.1.1.1.7.2.3.0");
 
     // Printer-MIB e HOST-RESOURCES-MIB (la stampante e' di solito il dispositivo 1)
     private static readonly uint[] PrinterSerial = SnmpPdu.Oid("1.3.6.1.2.1.43.5.1.1.17.1");
@@ -106,6 +122,7 @@ public static partial class SnmpTopology
 
         // i valori singoli: tutti insieme in v2c e v3 (quelli che mancano costano niente), pochi e uno alla volta in v1
         List<uint[]> wanted = [SysServices, LldpLocSysCapEnabled, UpsManufacturer, UpsModel, UpsSoftware, UpsBatteryStatus, UpsMinutes, UpsCharge, UpsOutputSource, UpsOutputLoad, UpsOutputVa,
+            UpsSecondsOnBattery, UpsBatteryTemperature, UpsInputVoltage, UpsOutputVoltage, UpsOutputPower, UpsAlarmsPresent, UpsTestResult,
             PrinterSerial, PrinterName, HrDeviceType, HrDeviceDescr, SynologyModel, SynologySerial, SynologyVersion, UnifiApModel, UnifiApVersion];
         List<uint[]> few = [SysServices];
         if (enterprise == 14988)
@@ -116,13 +133,16 @@ public static partial class SnmpTopology
 
         if (enterprise == 318)
         {
-            wanted.AddRange([ApcModel, ApcFirmware, ApcSerial, ApcCapacity, ApcRuntime, ApcOutputStatus, ApcLoad]);
-            few.AddRange([ApcModel, ApcFirmware, ApcSerial, ApcCapacity, ApcRuntime, ApcOutputStatus, ApcLoad]);
+            uint[][] apc = [ApcModel, ApcFirmware, ApcSerial, ApcCapacity, ApcRuntime, ApcOutputStatus, ApcLoad,
+                ApcBatteryStatus, ApcTimeOnBattery, ApcBatteryTemperature, ApcReplaceBattery, ApcInputVoltage, ApcOutputVoltage, ApcTestResult];
+            wanted.AddRange(apc);
+            few.AddRange(apc);
         }
 
         if (UpsText().IsMatch(description) || enterprise is 534 or 705 or 3808 or 935 or 5491)
         {
-            few.AddRange([UpsManufacturer, UpsModel, UpsSoftware, UpsMinutes, UpsCharge, UpsOutputSource, UpsOutputLoad, UpsOutputVa]);
+            few.AddRange([UpsManufacturer, UpsModel, UpsSoftware, UpsBatteryStatus, UpsMinutes, UpsCharge, UpsOutputSource, UpsOutputLoad, UpsOutputVa,
+                UpsSecondsOnBattery, UpsBatteryTemperature, UpsInputVoltage, UpsOutputVoltage, UpsOutputPower, UpsAlarmsPresent, UpsTestResult]);
         }
 
         if (textVendor == "Synology")
@@ -155,6 +175,11 @@ public static partial class SnmpTopology
         }
 
         found.Ups = UpsFrom(values);
+        if (found.Ups is { } alarmed && values.TryGetValue(Key(UpsAlarmsPresent), out SnmpValue present) && present.AsLong() > 0)
+        {
+            found.Ups = WithAlarms(alarmed, await ColumnAsync(session, UpsAlarmDescr, 32, cancellationToken).ConfigureAwait(false));
+        }
+
         string printerModel = PrinterFrom(values, out bool printer, out string printerSerial);
         found.Printer = printer;
 
@@ -359,11 +384,16 @@ public static partial class SnmpTopology
     {
         string Text(uint[] oid) => values.TryGetValue(Key(oid), out SnmpValue value) && value.Type == SnmpValue.OctetString ? value.AsText(60) : string.Empty;
         long Number(uint[] oid) => values.TryGetValue(Key(oid), out SnmpValue value) && value.Type != SnmpValue.OctetString ? value.AsLong() : -1;
+        // i valori che possono anche essere negativi o zero: null se non ci sono
+        long? Maybe(uint[] oid) => values.TryGetValue(Key(oid), out SnmpValue value) && value.Type != SnmpValue.OctetString ? value.AsLong() : null;
+        int Volts(uint[] oid) => Maybe(oid) is >= 1 and <= 1000 and var volts ? (int)volts : -1;
+        int Celsius(uint[] oid) => Maybe(oid) is >= -40 and <= 150 and var celsius ? (int)celsius : -1;
 
         string apcModel = Text(ApcModel);
         if (apcModel.Length > 0)
         {
             long ticks = Number(ApcRuntime);
+            long away = Number(ApcTimeOnBattery);
             return new SnmpUps(
                 "APC",
                 apcModel,
@@ -372,7 +402,17 @@ public static partial class SnmpTopology
                 Clamp(Number(ApcCapacity), 100),
                 ticks >= 0 ? (int)Math.Min(ticks / 6000, 10_000) : -1,
                 Number(ApcOutputStatus) == 3,
-                Clamp(Number(ApcLoad), 1000));
+                Clamp(Number(ApcLoad), 1000))
+            {
+                Battery = Number(ApcBatteryStatus) switch { 2 => "ok", 3 => "low", 4 => "fault", 5 => "absent", _ => string.Empty },
+                Replace = Number(ApcReplaceBattery) == 2,
+                Source = ApcSource(Number(ApcOutputStatus)),
+                Celsius = Celsius(ApcBatteryTemperature),
+                InputVolts = Volts(ApcInputVoltage),
+                OutputVolts = Volts(ApcOutputVoltage),
+                SecondsOnBattery = away >= 0 ? (int)Math.Min(away / 100, int.MaxValue) : -1,
+                Test = Number(ApcTestResult) switch { 1 => "pass", 2 => "failed", 4 => "running", _ => string.Empty },
+            };
         }
 
         string model = Text(UpsModel);
@@ -383,6 +423,7 @@ public static partial class SnmpTopology
         }
 
         long va = Number(UpsOutputVa);
+        long seconds = Number(UpsSecondsOnBattery);
         return new SnmpUps(
             Text(UpsManufacturer),
             model,
@@ -391,8 +432,92 @@ public static partial class SnmpTopology
             Clamp(Number(UpsCharge), 100),
             Number(UpsMinutes) is >= 0 and var minutes ? (int)Math.Min(minutes, 10_000) : -1,
             Number(UpsOutputSource) == 5,
-            Clamp(Number(UpsOutputLoad), 1000));
+            Clamp(Number(UpsOutputLoad), 1000))
+        {
+            Battery = status switch { 2 => "ok", 3 => "low", 4 => "depleted", _ => string.Empty },
+            Source = Number(UpsOutputSource) switch { 2 => "off", 3 => "line", 4 => "bypass", 5 => "battery", 6 => "boost", 7 => "trim", _ => string.Empty },
+            Celsius = Celsius(UpsBatteryTemperature),
+            InputVolts = Volts(UpsInputVoltage),
+            OutputVolts = Volts(UpsOutputVoltage),
+            Watts = Number(UpsOutputPower) is > 0 and var watts ? (int)Math.Min(watts, 1_000_000) : -1,
+            SecondsOnBattery = seconds >= 0 ? (int)Math.Min(seconds, int.MaxValue) : -1,
+            Test = Number(UpsTestResult) switch { 1 => "pass", 2 => "warning", 3 => "failed", 5 => "running", _ => string.Empty },
+        };
     }
+
+    /// <summary>Da dove arriva la corrente secondo APC (upsBasicOutputStatus).</summary>
+    private static string ApcSource(long status) => status switch
+    {
+        2 or 14 => "line",
+        3 => "battery",
+        4 => "boost",
+        6 or 9 or 10 => "bypass",
+        12 => "trim",
+        13 => "eco",
+        15 => "test",
+        5 or 7 or 8 or 11 => "off",
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// Gli allarmi accesi di UPS-MIB (la tabella upsAlarmTable, ogni riga l'OID di un allarme
+    /// noto): detti in italiano, senza doppioni. «Batteria guasta» vuol dire da sostituire;
+    /// «a batteria» e «prova in corso» li dicono gia' la fonte e la prova.
+    /// </summary>
+    private static SnmpUps WithAlarms(SnmpUps ups, Dictionary<int, SnmpValue> rows)
+    {
+        List<string> alarms = [];
+        bool replace = ups.Replace;
+        string source = ups.Source;
+        foreach (SnmpValue value in rows.OrderBy(row => row.Key).Select(row => row.Value))
+        {
+            string oid = value.AsText(80);
+            if (!oid.StartsWith(UpsWellKnownAlarm, StringComparison.Ordinal)
+                || !int.TryParse(oid.AsSpan(UpsWellKnownAlarm.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int alarm))
+            {
+                continue;
+            }
+
+            replace |= alarm == 1;
+            if (alarm == 2 && source.Length == 0)
+            {
+                source = "battery";
+            }
+
+            string text = UpsAlarmText(alarm);
+            if (text.Length > 0 && !alarms.Contains(text))
+            {
+                alarms.Add(text);
+            }
+        }
+
+        return ups with { Alarms = alarms, Replace = replace, Source = source, OnBattery = ups.OnBattery || source == "battery" };
+    }
+
+    private static string UpsAlarmText(int alarm) => alarm switch
+    {
+        1 => "Batteria da sostituire",
+        3 => "Batteria scarica",
+        4 => "Batteria esaurita",
+        5 => "Temperatura fuori norma",
+        6 => "Corrente in ingresso fuori norma",
+        7 => "Uscita fuori norma",
+        8 => "Sovraccarico",
+        9 => "In bypass",
+        10 => "Bypass fuori norma",
+        11 or 14 => "Uscita spenta",
+        12 or 15 => "UPS spento",
+        13 => "Caricabatterie guasto",
+        16 => "Ventola guasta",
+        17 => "Fusibile guasto",
+        18 => "Guasto",
+        19 => "Prova della batteria fallita",
+        20 => "Comunicazione con l'UPS persa",
+        21 => "In attesa della corrente",
+        22 => "Spegnimento in arrivo",
+        23 => "Spegnimento imminente",
+        _ => string.Empty,
+    };
 
     /// <summary>La stampante: Printer-MIB o il dispositivo 1 di tipo stampante. Il modello e il seriale.</summary>
     private static string PrinterFrom(Dictionary<string, SnmpValue> values, out bool printer, out string serial)

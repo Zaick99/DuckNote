@@ -8,13 +8,14 @@ import { PLATFORM, OS, OS_KINDS, brandMarkup } from './brands.js';
 import { ui as uiIcons } from '../common/icons.js';
 import { s, attr, text, toggleClass, fit, measure, shown } from '../common/dom.js';
 import {
-  KIND, MIN_ZOOM, MAX_ZOOM, FREE_TONES, TAB_H, TAB_RAISE, PAD_X, CONTENT_TOP, ICON, TEXT_W,
+  KIND, MIN_ZOOM, MAX_ZOOM, FREE_TONES, TAB_H, TAB_RAISE, PAD_X, CONTENT_TOP, ICON, TEXT_W, BAY_KINDS,
   carriesVlan, parseVlans, sizeOf, panelOf, panelBox, boundsOf, bodyOf, zeroBased, portOf, portCell, physical,
 } from './model.js';
 import { visibility } from './fold.js';
 import { warningsOf, markOf } from './warnings.js';
 import { under } from './layout.js';
-import { trafficOf } from './snmp.js';
+import { trafficOf, bytesText } from './snmp.js';
+import { vendorOf, vendorMarkup, withoutVendor, logoSize, LOGO_GAP } from './vendors.js';
 import { kinds as kindIcons } from '../common/icons.js';
 import { cableRoutes } from './geometry.js';
 import { tween, Curves, still } from '../common/motion.js';
@@ -80,24 +81,44 @@ export function tabOf(node, state) {
  * di Vantage ("Risposta 0.6 ms · Sistema Linux"), coi valori nel colore dell'apparato.
  * figure: [{ label, value }] oppure { text, tone } quando c'e' solo da dire lo stato.
  */
-export function cardLines(node, host, state, used) {
+export function cardLines(node, host, state, used, storage = null, power = null, vendor = null) {
   const panel = panelOf(node);
+  // il logo della marca sta prima del modello: il modello ha quel che resta della riga
+  const logo = vendor ? logoSize(vendor).w + LOGO_GAP : 0;
   const room = (panel ? TEXT_W : sizeOf(node).w - PAD_X) - PAD_X - ICON - 10;
   const kind = KIND[node.kind]?.label ?? 'Apparato';
   const platform = node.kind === 'hypervisor' ? PLATFORM[node.platform] : null;
-  const title = fit(node.model || (platform && platform.id !== 'other' ? platform.label : '') || (panel && node.ports ? `${kind} · ${node.ports} porte` : kind), MODEL_FONT, room);
-  // un UPS dice quanto regge: potenza e autonomia
-  const power = node.kind === 'ups' ? [node.va ? { label: '', value: `${node.va} VA` } : null, node.runtime ? { label: '', value: `${node.runtime} min di autonomia` } : null].filter(Boolean) : [];
+  const bays = BAY_KINDS.has(node.kind) ? node.bays || 0 : 0;
+  const plain = bays ? `${kind} · ${bays} ${bays === 1 ? 'alloggiamento' : 'alloggiamenti'}` : panel && node.ports ? `${kind} · ${node.ports} ${node.ports === 1 ? 'porta' : 'porte'}` : kind;
+  // la marca la dice il logo: «Cisco Catalyst 9200» si scrive «Catalyst 9200», «Ubiquiti Inc.» il tipo
+  const model = vendor ? withoutVendor(node.model, vendor) : node.model;
+  const title = fit(model || (platform && platform.id !== 'other' ? platform.label : '') || plain, MODEL_FONT, room - logo);
+  // un UPS dice quanto regge: potenza e autonomia scritte, o quello che dice la sua lettura
+  const nominal = node.kind === 'ups' ? [node.va ? { label: '', value: `${node.va} VA` } : null, node.runtime ? { label: '', value: `${node.runtime} min di autonomia` } : null].filter(Boolean) : [];
+  const live = node.kind === 'ups' && power ? [
+    power.minutes != null ? { label: 'Autonomia', value: `${power.minutes} min` } : null,
+    power.load != null ? { label: 'Carico', value: `${power.load}%` } : null,
+  ].filter(Boolean) : [];
   const address = node.host ? fit(node.host, ADDRESS_FONT, room) : '';
   const full = sizeOf(node).w - 2 * PAD_X - (panel ? sizeOf(node).w - PAD_X - TEXT_W : 0);
   let figure;
   if (state === 'down') figure = { text: 'Non risponde', tone: 'var(--vt-crit-text)' };
   else if (state === 'wait') figure = { text: 'Da verificare', tone: 'var(--vt-warn)' };
   else if (state === 'unknown') figure = { text: 'Mai controllato', tone: 'var(--vt-muted)' };
-  else if (state === 'none') figure = power.length ? fitPairs(power, Math.max(60, full)) : { text: node.place || 'Senza indirizzo: non si controlla', tone: 'var(--vt-muted)' };
-  else {
-    const pairs = [...power];
-    if (panel && used) pairs.push({ label: 'Porte', value: `${used.size}/${(node.ports || 0) + (node.sfp || 0)}` });
+  else if (state === 'none') figure = nominal.length ? fitPairs(nominal, Math.max(60, full)) : { text: node.place || 'Senza indirizzo: non si controlla', tone: 'var(--vt-muted)' };
+  else if (node.kind === 'ups' && power?.onBattery) {
+    // a batteria: lo si dice prima di tutto, coi minuti che restano
+    const low = (power.charge != null && power.charge < 20) || power.battery === 'low' || power.battery === 'depleted';
+    figure = { text: `A batteria${power.minutes != null ? ` · ${power.minutes} min` : ''}${power.charge != null ? ` · ${power.charge}%` : ''}`, tone: low ? 'var(--vt-crit-text)' : 'var(--vt-warn)' };
+  } else {
+    const pairs = live.length ? [...live] : [...nominal];
+    // un NAS letto: quanti dischi ci sono (e quanti guasti) e quanto spazio resta
+    const disks = bays && storage?.disks?.length ? storage.disks.filter((disk) => disk.state !== 'empty') : null;
+    // (i guasti li dicono gli avvisi, col segno rosso sulla scheda)
+    if (disks) pairs.push({ label: 'Dischi', value: `${disks.length}/${bays}` });
+    const free = bays && storage?.volumes?.length ? storage.volumes.reduce((sum, volume) => sum + volume.free, 0) : 0;
+    if (free > 0) pairs.push({ label: 'Libero', value: bytesText(free) });
+    if (panel && used && (node.ports || node.sfp)) pairs.push({ label: 'Porte', value: `${used.size}/${(node.ports || 0) + (node.sfp || 0)}` });
     // le porte aperte verso Internet contano piu' della risposta: vengono prima
     if (node.exposed && node.expose && node.kind !== 'internet') pairs.push({ label: 'Esposto', value: node.expose });
     if (host?.rtt) pairs.push({ label: 'Risposta', value: host.rtt });
@@ -105,7 +126,89 @@ export function cardLines(node, host, state, used) {
     if (pairs.length === 0) pairs.push({ label: 'Stato', value: 'risponde' });
     figure = fitPairs(pairs, Math.max(60, full));
   }
-  return { title, address, figure };
+  return { title, address, figure, vendor };
+}
+
+/** Da dove arriva la corrente di un UPS, detto per esteso. */
+export const UPS_SOURCE = {
+  line: 'dalla rete elettrica',
+  battery: 'a batteria',
+  bypass: 'in bypass',
+  boost: 'dalla rete, alza la tensione',
+  trim: 'dalla rete, abbassa la tensione',
+  eco: 'dalla rete, in eco',
+  test: 'in prova',
+  off: 'uscita spenta',
+};
+
+/**
+ * La batteria di un UPS sul pannello: il corpo col polo, pieno quanto la carica (verde, gialla
+ * sotto il 50%, rossa sotto il 20% o se e' da sostituire), la percentuale; il fulmine quando la
+ * corrente arriva dalla rete. A batteria il bordo e' giallo (e pulsa); vuota se non si sa.
+ */
+function batteryMarkup(battery, power) {
+  const { w, h, nub } = battery;
+  const charge = power?.charge ?? null;
+  const bad = !!power && (power.replace || power.battery === 'fault' || power.battery === 'depleted' || power.battery === 'absent');
+  const low = charge != null && (charge < 20 || power.battery === 'low');
+  const tone = bad || low ? 'var(--vt-crit)' : charge != null && charge < 50 ? 'var(--vt-warn)' : 'var(--vt-ok)';
+  const edge = bad ? 'var(--vt-crit)' : power?.onBattery ? 'var(--vt-warn)' : 'var(--vt-port-off)';
+  const state = !power ? 'unknown' : power.onBattery ? 'discharging' : bad ? 'bad' : 'line';
+  const parts = [
+    `<rect class="dm-battery-body" x="0.6" y="0.6" width="${r1(w - 1.2)}" height="${r1(h - 1.2)}" rx="4.5" fill="var(--vt-chip)" stroke="${edge}" stroke-width="1.3"${power ? '' : ' stroke-dasharray="3 2"'}/>`,
+    `<rect x="${r1(w + 0.4)}" y="${r1(h / 2 - 4.5)}" width="${r1(nub - 0.4)}" height="9" rx="1.5" fill="${edge}"/>`,
+  ];
+  if (charge != null && charge > 0) {
+    const room = w - 6;
+    parts.push(`<rect class="dm-battery-fill" x="3" y="3" width="${r1(Math.max(2.5, (room * Math.min(100, charge)) / 100))}" height="${r1(h - 6)}" rx="2.5" fill="${tone}" fill-opacity="0.9"/>`);
+  }
+  parts.push(`<text x="${r1(w / 2)}" y="${r1(h / 2 + 4)}" text-anchor="middle" font-size="11" font-weight="800" fill="${power ? 'var(--vt-ink)' : 'var(--vt-muted)'}" stroke="var(--vt-chip)" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${charge != null ? `${Math.round(charge)}%` : '–'}</text>`);
+  // la rete c'e': il fulmine sull'angolo (giallo se passa dal bypass)
+  if (power && ['line', 'boost', 'trim', 'eco', 'bypass'].includes(power.source)) {
+    parts.push(`<g class="dm-battery-mains" transform="translate(${r1(w - 1)} 1)"><circle r="6.5" fill="var(--vt-panel)" stroke="var(--vt-line)" stroke-width="1"/>`
+      + `<path d="M0.9 -4.6 L-3 0.7 H-0.3 L-1 4.6 L3 -0.9 H0.3 Z" fill="${power.source === 'bypass' ? 'var(--vt-warn)' : 'var(--vt-ok)'}"/></g>`);
+  }
+  const said = power ? [
+    charge != null ? `Batteria ${Math.round(charge)}%` : 'Batteria',
+    power.minutes != null ? `${power.minutes} min di autonomia` : '',
+    power.load != null ? `carico ${power.load}%` : '',
+    UPS_SOURCE[power.source] ?? '',
+    power.replace ? 'da sostituire' : power.battery === 'fault' ? 'guasta' : power.battery === 'absent' ? 'manca' : '',
+  ].filter(Boolean).join(' · ') : 'Batteria: la dice la lettura SNMP dell\'UPS';
+  return `<g class="dm-battery ${state}" transform="translate(${r1(battery.x)} ${r1(battery.y)})"><title>${esc(said)}</title>${parts.join('')}</g>`;
+}
+
+/** L'UPS letto: la sua batteria, la corrente, il carico (snmp.js normalizeReport); null se non c'e'. */
+export function powerOf(store, node) {
+  if (node?.kind !== 'ups') return null;
+  const report = store.snmpOf?.(node);
+  return report?.ok && report.ups ? report.ups : null;
+}
+
+/** Lo stato di un disco detto per esteso. */
+const DISK_SAID = { ok: 'funziona', warning: 'da controllare', failed: 'guasto', empty: 'vuoto' };
+
+/**
+ * Un alloggiamento del pannello di un NAS: il cassetto, coi graffi della maniglia se c'e' un
+ * disco, e la spia (verde, gialla, rossa; spenta se non si sa). known: la lettura dice i dischi,
+ * quindi uno che manca e' un alloggiamento vuoto (tratteggiato).
+ */
+function bayMarkup(bay, disk, known) {
+  const state = disk ? disk.state : known ? 'empty' : '';
+  const full = !known || (disk && disk.state !== 'empty');
+  const led = state === 'ok' ? 'var(--vt-ok)' : state === 'warning' ? 'var(--vt-warn)' : state === 'failed' ? 'var(--vt-crit)' : 'var(--vt-port-off)';
+  const parts = [`<rect x="0.6" y="0.6" width="${r1(bay.w - 1.2)}" height="${r1(bay.h - 1.2)}" rx="2.5" fill="${full ? 'var(--vt-chip)' : 'none'}" stroke="${state === 'failed' ? 'var(--vt-crit)' : 'var(--vt-port-off)'}" stroke-width="1.2"${full ? '' : ' stroke-dasharray="2.5 2"'}/>`];
+  if (full) for (let i = 0; i < 3; i++) parts.push(`<rect x="3.5" y="${r1(bay.h * 0.5 + i * 3)}" width="${r1(bay.w - 7)}" height="1" rx="0.5" fill="var(--vt-port-off)"/>`);
+  if (full) parts.push(`<circle cx="${r1(bay.w / 2)}" cy="5.5" r="1.9" fill="${led}"/>`);
+  const what = disk ? [disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', disk.celsius ? `${disk.celsius} °C` : '', disk.detail || DISK_SAID[disk.state]].filter(Boolean).join(' · ') : known ? 'vuoto' : 'disco';
+  return `<g class="dm-bay${state ? ` ${state}` : ''}" data-bay="${bay.n}" transform="translate(${r1(bay.x)} ${r1(bay.y)})"><title>${esc(`Alloggiamento ${bay.n}: ${what}`)}</title>${parts.join('')}</g>`;
+}
+
+/** I dischi e i volumi di un NAS (o di un server) con gli alloggiamenti, dalla sua lettura; null se non c'e'. */
+export function storageOf(store, node) {
+  if (!BAY_KINDS.has(node?.kind) || !node.bays) return null;
+  const report = store.snmpOf?.(node);
+  return report?.ok && (report.disks?.length || report.volumes?.length) ? { disks: report.disks ?? [], volumes: report.volumes ?? [] } : null;
 }
 
 /** Le coppie "nome valore" della riga dei valori finche' ci stanno (l'ultima tagliata). */
@@ -432,7 +535,7 @@ function jackMarkup(jack, used, flags, titles = false) {
  * icona, modello, indirizzo, riga dei valori, pannello frontale) o la nuvola per Internet. I
  * colori sono variabili CSS: l'esportazione li sostituisce coi colori veri.
  */
-export function cardMarkup(node, state, host, ports, { titles = false, warn = null } = {}) {
+export function cardMarkup(node, state, host, ports, { titles = false, warn = null, storage = null, power = null, vendor = null } = {}) {
   const size = sizeOf(node);
   const { w, h } = size;
   const down = state === 'down';
@@ -459,7 +562,7 @@ export function cardMarkup(node, state, host, ports, { titles = false, warn = nu
   const box = panelBox(node);
   const radius = box ? 8 : 10;
   const tab = tabOf(node, state);
-  const lines = cardLines(node, host, state, ports);
+  const lines = cardLines(node, host, state, ports, storage, power, vendor);
   const paths = tabPaths(tab.width);
   const top = TAB_RAISE + CONTENT_TOP;
   const textX = PAD_X + ICON + 10;
@@ -495,7 +598,10 @@ export function cardMarkup(node, state, host, ports, { titles = false, warn = nu
   out.push(marksMarkup(node, w, warn));
   const second = lines.address;
   const firstY = second ? top + 14 : top + 21;
-  out.push(`<text class="dm-node-title" x="${textX}" y="${firstY}" font-size="13" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(lines.title)}</text>`);
+  // la marca: il suo logo prima del modello
+  const logo = lines.vendor ? logoSize(lines.vendor).w + LOGO_GAP : 0;
+  if (lines.vendor) out.push(vendorMarkup(lines.vendor, textX, firstY));
+  out.push(`<text class="dm-node-title" x="${r1(textX + logo)}" y="${firstY}" font-size="13" font-weight="700" fill="${down ? 'var(--vt-crit-text)' : 'var(--vt-ink)'}">${esc(lines.title)}</text>`);
   if (second) out.push(`<text class="dm-node-ip" x="${textX}" y="${firstY + 16}" font-size="11" font-family="${esc(MONO)}" fill="var(--vt-out)">${esc(second)}</text>`);
   const figureY = top + ICON + 10 + 12;
   if (Array.isArray(lines.figure)) {
@@ -507,6 +613,12 @@ export function cardMarkup(node, state, host, ports, { titles = false, warn = nu
   if (box) {
     out.push(`<rect class="dm-panel" x="${box.x + 0.5}" y="${box.y + 0.5}" width="${box.w - 1}" height="${box.h - 1}" rx="6" fill="var(--vt-inset)" stroke="var(--vt-line)" stroke-width="1"/>`);
     out.push(`<g class="dm-jacks" transform="translate(${box.ox} ${box.oy})">${box.panel.jacks.map((jack) => jackMarkup(jack, ports?.get(jack.key), box.panel.flags, titles)).join('')}</g>`);
+    if (box.panel.bays.length) {
+      const known = !!storage?.disks?.length;
+      const disks = new Map((storage?.disks ?? []).map((disk) => [disk.slot, disk]));
+      out.push(`<g class="dm-bays" transform="translate(${box.ox} ${box.oy})">${box.panel.bays.map((bay) => bayMarkup(bay, disks.get(bay.n) ?? null, known)).join('')}</g>`);
+    }
+    if (box.panel.battery) out.push(`<g transform="translate(${box.ox} ${box.oy})">${batteryMarkup(box.panel.battery, power)}</g>`);
   }
   return out.join('');
 }
@@ -757,7 +869,7 @@ export class Scene {
   warnings() {
     const map = this.store.map;
     const today = new Date();
-    const key = `${this.store.revision}:${this.store.hostsRevision ?? 0}:${map.id}:${today.toDateString()}`;
+    const key = `${this.store.revision}:${this.store.hostsRevision ?? 0}:${this.store.snmpRevision ?? 0}:${map.id}:${today.toDateString()}`;
     if (this.warned?.key !== key) {
       this.warned = {
         key,
@@ -767,6 +879,7 @@ export class Scene {
           hosts: this.store.hosts,
           today,
           tree: this.visible().tree,
+          reportOf: (node) => this.store.snmpOf?.(node) ?? null,
         }),
       };
     }
@@ -1141,12 +1254,17 @@ export class Scene {
     const ports = this.layout?.ports?.get(node.id) ?? null;
     const host = this.store.hostOf(node);
     const warn = markOf(this.warnings().get(node.id));
-    const sig = JSON.stringify([node.kind, node.name, node.model, node.host, node.place, node.ports, node.sfp, state, host?.rtt ?? '', host?.os ?? '',
+    const storage = storageOf(this.store, node);
+    const power = powerOf(this.store, node);
+    const vendor = vendorOf(node, host, this.store.snmpOf?.(node));
+    const sig = JSON.stringify([node.kind, node.name, node.model, node.host, node.place, node.ports, node.sfp, node.bays, state, host?.rtt ?? '', host?.os ?? '', vendor?.id ?? '',
       node.platform, node.os, node.down, node.up, node.isp, node.va, node.runtime, node.exposed, node.expose, node.url, node.notes, warn,
-      ports ? [...ports].map(([key, p]) => `${key}:${p.untagged}:${p.tagged}:${p.link}:${p.caption}:${p.title}`) : null]);
+      ports ? [...ports].map(([key, p]) => `${key}:${p.untagged}:${p.tagged}:${p.link}:${p.caption}:${p.title}`) : null,
+      storage ? [storage.disks.map((d) => `${d.slot}:${d.state}:${d.model}:${d.bytes}:${d.celsius}:${d.detail}`), storage.volumes.map((v) => v.free)] : null,
+      power ? [power.charge, power.minutes, power.load, power.source, power.battery, power.replace, power.onBattery] : null]);
     if (g.dataset.sig === sig) return;
     g.dataset.sig = sig;
-    g.firstChild.innerHTML = cardMarkup(node, state, host, ports, { warn });
+    g.firstChild.innerHTML = cardMarkup(node, state, host, ports, { warn, storage, power, vendor });
     g.lastChild.innerHTML = handlesMarkup(node);
   }
 

@@ -88,13 +88,31 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Simple Icons — the other VPN logos
+## Simple Icons — the logos of VPN services, systems, platforms and makers
 
-The logos of Tailscale, NordVPN, ZeroTier, Cloudflare, WireGuard and OpenVPN
-come from Simple Icons (https://simpleicons.org), released under CC0 1.0.
+These logos come from Simple Icons (https://simpleicons.org), released under
+CC0 1.0:
+
+- on VPN links: Tailscale, NordVPN, ZeroTier, Cloudflare, WireGuard and OpenVPN;
+- on virtualizers and their links: Proxmox, VMware, Docker, Kubernetes, QEMU,
+  VirtualBox, Nutanix, Linux Containers, Podman and TrueNAS;
+- on computers, phones and servers: Apple, Android, Linux, Ubuntu, Debian,
+  Raspberry Pi and FreeBSD;
+- before the model of network devices, NAS, UPSes and printers: HP, Keenetic,
+  Ubiquiti, MikroTik, Fortinet, Juniper Networks, Palo Alto Networks,
+  SonicWall, OPNsense, pfSense, OpenWrt, Linksys, Cisco, NETGEAR, TP-Link,
+  Huawei, ASUS, AVM FRITZ!, Xiaomi, Synology, QNAP, TrueNAS, Unraid, NetApp,
+  Dell, Lenovo, Fujitsu, Supermicro, NVIDIA, Schneider Electric, Epson and
+  Kyocera.
+
+The makers whose logo is not in Simple Icons (Aruba, HPE, Cisco Meraki, Zyxel,
+Sophos, D-Link, Eaton, APC and the others in
+`src/DuckNote.Notes/Web/src/map/vendors.js`) are written as their name, in
+their colour.
 
 ## Trademarks
 
-The names and logos of the VPN services belong to their owners. DuckNote uses
-them only to show which service a link uses; it is not affiliated with or
-endorsed by any of them.
+The names and logos of the VPN services, systems, platforms and device makers
+belong to their owners. DuckNote uses them only to show at a glance which
+service a link uses or what a device is; it is not affiliated with or endorsed
+by any of them.

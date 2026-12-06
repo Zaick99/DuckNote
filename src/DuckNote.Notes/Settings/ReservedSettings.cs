@@ -5,7 +5,8 @@ namespace DuckNote.Notes.Settings;
 /// <summary>
 /// Le impostazioni che dicono qualcosa della rete di chi usa DuckNote: l'ultimo intervallo
 /// analizzato, una community SNMP diversa da quella di fabbrica ("public"), l'utente SNMPv3 con
-/// le sue password e il contesto, un server DNS scelto a mano. Senza cassaforte stanno in settings.json come sempre. Con la cassaforte stanno in una
+/// le sue password e il contesto, un server DNS scelto a mano, gli accessi per apparato (SNMP e API,
+/// con le loro chiavi). Senza cassaforte stanno in settings.json come sempre. Con la cassaforte stanno in una
 /// sezione del contenitore, cifrata; in memoria solo mentre e' aperta, e settings.json (in chiaro)
 /// le scrive vuote. Tema, finestre, tempi e il resto delle preferenze restano in settings.json.
 /// </summary>
@@ -20,7 +21,8 @@ public static class ReservedSettings
         string? SnmpUser = null,
         string? SnmpAuthPassword = null,
         string? SnmpPrivPassword = null,
-        string? SnmpContext = null);
+        string? SnmpContext = null,
+        List<AccessProfile>? Access = null);
 
     /// <summary>I valori riservati di adesso, in JSON (vuoto se sono tutti quelli di fabbrica).</summary>
     public static string Write(AppSettings settings)
@@ -30,7 +32,8 @@ public static class ReservedSettings
         return Any(settings)
             ? JsonSerializer.Serialize(new Values(
                 settings.LastRange, settings.SnmpCommunity, settings.DnsServer,
-                settings.SnmpUser, settings.SnmpAuthPassword, settings.SnmpPrivPassword, settings.SnmpContext))
+                settings.SnmpUser, settings.SnmpAuthPassword, settings.SnmpPrivPassword, settings.SnmpContext,
+                settings.AccessProfiles.Count > 0 ? settings.AccessProfiles : null))
             : string.Empty;
     }
 
@@ -41,7 +44,8 @@ public static class ReservedSettings
         return settings.LastRange.Length > 0 || settings.DnsServer.Length > 0
             || (settings.SnmpCommunity.Length > 0 && settings.SnmpCommunity != DefaultCommunity)
             || settings.SnmpUser.Length > 0 || settings.SnmpAuthPassword.Length > 0
-            || settings.SnmpPrivPassword.Length > 0 || settings.SnmpContext.Length > 0;
+            || settings.SnmpPrivPassword.Length > 0 || settings.SnmpContext.Length > 0
+            || settings.AccessProfiles.Count > 0;
     }
 
     /// <summary>Rimette i valori di un JSON scritto da <see cref="Write"/>; un JSON vuoto o rovinato non cambia niente.</summary>
@@ -65,6 +69,7 @@ public static class ReservedSettings
                 settings.SnmpAuthPassword = values.SnmpAuthPassword ?? string.Empty;
                 settings.SnmpPrivPassword = values.SnmpPrivPassword ?? string.Empty;
                 settings.SnmpContext = values.SnmpContext ?? string.Empty;
+                settings.AccessProfiles = AppSettings.SaneProfiles(values.Access);
             }
         }
         catch (JsonException)
@@ -83,6 +88,7 @@ public static class ReservedSettings
         settings.SnmpAuthPassword = string.Empty;
         settings.SnmpPrivPassword = string.Empty;
         settings.SnmpContext = string.Empty;
+        settings.AccessProfiles = [];
     }
 
     /// <summary>Si attiva la cassaforte: i valori riservati passano a lei e settings.json li scrive vuoti.</summary>

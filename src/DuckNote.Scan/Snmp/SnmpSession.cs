@@ -82,7 +82,7 @@ public sealed class SnmpSession
         _retries = retries;
         _time = time ?? TimeProvider.System;
         _v3 = new V3State();
-        Version = credentials.IsV3 ? SnmpPdu.Version3 : SnmpPdu.Version2c;
+        Version = credentials.IsV3 ? SnmpPdu.Version3 : credentials.Version == 1 ? SnmpPdu.Version1 : SnmpPdu.Version2c;
     }
 
     /// <summary>Una sessione sorella per le tabelle di una VLAN (Cisco): community@vlan, o il contesto vlan-N in v3.</summary>

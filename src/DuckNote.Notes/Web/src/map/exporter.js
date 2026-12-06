@@ -6,10 +6,11 @@
 
 import { KIND, CABLE, boundsOf, zoneOf, sizeOf } from './model.js';
 import {
-  FONT, MONO, DEFS, widthOf, capOf, zoneHead, zoneHeadRect, linkLayout, usedPorts, cardMarkup, vlanTones, toneVar,
+  FONT, MONO, DEFS, widthOf, capOf, zoneHead, zoneHeadRect, linkLayout, usedPorts, cardMarkup, vlanTones, toneVar, storageOf, powerOf,
   wireOf, speedText, colorOf,
 } from './scene.js';
 import { badgeMarkup, vpnOf } from './vpn.js';
+import { vendorOf } from './vendors.js';
 import { warningsOf, markOf } from './warnings.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -93,7 +94,7 @@ export function mapSvg(map, store, { title = true } = {}) {
   const warned = mapWarnings(map, store);
   for (const node of map.nodes) {
     const state = store.stateOf(node);
-    out.push(`<g transform="translate(${node.x} ${node.y})">${cardMarkup(node, state, store.hostOf(node), ports.get(node.id) ?? null, { titles: true, warn: markOf(warned.get(node.id)) })}</g>`);
+    out.push(`<g transform="translate(${node.x} ${node.y})">${cardMarkup(node, state, store.hostOf(node), ports.get(node.id) ?? null, { titles: true, warn: markOf(warned.get(node.id)), storage: storageOf(store, node), power: powerOf(store, node), vendor: vendorOf(node, store.hostOf(node), store.snmpOf?.(node)) })}</g>`);
   }
   out.push('</svg>');
   return { svg: resolveColours(out.join('')), width, height };
@@ -149,7 +150,7 @@ export function devicesTable(map, store) {
 
 /** Gli avvisi della mappa da esportare (gli ignorati restano fuori dal segno e dalla tabella). */
 function mapWarnings(map, store) {
-  return warningsOf(map, { hostOf: (node) => store.hostOf(node), stateOf: (node) => store.stateOf(node), hosts: store.hosts ?? [] });
+  return warningsOf(map, { hostOf: (node) => store.hostOf(node), stateOf: (node) => store.stateOf(node), hosts: store.hosts ?? [], reportOf: (node) => store.snmpOf?.(node) ?? null });
 }
 
 /** L'elenco dei cavi: da dove a dove, su che porte, che tipo, che velocita', che VLAN. */

@@ -58,6 +58,8 @@ export class Store {
     this.snmp = new Map();
     this.snmpBusy = new Map();
     this.snmpRevision = 0;
+    // gli accessi delle Impostazioni (dm.access): nome, tipo e riassunto, mai le credenziali
+    this.access = [];
   }
 
   get map() {
@@ -484,6 +486,32 @@ export class Store {
     this.snmpBusy.delete(key);
     this.snmpRevision++;
     this.emit('snmp');
+  }
+
+  /**
+   * Gli accessi delle Impostazioni per il menu della scheda: [{ name, kind, label }], uno per nome
+   * (kind: 'snmp', 'unifi' o 'mikrotik'). Le credenziali non arrivano mai alla pagina.
+   */
+  setAccess(list) {
+    const seen = new Set();
+    const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max).trim() : '');
+    this.access = (Array.isArray(list) ? list : []).slice(0, 64).map((one) => ({
+      name: text(one?.name, 60),
+      kind: ['unifi', 'mikrotik'].includes(one?.kind) ? one.kind : 'snmp',
+      label: text(one?.label, 120),
+    })).filter((one) => {
+      const key = one.name.toLowerCase();
+      if (!one.name || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    this.emit('access');
+  }
+
+  /** L'accesso scelto sulla scheda di un apparato, se c'e' ancora nelle Impostazioni. */
+  accessOf(node) {
+    const name = String(node?.access ?? '').trim().toLowerCase();
+    return name ? this.access.find((one) => one.name.toLowerCase() === name) ?? null : null;
   }
 
   /** La lettura SNMP di un apparato (per indirizzo), se l'interruttore e' acceso. */

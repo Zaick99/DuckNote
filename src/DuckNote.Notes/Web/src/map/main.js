@@ -3,8 +3,8 @@
 // tutto quello che la mappa dice alla finestra passa da send(): un messaggio JSON per volta.
 
 import { h, icon, fill, typingIn, modKey, isMac, shortcut } from '../common/dom.js';
-import { ui as uiIcons } from '../common/icons.js';
-import { GRID, KIND, PORTED, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan, freePort, portLabel, physical, linkAtPort, hostKey } from './model.js';
+import { ui as uiIcons, kinds as kindIcons } from '../common/icons.js';
+import { GRID, KIND, PORTED, BAY_KINDS, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan, freePort, portLabel, physical, linkAtPort, hostKey } from './model.js';
 import { Store, snap } from './store.js';
 import { Scene } from './scene.js';
 import { Pointer } from './interact.js';
@@ -17,7 +17,7 @@ import { PortTip } from './porttip.js';
 import { arrange, under } from './layout.js';
 import { Folds } from './fold.js';
 import { countOf } from './warnings.js';
-import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf, macKey } from './snmp.js';
+import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf, macKey, snmpNames } from './snmp.js';
 import { explorePlan, pickPlan, summarize, placeExplored } from './explore.js';
 import { mapPng, mapSvg, mapDrawio, mapJson, withoutHidden, devicesTable, linksTable, fileName } from './exporter.js';
 import { pressable, stop, pageAway, pageArrive } from '../common/motion.js';
@@ -174,6 +174,29 @@ const inspector = new Inspector(store, {
     if (node?.snmp && node.host) askSnmp(node, true);
   },
   snmpApply: (id, list) => applySnmp(id, list),
+  // un NAS (o un server) letto: i dischi e i volumi, per la sezione «Dischi» della scheda
+  storage: (id) => {
+    const node = store.node(id);
+    const report = node && BAY_KINDS.has(node.kind) ? store.snmpOf(node) : null;
+    return report?.ok && (report.disks.length || report.volumes.length) ? { disks: report.disks, volumes: report.volumes, bays: report.bays } : null;
+  },
+  // un UPS letto: la batteria, la corrente, il carico, per la sezione «Batteria» della scheda
+  power: (id) => {
+    const node = store.node(id);
+    const report = node?.kind === 'ups' ? store.snmpOf(node) : null;
+    return report?.ok && report.ups ? report.ups : null;
+  },
+  // «Rinomina da SNMP» e «Collega da SNMP»: cosa farebbero (per i pulsanti), e farlo
+  snmpRenames: (ids) => snmpRenames(ids),
+  snmpCables: (ids) => {
+    const { links, patches } = snmpCables(ids);
+    return links.length + patches.length;
+  },
+  renameFromSnmp: (ids) => renameFromSnmp(ids),
+  connectFromSnmp: (ids) => connectFromSnmp(ids),
+  // piu' apparati insieme: la lettura accesa o spenta, lo stesso accesso (un passo di Annulla)
+  setRead: (ids, on) => setRead(ids, on),
+  setAccess: (ids, name) => setAccess(ids, name),
   // l'esplorazione a cascata (explore.js): com'e' per questo apparato, partire, rivedere
   explore: (id) => exploreView(id),
   snmpExplore: (id) => exploreStart(id),
@@ -283,6 +306,10 @@ store.on((what) => {
   } else if (what === 'snmp') {
     // una lettura SNMP: il traffico sui cavi e la scheda dell'apparato; il resto non cambia
     scene.invalidate();
+    inspector.refresh(what);
+    return;
+  } else if (what === 'access') {
+    // gli accessi delle Impostazioni: solo il menu della scheda
     inspector.refresh(what);
     return;
   } else if (what === 'doc') {
@@ -423,12 +450,43 @@ function showStatus() {
       title: 'Quello che l\'esplorazione ha trovato e alla mappa manca',
       'aria-haspopup': 'dialog',
       onclick: (event) => exploreReview(event.currentTarget),
-    }, 'Esplorazione finita: rivedi') : null,
+    }, h('span', { class: 'dm-explore-ready', 'aria-hidden': 'true' }), 'Esplorazione finita: rivedi') : null,
     sel > 1 ? h('span', {}, `${sel} selezionati`) : null,
     mode === 'connect' ? h('span', { class: 'dm-status-hint' }, 'Trascina da un apparato all\'altro per collegarli. Esc per tornare a Sposta.') : null,
     mode === 'zone' ? h('span', { class: 'dm-status-hint' }, 'Trascina sulla mappa per disegnare la zona. Esc per annullare.') : null,
     passing ? h('span', { class: `dm-status-pass ${passing.tone}` }, passing.text) : null);
 }
+
+/**
+ * Un riquadro nella forma degli avvisi di DuckNote (e delle schede della mappa): la linguetta col
+ * tipo e l'ora, il corpo con la riga d'accento nel tono, la tessera dell'icona, il titolo e il
+ * testo, la X che chiude; sotto, quello che segue (body: un elenco, i pulsanti).
+ */
+function noticePop({ kind, at = Date.now(), tone = 'blue', glyph, grid = 16, title, text = '', label = kind, extra = '' }, ...body) {
+  const time = new Date(at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  return h('div', { class: `dm-pop dm-notice tone-${tone}${extra ? ` ${extra}` : ''}`, role: 'dialog', 'aria-label': label },
+    h('div', { class: 'dm-notice-tab' }, h('span', { class: 'dm-notice-kind' }, kind), h('span', { class: 'dm-notice-time' }, time)),
+    h('div', { class: 'dm-notice-face' },
+      h('div', { class: 'dm-notice-head' },
+        h('span', { class: 'dm-notice-tile' }, icon(glyph, grid === 24 ? 20 : 17, grid)),
+        h('div', { class: 'dm-notice-text' },
+          h('div', { class: 'dm-notice-title' }, title),
+          text ? h('div', { class: 'dm-notice-said' }, text) : null),
+        h('button', { class: 'dm-notice-close dm-press', type: 'button', title: 'Chiudi', 'aria-label': 'Chiudi', onclick: () => popups.close() }, icon(uiIcons.close, 10))),
+      h('div', { class: 'dm-notice-body' }, ...body.filter(Boolean))));
+}
+
+/** L'icona di ogni gruppo dell'esplorazione: [disegno, griglia]. */
+const EXPLORE_ICONS = {
+  devices: [kindIcons.switch, 24],
+  links: [uiIcons.link, 16],
+  hosts: [kindIcons.pc, 24],
+  unmanaged: [kindIcons.switch, 24],
+  wifi: [kindIcons.ap, 24],
+  quiet: [kindIcons.other, 24],
+  fill: [uiIcons.pen, 16],
+  vlans: [uiIcons.group, 16],
+};
 
 /** L'elenco degli avvisi della mappa, i rossi prima: un clic porta all'apparato e ne apre la scheda. */
 function warningsPop(anchor) {
@@ -452,12 +510,23 @@ function warningsPop(anchor) {
       reveal(node.id);
     },
   },
-  h('span', { class: 'dm-warn-icon' }, icon(uiIcons.warn, 13)),
+  h('span', { class: 'dm-warn-icon' }, icon(kindIcons[node.kind] ?? kindIcons.other, 15, 24)),
   h('span', { class: 'dm-warn-text' },
     h('span', { class: 'dm-warn-name' }, node.name || KIND[node.kind]?.label || 'Apparato'),
-    h('span', { class: 'dm-warn-title' }, one.title)))));
-  const el = h('div', { class: 'dm-pop dm-warn-pop', role: 'dialog', 'aria-label': 'Avvisi della mappa' },
-    h('div', { class: 'dm-pop-title' }, 'Avvisi della mappa'), list);
+    h('span', { class: 'dm-warn-title' }, one.title)),
+  h('span', { class: 'dm-warn-go', 'aria-hidden': 'true' }, icon(uiIcons.right, 12)))));
+  const red = rows.filter((row) => row.one.level === 'red').length;
+  const yellow = rows.length - red;
+  const said = [red ? `${red} ${red === 1 ? 'rosso' : 'rossi'}` : '', yellow ? `${yellow} ${yellow === 1 ? 'giallo' : 'gialli'}` : ''].filter(Boolean).join(', ');
+  const el = noticePop({
+    kind: 'Avvisi',
+    tone: red ? 'red' : 'yellow',
+    glyph: uiIcons.warn,
+    title: rows.length === 1 ? '1 avviso sulla mappa' : `${rows.length} avvisi sulla mappa`,
+    text: `${said}. Un clic porta all'apparato e ne apre la scheda; dalla scheda un avviso si ignora.`,
+    label: 'Avvisi della mappa',
+    extra: 'dm-warn-pop',
+  }, list);
   popups.open(el, anchor);
   list.querySelector('button')?.focus({ preventScroll: true });
 }
@@ -1317,9 +1386,17 @@ function contextMenu(x, y, hit, world) {
   let items;
   if (hit.type === 'node') {
     const node = store.find(hit.id);
+    // da SNMP: gli apparati scelti (o quello sotto il mouse), solo se c'e' qualche lettura
+    const ids = store.sel.has(hit.id) ? store.selected('node').map((one) => one.id) : [hit.id];
+    const known = !ro && [...store.snmp.values()].some((one) => one?.ok);
+    const renames = known ? snmpRenames(ids) : [];
+    const cables = known ? snmpCables(ids) : null;
     items = [
       { label: 'Rinomina', icon: uiIcons.pen, disabled: ro, hint: 'F2', action: () => inspector.focus('name') },
       { label: 'Duplica', icon: uiIcons.duplicate, disabled: ro, hint: shortcut('D'), action: () => duplicate() },
+      known ? 'sep' : null,
+      known ? { label: 'Rinomina da SNMP', icon: uiIcons.pen, disabled: renames.length === 0, title: renameTitle(renames), action: () => renameFromSnmp(ids) } : null,
+      known ? { label: 'Collega da SNMP', icon: uiIcons.link, disabled: cables.links.length + cables.patches.length === 0, title: cableTitle(cables.links.length + cables.patches.length), action: () => connectFromSnmp(ids) } : null,
       node?.host ? 'sep' : null,
       node?.host ? { label: 'Controlla adesso', icon: uiIcons.pulse, action: () => send({ t: 'check', host: node.host }) } : null,
       node?.host ? { label: 'Apri nella pagina Rete', icon: uiIcons.open, action: () => send({ t: 'reveal', host: node.host }) } : null,
@@ -1380,19 +1457,45 @@ function foldItems(id) {
 /** Gli apparati da leggere via SNMP: l'interruttore acceso, un indirizzo, un tipo che lo prevede. */
 const snmpNodes = () => store.map.nodes.filter((node) => node.snmp && node.host && SNMP_KINDS.has(node.kind));
 
+/** Con quale accesso e' partita l'ultima lettura di ogni indirizzo, e quelle da rifare appena tornano. */
+const askedWith = new Map();
+const askAgain = new Set();
+
 /**
  * Chiede all'app la lettura di un apparato (torna con dm.snmp). Non se ce n'e' gia' una in giro;
  * non se l'ultima e' di meno di due minuti fa, a meno di force (il pulsante «Leggi adesso»).
  */
 function askSnmp(node, force = false) {
   const key = hostKey(node.host);
-  if (!key || store.snmpWaiting(node, SNMP_LOST)) return;
+  if (!key) return;
+  const want = node.access ?? '';
+  if (store.snmpWaiting(node, SNMP_LOST)) {
+    // ce n'e' gia' una in giro (l'app non ne fa due insieme): se era con un altro accesso, se ne
+    // rifa' una appena torna quella
+    if ((askedWith.get(key) ?? '') !== want) askAgain.add(key);
+    return;
+  }
   const last = store.snmp.get(key);
   if (!force && last && Date.now() - last.seenAt < SNMP_EVERY - 5000) return;
   store.snmpBusy.set(key, Date.now());
-  // il modello scritto sulla scheda aiuta a riconoscere quello vero (le console UniFi non lo dicono)
-  send(node.model ? { t: 'snmp', host: node.host.trim(), model: node.model } : { t: 'snmp', host: node.host.trim() });
+  askedWith.set(key, want);
+  askAgain.delete(key);
+  send(snmpAsk('snmp', node));
   inspector.refresh('snmp');
+}
+
+/**
+ * La domanda all'app per un apparato: l'indirizzo, il modello scritto sulla scheda (aiuta a
+ * riconoscere quello vero: le console UniFi non lo dicono), l'accesso scelto (solo il nome: le
+ * credenziali stanno nell'app) e il MAC (sulla console UniFi distingue gli apparati).
+ */
+function snmpAsk(t, node) {
+  const ask = { t, host: node.host.trim() };
+  if (node.model) ask.model = node.model;
+  if (node.access) ask.access = node.access;
+  const mac = macKey(node.mac);
+  if (mac) ask.mac = mac;
+  return ask;
 }
 
 /** Il giro delle letture: solo mentre la mappa si vede, ogni apparato ogni due minuti. */
@@ -1443,6 +1546,135 @@ function applySnmp(id, list) {
   if (said) hint(`SNMP: ${said}. Si annulla con Annulla`);
 }
 
+// ------------------------------------------------------------------ da SNMP: nomi e cavi
+
+/**
+ * Quello che le letture sanno della mappa, rifatto solo quando cambia qualcosa: i nomi
+ * (snmpNames) e, per ogni apparato letto, i cavi che mancano e le porte di quelli che ci sono.
+ * Serve a «Rinomina da SNMP» e «Collega da SNMP» (la scheda, il menu del destro, la selezione).
+ */
+let snmpMemo = { key: '', names: new Map(), cables: [] };
+function snmpKnowledge() {
+  const key = `${store.map.id}|${store.revision}|${store.snmpRevision}|${store.hostsRevision}|${store.readonly}`;
+  if (snmpMemo.key === key) return snmpMemo;
+  const reports = [...store.snmp.values()].filter((one) => one?.ok);
+  const names = snmpNames(store.map, { hostOf: (one) => store.hostOf(one), reportOf: (one) => store.snmpOf(one), reports });
+  const cables = [];
+  for (const node of snmpNodes()) {
+    for (const proposal of snmpView(node.id)?.proposals ?? []) {
+      if (proposal.kind === 'link' || proposal.kind === 'ports') cables.push({ from: node.id, proposal });
+    }
+  }
+  snmpMemo = { key, names, cables };
+  return snmpMemo;
+}
+
+/** I nomi nuovi per gli apparati ids: [{ id, name, from }], solo dove le letture ne sanno uno diverso. */
+function snmpRenames(ids) {
+  const { names } = snmpKnowledge();
+  const out = [];
+  for (const id of ids) {
+    const node = store.node(id);
+    const known = names.get(id);
+    if (node && known && known.name.toLowerCase() !== String(node.name ?? '').trim().toLowerCase()) out.push({ id, name: known.name, from: known.from });
+  }
+  return out;
+}
+
+/**
+ * I cavi che le letture vedono per gli apparati ids (anche dall'altra parte: un PC sta sulla
+ * porta di uno switch letto). Un collegamento per coppia: se lo vedono tutti e due i capi, la
+ * porta di ciascuno la dice lui. { links: [{ a, b, extra }], patches: [{ id, patch }] }.
+ */
+function snmpCables(ids) {
+  const wanted = new Set(ids);
+  const links = new Map();
+  const edits = new Map();
+  for (const { from, proposal } of snmpKnowledge().cables) {
+    if (!wanted.has(from) && !wanted.has(proposal.other)) continue;
+    for (const link of proposal.apply.links) {
+      const pair = [link.a, link.b].sort().join('|');
+      const had = links.get(pair);
+      if (!had) {
+        links.set(pair, { a: link.a, b: link.b, extra: { ...link.extra } });
+        continue;
+      }
+      const own = had.a === link.a ? 'pa' : 'pb';
+      const other = own === 'pa' ? 'pb' : 'pa';
+      if (link.extra.pa) had.extra[own] = link.extra.pa;
+      if (link.extra.pb && !had.extra[other]) had.extra[other] = link.extra.pb;
+      for (const field of ['speed', 'vlan', 'lag']) if (link.extra[field] && !had.extra[field]) had.extra[field] = link.extra[field];
+    }
+    for (const { id, patch } of proposal.apply.patches) {
+      const link = store.find(id);
+      if (!link) continue;
+      const own = link.a === from ? 'pa' : link.b === from ? 'pb' : '';
+      if (!edits.has(id)) edits.set(id, {});
+      const edit = edits.get(id);
+      for (const [field, value] of Object.entries(patch)) if (field === own || !(field in edit)) edit[field] = value;
+    }
+  }
+  return { links: [...links.values()], patches: [...edits].map(([id, patch]) => ({ id, patch })) };
+}
+
+function renameTitle(list) {
+  if (list.length === 0) return 'Le letture SNMP non sanno nomi diversi';
+  return list.length === 1 ? `Diventa «${list[0].name}», il nome che dice ${list[0].from}` : `${list.length} apparati prendono il nome che dicono SNMP e l'API della marca`;
+}
+
+function cableTitle(count) {
+  if (count === 0) return 'Le letture SNMP non vedono cavi nuovi';
+  return count === 1 ? 'Un cavo (o le sue porte) da quello che vedono le letture' : `${count} cavi (o le loro porte) da quello che vedono le letture`;
+}
+
+/** «Rinomina da SNMP»: gli apparati ids prendono il nome che le letture sanno di loro; un passo di Annulla. */
+function renameFromSnmp(ids) {
+  if (store.readonly) return;
+  const list = snmpRenames(ids);
+  if (list.length === 0) {
+    hint(ids.length === 1 ? 'Le letture SNMP non sanno un nome diverso per questo apparato' : 'Le letture SNMP non sanno nomi diversi per questi apparati');
+    return;
+  }
+  store.applyAll({ patches: list.map(({ id, name }) => ({ id, patch: { name } })) });
+  hint(list.length === 1 ? `Ora si chiama «${list[0].name}» (da ${list[0].from}). Si annulla con Annulla` : `${list.length} apparati rinominati da SNMP. Si annulla con Annulla`);
+}
+
+/** «Collega da SNMP»: i cavi che le letture vedono per gli apparati ids, e le loro porte; un passo di Annulla. */
+function connectFromSnmp(ids) {
+  if (store.readonly) return;
+  const { links, patches } = snmpCables(ids);
+  if (links.length + patches.length === 0) {
+    hint(ids.length === 1 ? 'Le letture SNMP non vedono cavi nuovi per questo apparato' : 'Le letture SNMP non vedono cavi nuovi per questi apparati');
+    return;
+  }
+  const added = store.applyAll({ links, patches }).length;
+  const said = [added ? plural(added, 'cavo nuovo', 'cavi nuovi') : '', patches.length ? plural(patches.length, 'cavo sistemato', 'cavi sistemati') : ''].filter(Boolean).join(' e ');
+  hint(`Da SNMP: ${said}. Si annulla con Annulla`);
+}
+
+/** La lettura accesa (o spenta) per gli apparati ids che hanno un indirizzo; un passo di Annulla. */
+function setRead(ids, on) {
+  if (store.readonly) return;
+  const going = ids.map((id) => store.node(id)).filter((node) => node?.host && SNMP_KINDS.has(node.kind) && node.snmp !== on);
+  if (going.length === 0) return;
+  store.applyAll({ patches: going.map((node) => ({ id: node.id, patch: { snmp: on } })) });
+  if (on) for (const node of going) askSnmp(store.node(node.id), true);
+  hint(`${on ? 'Lettura accesa' : 'Lettura spenta'} per ${plural(going.length, 'apparato', 'apparati')}. Si annulla con Annulla`);
+}
+
+/** Lo stesso accesso (solo il nome; '' e' Automatico) per gli apparati ids; si rileggono con quello. */
+function setAccess(ids, name) {
+  if (store.readonly) return;
+  const going = ids.map((id) => store.node(id)).filter((node) => node && SNMP_KINDS.has(node.kind) && (node.access ?? '') !== name);
+  if (going.length === 0) return;
+  store.applyAll({ patches: going.map((node) => ({ id: node.id, patch: { access: name } })) });
+  for (const node of going) {
+    const now = store.node(node.id);
+    if (now?.snmp && now.host) askSnmp(now, true);
+  }
+  hint(`Accesso ${name ? `«${name}»` : 'automatico'} per ${plural(going.length, 'apparato', 'apparati')}. Si annulla con Annulla`);
+}
+
 // ------------------------------------------------------------------ esplorazione SNMP
 
 /**
@@ -1474,8 +1706,7 @@ function exploreStart(id) {
   popups.close();
   exploring = { seedId: id, mapId: store.map.id, host, done: 0, waiting: 0, silent: 0, vendors: new Map(), timer: setTimeout(exploreLost, EXPLORE_LOST) };
   explored = null;
-  // il modello scritto sulla scheda aiuta a riconoscere quello vero (le console UniFi non lo dicono)
-  send(node.model ? { t: 'snmp-explore', host, model: node.model } : { t: 'snmp-explore', host });
+  send(snmpAsk('snmp-explore', node));
   hint(`Esplorazione da ${node.name || host}: DuckNote legge l'apparato e poi i vicini, a cascata`);
   inspector.refresh('snmp');
 }
@@ -1603,6 +1834,7 @@ function exploreReview(anchor = null) {
   };
   const rows = groups.map((group) => {
     const check = h('span', { class: 'dm-explore-check' }, icon(uiIcons.check, 11));
+    const [glyph, grid] = EXPLORE_ICONS[group.id] ?? [uiIcons.add, 16];
     const row = h('button', {
       class: `dm-explore-row${chosen.has(group.id) ? ' on' : ''}`,
       type: 'button',
@@ -1616,22 +1848,29 @@ function exploreReview(anchor = null) {
         row.setAttribute('aria-checked', String(on));
         update();
       },
-    }, check, h('span', { class: 'dm-explore-text' },
+    }, h('span', { class: 'dm-explore-icon' }, icon(glyph, grid === 24 ? 16 : 14, grid)), h('span', { class: 'dm-explore-text' },
       h('span', { class: 'dm-explore-title' }, group.title, h('span', { class: 'dm-explore-count' }, String(group.count))),
-      h('span', { class: 'dm-explore-detail' }, group.detail)));
+      h('span', { class: 'dm-explore-detail' }, group.detail)), check);
     return row;
   });
   const read = plan.read;
   const said = [plural(read, 'apparato letto', 'apparati letti')];
   if (explored.silent) said.push(explored.silent === 1 ? '1 non ha risposto' : `${explored.silent} non hanno risposto`);
-  const el = h('div', { class: 'dm-pop dm-explore-pop', role: 'dialog', 'aria-label': 'Esplorazione SNMP' },
-    h('div', { class: 'dm-pop-title' }, `Esplorazione da ${seed.name || explored.host}`),
-    h('div', { class: 'dm-pop-text' }, `${said.join(' · ')}. Ecco cosa manca alla mappa: si aggiunge in un passo solo, che si annulla con Annulla.`),
-    explored.cut ? h('div', { class: 'dm-explore-cut' }, 'Fermata prima della fine (al massimo 64 apparati e 5 minuti): si può ripartire da un apparato più in là.') : null,
-    h('div', { class: 'dm-explore-list' }, ...rows),
-    h('div', { class: 'dm-pop-buttons' },
-      h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => popups.close() }, 'Annulla'),
-      go));
+  const el = noticePop({
+    kind: 'Esplorazione SNMP',
+    at: explored.at,
+    tone: explored.cut || explored.silent ? 'orange' : 'green',
+    glyph: uiIcons.explore,
+    title: `Da ${seed.name || explored.host}: cosa manca alla mappa`,
+    text: `${said.join(' · ')}. Scegli cosa aggiungere: va sulla mappa in un passo solo, che si annulla con Annulla.`,
+    label: 'Esplorazione SNMP',
+    extra: 'dm-explore-pop',
+  },
+  explored.cut ? h('div', { class: 'dm-explore-cut' }, icon(uiIcons.warn, 13), h('span', {}, 'Fermata prima della fine (al massimo 64 apparati e 5 minuti): si può ripartire da un apparato più in là.')) : null,
+  h('div', { class: 'dm-explore-list' }, ...rows),
+  h('div', { class: 'dm-pop-buttons' },
+    h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => popups.close() }, 'Annulla'),
+    go));
   update();
   // senza un pulsante da cui scendere: in mezzo alla mappa, accanto alla scheda aperta (non sopra)
   const where = anchor instanceof Element && anchor.isConnected ? anchor : (() => {
@@ -1695,6 +1934,7 @@ window.dm = {
     // i nascosti si rivedono per un po': un'altra nota (o la stessa riaperta) riparte senza
     scene.showHidden = false;
     if (options.hosts) store.setHosts(options.hosts, options.groups);
+    if (options.access) store.setAccess(options.access);
     store.load(raw);
     clearFilters();
     const blank = store.map.nodes.length === 0 && store.map.zones.length === 0;
@@ -1740,6 +1980,12 @@ window.dm = {
    */
   snmp(host, report) {
     store.setSnmp(host, normalizeReport(report));
+    // l'accesso e' cambiato mentre questa era in giro: adesso si rilegge con quello nuovo
+    const key = hostKey(host);
+    if (askAgain.delete(key)) {
+      const node = snmpNodes().find((one) => hostKey(one.host) === key);
+      if (node) askSnmp(node, true);
+    }
     return true;
   },
 
@@ -1750,6 +1996,15 @@ window.dm = {
    */
   snmpExplore(step) {
     exploreStep(step);
+    return true;
+  },
+
+  /**
+   * Gli accessi delle Impostazioni, per il menu «Accesso» della scheda: [{ name, kind, label }]
+   * (SNMP v1/v2c/v3, API UniFi o MikroTik). Solo nomi e riassunti: le credenziali restano all'app.
+   */
+  access(list) {
+    store.setAccess(list);
     return true;
   },
 
@@ -1794,6 +2049,8 @@ window.dm = {
     clearTimeout(exploring?.timer);
     exploring = null;
     explored = null;
+    askedWith.clear();
+    askAgain.clear();
     store.clear();
     clearFilters();
     editing = null;
@@ -1850,7 +2107,6 @@ window.dm = {
     focusSink();
   },
 
-  /** Un apparato (per id o per indirizzo) al centro, selezionato. */
   /** Un apparato (per id o per indirizzo) al centro e scelto; se sta in un'altra mappa, si passa a quella. */
   reveal(what) {
     const key = String(what ?? '').toLowerCase();

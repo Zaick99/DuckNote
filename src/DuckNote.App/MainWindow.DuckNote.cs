@@ -265,6 +265,12 @@ public partial class MainWindow
                 network.Reveal(host);
             }
         };
+        // l'avviso della fine di un'esplorazione: si torna sulla mappa, sull'apparato di partenza
+        map.ShowWanted += host =>
+        {
+            Navigate("map");
+            map.Reveal(host);
+        };
         return map;
     }
 

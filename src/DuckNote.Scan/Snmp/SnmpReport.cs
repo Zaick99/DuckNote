@@ -60,7 +60,14 @@ public sealed record SnmpNeighbor(
 /// posto fra quelle del suo tipo (da 1) e, se si sa, il nome stampato sull'apparato ("WAN",
 /// "SFP+ LAN") e il ruolo ("wan", "lan").
 /// </summary>
-public sealed record SnmpPort(int IfIndex, string Kind, int Number, string Label, string Role = "");
+public sealed record SnmpPort(int IfIndex, string Kind, int Number, string Label, string Role = "")
+{
+    /// <summary>PoE della presa, quando l'apparato lo dice (API UniFi): "af", "at", "bt"; vuoto se non c'e'.</summary>
+    public string Poe { get; init; } = string.Empty;
+
+    /// <summary>La presa sta dando corrente adesso.</summary>
+    public bool Powered { get; init; }
+}
 
 /// <summary>Una VLAN dell'apparato: il numero e il nome.</summary>
 public sealed record SnmpVlan(int Id, string Name);
@@ -68,8 +75,61 @@ public sealed record SnmpVlan(int Id, string Name);
 /// <summary>Le VLAN di una porta: quella senza etichetta (PVID, accesso) e quelle con l'etichetta (trunk).</summary>
 public sealed record SnmpPortVlan(int IfIndex, int Untagged, IReadOnlyList<int> Tagged);
 
-/// <summary>Un UPS: marca, modello, firmware, VA, batteria (carica e minuti) e se sta andando a batteria.</summary>
-public sealed record SnmpUps(string Vendor, string Model, string Firmware, int VoltAmps, int Charge, int Minutes, bool OnBattery, int Load);
+/// <summary>
+/// Un UPS: marca, modello, firmware, VA, batteria (carica in % e minuti di autonomia, -1 se non
+/// si sa), se sta andando a batteria e il carico in %. Il resto quando l'UPS lo dice: lo stato
+/// della batteria, da dove arriva la corrente in uscita, temperatura, tensioni, potenza, da
+/// quanto va a batteria, l'ultima prova e gli allarmi accesi.
+/// </summary>
+public sealed record SnmpUps(string Vendor, string Model, string Firmware, int VoltAmps, int Charge, int Minutes, bool OnBattery, int Load)
+{
+    /// <summary>La batteria: "ok", "low" (scarica), "depleted" (esaurita), "fault" (guasta), "absent" (manca); vuoto se non si sa.</summary>
+    public string Battery { get; init; } = string.Empty;
+
+    /// <summary>La batteria e' da sostituire: lo dice l'UPS (APC) o il suo allarme (UPS-MIB).</summary>
+    public bool Replace { get; init; }
+
+    /// <summary>Da dove arriva la corrente in uscita: "line", "battery", "bypass", "boost", "trim", "eco", "test", "off"; vuoto se non si sa.</summary>
+    public string Source { get; init; } = string.Empty;
+
+    /// <summary>La temperatura della batteria in gradi; -1 se non la dice.</summary>
+    public int Celsius { get; init; } = -1;
+
+    /// <summary>La tensione in ingresso, in volt; -1 se non la dice.</summary>
+    public int InputVolts { get; init; } = -1;
+
+    /// <summary>La tensione in uscita, in volt; -1 se non la dice.</summary>
+    public int OutputVolts { get; init; } = -1;
+
+    /// <summary>La potenza in uscita, in watt; -1 se non la dice.</summary>
+    public int Watts { get; init; } = -1;
+
+    /// <summary>Da quanti secondi va a batteria (0 se va a rete); -1 se non lo dice.</summary>
+    public int SecondsOnBattery { get; init; } = -1;
+
+    /// <summary>L'ultima prova della batteria: "pass", "warning", "failed", "running"; vuoto se non si sa o non ne ha fatte.</summary>
+    public string Test { get; init; } = string.Empty;
+
+    /// <summary>Gli allarmi accesi (UPS-MIB), detti in italiano ("Sovraccarico", "Ventola guasta").</summary>
+    public IReadOnlyList<string> Alarms { get; init; } = [];
+}
+
+/// <summary>
+/// Un disco di un NAS (o di un server): l'alloggiamento (da 1), il modello, lo stato com'e' da
+/// leggere ("ok", "warning", "failed", "empty"), il tipo ("hdd", "ssd", "nvme"), la capacita' in
+/// byte (0 se l'apparato non la dice) e la temperatura in gradi (0 se non la dice).
+/// </summary>
+public sealed record SnmpDisk(int Slot, string Name, string Model, string State, string Kind, long Bytes, int Celsius)
+{
+    /// <summary>Lo stato come lo scrive l'apparato ("Normal", "GOOD", "Crashed"), per la scheda.</summary>
+    public string Detail { get; init; } = string.Empty;
+}
+
+/// <summary>Un volume (o un gruppo RAID, uno storage pool): il nome, il livello se si sa ("RAID 5", "SHR"), lo stato, quanto e' grande e quanto e' libero.</summary>
+public sealed record SnmpVolume(string Name, string Level, string State, long Bytes, long FreeBytes)
+{
+    public string Detail { get; init; } = string.Empty;
+}
 
 /// <summary>Un MAC imparato dallo switch su una porta (tabella di inoltro, BRIDGE-MIB o Q-BRIDGE-MIB).</summary>
 public sealed record SnmpMacEntry(string Mac, int IfIndex, int Vlan);
@@ -112,6 +172,21 @@ public sealed record SnmpReport(string Address)
 
     /// <summary>SNMPv3: l'utente c'e' ma non puo' leggere (la vista VACM non glielo permette).</summary>
     public const string V3Access = "v3access";
+
+    /// <summary>API: la chiave (o utente e password) non e' accettata.</summary>
+    public const string ApiKey = "apikey";
+
+    /// <summary>API: a quell'indirizzo non c'e' l'API (non e' una console UniFi OS, REST spento sul MikroTik, niente HTTPS).</summary>
+    public const string ApiMissing = "apimissing";
+
+    /// <summary>API: il certificato della console non e' quello visto la prima volta.</summary>
+    public const string ApiCertificate = "apicert";
+
+    /// <summary>API: la console risponde ma fra i suoi apparati non c'e' quello chiesto.</summary>
+    public const string ApiDevice = "apidevice";
+
+    /// <summary>API: il sito scritto nell'accesso non c'e' sulla console.</summary>
+    public const string ApiSite = "apisite";
 
     public string? Error { get; init; }
 
@@ -172,6 +247,24 @@ public sealed record SnmpReport(string Address)
     public IReadOnlyList<SnmpMacEntry> Macs { get; init; } = [];
 
     public IReadOnlyList<SnmpArpEntry> Arp { get; init; } = [];
+
+    /// <summary>I dischi (i NAS: Synology, QNAP; gli altri da HOST-RESOURCES), in ordine di alloggiamento.</summary>
+    public IReadOnlyList<SnmpDisk> Disks { get; init; } = [];
+
+    /// <summary>I volumi o i gruppi RAID del NAS.</summary>
+    public IReadOnlyList<SnmpVolume> Volumes { get; init; } = [];
+
+    /// <summary>Quanti alloggiamenti ha il NAS (dal modello o dalle righe della tabella dei dischi); 0 se non si sa.</summary>
+    public int Bays { get; init; }
+
+    /// <summary>I nomi dei client che l'apparato conosce, per MAC (l'API UniFi li sa tutti): danno un nome agli host trovati sulle porte.</summary>
+    public IReadOnlyDictionary<string, string> Names { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Da dove viene la lettura: "snmp", o l'API di una marca ("unifi", "mikrotik").</summary>
+    public string Source { get; init; } = "snmp";
+
+    /// <summary>Il nome dell'accesso usato (le Impostazioni), per la scheda; vuoto: quello predefinito.</summary>
+    public string Access { get; init; } = string.Empty;
 
     /// <summary>Quante richieste sono servite (per le prove e per capire quanto pesa una lettura).</summary>
     public int Requests { get; init; }

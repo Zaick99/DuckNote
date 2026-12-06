@@ -89,7 +89,7 @@ const dateText = (date) => date.toLocaleDateString('it-IT', { day: 'numeric', mo
  * prima. hostOf/stateOf come nello store; hosts: tutti gli host della scansione (per i MAC);
  * tree: l'albero di forest() se c'e' gia'.
  */
-export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown', hosts = [], today = new Date(), tree = null } = {}) {
+export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown', hosts = [], today = new Date(), tree = null, reportOf = () => null } = {}) {
   const out = new Map();
   const add = (node, warning) => {
     if (!node) return;
@@ -261,8 +261,119 @@ export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown'
     }
   }
 
+  // ---------------------------------------------------------------- letture SNMP: dischi e UPS
+  for (const node of map.nodes) {
+    if (!node.snmp || !node.host) continue;
+    const report = reportOf(node);
+    if (!report?.ok) continue;
+    storageWarnings(node, report, add);
+    if (node.kind === 'ups' && report.ups) upsWarnings(report.ups, (warning) => add(node, warning));
+  }
+
   for (const list of out.values()) list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
   return out;
+}
+
+const slotsText = (disks) => listText(disks.map((disk) => String(disk.slot || '?')));
+
+/** I dischi guasti o da guardare e i volumi degradati o pieni di un NAS (o di un server) letto. */
+function storageWarnings(node, report, add) {
+  const disks = report.disks ?? [];
+  const failed = disks.filter((disk) => disk.state === 'failed');
+  if (failed.length) {
+    add(node, {
+      rule: 'disk-failed',
+      level: 'red',
+      title: failed.length === 1 ? `Disco guasto nell'alloggiamento ${slotsText(failed)}` : `${failed.length} dischi guasti (alloggiamenti ${slotsText(failed)})`,
+      hint: 'Sostituiscilo appena puoi: con un altro guasto i dati del volume si perdono. Intanto controlla di avere una copia di quello che conta.',
+    });
+  }
+  const shaky = disks.filter((disk) => disk.state === 'warning');
+  if (shaky.length) {
+    add(node, {
+      rule: 'disk-warning',
+      level: 'yellow',
+      title: shaky.length === 1 ? `Disco da controllare nell'alloggiamento ${slotsText(shaky)}` : `${shaky.length} dischi da controllare (alloggiamenti ${slotsText(shaky)})`,
+      hint: 'Il NAS vede errori o settori riallocati: guarda lo stato SMART e tieni pronto un disco di ricambio.',
+    });
+  }
+  for (const volume of report.volumes ?? []) {
+    const name = volume.name ? `«${volume.name}»` : '';
+    if (volume.state === 'failed' || volume.state === 'warning') {
+      add(node, {
+        rule: 'volume-degraded',
+        level: volume.state === 'failed' ? 'red' : 'yellow',
+        title: volume.state === 'failed' ? `Volume ${name} guasto`.replace('  ', ' ') : `Volume ${name} degradato`.replace('  ', ' '),
+        hint: volume.state === 'failed'
+          ? 'Il volume non è leggibile: non scriverci, sostituisci i dischi guasti e recupera i dati dalla copia.'
+          : 'Il volume non ha più la sua ridondanza: sostituisci il disco guasto e lascia che si ricostruisca.',
+      });
+    }
+    const used = volume.bytes > 0 ? (volume.bytes - volume.free) / volume.bytes : 0;
+    if (used >= 0.9) {
+      add(node, {
+        rule: 'volume-full',
+        level: used >= 0.97 ? 'red' : 'yellow',
+        title: `Volume ${name} pieno al ${Math.floor(used * 100)}%`.replace('  ', ' '),
+        hint: 'Libera spazio o aggiungi dischi: un volume pieno ferma le copie di sicurezza e i servizi che ci scrivono.',
+      });
+    }
+  }
+}
+
+/** Un UPS letto: a batteria, batteria scarica o da sostituire, sovraccarico, prova fallita, allarmi. */
+function upsWarnings(ups, add) {
+  const low = (ups.charge != null && ups.charge < 20) || ups.battery === 'low' || ups.battery === 'depleted';
+  if (ups.onBattery) {
+    add({
+      rule: 'ups-battery',
+      level: 'red',
+      title: `A batteria${ups.minutes != null ? `: ${ups.minutes} min di autonomia` : ''}`,
+      hint: 'Manca la corrente: se non torna presto, spegni con calma gli apparati che non servono, prima che lo faccia la batteria.',
+    });
+  }
+  if (low) {
+    add({
+      rule: 'ups-low',
+      level: 'red',
+      title: ups.battery === 'depleted' ? 'Batteria esaurita' : `Batteria scarica${ups.charge != null ? ` (${ups.charge}%)` : ''}`,
+      hint: ups.onBattery ? 'Fra poco l\'UPS si spegne e con lui gli apparati attaccati.' : 'Finché non si ricarica, a un\'interruzione l\'UPS regge poco.',
+    });
+  }
+  if (ups.replace || ups.battery === 'fault' || ups.battery === 'absent') {
+    add({
+      rule: 'ups-replace',
+      level: ups.battery === 'absent' ? 'red' : 'yellow',
+      title: ups.battery === 'absent' ? 'Batteria mancante' : ups.battery === 'fault' && !ups.replace ? 'Batteria guasta' : 'Batteria da sostituire',
+      hint: 'L\'UPS dice che la batteria non tiene più la carica: alla prossima interruzione potrebbe spegnersi subito.',
+    });
+  }
+  if (ups.load != null && ups.load >= 85) {
+    add({
+      rule: 'ups-load',
+      level: ups.load >= 100 ? 'red' : 'yellow',
+      title: `Carico al ${ups.load}%`,
+      hint: 'Con questo carico l\'autonomia è breve e l\'UPS può staccare l\'uscita: sposta qualche apparato su un\'altra presa.',
+    });
+  }
+  if (ups.test === 'failed') {
+    add({
+      rule: 'ups-test',
+      level: 'yellow',
+      title: 'L\'ultima prova della batteria è fallita',
+      hint: 'Rifai la prova dal pannello dell\'UPS; se fallisce ancora, la batteria va cambiata.',
+    });
+  }
+  const said = new Set(['Batteria da sostituire', 'Batteria scarica', 'Batteria esaurita', 'Sovraccarico', 'Prova della batteria fallita']);
+  const alarms = (ups.alarms ?? []).filter((alarm) => !said.has(alarm));
+  if (alarms.length) {
+    add({
+      rule: 'ups-alarm',
+      level: 'yellow',
+      title: alarms.length === 1 ? alarms[0] : `${alarms.length} allarmi: ${listText(alarms)}`,
+      hint: 'Lo dice l\'UPS: guarda il suo pannello o la sua pagina di gestione.',
+    });
+  }
 }
 
 /** Il segno di una scheda: il livello piu' alto fra gli avvisi che contano, quanti sono e i titoli. */

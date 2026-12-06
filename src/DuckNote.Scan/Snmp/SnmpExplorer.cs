@@ -4,7 +4,7 @@ namespace DuckNote.Scan.Snmp;
 
 /// <summary>Un passo dell'esplorazione: un apparato letto (o che non ha risposto) e come va il giro.</summary>
 /// <param name="Address">L'indirizzo chiesto.</param>
-/// <param name="Report">La lettura, se e' riuscita ed e' un apparato nuovo; null se non ha risposto o era gia' letto.</param>
+/// <param name="Report">La lettura, se e' riuscita ed e' un apparato nuovo (per quello di partenza anche se non ha risposto: col perche'); null se non ha risposto o era gia' letto.</param>
 /// <param name="Done">Gli apparati letti finora.</param>
 /// <param name="Waiting">Quelli ancora da leggere (in coda o in lettura).</param>
 /// <param name="Silent">Quelli che non hanno risposto.</param>
@@ -96,8 +96,9 @@ public static class SnmpExplorer
 
             if (!report.Ok)
             {
+                // il primo che non risponde porta il suo perche' (la chiave, la community): la scheda lo mostra
                 silent++;
-                progress?.Report(new SnmpExploreStep(seedRead ? first : address, null, done.Count, queue.Count + running.Count, silent) { Seed = seedRead });
+                progress?.Report(new SnmpExploreStep(seedRead ? first : address, seedRead ? report : null, done.Count, queue.Count + running.Count, silent) { Seed = seedRead });
                 continue;
             }
 

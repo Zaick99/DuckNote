@@ -20,7 +20,10 @@ page.on('pageerror', (e) => errors.push(e.message));
 await page.setContent(pageHtml());
 
 let failed = 0;
+// ONLY=testo: solo le prove col testo nel nome (per provarne una mentre si lavora)
+const only = process.env.ONLY ?? '';
 async function check(name, fn) {
+  if (only && !name.includes(only)) return;
   try {
     await fn();
     console.log(`ok   ${name}`);
@@ -1407,7 +1410,7 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
     'true Schede e cavi già sulla mappa1 | UDM-SE',
     'true VLAN2 | 10 Uffici · 20 Ospiti',
   ].join('\n'), groups.join('\n'));
-  assert((await page.textContent('.dm-explore-pop .dm-pop-text')).startsWith('3 apparati letti · 1 non ha risposto.'), await page.textContent('.dm-explore-pop .dm-pop-text'));
+  assert((await page.textContent('.dm-explore-pop .dm-notice-said')).startsWith('3 apparati letti · 1 non ha risposto.'), await page.textContent('.dm-explore-pop .dm-notice-said'));
   const go = '.dm-explore-pop .dm-pop-buttons .dm-button.primary';
   const before = (await page.textContent(go)).trim();
   await page.click('.dm-explore-pop .dm-explore-row:has-text("Client Wi-Fi")');
@@ -1585,6 +1588,439 @@ await check('Esplora: una per volta, l app occupata o una UDM che non risponde',
   await page.evaluate(() => dm.snmpExplore({ state: 'busy', seed: '10.4.0.2', read: [], silent: 0, cut: false }));
   assert((await page.textContent('.dm-statusline')).includes('già un\'esplorazione in corso'), await page.textContent('.dm-statusline'));
   assert(await page.isEnabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'occupata, non si riparte');
+});
+
+await check('Accesso della scheda (solo il nome), Rinomina da SNMP e Collega da SNMP in un passo di Annulla', async () => {
+  // gli accessi delle Impostazioni arrivano senza credenziali; i doppioni e quelli senza nome no
+  await reset({ v: 1, current: 'macc', maps: [{ id: 'macc', name: 'Accessi', nodes: [
+    { id: 'nudm', kind: 'router', name: 'Router', host: '10.7.0.1', snmp: true, x: 0, y: -260 },
+    { id: 'nsw5', kind: 'switch', name: 'Switch 2', host: '10.7.0.2', snmp: true, x: 0, y: 0 },
+    { id: 'npc5', kind: 'pc', name: 'PC', host: '10.7.0.30', mac: '00:11:22:aa:cc:30', x: -300, y: 260 },
+    { id: 'nap5', kind: 'ap', name: 'AP', host: '10.7.0.40', mac: '00:11:22:aa:cc:40', x: 300, y: 260 },
+  ], links: [{ id: 'l51', a: 'nudm', b: 'nsw5', kind: 'eth' }], zones: [], view: { x: 420, y: 330, k: 0.7 } }] }, {
+    access: [
+      { name: 'Console UniFi', kind: 'unifi', label: 'API UniFi · 10.7.0.1' },
+      { name: 'Switch v3', kind: 'snmp', label: 'SNMPv3 · SHA/AES-128' },
+      { name: 'console unifi', kind: 'snmp', label: 'doppione' },
+      { name: '  ', kind: 'snmp', label: 'senza nome' },
+    ],
+  });
+  let asked = [];
+  for (let i = 0; i < 30 && asked.filter((x) => x.t === 'snmp').length < 2; i++) {
+    asked.push(...await messages());
+    await page.waitForTimeout(100);
+  }
+  assert(asked.filter((x) => x.t === 'snmp').map((x) => JSON.stringify(x)).sort().join(' ') === '{"t":"snmp","host":"10.7.0.1"} {"t":"snmp","host":"10.7.0.2"}', JSON.stringify(asked));
+
+  await clickNode('nsw5');
+  const options = () => page.$$eval('.dm-inspector select[data-field="access"] option', (els) => els.map((el) => `${el.value}=${el.textContent}`).join(' | '));
+  assert(await options() === '=Automatico | Console UniFi=Console UniFi · API UniFi | Switch v3=Switch v3 · SNMPv3', await options());
+  assert((await page.textContent('.dm-inspector .dm-snmp .dm-sect-head span')).trim() === 'SNMP', 'titolo della sezione');
+
+  // la console UniFi con l'API: il suo nome e quelli dei client; lo switch in SNMPv3 vede il PC
+  // nella tabella MAC, l'AP e la console con LLDP
+  const udm = {
+    ok: true, address: '10.7.0.1', name: 'UDM Casa', version: 'API UniFi', source: 'unifi', access: 'Console UniFi', window: 0,
+    vendor: 'Ubiquiti', model: 'UDM-Pro', interfaces: [], neighbors: [], macs: {}, arp: {},
+    names: { '00:11:22:aa:cc:30': 'PC di Anna', '00:11:22:AA:CC:40': 'AP Salotto', 'non-un-mac': 'niente' },
+    ports: [{ index: 1, kind: 'rj45', number: 1, label: '', poe: 'at', powered: true }, { index: 9, kind: 'sfp', number: 1, label: 'SFP+', poe: '<script>' }],
+    disks: [{ slot: 1, name: 'Disco 1', model: 'WD Red', state: 'ok', kind: 'hdd', bytes: 4e12, celsius: 36 }, { slot: 2, state: 'strano', kind: 'floppy', bytes: -5 }],
+    volumes: [{ name: 'Volume 1', level: 'RAID 1', state: 'ok', bytes: 4e12, free: 1e12 }],
+    bays: 4,
+  };
+  const sw = {
+    ok: true, address: '10.7.0.2', name: 'sw-piano1.example.local', version: 'v3', access: 'Switch v3', window: 0,
+    interfaces: [1, 2, 3].map((index) => ({ index, name: `Port ${index}`, descr: `Port ${index}`, type: 6, speed: 1000, up: true })),
+    neighbors: [
+      { ifIndex: 1, port: 'Port 1', protocol: 'lldp', name: 'udm-casa', mac: '', address: '10.7.0.1', remotePort: 'Port 9' },
+      { ifIndex: 3, port: 'Port 3', protocol: 'lldp', name: 'ap-salotto', mac: '00:11:22:aa:cc:40', address: '10.7.0.40', remotePort: 'eth0' },
+    ],
+    macs: { 2: ['00:11:22:aa:cc:30'] },
+    arp: {},
+  };
+  await page.evaluate(([a, b]) => { dm.snmp('10.7.0.1', a); dm.snmp('10.7.0.2', b); }, [udm, sw]);
+  await frame();
+  const kept = await page.evaluate(() => {
+    const r = dm.store.snmp.get('10.7.0.1');
+    return JSON.stringify({ source: r.source, version: r.version, access: r.access, names: [...r.names], poe: r.ports.map((p) => [p.poe, p.powered]), disks: r.disks.map((d) => [d.slot, d.state, d.kind, d.bytes, d.celsius]), volumes: r.volumes.map((v) => [v.name, v.level, v.free]), bays: r.bays });
+  });
+  assert(kept === JSON.stringify({ source: 'unifi', version: 'API UniFi', access: 'Console UniFi', names: [['00:11:22:aa:cc:30', 'PC di Anna'], ['00:11:22:aa:cc:40', 'AP Salotto']], poe: [['at', true], ['', false]], disks: [[1, 'ok', 'hdd', 4e12, 36], [2, 'ok', '', 0, 0]], volumes: [['Volume 1', 'RAID 1', 1e12]], bays: 4 }), kept);
+  const line = (await page.textContent('.dm-inspector .dm-snmp-text')).trim();
+  assert(/^sw-piano1\.example\.local · letto alle \d\d:\d\d \(SNMPv3\) con «Switch v3» · 3 interfacce · 2 vicini · 1 MAC$/.test(line), line);
+
+  // la scelta dell'accesso: solo il nome sulla mappa, e la lettura riparte con quello
+  await page.selectOption('.dm-inspector select[data-field="access"]', 'Console UniFi');
+  let node = (await map()).nodes.find((n) => n.id === 'nsw5');
+  assert(node.access === 'Console UniFi', JSON.stringify(node));
+  assert(!JSON.stringify(await map()).includes('API UniFi · 10.7.0.1'), 'il riassunto dell accesso e\' finito nella mappa');
+  asked = (await messages()).filter((x) => x.t === 'snmp');
+  assert(asked.length === 1 && asked[0].host === '10.7.0.2' && asked[0].access === 'Console UniFi', JSON.stringify(asked));
+  assert((await page.textContent('.dm-inspector .dm-snmp .dm-sect-head span')).trim() === 'API UniFi', 'il titolo non segue l accesso');
+  assert((await page.textContent('.dm-inspector .dm-access-row .dm-fbelow')).trim() === 'API UniFi · 10.7.0.1', await page.textContent('.dm-inspector .dm-access-row .dm-fbelow'));
+  // cambiato di nuovo mentre la lettura e' in giro: si rilegge appena torna
+  await page.selectOption('.dm-inspector select[data-field="access"]', 'Switch v3');
+  assert((await messages()).filter((x) => x.t === 'snmp').length === 0, 'due letture insieme per lo stesso apparato');
+  await page.evaluate((b) => dm.snmp('10.7.0.2', b), { ...sw, access: 'Console UniFi', ok: false, error: 'La console non conosce 10.7.0.2' });
+  asked = (await messages()).filter((x) => x.t === 'snmp');
+  assert(asked.length === 1 && asked[0].access === 'Switch v3', JSON.stringify(asked));
+  await page.evaluate((b) => dm.snmp('10.7.0.2', b), sw);
+  // la cassaforte si chiude: gli accessi spariscono, quello scelto resta scritto e si dice
+  await page.evaluate(() => dm.access([]));
+  assert((await options()) === '=Automatico | Switch v3=Switch v3 · non c\'è più nelle Impostazioni', await options());
+  assert((await page.textContent('.dm-inspector .dm-access-row .dm-fbelow')).includes('non c\'è più'), 'manca il perche\'');
+  await page.evaluate(() => dm.access([{ name: 'Console UniFi', kind: 'unifi', label: 'API UniFi · 10.7.0.1' }, { name: 'Switch v3', kind: 'snmp', label: 'SNMPv3 · SHA/AES-128' }]));
+
+  // la scheda del PC: il nome dalla console, il cavo dalla tabella MAC dello switch
+  await clickNode('npc5');
+  assert(await page.isVisible('.dm-inspector .dm-from-snmp'), 'manca la striscia Da SNMP');
+  assert((await page.textContent('.dm-inspector .dm-from-snmp-text')).trim() === 'Secondo l\'API UniFi: si chiama «PC di Anna», 1 cavo', await page.textContent('.dm-inspector .dm-from-snmp-text'));
+  await page.click('.dm-inspector .dm-from-snmp button:has-text("Rinomina da SNMP")');
+  assert((await map()).nodes.find((n) => n.id === 'npc5').name === 'PC di Anna', 'Rinomina da SNMP');
+  assert(!(await page.isVisible('.dm-inspector .dm-from-snmp button:has-text("Rinomina da SNMP")')), 'il nome e\' gia\' quello: il pulsante resta');
+  await page.keyboard.press(`${mod}+z`);
+  assert((await map()).nodes.find((n) => n.id === 'npc5').name === 'PC', 'Annulla non torna al nome di prima');
+
+  // tutti insieme: quattro nomi e tre cavi (due nuovi, uno con le porte), un Annulla ciascuno
+  await page.evaluate(() => dm.store.select(['nudm', 'nsw5', 'npc5', 'nap5']));
+  await frame();
+  assert((await page.textContent('.dm-inspector .dm-from-snmp-text')).trim() === 'Secondo SNMP: 4 nomi nuovi, 3 cavi', await page.textContent('.dm-inspector .dm-from-snmp-text'));
+  await page.click('.dm-inspector .dm-from-snmp button:has-text("Rinomina da SNMP")');
+  let m = await map();
+  const names = Object.fromEntries(m.nodes.map((n) => [n.id, n.name]));
+  assert(JSON.stringify(names) === JSON.stringify({ nudm: 'UDM Casa', nsw5: 'sw-piano1', npc5: 'PC di Anna', nap5: 'ap-salotto' }), JSON.stringify(names));
+  await page.keyboard.press(`${mod}+z`);
+  m = await map();
+  assert(m.nodes.map((n) => n.name).join(',') === 'Router,Switch 2,PC,AP', 'un Annulla solo per tutti i nomi');
+
+  await page.click('.dm-inspector .dm-from-snmp button:has-text("Collega da SNMP")');
+  m = await map();
+  const pcLink = m.links.find((l) => [l.a, l.b].includes('npc5'));
+  const apLink = m.links.find((l) => [l.a, l.b].includes('nap5'));
+  const up = m.links.find((l) => l.id === 'l51');
+  assert(m.links.length === 3 && pcLink?.a === 'nsw5' && pcLink.pa === 'Port 2' && apLink?.pa === 'Port 3' && apLink.pb === 'eth0', JSON.stringify(m.links));
+  assert(up.pa === 'Port 9' && up.pb === 'Port 1' && up.speed === '1G', JSON.stringify(up));
+  assert((await page.textContent('.dm-statusline')).includes('Da SNMP: 2 cavi nuovi e 1 cavo sistemato'), await page.textContent('.dm-statusline'));
+  await page.keyboard.press(`${mod}+z`);
+  m = await map();
+  assert(m.links.length === 1 && !m.links[0].pa && !m.links[0].pb, 'un Annulla solo per tutti i cavi');
+
+  // tutti quelli che si leggono insieme: la lettura accesa e lo stesso accesso, un Annulla ciascuno
+  assert((await page.textContent('.dm-inspector .dm-many-read-text')).trim() === 'Se ne leggono 2 su 3.', await page.textContent('.dm-inspector .dm-many-read-text'));
+  assert(await page.inputValue('.dm-inspector select[data-field="access-many"]') === '*', 'accessi diversi: niente scelto');
+  await messages();
+  await page.click('.dm-inspector button[aria-label="Leggi tutti gli apparati scelti"]');
+  m = await map();
+  assert(m.nodes.filter((n) => n.snmp).map((n) => n.id).join(',') === 'nudm,nsw5,nap5', JSON.stringify(m.nodes));
+  assert((await messages()).some((x) => x.t === 'snmp' && x.host === '10.7.0.40' && x.mac === '00:11:22:aa:cc:40'), 'l AP acceso non si legge');
+  await page.selectOption('.dm-inspector select[data-field="access-many"]', 'Console UniFi');
+  m = await map();
+  assert(m.nodes.filter((n) => n.access === 'Console UniFi').map((n) => n.id).join(',') === 'nudm,nsw5,nap5', JSON.stringify(m.nodes.map((n) => [n.id, n.access])));
+  await page.keyboard.press(`${mod}+z`);
+  m = await map();
+  assert(m.nodes.map((n) => n.access).join(',') === ',Switch v3,,', JSON.stringify(m.nodes.map((n) => [n.id, n.access])));
+  await page.keyboard.press(`${mod}+z`);
+  assert(!(await map()).nodes.find((n) => n.id === 'nap5').snmp, 'Annulla non spegne la lettura accesa');
+
+  // il menu del destro: le stesse due voci, per l'apparato sotto il mouse
+  await page.evaluate(() => dm.store.deselect());
+  const at = await body('nap5');
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  assert(await page.isEnabled('.dm-menu-row:has-text("Collega da SNMP")'), 'Collega da SNMP nel menu');
+  await page.click('.dm-menu-row:has-text("Rinomina da SNMP")');
+  assert((await map()).nodes.find((n) => n.id === 'nap5').name === 'ap-salotto', 'Rinomina da SNMP dal menu');
+});
+
+await check('NAS: gli alloggiamenti sulla scheda, i dischi e i volumi letti, la proposta degli alloggiamenti', async () => {
+  await reset({ v: 1, current: 'mnas', maps: [{ id: 'mnas', name: 'NAS', nodes: [
+    { id: 'nnas', kind: 'nas', name: 'NAS', host: '10.8.0.5', snmp: true, bays: 4, ports: 2, x: 0, y: 0 },
+    { id: 'nnas2', kind: 'nas', name: 'NAS 2', host: '10.8.0.6', snmp: true, x: 0, y: 300 },
+  ], links: [], zones: [], view: { x: 420, y: 300, k: 0.8 } }] });
+  await page.evaluate(() => dm.hosts([
+    { key: '10.8.0.5', ip: '10.8.0.5', name: 'nas', type: 'NAS', state: 'up' },
+    { key: '10.8.0.6', ip: '10.8.0.6', name: 'nas2', type: 'NAS', state: 'up' },
+  ]));
+  await frame();
+  // finche' non si legge: 4 cassetti, senza sapere cosa c'e' dentro
+  const bays = () => page.$$eval('[data-id="nnas"] .dm-bay', (els) => els.map((el) => `${el.dataset.bay}:${el.getAttribute('class').replace('dm-bay', '').trim() || '-'}`).join(' '));
+  assert(await bays() === '1:- 2:- 3:- 4:-', await bays());
+  assert(await page.$$eval('[data-id="nnas2"] .dm-bay', (els) => els.length) === 0, 'alloggiamenti su un NAS che non li ha');
+
+  const report = {
+    ok: true, address: '10.8.0.5', name: 'nas', version: 'v2c', window: 0, vendor: 'Synology', model: 'DS923+', kind: 'nas',
+    interfaces: [], neighbors: [], macs: {}, arp: {},
+    disks: [
+      { slot: 1, name: 'Disk 1', model: 'WD Red Plus', state: 'ok', kind: 'hdd', bytes: 4e12, celsius: 35, detail: 'Normal' },
+      { slot: 2, name: 'Disk 2', model: 'WD Red Plus', state: 'failed', kind: 'hdd', bytes: 4e12, celsius: 41, detail: 'Crashed' },
+      { slot: 3, name: 'Disk 3', model: 'IronWolf', state: 'warning', kind: 'ssd', bytes: 8e12, celsius: 39, detail: '' },
+    ],
+    volumes: [{ name: 'volume1', level: 'SHR', state: 'warning', bytes: 12e12, free: 3e12, detail: 'Degraded' }],
+    bays: 4,
+  };
+  await page.evaluate((r) => {
+    dm.snmp('10.8.0.5', r);
+    dm.snmp('10.8.0.6', { ...r, address: '10.8.0.6', disks: r.disks.slice(0, 1), volumes: [], bays: 2 });
+  }, report);
+  await frame();
+  assert(await bays() === '1:ok 2:failed 3:warning 4:empty', await bays());
+  const tip = await page.textContent('[data-id="nnas"] .dm-bay[data-bay="2"] title');
+  assert(tip === 'Alloggiamento 2: WD Red Plus · 4 TB · 41 °C · Crashed', tip);
+  const info = (await page.textContent('[data-id="nnas"] .dm-node-info')).replace(/\s+/g, ' ');
+  assert(info.startsWith('Dischi 3/4 · Libero 3 TB'), info);
+  // gli avvisi: il disco guasto (rosso), quello da controllare e il volume degradato (gialli)
+  const mark = await page.textContent('[data-id="nnas"] .dm-node-warn.red title');
+  assert(mark.includes('Disco guasto nell\'alloggiamento 2') && mark.includes('Disco da controllare nell\'alloggiamento 3') && mark.includes('Volume «volume1» degradato'), mark);
+
+  // la scheda: la sezione Dischi coi dischi, lo stato e il volume con la barra
+  await clickNode('nnas');
+  const head = (await page.textContent('.dm-inspector .dm-sect:has(.dm-disks) .dm-sect-aside')).trim();
+  assert(head === '3 dischi su 4, 1 guasto', head);
+  const rows = await page.$$eval('.dm-inspector .dm-disk', (els) => els.map((el) => `${el.className.replace('dm-disk ', '')}|${el.querySelector('.dm-disk-slot').textContent}|${el.querySelector('.dm-disk-name').textContent}|${el.querySelector('.dm-disk-detail')?.textContent ?? ''}`));
+  assert(JSON.stringify(rows) === JSON.stringify([
+    'ok|1|WD Red Plus|4 TB · HDD · 35 °C · Normal',
+    'failed|2|WD Red Plus|4 TB · HDD · 41 °C · Crashed',
+    'warning|3|IronWolf|8 TB · SSD · 39 °C · Da controllare',
+    'dm-volume warning|||volume1 · SHR|9 TB usati di 12 TB · Degraded',
+  ].map((row) => row.replace('|||', '||'))), JSON.stringify(rows));
+  const bar = await page.$eval('.dm-inspector .dm-volume-bar', (el) => [el.getAttribute('aria-label'), el.firstChild.style.width]);
+  assert(JSON.stringify(bar) === JSON.stringify(['75% usato', '75%']), JSON.stringify(bar));
+  // la proposta non c'e': gli alloggiamenti tornano
+  assert(!(await page.$('.dm-inspector .dm-snmp-offer.bays')), 'proposta degli alloggiamenti con quelli giusti');
+  // le scelte rapide scrivono gli alloggiamenti (e si annulla)
+  await page.click('.dm-inspector [data-pick="bays-8"]');
+  assert((await map()).nodes.find((n) => n.id === 'nnas').bays === 8, 'scelta rapida degli alloggiamenti');
+  await frame();
+  assert(await page.$$eval('[data-id="nnas"] .dm-bay', (els) => els.length) === 8, 'gli alloggiamenti non seguono');
+  await page.keyboard.press(`${mod}+z`);
+  assert((await map()).nodes.find((n) => n.id === 'nnas').bays === 4, 'annulla della scelta rapida');
+
+  // l'altro NAS: la lettura dice 2 alloggiamenti, la proposta li mette (un passo di Annulla)
+  await clickNode('nnas2');
+  const offer = await page.$('.dm-inspector .dm-snmp-offer.bays');
+  assert(offer, 'manca la proposta degli alloggiamenti');
+  const offerText = (await offer.textContent()).replace(/\s+/g, ' ').trim();
+  assert(offerText.startsWith('Alloggiamenti: 2') && offerText.includes('1 disco in 2 alloggiamenti · SNMP'), offerText);
+  await page.click('.dm-inspector .dm-snmp-offer.bays button');
+  assert((await map()).nodes.find((n) => n.id === 'nnas2').bays === 2, 'la proposta non scrive gli alloggiamenti');
+  await frame();
+  assert(await page.$$eval('[data-id="nnas2"] .dm-bay', (els) => els.map((el) => el.getAttribute('class')).join(' ')) === 'dm-bay ok dm-bay empty', 'cassetti del secondo NAS');
+  await page.keyboard.press(`${mod}+z`);
+  assert(!(await map()).nodes.find((n) => n.id === 'nnas2').bays, 'annulla della proposta');
+
+  // l'esportazione SVG porta i cassetti con lo stato
+  await messages();
+  await page.click('button:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Disegno SVG")');
+  const svg = (await messages()).find((x) => x.t === 'export' && x.format === 'svg')?.text ?? '';
+  assert((svg.match(/class="dm-bay /g) ?? []).length === 4 && svg.includes('Alloggiamento 2: WD Red Plus') && !svg.includes('var(--'), 'cassetti nell esportazione');
+});
+
+await check('UPS: la batteria sulla scheda, la sezione Batteria e gli avvisi quando va a batteria', async () => {
+  await reset({ v: 1, current: 'mups', maps: [{ id: 'mups', name: 'UPS', nodes: [
+    { id: 'nups9', kind: 'ups', name: 'UPS rack', host: '10.9.0.5', snmp: true, ports: 1, x: 0, y: 0 },
+  ], links: [], zones: [], view: { x: 420, y: 300, k: 1 } }] });
+  await page.evaluate(() => dm.hosts([{ key: '10.9.0.5', ip: '10.9.0.5', name: 'ups', type: 'UPS', state: 'up' }]));
+  await frame();
+  // finche' non si legge: la pila tratteggiata, senza percentuale
+  assert(await page.textContent('[data-id="nups9"] .dm-battery.unknown text') === '–', 'pila prima della lettura');
+
+  const base = {
+    ok: true, address: '10.9.0.5', name: 'ups', version: 'v2c', window: 0, vendor: 'Eaton', model: '5PX 1500', kind: 'ups',
+    interfaces: [], neighbors: [], macs: {}, arp: {},
+  };
+  const online = {
+    vendor: 'EATON', model: '5PX 1500', firmware: '1.14', va: 1500, charge: 87, minutes: 42, onBattery: false, load: 23,
+    battery: 'ok', replace: false, source: 'line', celsius: 27, inputVolts: 231, outputVolts: 230, watts: 465, secondsOnBattery: 0, test: 'pass', alarms: [],
+  };
+  await page.evaluate((r) => dm.snmp('10.9.0.5', r), { ...base, ups: online });
+  await frame();
+  const pile = () => page.$eval('[data-id="nups9"] .dm-battery', (el) => ({
+    cls: el.getAttribute('class'),
+    text: el.querySelector('text').textContent,
+    fill: el.querySelector('.dm-battery-fill')?.getAttribute('width') ?? '',
+    mains: !!el.querySelector('.dm-battery-mains'),
+    title: el.querySelector('title').textContent,
+  }));
+  let got = await pile();
+  assert(got.cls === 'dm-battery line' && got.text === '87%' && got.fill === '33.1' && got.mains, JSON.stringify(got));
+  assert(got.title === 'Batteria 87% · 42 min di autonomia · carico 23% · dalla rete elettrica', got.title);
+  const info = (await page.textContent('[data-id="nups9"] .dm-node-info')).replace(/\s+/g, ' ');
+  assert(info.startsWith('Autonomia 42 min · Carico 23%'), info);
+  assert(!(await page.$('[data-id="nups9"] .dm-node-warn')), 'avvisi su un UPS che va bene');
+
+  await clickNode('nups9');
+  const section = async () => page.evaluate(() => {
+    const sect = [...document.querySelectorAll('.dm-inspector .dm-sect')].find((el) => el.querySelector('.dm-ups-gauge'));
+    return {
+      hidden: sect.hidden,
+      aside: sect.querySelector('.dm-sect-aside').textContent,
+      red: sect.querySelector('.dm-sect-aside').classList.contains('red'),
+      gauge: sect.querySelector('.dm-ups-gauge').className,
+      big: sect.querySelector('.dm-ups-big').textContent,
+      state: sect.querySelector('.dm-ups-state').textContent,
+      width: sect.querySelector('.dm-ups-fill').style.width,
+      stats: [...sect.querySelectorAll('.dm-ups-stat')].map((el) => `${el.querySelector('.dm-ups-stat-label').textContent}=${el.querySelector('.dm-ups-stat-value').textContent}${el.classList.contains('red') ? '!' : el.classList.contains('yellow') ? '?' : ''}`),
+      alarms: [...sect.querySelectorAll('.dm-ups-alarm')].map((el) => el.textContent),
+    };
+  });
+  got = await section();
+  assert(!got.hidden && got.aside === '1500 VA' && !got.red && got.gauge === 'dm-ups-gauge high line' && got.big === '87%' && got.state === 'Dalla rete elettrica' && got.width === '87%', JSON.stringify(got));
+  assert(JSON.stringify(got.stats) === JSON.stringify(['Autonomia=42 min', 'Carico=23% · 465 W', 'Tensione=231 V in · 230 V out', 'Temperatura=27 °C', 'Stato=Buona', 'Ultima prova=Passata']), JSON.stringify(got.stats));
+  assert(got.alarms.length === 0, JSON.stringify(got.alarms));
+
+  // va via la corrente: batteria al 15%, da sostituire, sovraccarico, prova fallita, allarmi
+  const away = { ...online, onBattery: true, source: 'battery', charge: 15, minutes: 4, secondsOnBattery: 185, battery: 'low', replace: true, load: 96, test: 'failed', inputVolts: -1, alarms: ['Sovraccarico', 'Ventola guasta', 'Ventola guasta'] };
+  await page.evaluate((r) => dm.snmp('10.9.0.5', r), { ...base, ups: away });
+  await frame();
+  got = await pile();
+  assert(got.cls === 'dm-battery discharging' && got.text === '15%' && !got.mains, JSON.stringify(got));
+  const figure = await page.$eval('[data-id="nups9"] .dm-node-info', (el) => [el.textContent, el.getAttribute('fill')]);
+  assert(figure[0] === 'A batteria · 4 min · 15%' && figure[1] === 'var(--vt-crit-text)', JSON.stringify(figure));
+  const mark = await page.textContent('[data-id="nups9"] .dm-node-warn.red title');
+  for (const said of ['A batteria: 4 min di autonomia', 'Batteria scarica (15%)', 'Batteria da sostituire', 'Carico al 96%', 'L\'ultima prova della batteria è fallita', 'Ventola guasta']) {
+    assert(mark.includes(said), `${said} manca in ${mark}`);
+  }
+  assert(!mark.includes('Sovraccarico'), 'l allarme del sovraccarico detto due volte');
+  got = await section();
+  assert(got.aside === 'a batteria' && got.red && got.gauge === 'dm-ups-gauge bad discharging' && got.state === 'A batteria da 3 min' && got.width === '15%', JSON.stringify(got));
+  assert(JSON.stringify(got.stats) === JSON.stringify(['Autonomia=4 min!', 'Carico=96% · 465 W?', 'Tensione=230 V out', 'Temperatura=27 °C', 'Stato=Da sostituire!', 'Ultima prova=Fallita!']), JSON.stringify(got.stats));
+  assert(JSON.stringify(got.alarms) === JSON.stringify(['Sovraccarico', 'Ventola guasta']), JSON.stringify(got.alarms));
+
+  // un avviso si ignora dalla scheda (in modifica) e resta scritto nella mappa
+  await page.click('.dm-inspector .dm-alert:has-text("Ventola guasta") button:has-text("Ignora")');
+  assert(((await map()).nodes.find((n) => n.id === 'nups9').mute ?? []).includes('ups-alarm'), 'ignora non scritto');
+
+  // nell'esportazione SVG la pila c'e', coi colori veri
+  await messages();
+  await page.click('button:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Disegno SVG")');
+  const svg = (await messages()).find((x) => x.t === 'export' && x.format === 'svg')?.text ?? '';
+  assert(svg.includes('class="dm-battery discharging"') && svg.includes('>15%</text>') && !svg.includes('var(--'), 'pila nell esportazione');
+});
+
+await check('loghi dei produttori: dal modello, dalla lettura SNMP e dal MAC, prima del modello sulla scheda', async () => {
+  // la marca riconosciuta dal modello scritto: la piu' precisa vince (Meraki su Cisco, Aruba e HPE su HP...)
+  const models = [
+    ['Cisco Catalyst 9200L-24P', 'cisco', 'Catalyst 9200L-24P'], ['Cisco Meraki MS120-8', 'meraki', 'MS120-8'],
+    ['Aruba, a Hewlett Packard Enterprise Company', 'aruba', ''], ['HPE OfficeConnect 1820', 'hpe', 'OfficeConnect 1820'],
+    ['HP LaserJet Pro M404dn', 'hp', 'LaserJet Pro M404dn'], ['USW-24-PoE', 'ubiquiti', 'USW-24-PoE'],
+    ['Routerboard.com', 'mikrotik', ''], ['CRS326-24G-2S+', 'mikrotik', 'CRS326-24G-2S+'], ['Zyxel XGS1930-28', 'zyxel', 'XGS1930-28'],
+    ['Sophos XGS 2100', 'sophos', 'XGS 2100'], ['OPNsense DEC740 (Deciso)', 'opnsense', 'DEC740 (Deciso)'], ['Netgate 4100', 'pfsense', '4100'],
+    ['TP-LINK TECHNOLOGIES CO.,LTD.', 'tplink', ''], ['Synology DS923+', 'synology', 'DS923+'], ['QNAP TS-453D', 'qnap', 'TS-453D'],
+    ['APC Smart-UPS 1500', 'apc', 'Smart-UPS 1500'], ['FRITZ!Box 7590', 'fritz', 'FRITZ!Box 7590'], ['Dell PowerEdge R740', 'dell', 'PowerEdge R740'],
+    ['GS308E', 'netgear', 'GS308E'], ['Juniper Networks EX2300-24P', 'juniper', 'EX2300-24P'], ['Switch del piano', '', 'Switch del piano'],
+  ];
+  const nodes = models.map(([model], i) => ({ id: `nvend${i}`, kind: 'switch', name: `S${i}`, model, x: 300 + (i % 4) * 300, y: Math.floor(i / 4) * 140 }));
+  nodes.push({ id: 'nvendsnmp', kind: 'switch', name: 'Letto', host: '10.11.0.3', snmp: true, x: 0, y: 0 });
+  nodes.push({ id: 'nvendmac', kind: 'router', name: 'Router', host: '10.11.0.4', ports: 4, x: 0, y: 200 });
+  nodes.push({ id: 'nvendvm', kind: 'vm', name: 'VM', model: 'Cisco CSR 1000v', x: 0, y: 400 });
+  await reset({ v: 1, current: 'mvend', maps: [{ id: 'mvend', name: 'Marche', nodes, links: [], zones: [], view: { x: 40, y: 40, k: 0.6 } }] });
+  await page.evaluate(() => dm.hosts([
+    { key: '10.11.0.3', ip: '10.11.0.3', name: 'usw', type: '', state: 'up' },
+    { key: '10.11.0.4', ip: '10.11.0.4', name: 'gw', type: '', vendor: 'Routerboard.com', state: 'up' },
+  ]));
+  await frame();
+  const card = (id) => page.$eval(`[data-id="${id}"]`, (el) => ({
+    vendor: el.querySelector('.dm-node-vendor')?.dataset.vendor ?? '',
+    said: el.querySelector('.dm-node-vendor title')?.textContent ?? '',
+    title: el.querySelector('.dm-node-title').textContent,
+    x: Number(el.querySelector('.dm-node-title').getAttribute('x')),
+  }));
+  for (const [i, [model, vendor, title]] of models.entries()) {
+    const got = await card(`nvend${i}`);
+    assert(got.vendor === vendor, `${model}: marca ${got.vendor || '(nessuna)'} invece di ${vendor || '(nessuna)'}`);
+    // la marca la dice il logo: il modello resta senza (solo la ragione sociale: il tipo)
+    assert(got.title === (title || 'Switch'), `${model}: titolo «${got.title}»`);
+    assert(vendor ? got.x > 62 : got.x === 58, `${model}: il modello non si sposta dopo il logo (${got.x})`);
+  }
+  // i nomi scritti (Aruba, HPE, APC...) sono testo nel colore della marca, i loghi un disegno
+  assert(await page.$eval('[data-id="nvend2"] .dm-node-vendor text', (el) => [el.textContent, el.getAttribute('fill')].join('|')) === 'aruba|var(--vendor-aruba)', 'aruba scritto');
+  assert(await page.$eval('[data-id="nvend0"] .dm-node-vendor path', (el) => el.getAttribute('fill')) === 'var(--vendor-cisco)', 'cisco disegnato');
+  assert(await page.$eval('[data-id="nvend7"] .dm-node-vendor path', (el) => el.getAttribute('fill')) === 'var(--vt-ink)', 'mikrotik nell inchiostro');
+  // una macchina virtuale non ha marca, anche col modello
+  assert((await card('nvendvm')).vendor === '', 'logo su una VM');
+
+  // dal produttore della scheda di rete (MAC): Routerboard.com e' MikroTik, il modello resta il tipo
+  let got = await card('nvendmac');
+  assert(got.vendor === 'mikrotik' && got.title === 'Router · 4 porte', JSON.stringify(got));
+  // dalla lettura SNMP: prima niente, poi la marca letta
+  assert((await card('nvendsnmp')).vendor === '', 'logo prima della lettura');
+  await page.evaluate(() => dm.snmp('10.11.0.3', { ok: true, address: '10.11.0.3', name: 'usw', version: 'v2c', window: 0, vendor: 'Ubiquiti', model: 'USW-24-PoE', kind: 'switch', interfaces: [], neighbors: [], macs: {}, arp: {} }));
+  await frame();
+  assert((await card('nvendsnmp')).vendor === 'ubiquiti', 'logo dalla lettura');
+
+  // la scheda dell'apparato dice la marca e da dove; scritto un modello, vince quello
+  await clickNode('nvendmac');
+  const brand = () => page.$eval('.dm-inspector .dm-brand-found', (el) => (el.hidden ? '(nascosta)' : `${el.dataset.vendor}|${el.querySelector('.dm-brand-said').textContent}|${!!el.querySelector('svg.dm-vendor-logo')}`));
+  assert(await brand() === "mikrotik|MikroTik · dall'indirizzo MAC|true", await brand());
+  await page.fill('.dm-inspector [data-field="model"]', 'FortiGate 60F');
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(() => document.querySelector('.dm-inspector .dm-brand-found')?.dataset.vendor === 'fortinet', null, { timeout: 3000 }).catch(() => {});
+  assert(await brand() === 'fortinet|Fortinet · dal modello|true', await brand());
+  got = await card('nvendmac');
+  assert(got.vendor === 'fortinet' && got.title === 'FortiGate 60F', JSON.stringify(got));
+  await clickNode('nvendsnmp');
+  assert(await brand() === 'ubiquiti|Ubiquiti · dalla lettura SNMP|true', await brand());
+  await clickNode('nvend20');
+  assert(await brand() === '(nascosta)', await brand());
+
+  // nell'esportazione SVG i loghi ci sono, coi colori veri
+  await messages();
+  await page.click('button:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Disegno SVG")');
+  const svg = (await messages()).find((x) => x.t === 'export' && x.format === 'svg')?.text ?? '';
+  assert(svg.includes('data-vendor="cisco"') && svg.includes('data-vendor="aruba"') && !svg.includes('var(--'), 'loghi nell esportazione');
+});
+
+await check('la scheda si allarga tirandone il bordo: campi, coppie, porte e note si adattano', async () => {
+  await reset({ v: 1, current: 'mwide', maps: [{ id: 'mwide', name: 'Larga', nodes: [
+    { id: 'nwide48', kind: 'switch', name: 'Piano', model: 'USW-48-PoE', ports: 48, sfp: 4, x: 0, y: 0 },
+    { id: 'nwideups', kind: 'ups', name: 'UPS', va: 1500, runtime: 12, ports: 1, x: 0, y: 240 },
+  ], links: [], zones: [], view: { x: 40, y: 40, k: 0.8 } }] });
+  await frame();
+  await clickNode('nwideups');
+  const width = () => page.$eval('.dm-inspector', (el) => Math.round(el.getBoundingClientRect().width));
+  const layout = () => page.evaluate(() => ({
+    pair: getComputedStyle(document.querySelector('.dm-inspector [data-field="va"]').closest('.dm-fpair')).gridTemplateColumns.split(' ').length,
+    unit: Math.round(document.querySelector('.dm-inspector [data-field="va"]').getBoundingClientRect().width),
+  }));
+  assert(await width() === 320, `larghezza iniziale ${await width()}`);
+  // stretta: il campo con l'unita' prende la riga, le coppie stanno una sotto l'altra
+  let got = await layout();
+  assert(got.pair === 1 && got.unit > 150, JSON.stringify(got));
+  // tirato il bordo verso la mappa la scheda si allarga e le coppie si affiancano
+  const grip = await page.locator('.dm-insp-grip').boundingBox();
+  await page.mouse.move(grip.x + 4, grip.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(grip.x - 80, grip.y + 80, { steps: 4 });
+  await page.mouse.move(grip.x - 156, grip.y + 80, { steps: 4 });
+  await page.mouse.up();
+  assert(await width() === 480, `dopo il trascinamento ${await width()}`);
+  got = await layout();
+  assert(got.pair === 2, JSON.stringify(got));
+  // la larghezza resta cambiando apparato; le 48 porte vanno in tre file piene da 16
+  await clickNode('nwide48');
+  assert(await width() === 480, 'larghezza persa cambiando apparato');
+  const columns = () => page.$eval('.dm-inspector .dm-ports-grid', (el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+  assert(await columns() === 16, `colonne delle porte ${await columns()}`);
+  // con la tastiera: le frecce la cambiano (senza spostare l'apparato), Home la stringe al minimo
+  const where = () => page.$eval('[data-id="nwide48"]', (el) => el.getAttribute('transform'));
+  const before = await where();
+  await page.focus('.dm-insp-grip');
+  await page.keyboard.press('ArrowRight');
+  assert(await width() === 464, `freccia a destra ${await width()}`);
+  await page.keyboard.press('Home');
+  assert(await width() === 300 && await where() === before, `Home ${await width()}`);
+  assert(await page.$eval('.dm-insp-grip', (el) => el.getAttribute('aria-valuenow')) === '300', 'aria-valuenow');
+  assert(await columns() === 12, `colonne delle porte da stretta ${await columns()}`);
+  // doppio clic: la larghezza normale
+  await page.dblclick('.dm-insp-grip');
+  assert(await width() === 320, `doppio clic ${await width()}`);
+  // le note crescono col testo
+  const notes = '.dm-inspector [data-field="notes"]';
+  const low = await page.$eval(notes, (el) => el.getBoundingClientRect().height);
+  await page.fill(notes, `${'riga\n'.repeat(8)}fine`);
+  const high = await page.$eval(notes, (el) => el.getBoundingClientRect().height);
+  assert(high > low + 40, `note ${low} -> ${high}`);
 });
 
 await check('scritto l indirizzo, la scheda si completa da sola dalla rete (subito o dopo il controllo)', async () => {
