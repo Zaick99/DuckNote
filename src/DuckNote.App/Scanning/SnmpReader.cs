@@ -193,6 +193,13 @@ public sealed class SnmpReader
     /// </summary>
     internal async Task<SnmpReport> ReadReportAsync(string key, SnmpCredentials credentials, string modelHint, SnmpReadOptions baseOptions, CancellationToken cancellationToken)
     {
+        // SNMPv3 scelto sulla scheda, ma nelle Impostazioni non c'e' l'utente: niente community al
+        // suo posto (non e' quello che si e' chiesto), si dice cosa manca
+        if (credentials.Version == 3 && credentials.User.Length == 0)
+        {
+            return new SnmpReport(key) { Error = SnmpReport.V3None, TakenAt = baseOptions.Time.GetUtcNow() };
+        }
+
         IPAddress? address = await _resolve(key, cancellationToken).ConfigureAwait(false);
         if (address is null)
         {

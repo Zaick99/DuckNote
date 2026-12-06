@@ -12,6 +12,7 @@ import {
   linkAtPort, portLabel, kindFromScan, nameFromScan, publicUrl, BANDS, BAY_KINDS, MOST_BAYS,
 } from './model.js';
 import { show, hide } from '../common/motion.js';
+import { segments } from '../common/segments.js';
 import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
 import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
@@ -39,45 +40,35 @@ const DOORS = {
 /**
  * Quello che la scansione sa di un apparato e la sua scheda no: solo i campi vuoti (o il tipo
  * "altro", o un nome di serie come "Router 2"), mai sopra a cosa e' stato scritto a mano.
+ * skip: i campi da non proporre (il nome, se le letture ne sanno uno). { patch, said, shown } o null.
  */
-export function fromNetwork(node, host) {
+export function fromNetwork(node, host, skip = []) {
   if (!node || !host) return null;
   const patch = {};
   const said = [];
+  const shown = [];
+  const take = (field, value, what, text = value) => {
+    if (skip.includes(field)) return;
+    patch[field] = value;
+    said.push(what);
+    shown.push(text);
+  };
   const mac = String(host.mac ?? '').trim();
-  if (!node.mac && mac) {
-    patch.mac = mac;
-    said.push('MAC');
-  }
+  if (!node.mac && mac) take('mac', mac, 'MAC');
   const model = [host.vendor, host.model].map((part) => String(part ?? '').trim()).filter(Boolean)
     .filter((part, index, all) => all.indexOf(part) === index).join(' ');
-  if (!node.model && model) {
-    patch.model = model.slice(0, 160);
-    said.push('marca e modello');
-  }
+  if (!node.model && model) take('model', model.slice(0, 160), 'marca e modello');
   const kind = kindFromScan(host);
-  if (node.kind === 'other' && kind && kind !== 'other') {
-    patch.kind = kind;
-    said.push('tipo');
-  }
+  if (node.kind === 'other' && kind && kind !== 'other') take('kind', kind, 'tipo', KIND[kind]?.label ?? kind);
   const kindNow = patch.kind ?? node.kind;
   const os = OS_KINDS.has(kindNow) ? osFromScan(host.os) : '';
-  if (!node.os && os) {
-    patch.os = os;
-    said.push('sistema');
-  }
+  if (!node.os && os) take('os', os, 'sistema', OSES.find((one) => one.id === os)?.label ?? os);
   const platform = kindNow === 'hypervisor' ? platformFromScan(host) : '';
-  if (!node.platform && platform) {
-    patch.platform = platform;
-    said.push('piattaforma');
-  }
+  if (!node.platform && platform) take('platform', platform, 'piattaforma', PLATFORMS.find((one) => one.id === platform)?.label ?? platform);
   const name = nameFromScan(host);
   const plain = new RegExp(`^(Host|Apparato|${(KIND[node.kind]?.label ?? 'Altro').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})( \\d+)?$`, 'i');
-  if (name && (!node.name || plain.test(node.name)) && name !== node.name) {
-    patch.name = name;
-    said.push('nome');
-  }
-  return said.length ? { patch, said } : null;
+  if (name && (!node.name || plain.test(node.name)) && name !== node.name) take('name', name, 'nome');
+  return said.length ? { patch, said, shown } : null;
 }
 
 /** "https://192.168.1.1:8443/" diventa "https :8443": il resto si legge nel suggerimento. */
@@ -98,11 +89,84 @@ function readVia(access) {
   return 'SNMP';
 }
 
-/** Un accesso in breve, per il menu: «API UniFi», «SNMPv3», «SNMP v2c» (il resto va sotto). */
-function accessShort(access) {
-  if (access?.kind !== 'snmp') return readVia(access);
-  return String(access.label ?? '').split(' · ')[0].trim() || 'SNMP';
+/** I protocolli della sezione Lettura: Auto (l'accesso che vale per l'indirizzo), le versioni SNMP, l'API della marca. */
+const PROTOCOLS = [
+  { id: 'auto', label: 'Auto', title: 'Automatico: l\'accesso delle Impostazioni che copre questo indirizzo; se nessuno, l\'SNMP predefinito' },
+  { id: 'v1', label: 'v1', title: 'SNMP v1, con la community' },
+  { id: 'v2c', label: 'v2c', title: 'SNMP v2c, con la community' },
+  { id: 'v3', label: 'v3', title: 'SNMPv3: utente, autenticazione e cifratura' },
+  { id: 'api', label: 'API', title: 'L\'API della marca: console UniFi (chiave API) o router MikroTik (utente e password)' },
+];
+
+/** I gruppi del menu «Accesso», uno per protocollo. */
+const ACCESS_GROUPS = [
+  { id: 'v1', label: 'SNMP v1' },
+  { id: 'v2c', label: 'SNMP v2c' },
+  { id: 'v3', label: 'SNMPv3' },
+  { id: 'api', label: 'API della marca' },
+];
+
+/** Il protocollo dell'accesso di un apparato: 'auto' (nessuno scelto), 'v1', 'v2c', 'v3', 'api'; '' se non c'e' piu'. */
+function protoOf(node, access) {
+  if (!String(node?.access ?? '').trim()) return 'auto';
+  if (!access) return '';
+  if (access.kind !== 'snmp') return 'api';
+  return access.version === '1' ? 'v1' : access.version.startsWith('3') ? 'v3' : 'v2c';
 }
+
+/** Una versione SNMP delle Impostazioni detta in breve: «v2c», «v3, poi v2c». */
+const versionText = (version) => ({ 1: 'v1', 3: 'v3', '3+2c': 'v3, poi v2c' })[version] ?? 'v2c';
+
+/** L'accesso in breve, accanto all'interruttore in sola vista: «Automatico», «SNMP v2c», «SNMPv3», «API UniFi». */
+function accessText(node, access) {
+  if (!String(node?.access ?? '').trim()) return 'Automatico';
+  if (!access) return 'Accesso mancante';
+  if (access.kind !== 'snmp') return readVia(access);
+  return access.version === '1' ? 'SNMP v1' : access.version.startsWith('3') ? 'SNMPv3' : 'SNMP v2c';
+}
+
+/**
+ * Le voci di un gruppo del menu «Accesso»: l'SNMP predefinito con quella versione (gli accessi gia'
+ * pronti @v1, @v2c, @v3), gli accessi delle Impostazioni dello stesso protocollo e, in modifica,
+ * «Nuovo accesso…» (value '+tipo:versione'). [{ value, label, title }]
+ */
+function accessItems(group, list, defaults, edit) {
+  if (group === 'api') {
+    return [
+      ...list.filter((one) => one.kind !== 'snmp').map((one) => ({ value: one.name, label: `${one.name} · ${one.kind === 'unifi' ? 'UniFi' : 'MikroTik'}`, title: one.label })),
+      ...(edit ? [{ value: '+unifi', label: 'Nuovo accesso API UniFi…' }, { value: '+mikrotik', label: 'Nuovo accesso API MikroTik…' }] : []),
+    ];
+  }
+  const version = group === 'v1' ? '1' : group === 'v3' ? '3' : '2c';
+  const lacks = version === '3' && !defaults.v3;
+  return [
+    {
+      value: `@${group}`,
+      label: version === '3' ? `Utente v3 predefinito${lacks ? ' · manca' : ''}` : 'Community predefinita',
+      title: version === '3' ? 'L\'utente v3 delle Impostazioni › Accessi, SNMP predefinito' : 'La community delle Impostazioni › Accessi, SNMP predefinito',
+    },
+    ...list.filter((one) => one.kind === 'snmp' && (version === '3' ? one.version.startsWith('3') : one.version === version))
+      .map((one) => ({ value: one.name, label: one.name, title: one.label })),
+    ...(edit ? [{ value: `+snmp:${version}`, label: version === '3' ? 'Nuovo accesso SNMPv3…' : `Nuovo accesso SNMP v${version}…` }] : []),
+  ];
+}
+
+/** Cosa dire sotto il menu «Accesso»: con cosa si legge, o cosa manca. [testo, da guardare] */
+function accessNote(access, missing, pending, defaults) {
+  if (pending === 'v3') return ['Nessun utente SNMPv3: crealo qui con «Nuovo accesso SNMPv3…», o scrivilo in Impostazioni › Accessi, SNMP predefinito.', true];
+  if (pending === 'api') return ['Nessun accesso API nelle Impostazioni: creane uno qui (la chiave resta nell\'app).', true];
+  if (missing) return ['Nelle Impostazioni › Accessi non c\'è più (o la cassaforte è chiusa): si legge come con Automatico.', true];
+  if (!access) return [`L'accesso delle Impostazioni che copre questo indirizzo; se nessuno, l'SNMP predefinito (${versionText(defaults.version)}).`, false];
+  if (!access.builtIn) return [access.label || readVia(access), false];
+  if (access.version !== '3') return [`La community delle Impostazioni › Accessi, SNMP predefinito, in SNMP v${access.version}.`, false];
+  return defaults.v3
+    ? ['L\'utente v3 delle Impostazioni › Accessi, SNMP predefinito.', false]
+    : ['Manca l\'utente v3 nelle Impostazioni › Accessi, SNMP predefinito: scrivilo lì, o crea qui un accesso SNMPv3.', true];
+}
+
+/** Il pulsante e l'icona di una proposta, secondo cosa fa. */
+const OFFER_LABEL = { link: 'Collega', panel: 'Usa', bays: 'Usa', vlans: 'Aggiungi', name: 'Rinomina' };
+const OFFER_ICON = { net: uiIcons.pulse, name: uiIcons.pen, card: uiIcons.pen, panel: uiIcons.table, vlans: uiIcons.network, vlan: uiIcons.network };
 
 /** Come e' stata fatta una lettura: dall'API della marca, o la versione SNMP se non e' la solita. */
 function readHow(report) {
@@ -196,31 +260,33 @@ function readSource(names) {
   return from.length === 1 && from[0].startsWith('API') ? `l'${from[0]}` : 'SNMP';
 }
 
-/** La riga di stato della sezione SNMP: spento, in lettura, letto (quando, quanto) o perche' no. */
+/**
+ * Com'e' andata la lettura, per la sezione Lettura: { title, detail }. Spenta (e cosa farebbe), in
+ * corso, letta (quando, come, con quale accesso; sotto cosa ha trovato) o perche' no.
+ */
 function snmpLine(node, view) {
+  if (!node.host) return { title: 'Serve l\'indirizzo dell\'apparato.', detail: '' };
   if (!node.snmp) {
-    return node.host
-      ? 'Acceso, DuckNote legge modello, porte, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto qui sotto.'
-      : 'Serve l\'indirizzo dell\'apparato.';
+    return { title: 'Spenta.', detail: 'Accesa, DuckNote legge modello, porte, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto qui sopra.' };
   }
-  if (!node.host) return 'Serve l\'indirizzo dell\'apparato.';
   const report = view?.report ?? null;
-  if (!report) return view?.busy ? 'Lettura in corso…' : 'In attesa della prima lettura.';
-  if (!report.ok) return view?.busy ? 'Lettura in corso…' : report.error || 'Nessuna risposta SNMP.';
+  if (!report) return { title: view?.busy ? 'Lettura in corso…' : 'In attesa della prima lettura.', detail: '' };
+  if (!report.ok) return { title: view?.busy ? 'Lettura in corso…' : report.error || 'Nessuna risposta SNMP.', detail: '' };
   const when = new Date(report.seenAt ?? Date.now()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   const macs = [...report.macs.values()].reduce((sum, list) => sum + list.length, 0);
-  const model = modelText(report.vendor, report.model);
   const parts = [
     report.name || report.address,
-    model,
-    `letto alle ${when}${readHow(report)}${report.access ? ` con «${report.access}»` : ''}`,
+    modelText(report.vendor, report.model),
     report.ports?.length ? `${report.ports.length} ${report.ports.length === 1 ? 'porta' : 'porte'}` : '',
     report.disks?.length ? `${report.disks.length} ${report.disks.length === 1 ? 'disco' : 'dischi'}` : '',
     `${report.interfaces.length} ${report.interfaces.length === 1 ? 'interfaccia' : 'interfacce'}`,
     `${report.neighbors.length} ${report.neighbors.length === 1 ? 'vicino' : 'vicini'}`,
     `${macs} MAC`,
   ];
-  return `${parts.filter(Boolean).join(' · ')}${view?.busy ? ' · lettura in corso…' : ''}`;
+  return {
+    title: `Letta alle ${when}${readHow(report)}${report.access ? ` con «${report.access}»` : ''}${view?.busy ? ' · di nuovo in corso…' : ''}`,
+    detail: parts.filter(Boolean).join(' · '),
+  };
 }
 
 /** Da dove arriva la marca riconosciuta, detto sotto il modello. */
@@ -416,6 +482,14 @@ export class Inspector {
     return h('label', { class: 'dm-frow' }, h('span', { class: 'dm-flabel' }, textValue), control, below ? h('div', { class: 'dm-fbelow' }, below) : null);
   }
 
+  /**
+   * Come field, ma senza <label>: per i comandi (le linguette, i pulsanti che aprono un elenco)
+   * che un clic sull'etichetta farebbe scattare.
+   */
+  line(textValue, control, below) {
+    return h('div', { class: 'dm-frow' }, h('span', { class: 'dm-flabel' }, textValue), control, below ? h('div', { class: 'dm-fbelow' }, below) : null);
+  }
+
   /** Due righe che vanno affiancate quando la scheda e' larga (Seriale e Firmware, Download e Upload). */
   pair(...rows) {
     return h('div', { class: 'dm-fpair' }, ...rows);
@@ -548,10 +622,11 @@ export class Inspector {
   // ------------------------------------------------------------------ un apparato
 
   /**
-   * La scheda di un apparato, a gruppi: in alto nome e tipo, poi Rete (indirizzo, stato, MAC),
-   * Apparato (modello, posizione), Porte (quante, e il pannello con le occupate), i cavi e le
-   * note; i comandi restano in fondo, sempre a portata. Le etichette stanno a sinistra dei campi:
-   * righe basse e allineate, meno da scorrere.
+   * La scheda di un apparato, dall'alto: nome, tipo e stato; i comandi rapidi (controlla, apri,
+   * accendi); gli avvisi; le proposte, tutte in un posto; Rete (indirizzo, MAC, esposto su
+   * Internet); Lettura (SNMP o API: protocollo e accesso); Apparato (modello, sistema, seriale e
+   * firmware, posizione, di chi); quello del suo tipo (linea, alimentazione, porte, dischi);
+   * Collegamenti; Note. Promemoria, Duplica, Nascondi ed Elimina restano in fondo, sempre a portata.
    */
   nodeView(id) {
     const get = () => this.store.find(id);
@@ -568,6 +643,8 @@ export class Inspector {
       'aria-haspopup': 'dialog',
       onclick: () => kindPicker(this.actions.popups, kindButton, null, (kind) => this.store.update(id, { kind }), 'Tipo dell\'apparato', get()?.kind),
     }, kindIcon, kindName, h('span', { class: 'dm-kind-chevron' }, icon(uiIcons.down, 11)));
+    // accanto al tipo, lo stato dell'indirizzo: risponde o no, e in quanto
+    const state = h('span', { class: 'dm-insp-state' });
     this.ups.push(() => {
       const node = get();
       if (!node) return;
@@ -579,192 +656,164 @@ export class Inspector {
       tile.querySelector('path').setAttribute('d', kindIcons[node.kind] ?? kindIcons.other);
       kindIcon.querySelector('path').setAttribute('d', kindIcons[node.kind] ?? kindIcons.other);
       kindName.textContent = kind.label;
+      fill(state, ...this.stateChip(node));
     });
 
-    // rete: l'indirizzo (lo stato e i comandi sotto), il MAC
-    // scritto l'indirizzo, la rete completa da sola i campi vuoti (o lo controlla e li completa poi)
-    const host = this.input(id, 'host', { placeholder: '192.168.1.10 o nas.casa.lan', mono: true, settle: true, max: 253, after: () => this.actions.autofill?.(id) });
-    const status = h('div', { class: 'dm-status' });
-    this.ups.push(() => fill(status, ...this.status(get())));
-    // le aperture che la scansione ha trovato (pagina web, condivisioni, SSH, desktop remoto):
-    // un clic e l'app apre quella, ricalcolata da lei
-    const doors = h('div', { class: 'dm-doors' });
-    const doorsRow = this.field('Apri', doors);
-    this.ups.push(() => {
-      const node = get();
-      const known = node?.host ? this.store.hostOf(node) : null;
-      const list = Array.isArray(known?.doors) ? known.doors.filter((door) => DOORS[door?.kind]) : [];
-      doorsRow.hidden = list.length === 0;
-      fill(doors, ...list.slice(0, 6).map((door) => h('button', {
-        class: 'dm-door dm-press keep',
-        type: 'button',
-        'data-door': door.kind,
-        title: `Apri ${door.label}`,
-        onclick: () => this.actions.open?.(node.host, door.kind, String(door.label ?? '')),
-      }, icon(DOORS[door.kind].icon, 13, DOORS[door.kind].box), h('span', {}, doorText(door)))));
-    });
-    // la scansione sa di piu' (MAC, marca e modello, tipo, nome): un clic e i campi vuoti si riempiono
-    const offerText = h('span', { class: 'dm-offer-text' });
-    const offer = h('div', { class: 'dm-offer edit' },
-      icon(uiIcons.pulse, 13),
-      offerText,
-      h('button', { class: 'dm-button small dm-press edit', type: 'button', title: 'Riempie solo i campi vuoti; si annulla con Annulla', onclick: () => {
-        const node = get();
-        const more = fromNetwork(node, node?.host ? this.store.hostOf(node) : null);
-        if (more) this.store.update(id, more.patch);
-      } }, h('span', {}, 'Completa')));
-    this.ups.push(() => {
-      const node = get();
-      const more = fromNetwork(node, node?.host ? this.store.hostOf(node) : null);
-      offer.hidden = !more || this.store.readonly;
-      offerText.textContent = more ? `Dalla rete: ${more.said.join(', ')}` : '';
-    });
-    // accendere da lontano (Wake-on-LAN): per un apparato col MAC che non risponde
-    const wake = h('button', {
-      class: 'dm-tool small dm-press keep dm-wake',
-      type: 'button',
-      title: 'Accendi (Wake-on-LAN): manda il pacchetto di accensione al MAC. L\'apparato deve averlo attivo',
-      'aria-label': 'Accendi con Wake-on-LAN',
-      onclick: () => this.actions.wake?.(get()),
-    }, icon(uiIcons.power, 13));
-    this.ups.push(() => {
-      const node = get();
-      wake.hidden = !node || !MAC.test(node.mac ?? '') || this.store.stateOf(node) === 'up';
-    });
-    const network = this.section('Rete', null,
-      this.field('Indirizzo', host, status),
-      doorsRow,
-      this.field('MAC', h('div', { class: 'dm-unit dm-mac' }, this.input(id, 'mac', { placeholder: '00:11:22:33:44:55', mono: true, max: 40 }), wake)),
-      offer);
+    const notes = this.section('Note', null, this.notes(id, true));
+    this.ups.push(() => notes.classList.toggle('blank', !get()?.notes));
+    // i comandi in fondo, due per riga (quattro se la scheda e' larga): il promemoria (anche in
+    // sola vista), duplica, nascondi; elimina sempre nello stesso posto, in fondo a destra
+    const actions = this.buttons(
+      this.button(uiIcons.bell, 'Promemoria', () => this.actions.remind(get()), { keep: true, title: 'Una voce nel calendario legata a questo apparato (una scadenza, un intervento)' }),
+      this.button(uiIcons.duplicate, 'Duplica', () => this.actions.duplicate(), { title: `Duplica (${shortcut('D')})` }),
+      this.hideButton(id),
+      this.button(uiIcons.trash, 'Elimina', () => this.actions.remove(), { danger: true, title: 'Elimina (Canc)' }));
+    actions.classList.add('dm-node-actions');
 
-    // SNMP (snmp.js): l'interruttore, com'e' andata l'ultima lettura, le proposte (cavi che mancano,
-    // porte da completare, il pannello) e le porte con piu' traffico
-    const snmpSwitch = h('button', {
-      class: 'dm-switch dm-press edit',
-      type: 'button',
-      role: 'switch',
-      'aria-label': 'Leggi via SNMP',
-      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto (SNMP v1, v2c, v3 o l\'API della marca)',
-      onclick: () => {
-        const on = !get()?.snmp;
-        this.store.update(id, { snmp: on });
-        this.store.cut();
-        if (on) this.actions.snmpRead?.(id);
-      },
-    }, h('span', { class: 'dm-switch-knob' }));
-    const snmpText = h('div', { class: 'dm-snmp-text' });
-    const snmpRead = h('button', {
-      class: 'dm-tool small dm-press keep',
-      type: 'button',
-      title: 'Leggi adesso via SNMP',
-      'aria-label': 'Leggi adesso via SNMP',
-      onclick: () => this.actions.snmpRead?.(id),
-    }, icon(uiIcons.repeat, 13));
-    const snmpState = h('div', { class: 'dm-snmp-state' }, snmpText, snmpRead);
-    // l'esplorazione a cascata da qui (explore.js): il pulsante, come va, «Rivedi» quando e' finita
-    const exploreTitle = 'Legge questo apparato e poi, a cascata, i vicini LLDP e CDP della rete locale (al massimo 64 apparati): si vede cosa manca alla mappa e si sceglie cosa aggiungere';
-    const exploreGo = h('button', {
-      class: 'dm-button small dm-press',
-      type: 'button',
-      title: exploreTitle,
-      onclick: () => this.actions.snmpExplore?.(id),
-    }, icon(uiIcons.network, 13), h('span', {}, 'Esplora la rete da qui'));
-    const exploreText = h('span', { class: 'dm-snmp-explore-text', role: 'status' });
-    const exploreSee = h('button', {
+    // la x di chiusura sta sopra, a destra del nome: il tipo e lo stato hanno tutta la riga sotto
+    const head = this.head(h('div', { class: 'dm-insp-name' }, name, h('div', { class: 'dm-insp-kindline' }, kindButton, state)), null, tile);
+    head.classList.add('dm-node-head');
+
+    return [
+      head,
+      this.quickBar(id),
+      this.alertsSection(id),
+      this.offersSection(id),
+      this.networkSection(id),
+      this.readSection(id),
+      this.deviceSection(id),
+      this.lineSection(id),
+      this.powerSection(id),
+      this.portSection(id),
+      this.storageSection(id),
+      this.linksSection(id),
+      notes,
+      actions,
+    ];
+  }
+
+  /** Lo stato dell'indirizzo, accanto al tipo: risponde o no, in quanto, e l'IP se l'indirizzo e' un nome. */
+  stateChip(node) {
+    if (!node?.host) return [];
+    const host = this.store.hostOf(node);
+    const state = this.store.stateOf(node);
+    const look = STATE[state] ?? STATE.unknown;
+    const details = [];
+    if (state === 'up' && host?.rtt) details.push(host.rtt);
+    if (host?.ip && hostKey(host.ip) !== hostKey(node.host)) details.push(host.ip);
+    return [h('span', { class: `dm-chip tone-${look.tone}`, title: `${node.host}: ${look.label.toLowerCase()}` },
+      h('span', { class: `dm-dot st-${state}` }), look.label, details.length ? h('span', { class: 'dm-chip-sub' }, details.join(' · ')) : null)];
+  }
+
+  /**
+   * I comandi rapidi dell'apparato, in una riga sotto il nome: Controlla e In Rete (con
+   * l'indirizzo), le aperture che la scansione ha trovato (pagina web, SSH, desktop remoto,
+   * condivisioni: le apre l'app) e Accendi (Wake-on-LAN, per uno col MAC che non risponde). Non
+   * cambiano la mappa: ci sono anche in sola vista.
+   */
+  quickBar(id) {
+    const get = () => this.store.find(id);
+    const bar = h('div', { class: 'dm-quick', role: 'toolbar', 'aria-label': 'Comandi rapidi' });
+    this.ups.push(() => {
+      const node = get();
+      if (!node) return;
+      const known = node.host ? this.store.hostOf(node) : null;
+      const doors = Array.isArray(known?.doors) ? known.doors.filter((door) => DOORS[door?.kind]).slice(0, 6) : [];
+      const wake = MAC.test(node.mac ?? '') && this.store.stateOf(node) !== 'up';
+      // si rifa' solo se cambia: un clic non perde il fuoco per niente
+      const sig = JSON.stringify([node.host, doors.map((door) => [door.kind, door.label]), wake]);
+      if (bar.dataset.sig === sig) return;
+      bar.dataset.sig = sig;
+      const items = [];
+      if (node.host) {
+        items.push(this.quick(uiIcons.pulse, 'Controlla', 'Controlla adesso se risponde', () => this.actions.check(get()?.host)));
+        items.push(this.quick(uiIcons.open, 'In Rete', 'Mostra l\'host nella pagina Rete', () => this.actions.reveal(get()?.host)));
+      }
+      for (const door of doors) {
+        const button = this.quick(DOORS[door.kind].icon, doorText(door), `Apri ${door.label}`, () => this.actions.open?.(get()?.host, door.kind, String(door.label ?? '')), DOORS[door.kind].box);
+        button.classList.add('dm-door');
+        button.dataset.door = door.kind;
+        items.push(button);
+      }
+      if (wake) {
+        const button = this.quick(uiIcons.power, 'Accendi', 'Accendi (Wake-on-LAN): manda il pacchetto di accensione al MAC. L\'apparato deve averlo attivo', () => this.actions.wake?.(get()));
+        button.classList.add('dm-wake');
+        items.push(button);
+      }
+      bar.hidden = items.length === 0;
+      fill(bar, ...items);
+    });
+    return bar;
+  }
+
+  /** Un comando rapido: l'icona e il nome (box: la griglia dell'icona). */
+  quick(path, label, title, onclick, box = 16) {
+    return h('button', { class: 'dm-quick-button dm-press keep', type: 'button', title, onclick }, icon(path, 13, box), h('span', {}, label));
+  }
+
+  /** Gli avvisi (warnings.js): il motivo e cosa fare; in modifica si ignorano, uno per uno. */
+  alertsSection(id) {
+    const get = () => this.store.find(id);
+    const list = h('div', { class: 'dm-alerts' });
+    const count = h('span', { class: 'dm-alerts-count' });
+    const section = this.section('Avvisi', count, list);
+    section.classList.add('dm-alerts-sect');
+    this.ups.push(() => {
+      const readonly = this.store.readonly;
+      const all = (get() ? this.actions.warnings?.(id) ?? [] : []).filter((one) => !one.muted || !readonly);
+      const live = all.filter((one) => !one.muted);
+      section.hidden = all.length === 0;
+      section.classList.toggle('red', live.some((one) => one.level === 'red'));
+      count.textContent = live.length ? String(live.length) : '';
+      // si rifa' solo se cambia qualcosa: un clic su «Ignora» non perde il fuoco per niente
+      const sig = JSON.stringify([readonly, all.map((one) => [one.rule, one.level, one.title, one.muted, one.action?.label ?? ''])]);
+      if (list.dataset.sig === sig) return;
+      list.dataset.sig = sig;
+      fill(list, ...all.map((one) => this.alertRow(id, one, readonly)));
+    });
+    return section;
+  }
+
+  /**
+   * Le proposte, tutte in un posto: i campi vuoti che la scansione sa, il nome che dicono le
+   * letture, quello che vedono la sua lettura e quelle degli altri apparati (cavi, porte, la scheda,
+   * il pannello, le VLAN). Ognuna col suo pulsante; «Applica tutte» in un passo solo di Annulla.
+   * Solo in modifica, e solo quando ce n'e'.
+   */
+  offersSection(id) {
+    const list = h('div', { class: 'dm-snmp-offers' });
+    const count = h('span', { class: 'dm-offers-count' });
+    const all = h('button', {
       class: 'dm-link-button',
       type: 'button',
-      title: 'Quello che l\'esplorazione ha trovato e alla mappa manca',
-      'aria-haspopup': 'dialog',
-      onclick: (event) => this.actions.exploreReview?.(event.currentTarget),
-    }, 'Rivedi');
-    const exploreLine = h('div', { class: 'dm-snmp-explore-line' }, h('span', { class: 'dm-explore-spin', 'aria-hidden': 'true' }), exploreText, exploreSee);
-    const exploreRow = h('div', { class: 'dm-snmp-explore' }, exploreGo, exploreLine);
-    const snmpOffers = h('div', { class: 'dm-snmp-offers' });
-    const snmpTop = h('div', { class: 'dm-snmp-top' });
-    // con quale accesso delle Impostazioni (solo il nome: le credenziali restano all'app)
-    const accessBox = h('select', { class: 'dm-field', 'data-field': 'access', 'aria-label': 'Accesso per leggere l\'apparato' });
-    accessBox.addEventListener('change', () => {
-      const node = get();
-      if (!node || this.store.readonly) return;
-      this.store.update(id, { access: accessBox.value });
-      this.store.cut();
-      // la lettura di prima era con l'altro accesso: si rifa' subito
-      if (node.snmp && node.host) this.actions.snmpRead?.(id);
-    });
-    const accessNote = h('span', {});
-    const accessRow = this.field('Accesso', accessBox, accessNote);
-    accessRow.classList.add('dm-access-row');
-    const snmpSection = this.section('SNMP', snmpSwitch, accessRow, snmpState, exploreRow, snmpOffers, snmpTop);
-    snmpSection.classList.add('dm-snmp');
-    const snmpTitle = snmpSection.querySelector('.dm-sect-head span');
+      title: 'Tutte insieme; si annullano con un Annulla solo',
+      onclick: () => this.actions.snmpApply?.(id, null),
+    }, 'Applica tutte');
+    const section = this.section('Proposte', h('span', { class: 'dm-sect-tools' }, count, all), list);
+    section.classList.add('dm-offers-sect');
     this.ups.push(() => {
-      const node = get();
-      const readonly = this.store.readonly;
-      snmpSection.hidden = !node || !SNMP_KINDS.has(node.kind) || (readonly && !node.snmp);
-      if (snmpSection.hidden) return;
-      const chosen = this.store.accessOf(node);
-      const via = readVia(chosen);
-      snmpTitle.textContent = via;
-      snmpSwitch.setAttribute('aria-label', `Leggi via ${via}`);
-      snmpRead.title = `Leggi adesso via ${via}`;
-      snmpRead.setAttribute('aria-label', `Leggi adesso via ${via}`);
-      this.accessOptions(accessBox, accessNote, node, chosen);
-      accessBox.disabled = readonly;
-      accessRow.hidden = readonly && !node.access;
-      snmpSwitch.classList.toggle('on', node.snmp);
-      snmpSwitch.setAttribute('aria-checked', String(node.snmp));
-      snmpSwitch.disabled = readonly || (!node.host && !node.snmp);
-      snmpSection.classList.toggle('blank', !node.snmp);
-      const view = node.snmp ? this.actions.snmp?.(id) ?? null : null;
-      const report = view?.report ?? null;
-      snmpRead.hidden = !node.snmp || !node.host;
-      snmpRead.disabled = !!view?.busy;
-      snmpState.classList.toggle('bad', !!report && !report.ok && !view?.busy);
-      snmpText.textContent = snmpLine(node, view);
-      // in modifica, con l'interruttore acceso e l'indirizzo: da qui si esplora (una esplorazione per volta)
-      const explore = !readonly && node.snmp && node.host ? this.actions.explore?.(id) ?? null : null;
-      exploreRow.hidden = !explore;
-      if (explore) {
-        exploreRow.classList.toggle('running', explore.state === 'running');
-        exploreGo.hidden = explore.state === 'running';
-        exploreGo.disabled = explore.state === 'other';
-        exploreGo.title = explore.state === 'other' ? 'C\'è già un\'esplorazione in corso, da un altro apparato' : exploreTitle;
-        exploreText.textContent = explore.text;
-        exploreLine.hidden = !explore.text;
-        exploreSee.hidden = explore.state !== 'done';
-      }
-      // le proposte e le porte si rifanno solo se cambiano: un clic non perde il fuoco per niente
-      const offers = readonly ? [] : view?.proposals ?? [];
-      const top = report?.ok ? view?.top ?? [] : [];
-      const uplink = view?.uplink ?? null;
-      const sig = JSON.stringify([readonly, offers.map((one) => [one.key, one.title, one.detail, one.hint]), top.map((one) => [one.index, one.name, one.inBps, one.outBps]), uplink]);
-      if (snmpSection.dataset.sig === sig) return;
-      snmpSection.dataset.sig = sig;
-      fill(snmpOffers, ...(offers.length ? [
-        h('div', { class: 'dm-snmp-head' }, h('span', {}, offers.length === 1 ? '1 proposta' : `${offers.length} proposte`),
-          offers.length > 1 ? h('button', {
-            class: 'dm-link-button',
-            type: 'button',
-            title: 'Tutte insieme; si annullano con un Annulla solo',
-            onclick: () => this.actions.snmpApply?.(id, null),
-          }, 'Applica tutte') : null),
-        ...offers.map((one) => this.offerRow(id, one)),
-      ] : []));
-      fill(snmpTop, ...(top.length ? [
-        h('div', { class: 'dm-snmp-head' }, h('span', {}, 'Porte con più traffico')),
-        // come sui cavi: ↓ verso chi sta sotto. Sulla porta verso chi sta sopra (l'uplink) ↓ e' quello che entra
-        ...top.map((one) => {
-          const up = one.index === uplink;
-          const said = up ? 'verso chi sta sopra sulla mappa: ↓ entra in questo apparato, ↑ esce' : '↓ esce dalla porta verso chi c\'è collegato, ↑ entra';
-          return h('div', { class: `dm-snmp-port${up ? ' uplink' : ''}`, title: `${one.descr || one.name}${one.alias ? ` · ${one.alias}` : ''}: ${said}` },
-            h('span', { class: 'dm-snmp-port-name' }, one.name || one.descr, one.alias ? h('span', { class: 'dm-snmp-port-alias' }, one.alias) : null),
-            h('span', { class: 'dm-snmp-port-rate' }, up ? trafficText(one.inBps, one.outBps) : trafficText(one.outBps, one.inBps)));
-        }),
-      ] : []));
+      const offers = this.store.readonly ? [] : this.actions.proposals?.(id) ?? [];
+      section.hidden = offers.length === 0;
+      count.textContent = offers.length > 1 ? String(offers.length) : '';
+      all.hidden = offers.length < 2;
+      const sig = JSON.stringify(offers.map((one) => [one.key, one.title, one.seen, one.detail, one.hint]));
+      if (list.dataset.sig === sig) return;
+      list.dataset.sig = sig;
+      fill(list, ...offers.map((one) => this.offerRow(id, one)));
     });
+    return section;
+  }
 
-    // esposto su Internet: l'interruttore, poi le porte aperte verso fuori e l'indirizzo pubblico
-    // (un clic lo apre nel browser). Internet stesso non si espone
+  /**
+   * Rete: l'indirizzo (scritto, la rete completa da sola i campi vuoti), il MAC e se l'apparato e'
+   * esposto su Internet (le porte aperte verso fuori, l'indirizzo pubblico: un clic lo apre nel
+   * browser). Internet stesso non si espone.
+   */
+  networkSection(id) {
+    const get = () => this.store.find(id);
+    const host = this.input(id, 'host', { placeholder: '192.168.1.10 o nas.casa.lan', mono: true, settle: true, max: 253, after: () => this.actions.autofill?.(id) });
+    const hostRow = this.field('Indirizzo', host, h('span', { class: 'dm-hint' }, 'Con l\'indirizzo DuckNote controlla l\'apparato e lo colora col suo stato.'));
+    const hostHint = hostRow.querySelector('.dm-fbelow');
     const exposeSwitch = h('button', {
       class: 'dm-switch dm-press edit',
       type: 'button',
@@ -787,37 +836,238 @@ export class Inspector {
       this.field('Porte', this.input(id, 'expose', { placeholder: '443, 8443/tcp, 51820/udp', mono: true, max: 160 })),
       this.field('URL', h('div', { class: 'dm-unit' }, this.input(id, 'url', { placeholder: 'https://nas.example.com', mono: true, max: 200 }), urlOpen)),
     ];
-    const exposeSection = this.section('Esposto su Internet', exposeSwitch, ...exposeRows);
-    exposeSection.classList.add('dm-expose');
+    const expose = h('div', { class: 'dm-expose' },
+      this.line('Internet', h('div', { class: 'dm-switch-line' }, exposeSwitch, h('span', { class: 'dm-switch-said' }))),
+      ...exposeRows);
+    const exposeSaid = expose.querySelector('.dm-switch-said');
+    const section = this.section('Rete', null,
+      hostRow,
+      this.field('MAC', this.input(id, 'mac', { placeholder: '00:11:22:33:44:55', mono: true, max: 40 })),
+      expose);
     this.ups.push(() => {
       const node = get();
       if (!node) return;
-      exposeSection.hidden = node.kind === 'internet';
+      const readonly = this.store.readonly;
+      hostHint.hidden = !!node.host || readonly;
+      expose.hidden = node.kind === 'internet' || (readonly && !node.exposed);
       exposeSwitch.classList.toggle('on', node.exposed);
       exposeSwitch.setAttribute('aria-checked', String(node.exposed));
+      exposeSaid.textContent = node.exposed ? 'Esposto: raggiungibile da fuori' : 'Non esposto';
       for (const row of exposeRows) row.hidden = !node.exposed;
       urlOpen.disabled = !publicUrl(node.url);
-      exposeSection.classList.toggle('blank', !node.exposed);
+      section.classList.toggle('blank', !node.host && !node.mac && !node.exposed);
     });
+    return section;
+  }
 
-    // di chi e': una delle persone della mappa (si sceglie o si scrive da qui)
-    const ownerName = h('span', { class: 'dm-owner-name' });
-    const ownerMore = icon(uiIcons.down, 11);
-    ownerMore.classList.add('dm-owner-more');
-    const ownerButton = h('button', {
-      class: 'dm-field dm-owner dm-press edit',
+  /**
+   * Lettura: l'interruttore; il protocollo (Auto, v1, v2c, v3, API) e l'accesso con cui leggere
+   * (solo il nome: le credenziali restano all'app; da qui se ne crea anche uno nuovo); com'e'
+   * andata l'ultima lettura con «Leggi ora»; «Esplora la rete da qui». Per gli apparati che si
+   * leggono: router, firewall, switch, access point, server, NAS, UPS, stampanti.
+   */
+  readSection(id) {
+    const get = () => this.store.find(id);
+    const toggle = h('button', {
+      class: 'dm-switch dm-press edit',
       type: 'button',
-      'aria-haspopup': 'listbox',
-      onclick: (event) => this.ownerPicker(event.currentTarget, id),
-    }, icon(uiIcons.person, 13), ownerName, ownerMore);
+      role: 'switch',
+      'aria-label': 'Leggi l\'apparato',
+      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto qui sotto',
+      onclick: () => {
+        const on = !get()?.snmp;
+        this.store.update(id, { snmp: on });
+        this.store.cut();
+        if (on) this.actions.snmpRead?.(id);
+      },
+    }, h('span', { class: 'dm-switch-knob' }));
+    const via = h('span', { class: 'dm-read-via' });
+
+    // il protocollo: un clic sceglie l'accesso che va da se' (v1 e v2c con la community delle
+    // Impostazioni, v3 col suo utente, l'API della marca); se non ce n'e', il menu propone di crearlo
+    let pending = '';
+    const proto = segments(PROTOCOLS, (want) => {
+      const node = get();
+      if (!node || this.store.readonly) return;
+      const next = this.accessFor(node, want);
+      pending = next === null ? want : '';
+      if (next !== null) this.pickAccess(id, next);
+      this.refresh();
+    });
+    proto.el.classList.add('dm-proto');
+    proto.el.setAttribute('aria-label', 'Protocollo di lettura');
+    const protoRow = this.line('Protocollo', proto.el);
+
+    // l'accesso: quelli del protocollo scelto (con Auto tutti, divisi per protocollo) e, in
+    // modifica, «Nuovo accesso…», che apre la finestra dell'app (le credenziali si scrivono li')
+    const box = h('select', { class: 'dm-field', 'data-field': 'access', 'aria-label': 'Accesso per leggere l\'apparato' });
+    box.addEventListener('change', () => {
+      const value = box.value;
+      if (value.startsWith('+')) {
+        box.value = box.dataset.value ?? '';
+        const [kind, version = ''] = value.slice(1).split(':');
+        this.actions.newAccess?.(id, kind, version);
+        return;
+      }
+      if (value === '?') return;
+      pending = '';
+      this.pickAccess(id, value);
+      this.refresh();
+    });
+    const note = h('span', {});
+    const accessRow = this.field('Accesso', box, note);
+    accessRow.classList.add('dm-access-row');
+
+    // com'e' andata l'ultima lettura, e leggere adesso
+    const textTitle = h('div', { class: 'dm-snmp-title' });
+    const textDetail = h('div', { class: 'dm-snmp-detail' });
+    const text = h('div', { class: 'dm-snmp-text', role: 'status' }, textTitle, textDetail);
+    const readNow = h('button', {
+      class: 'dm-button small dm-press keep',
+      type: 'button',
+      onclick: () => this.actions.snmpRead?.(id),
+    }, icon(uiIcons.repeat, 13), h('span', {}, 'Leggi ora'));
+    const stateRow = h('div', { class: 'dm-snmp-state' }, text, readNow);
+
+    // l'esplorazione a cascata da qui (explore.js): il pulsante, come va, «Rivedi» quando e' finita
+    const exploreTitle = 'Legge questo apparato e poi, a cascata, i vicini LLDP e CDP della rete locale (al massimo 64 apparati): si vede cosa manca alla mappa e si sceglie cosa aggiungere';
+    const exploreGo = h('button', {
+      class: 'dm-button small dm-press',
+      type: 'button',
+      title: exploreTitle,
+      onclick: () => this.actions.snmpExplore?.(id),
+    }, icon(uiIcons.network, 13), h('span', {}, 'Esplora la rete da qui'));
+    const exploreText = h('span', { class: 'dm-snmp-explore-text', role: 'status' });
+    const exploreSee = h('button', {
+      class: 'dm-link-button',
+      type: 'button',
+      title: 'Quello che l\'esplorazione ha trovato e alla mappa manca',
+      'aria-haspopup': 'dialog',
+      onclick: (event) => this.actions.exploreReview?.(event.currentTarget),
+    }, 'Rivedi');
+    const exploreLine = h('div', { class: 'dm-snmp-explore-line' }, h('span', { class: 'dm-explore-spin', 'aria-hidden': 'true' }), exploreText, exploreSee);
+    const exploreRow = h('div', { class: 'dm-snmp-explore' }, exploreGo, exploreLine);
+
+    const section = this.section('Lettura', h('span', { class: 'dm-sect-tools' }, via, toggle), protoRow, accessRow, stateRow, exploreRow);
+    section.classList.add('dm-snmp');
     this.ups.push(() => {
       const node = get();
-      const person = node?.owner ? (this.store.map.people ?? []).find((one) => one.id === node.owner) : null;
-      ownerName.textContent = person ? person.name : 'Nessuno';
-      ownerButton.classList.toggle('empty', !person);
-      ownerButton.title = person ? `Di ${person.name}: cambia o togli` : 'Di nessuno: scegli una persona, o scrivine una nuova';
+      const readonly = this.store.readonly;
+      section.hidden = !node || !SNMP_KINDS.has(node.kind) || (readonly && !node.snmp);
+      if (section.hidden) return;
+      const chosen = this.store.accessOf(node);
+      const current = protoOf(node, chosen);
+      if (readonly || pending === current) pending = '';
+      const shown = pending || current;
+      if (proto.value !== shown) proto.set(shown, proto.value === null);
+      proto.el.classList.toggle('none', !shown);
+      protoRow.hidden = readonly;
+      via.textContent = readonly ? accessText(node, chosen) : '';
+      this.accessMenu(box, note, node, chosen, shown, pending);
+      box.disabled = readonly;
+      accessRow.hidden = readonly && !node.access;
+      toggle.classList.toggle('on', node.snmp);
+      toggle.setAttribute('aria-checked', String(node.snmp));
+      toggle.disabled = readonly || (!node.host && !node.snmp);
+      section.classList.toggle('blank', !node.snmp);
+      const view = node.snmp ? this.actions.reading?.(id) ?? null : null;
+      const report = view?.report ?? null;
+      readNow.hidden = !node.snmp || !node.host;
+      readNow.disabled = !!view?.busy;
+      readNow.title = `Leggi adesso via ${readVia(chosen)}`;
+      stateRow.classList.toggle('bad', !!report && !report.ok && !view?.busy);
+      const line = snmpLine(node, view);
+      textTitle.textContent = line.title;
+      textDetail.textContent = line.detail;
+      textDetail.hidden = !line.detail;
+      // in modifica, con l'interruttore acceso e l'indirizzo: da qui si esplora (una esplorazione per volta)
+      const explore = !readonly && node.snmp && node.host ? this.actions.explore?.(id) ?? null : null;
+      exploreRow.hidden = !explore;
+      if (explore) {
+        exploreRow.classList.toggle('running', explore.state === 'running');
+        exploreGo.hidden = explore.state === 'running';
+        exploreGo.disabled = explore.state === 'other';
+        exploreGo.title = explore.state === 'other' ? 'C\'è già un\'esplorazione in corso, da un altro apparato' : exploreTitle;
+        exploreText.textContent = explore.text;
+        exploreLine.hidden = !explore.text;
+        exploreSee.hidden = explore.state !== 'done';
+      }
     });
+    return section;
+  }
 
+  /**
+   * L'accesso con cui leggere un apparato col protocollo scelto: '' (Automatico), uno gia' pronto
+   * (@v1, @v2c, @v3: l'SNMP predefinito con quella versione), uno delle Impostazioni (per l'API
+   * quello della marca riconosciuta, se c'e'); null se non ce n'e' (v3 senza utente, nessuna API).
+   */
+  accessFor(node, want) {
+    const list = this.store.access;
+    const chosen = this.store.accessOf(node);
+    if (want === 'auto') return '';
+    if (want === 'v1' || want === 'v2c') return `@${want}`;
+    if (want === 'v3') {
+      if (chosen?.kind === 'snmp' && chosen.version.startsWith('3')) return chosen.name;
+      if (this.store.snmpDefault.v3) return '@v3';
+      return list.find((one) => one.kind === 'snmp' && one.version.startsWith('3'))?.name ?? null;
+    }
+    if (chosen && chosen.kind !== 'snmp') return chosen.name;
+    const apis = list.filter((one) => one.kind !== 'snmp');
+    const brand = vendorFound(node, this.store.hostOf(node), this.store.snmpOf?.(node))?.vendor.id;
+    const wanted = brand === 'ubiquiti' ? 'unifi' : brand === 'mikrotik' ? 'mikrotik' : '';
+    return (apis.find((one) => one.kind === wanted) ?? apis[0])?.name ?? null;
+  }
+
+  /** L'accesso scelto per un apparato (un passo di Annulla): se si legge, si rilegge subito con quello. */
+  pickAccess(id, value) {
+    const node = this.store.find(id);
+    if (!node || this.store.readonly || (node.access ?? '') === value) return;
+    this.store.update(id, { access: value });
+    this.store.cut();
+    if (node.snmp && node.host) this.actions.snmpRead?.(id);
+  }
+
+  /**
+   * Il menu «Accesso» col protocollo scelto (proto): l'SNMP predefinito con quella versione, gli
+   * accessi delle Impostazioni dello stesso protocollo, in modifica «Nuovo accesso…»; con Auto (o
+   * con un accesso che non c'e' piu') Automatico e tutti, divisi per protocollo. Con un protocollo
+   * che non ha ancora un accesso (pending) il menu chiede di sceglierne o crearne uno. Si rifa' solo
+   * se cambia: un menu aperto non si chiude da solo a ogni lettura.
+   */
+  accessMenu(box, note, node, chosen, proto, pending) {
+    const list = this.store.access;
+    const defaults = this.store.snmpDefault;
+    const edit = !this.store.readonly;
+    const missing = node.access && !chosen ? node.access.trim() : '';
+    const sig = JSON.stringify([list, defaults, proto, pending, missing, edit]);
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      // con Auto tutti quelli che ci sono, divisi per protocollo; «Nuovo accesso…» dopo aver scelto il protocollo
+      const every = proto === 'auto' || proto === '';
+      const groups = ACCESS_GROUPS.filter((group) => every || group.id === proto)
+        .map((group) => ({ ...group, items: accessItems(group.id, list, defaults, edit && !every) }))
+        .filter((group) => group.items.length);
+      const option = (one) => h('option', { value: one.value, title: one.title || null, disabled: one.disabled }, one.label);
+      fill(box,
+        pending ? option({ value: '?', label: pending === 'api' ? 'Scegli o crea un accesso API' : 'Scegli o crea un accesso SNMPv3', disabled: true }) : null,
+        every ? option({ value: '', label: 'Automatico' }) : null,
+        missing ? option({ value: missing, label: `${missing} · non c'è più nelle Impostazioni` }) : null,
+        groups.map((group) => (every ? h('optgroup', { label: group.label }, ...group.items.map(option)) : group.items.map(option))));
+    }
+    const value = pending ? '?' : missing || (chosen?.name ?? '');
+    box.dataset.value = value;
+    if (box.value !== value) box.value = value;
+    const [said, warn] = accessNote(chosen, missing, pending, defaults);
+    note.textContent = said;
+    note.classList.toggle('warn', warn);
+  }
+
+  /**
+   * Apparato: modello (con la marca riconosciuta e da dove), il sistema operativo o la piattaforma
+   * di virtualizzazione (col logo), seriale e firmware, posizione, di chi e'.
+   */
+  deviceSection(id) {
+    const get = () => this.store.find(id);
     // la marca riconosciuta (il logo sulla scheda) e da dove: si cambia scrivendo marca e modello
     const brandMark = h('span', { class: 'dm-brand-mark' });
     const brandText = h('span', { class: 'dm-brand-said' });
@@ -834,128 +1084,200 @@ export class Inspector {
       brandText.textContent = `${found.vendor.label} · ${VENDOR_FROM[found.from]}`;
     });
 
-    const device = this.section('Apparato', null,
-      this.field('Di chi', ownerButton),
+    // computer, telefoni, server, VM: il sistema operativo; il virtualizzatore: la sua piattaforma
+    const osRow = this.line('Sistema', this.brandPicker(id, 'os', OSES, 'Sistema operativo', 'Nessuno'));
+    const platformRow = this.line('Piattaforma', this.brandPicker(id, 'platform', PLATFORMS, 'Piattaforma di virtualizzazione', 'Nessuna'));
+
+    // di chi e': una delle persone della mappa (si sceglie o si scrive da qui)
+    const ownerName = h('span', { class: 'dm-owner-name' });
+    const ownerMore = icon(uiIcons.down, 11);
+    ownerMore.classList.add('dm-owner-more');
+    const ownerButton = h('button', {
+      class: 'dm-field dm-owner dm-press edit',
+      type: 'button',
+      'aria-haspopup': 'listbox',
+      onclick: (event) => this.ownerPicker(event.currentTarget, id),
+    }, icon(uiIcons.person, 13), ownerName, ownerMore);
+    const ownerRow = this.line('Di chi', ownerButton);
+
+    const section = this.section('Apparato', null,
       this.field('Modello', this.input(id, 'model', { placeholder: 'Marca e modello' }), brandLine),
-      this.field('Posizione', this.input(id, 'place', { placeholder: 'es. sala server, rack 1, U12' })),
+      osRow,
+      platformRow,
       this.pair(
         this.field('Seriale', this.input(id, 'serial', { placeholder: 'Numero di serie', mono: true, max: 80 })),
-        this.field('Firmware', this.input(id, 'firmware', { placeholder: 'Versione', mono: true, max: 80 }))));
-
-    // le porte di ogni apparato (tranne Internet): un numero scritto o una scelta rapida per il
-    // tipo; le gabbie SFP (fibra, uplink) stanno sul pannello in un gruppo a parte
-    const ports = this.input(id, 'ports', { type: 'number', min: 0, max: 128, step: 1, mono: true });
-    const portPicks = h('div', { class: 'dm-picks' });
-    const sfp = this.input(id, 'sfp', { type: 'number', min: 0, max: 16, step: 1, mono: true });
-    const sfpPicks = h('div', { class: 'dm-picks' });
-    const panel = h('div', { class: 'dm-ports' });
-    const free = h('span', { class: 'dm-sect-aside' });
-    const portSection = this.section('Porte', free,
-      this.field('Rame', h('div', { class: 'dm-port-count' }, ports, portPicks)),
-      this.field('SFP', h('div', { class: 'dm-port-count' }, sfp, sfpPicks)),
-      panel);
-
-    // un NAS (o un server): quanti alloggiamenti (i cassetti sulla scheda), e i dischi e i volumi
-    // che dice la lettura, ciascuno col suo stato
-    const bays = this.input(id, 'bays', { type: 'number', min: 0, max: MOST_BAYS, step: 1, mono: true });
-    const bayPicks = h('div', { class: 'dm-picks' });
-    const disksList = h('div', { class: 'dm-disks' });
-    const disksAside = h('span', { class: 'dm-sect-aside' });
-    const storageSection = this.section('Dischi', disksAside,
-      this.field('Vani', h('div', { class: 'dm-port-count', title: 'Gli alloggiamenti per i dischi: i cassetti sulla scheda' }, bays, bayPicks)),
-      disksList);
+        this.field('Firmware', this.input(id, 'firmware', { placeholder: 'Versione', mono: true, max: 80 }))),
+      this.field('Posizione', this.input(id, 'place', { placeholder: 'es. sala server, rack 1, U12' })),
+      ownerRow);
     this.ups.push(() => {
       const node = get();
-      storageSection.hidden = !node || !BAY_KINDS.has(node.kind);
-      if (storageSection.hidden) return;
-      fill(bayPicks, ...this.picks(id, 'bays', node.bays, [2, 4, 6, 8, 12], (value) => (value === 0 ? 'Nessun alloggiamento sulla scheda' : `${value} alloggiamenti`)));
-      const storage = this.actions.storage?.(id) ?? null;
-      const present = storage ? storage.disks.filter((disk) => disk.state !== 'empty') : [];
-      const failed = present.filter((disk) => disk.state === 'failed').length;
-      disksAside.textContent = storage?.disks.length
-        ? `${present.length} ${present.length === 1 ? 'disco' : 'dischi'}${node.bays ? ` su ${node.bays}` : ''}${failed ? `, ${failed} ${failed === 1 ? 'guasto' : 'guasti'}` : ''}`
-        : '';
-      disksAside.classList.toggle('red', failed > 0);
-      storageSection.classList.toggle('blank', !node.bays && !storage);
-      disksList.hidden = !storage;
-      const sig = JSON.stringify(storage);
-      if (disksList.dataset.sig === sig) return;
-      disksList.dataset.sig = sig;
-      fill(disksList, ...(storage ? [...storage.disks.map((disk) => diskRow(disk)), ...storage.volumes.map((volume) => volumeRow(volume))] : []));
+      if (!node) return;
+      const readonly = this.store.readonly;
+      const person = node.owner ? (this.store.map.people ?? []).find((one) => one.id === node.owner) : null;
+      ownerName.textContent = person ? person.name : 'Nessuno';
+      ownerButton.classList.toggle('empty', !person);
+      ownerButton.title = person ? `Di ${person.name}: cambia o togli` : 'Di nessuno: scegli una persona, o scrivine una nuova';
+      ownerRow.hidden = readonly && !person;
+      osRow.hidden = !OS_KINDS.has(node.kind) || (readonly && !node.os);
+      platformRow.hidden = node.kind !== 'hypervisor' || (readonly && !node.platform);
+      section.classList.toggle('blank', !node.model && !node.place && !node.owner && !node.serial && !node.firmware && osRow.hidden && platformRow.hidden);
     });
+    return section;
+  }
 
-    const notes = this.section('Note', null, this.notes(id, true));
+  /**
+   * La scelta col logo (il sistema operativo, la piattaforma di un virtualizzatore): un campo con
+   * quella in uso, che apre l'elenco; none toglie la scelta.
+   */
+  brandPicker(id, field, brands, label, none) {
+    const mark = h('span', { class: 'dm-brand-pick-mark' });
+    const name = h('span', { class: 'dm-brand-pick-name' });
+    const more = icon(uiIcons.down, 11);
+    more.classList.add('dm-owner-more');
+    const button = h('button', {
+      class: 'dm-field dm-brand-pick dm-press edit',
+      type: 'button',
+      'data-field': field,
+      'aria-haspopup': 'dialog',
+      'aria-label': label,
+      onclick: () => this.brandPop(button, id, field, brands, label, none),
+    }, mark, name, more);
+    this.ups.push(() => {
+      const current = this.store.find(id)?.[field] ?? '';
+      if (button.dataset.value === current) return;
+      button.dataset.value = current;
+      const brand = brands.find((one) => one.id === current) ?? null;
+      mark.replaceChildren(...(brand ? [brandSvg(brand, 14)] : []));
+      name.textContent = brand ? brand.label : none;
+      button.classList.toggle('empty', !brand);
+      button.title = brand ? `${label}: ${brand.label}` : `${label}: ${none.toLowerCase()}`;
+    });
+    return button;
+  }
 
-    // il virtualizzatore: la sua piattaforma (logo sulla scheda e sui collegamenti verso le VM)
-    const platformGrid = this.brandGrid(id, 'platform', PLATFORMS, 'Piattaforma di virtualizzazione');
-    const platformSection = this.section('Virtualizzazione', null, platformGrid);
-    // computer, telefoni, server, VM: il sistema operativo (un distintivo col suo logo)
-    const osGrid = this.brandGrid(id, 'os', OSES, 'Sistema operativo', 'Nessuno');
-    const osSection = this.section('Sistema', null, osGrid);
-    // Internet: la velocita' della linea e chi la da'
-    const lineSection = this.section('Linea', null,
+  /** L'elenco col logo che apre brandPicker: un clic sceglie (un passo di Annulla) e lo chiude. */
+  brandPop(anchor, id, field, brands, label, none) {
+    if (this.store.readonly) return;
+    const current = this.store.find(id)?.[field] ?? '';
+    const grid = h('div', { class: 'dm-vpns dm-brands', role: 'radiogroup', 'aria-label': label });
+    for (const brand of [...brands, null]) {
+      const on = (brand?.id ?? '') === current;
+      grid.append(h('button', {
+        class: `dm-vpn dm-press${brand ? '' : ' none'}${on ? ' on' : ''}`,
+        type: 'button',
+        role: 'radio',
+        'aria-checked': String(on),
+        'data-brand': brand?.id ?? '',
+        title: brand ? brand.label : none,
+        style: brand ? { '--vpn': brand.color } : null,
+        onclick: () => {
+          this.actions.popups.close();
+          this.store.update(id, { [field]: brand?.id ?? '' });
+          this.store.cut();
+          this.actions.focusMap();
+        },
+      }, brand ? brandSvg(brand, 15) : null, h('span', {}, brand ? brand.short ?? brand.label : none)));
+    }
+    const el = h('div', { class: 'dm-pop dm-brand-pop', role: 'dialog', 'aria-label': label }, h('div', { class: 'dm-pop-title' }, label), grid);
+    this.actions.popups.open(el, anchor);
+    (el.querySelector('button.on') ?? el.querySelector('button'))?.focus({ preventScroll: true });
+  }
+
+  /** Internet: la velocita' della linea e chi la da'. */
+  lineSection(id) {
+    const get = () => this.store.find(id);
+    const section = this.section('Linea', null,
       this.pair(
         this.field('Download', h('div', { class: 'dm-unit' }, this.input(id, 'down', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s'))),
         this.field('Upload', h('div', { class: 'dm-unit' }, this.input(id, 'up', { type: 'number', min: 0, max: 100000, step: 1, mono: true }), h('span', {}, 'Mbit/s')))),
       this.field('Operatore', this.input(id, 'isp', { placeholder: 'es. fibra FTTH, 4G di scorta', max: 60 })));
-    // un UPS: quanto regge
-    const powerSection = this.section('Alimentazione', null,
-      this.pair(
-        this.field('Potenza', h('div', { class: 'dm-unit' }, this.input(id, 'va', { type: 'number', min: 0, max: 100000, step: 50, mono: true }), h('span', {}, 'VA'))),
-        this.field('Autonomia', h('div', { class: 'dm-unit' }, this.input(id, 'runtime', { type: 'number', min: 0, max: 10000, step: 1, mono: true }), h('span', {}, 'min')))));
+    this.ups.push(() => {
+      const node = get();
+      if (!node) return;
+      section.hidden = node.kind !== 'internet';
+      section.classList.toggle('blank', !node.down && !node.up && !node.isp);
+    });
+    return section;
+  }
 
-    // un UPS letto: la batteria (quanto e' carica, quanto regge), la corrente, il carico e lo stato
+  /**
+   * Un UPS: com'e' adesso, se si legge (la batteria, quanto regge, la corrente, il carico, lo stato
+   * e gli allarmi), e quanto e' grosso (potenza e autonomia scritte sulla scheda).
+   */
+  powerSection(id) {
+    const get = () => this.store.find(id);
     const gaugeFill = h('span', { class: 'dm-ups-fill' });
     const gaugeBig = h('span', { class: 'dm-ups-big' });
     const gaugeState = h('span', { class: 'dm-ups-state' });
     const gauge = h('div', { class: 'dm-ups-gauge', role: 'img' }, h('span', { class: 'dm-ups-cell' }, gaugeFill), gaugeBig, gaugeState);
-    const upsStats = h('div', { class: 'dm-ups-stats' });
-    const upsAlarms = h('div', { class: 'dm-ups-alarms' });
-    const upsAside = h('span', { class: 'dm-sect-aside' });
-    const batterySection = this.section('Batteria', upsAside, gauge, upsStats, upsAlarms);
+    const stats = h('div', { class: 'dm-ups-stats' });
+    const alarms = h('div', { class: 'dm-ups-alarms' });
+    const live = h('div', { class: 'dm-ups-live' }, gauge, stats, alarms);
+    const aside = h('span', { class: 'dm-sect-aside' });
+    const section = this.section('Alimentazione', aside,
+      live,
+      this.pair(
+        this.field('Potenza', h('div', { class: 'dm-unit' }, this.input(id, 'va', { type: 'number', min: 0, max: 100000, step: 50, mono: true }), h('span', {}, 'VA'))),
+        this.field('Autonomia', h('div', { class: 'dm-unit' }, this.input(id, 'runtime', { type: 'number', min: 0, max: 10000, step: 1, mono: true }), h('span', {}, 'min')))));
+    section.classList.add('dm-power');
     this.ups.push(() => {
       const node = get();
-      const power = node?.kind === 'ups' ? this.actions.power?.(id) ?? null : null;
-      batterySection.hidden = !power;
-      if (!power) return;
+      section.hidden = node?.kind !== 'ups';
+      if (section.hidden) return;
+      const power = this.actions.power?.(id) ?? null;
+      live.hidden = !power;
+      section.classList.toggle('blank', !power && !node.va && !node.runtime);
+      if (!power) {
+        aside.textContent = '';
+        aside.classList.remove('red');
+        delete live.dataset.sig;
+        return;
+      }
       const sig = JSON.stringify(power);
-      if (batterySection.dataset.sig === sig) return;
-      batterySection.dataset.sig = sig;
+      if (live.dataset.sig === sig) return;
+      live.dataset.sig = sig;
       const view = upsView(power);
       gauge.className = `dm-ups-gauge ${view.level} ${view.state}`;
       gauge.setAttribute('aria-label', view.label);
       gaugeFill.style.width = `${power.charge ?? 0}%`;
       gaugeBig.textContent = power.charge != null ? `${power.charge}%` : '–';
       gaugeState.textContent = view.stateText;
-      upsAside.textContent = view.aside;
-      upsAside.classList.toggle('red', view.alert);
-      fill(upsStats, ...view.stats.map(([label, value, tone]) => h('div', { class: `dm-ups-stat${tone ? ` ${tone}` : ''}` }, h('span', { class: 'dm-ups-stat-label' }, label), h('span', { class: 'dm-ups-stat-value' }, value))));
-      fill(upsAlarms, ...power.alarms.map((alarm) => h('span', { class: 'dm-ups-alarm' }, icon(uiIcons.warn, 11), h('span', {}, alarm))));
-      upsAlarms.hidden = power.alarms.length === 0;
+      aside.textContent = view.aside;
+      aside.classList.toggle('red', view.alert);
+      fill(stats, ...view.stats.map(([label, value, tone]) => h('div', { class: `dm-ups-stat${tone ? ` ${tone}` : ''}` }, h('span', { class: 'dm-ups-stat-label' }, label), h('span', { class: 'dm-ups-stat-value' }, value))));
+      fill(alarms, ...power.alarms.map((alarm) => h('span', { class: 'dm-ups-alarm' }, icon(uiIcons.warn, 11), h('span', {}, alarm))));
+      alarms.hidden = power.alarms.length === 0;
     });
+    return section;
+  }
 
+  /**
+   * Le porte di ogni apparato (tranne Internet): un numero scritto o una scelta rapida per il
+   * tipo, le gabbie SFP (fibra, uplink) in un gruppo a parte, il pannello con le occupate e, se si
+   * legge, le porte con piu' traffico.
+   */
+  portSection(id) {
+    const get = () => this.store.find(id);
+    const ports = this.input(id, 'ports', { type: 'number', min: 0, max: 128, step: 1, mono: true });
+    const portPicks = h('div', { class: 'dm-picks' });
+    const sfp = this.input(id, 'sfp', { type: 'number', min: 0, max: 16, step: 1, mono: true });
+    const sfpPicks = h('div', { class: 'dm-picks' });
+    const panel = h('div', { class: 'dm-ports' });
+    const top = h('div', { class: 'dm-snmp-top' });
+    const free = h('span', { class: 'dm-sect-aside' });
+    const section = this.section('Porte', free,
+      this.field('Rame', h('div', { class: 'dm-port-count' }, ports, portPicks)),
+      this.field('SFP', h('div', { class: 'dm-port-count' }, sfp, sfpPicks)),
+      panel,
+      top);
     this.ups.push(() => {
       const node = get();
-      if (!node) return;
-      platformSection.hidden = node.kind !== 'hypervisor';
-      osSection.hidden = !OS_KINDS.has(node.kind);
-      lineSection.hidden = node.kind !== 'internet';
-      powerSection.hidden = node.kind !== 'ups';
-      platformSection.classList.toggle('blank', !node.platform);
-      osSection.classList.toggle('blank', !node.os);
-      lineSection.classList.toggle('blank', !node.down && !node.up && !node.isp);
-      powerSection.classList.toggle('blank', !node.va && !node.runtime);
-      network.classList.toggle('blank', !node.host && !node.mac);
-      device.classList.toggle('blank', !node.model && !node.place && !node.owner && !node.serial && !node.firmware);
-      notes.classList.toggle('blank', !node.notes);
-      const has = PORTED.has(node.kind);
-      portSection.hidden = !has;
-      if (!has) return;
+      section.hidden = !node || !PORTED.has(node.kind);
+      if (section.hidden) return;
       const presets = PORT_PRESETS[node.kind] ?? PORT_PRESETS.other;
       fill(portPicks, ...this.picks(id, 'ports', node.ports, presets.ports));
       fill(sfpPicks, ...this.picks(id, 'sfp', node.sfp, presets.sfp));
       panel.hidden = !node.ports && !node.sfp;
-      portSection.classList.toggle('blank', !node.ports && !node.sfp);
       if (node.ports || node.sfp) {
         const { cells, total, used } = this.panel(node);
         fill(panel, ...cells);
@@ -964,113 +1286,114 @@ export class Inspector {
       } else {
         free.textContent = '';
       }
+      // le porte con piu' traffico, dalla lettura: si rifanno solo se cambiano
+      const traffic = node.snmp ? this.actions.traffic?.(id) ?? null : null;
+      const busiest = traffic?.top ?? [];
+      section.classList.toggle('blank', !node.ports && !node.sfp && busiest.length === 0);
+      const sig = JSON.stringify([busiest.map((one) => [one.index, one.name, one.alias, one.inBps, one.outBps]), traffic?.uplink ?? null]);
+      if (top.dataset.sig === sig) return;
+      top.dataset.sig = sig;
+      fill(top, ...(busiest.length ? [
+        h('div', { class: 'dm-snmp-head' }, h('span', {}, 'Più traffico')),
+        // come sui cavi: ↓ verso chi sta sotto. Sulla porta verso chi sta sopra (l'uplink) ↓ e' quello che entra
+        ...busiest.map((one) => {
+          const up = one.index === traffic.uplink;
+          const said = up ? 'verso chi sta sopra sulla mappa: ↓ entra in questo apparato, ↑ esce' : '↓ esce dalla porta verso chi c\'è collegato, ↑ entra';
+          return h('div', { class: `dm-snmp-port${up ? ' uplink' : ''}`, title: `${one.descr || one.name}${one.alias ? ` · ${one.alias}` : ''}: ${said}` },
+            h('span', { class: 'dm-snmp-port-name' }, one.name || one.descr, one.alias ? h('span', { class: 'dm-snmp-port-alias' }, one.alias) : null),
+            h('span', { class: 'dm-snmp-port-rate' }, up ? trafficText(one.inBps, one.outBps) : trafficText(one.outBps, one.inBps)));
+        }),
+      ] : []));
     });
+    return section;
+  }
 
-    const cables = h('div', { class: 'dm-cables' });
-    this.ups.push(() => fill(cables, ...this.cables(get())));
+  /**
+   * Un NAS (o un server): quanti alloggiamenti (i cassetti sulla scheda), e i dischi e i volumi
+   * che dice la lettura, ciascuno col suo stato.
+   */
+  storageSection(id) {
+    const get = () => this.store.find(id);
+    const bays = this.input(id, 'bays', { type: 'number', min: 0, max: MOST_BAYS, step: 1, mono: true });
+    const bayPicks = h('div', { class: 'dm-picks' });
+    const disks = h('div', { class: 'dm-disks' });
+    const aside = h('span', { class: 'dm-sect-aside' });
+    const section = this.section('Dischi', aside,
+      this.field('Vani', h('div', { class: 'dm-port-count', title: 'Gli alloggiamenti per i dischi: i cassetti sulla scheda' }, bays, bayPicks)),
+      disks);
+    this.ups.push(() => {
+      const node = get();
+      section.hidden = !node || !BAY_KINDS.has(node.kind);
+      if (section.hidden) return;
+      fill(bayPicks, ...this.picks(id, 'bays', node.bays, [2, 4, 6, 8, 12], (value) => (value === 0 ? 'Nessun alloggiamento sulla scheda' : `${value} alloggiamenti`)));
+      const storage = this.actions.storage?.(id) ?? null;
+      const present = storage ? storage.disks.filter((disk) => disk.state !== 'empty') : [];
+      const failed = present.filter((disk) => disk.state === 'failed').length;
+      aside.textContent = storage?.disks.length
+        ? `${present.length} ${present.length === 1 ? 'disco' : 'dischi'}${node.bays ? ` su ${node.bays}` : ''}${failed ? `, ${failed} ${failed === 1 ? 'guasto' : 'guasti'}` : ''}`
+        : '';
+      aside.classList.toggle('red', failed > 0);
+      section.classList.toggle('blank', !node.bays && !storage);
+      disks.hidden = !storage;
+      const sig = JSON.stringify(storage);
+      if (disks.dataset.sig === sig) return;
+      disks.dataset.sig = sig;
+      fill(disks, ...(storage ? [...storage.disks.map((disk) => diskRow(disk)), ...storage.volumes.map((volume) => volumeRow(volume))] : []));
+    });
+    return section;
+  }
 
-    // quello che ha sotto (nell'albero di Disponi): in una bolla o sulla mappa; anche in sola vista
+  /**
+   * Collegamenti: i cavi dell'apparato (un clic li seleziona), «Collega a…» per uno nuovo senza
+   * trascinare, e quello che ha sotto nell'albero di Disponi (in una bolla o sulla mappa; anche in
+   * sola vista).
+   */
+  linksSection(id) {
+    const get = () => this.store.find(id);
+    const list = h('div', { class: 'dm-cables' });
+    const count = h('span', { class: 'dm-sect-aside' });
+    const add = this.button(uiIcons.link, 'Collega a…', null, { title: 'Un cavo verso un altro apparato della mappa, scelto da un elenco' });
+    add.onclick = () => this.connectTo(add, id);
+    const empty = h('div', { class: 'dm-hint' }, 'Nessun cavo: «Collega a…», o trascina dal pallino sul bordo dell\'apparato.');
     const belowText = h('span', { class: 'dm-offer-text' });
     const belowButton = h('button', { class: 'dm-button small dm-press keep', type: 'button', title: 'Anche col clic centrale sull\'apparato', onclick: () => {
       const state = this.actions.below?.(id);
       if (state) this.actions.fold?.(id, !state.folded);
     } }, h('span', {}));
     const below = h('div', { class: 'dm-offer dm-below' }, icon(uiIcons.group, 13), belowText, belowButton);
+    const section = this.section('Collegamenti', h('span', { class: 'dm-sect-tools' }, count, add), list, empty, below);
+    section.classList.add('dm-links-sect');
     this.ups.push(() => {
+      const node = get();
+      if (!node) return;
+      const links = this.store.map.links.filter((link) => link.a === id || link.b === id);
+      add.hidden = this.store.readonly || this.store.map.nodes.length < 2;
+      count.textContent = links.length ? String(links.length) : '';
+      empty.hidden = links.length > 0 || add.hidden;
       const state = this.actions.below?.(id);
       below.hidden = !state || state.count === 0;
-      if (!state || state.count === 0) return;
-      belowText.textContent = `${state.count === 1 ? '1 apparato' : `${state.count} apparati`} sotto${state.folded ? ', in una bolla' : ''}`;
-      belowButton.lastChild.textContent = state.folded ? 'Espandi' : 'Comprimi';
+      if (!below.hidden) {
+        belowText.textContent = `${state.count === 1 ? '1 apparato' : `${state.count} apparati`} sotto${state.folded ? ', in una bolla' : ''}`;
+        belowButton.lastChild.textContent = state.folded ? 'Espandi' : 'Comprimi';
+      }
+      section.classList.toggle('blank', links.length === 0 && below.hidden);
+      fill(list, ...this.cableRows(node, links));
     });
-
-    // gli avvisi (warnings.js): il motivo e cosa fare; in modifica si ignorano, uno per uno
-    const alertsList = h('div', { class: 'dm-alerts' });
-    const alertsCount = h('span', { class: 'dm-alerts-count' });
-    const alerts = this.section('Avvisi', alertsCount, alertsList);
-    alerts.classList.add('dm-alerts-sect');
-    this.ups.push(() => {
-      const readonly = this.store.readonly;
-      const list = (get() ? this.actions.warnings?.(id) ?? [] : []).filter((one) => !one.muted || !readonly);
-      const live = list.filter((one) => !one.muted);
-      alerts.hidden = list.length === 0;
-      alerts.classList.toggle('red', live.some((one) => one.level === 'red'));
-      alertsCount.textContent = live.length ? String(live.length) : '';
-      // si rifa' solo se cambia qualcosa: un clic su «Ignora» non perde il fuoco per niente
-      const sig = JSON.stringify([readonly, list.map((one) => [one.rule, one.level, one.title, one.muted, one.action?.label ?? ''])]);
-      if (alertsList.dataset.sig === sig) return;
-      alertsList.dataset.sig = sig;
-      fill(alertsList, ...list.map((one) => this.alertRow(id, one, readonly)));
-    });
-
-    return [
-      this.head(h('div', { class: 'dm-insp-name' }, name, kindButton), null, tile),
-      alerts,
-      this.fromSnmp([id]),
-      network,
-      exposeSection,
-      snmpSection,
-      lineSection,
-      platformSection,
-      osSection,
-      device,
-      batterySection,
-      powerSection,
-      portSection,
-      storageSection,
-      cables,
-      below,
-      notes,
-      this.buttons(
-        this.button(uiIcons.bell, 'Promemoria', () => this.actions.remind(get()), { keep: true, title: 'Una voce nel calendario legata a questo apparato (una scadenza, un intervento)' }),
-        this.button(uiIcons.duplicate, 'Duplica', () => this.actions.duplicate(), { title: `Duplica (${shortcut('D')})` }),
-        this.hideButton(id),
-        this.button(uiIcons.trash, 'Elimina', () => this.actions.remove(), { danger: true, title: 'Elimina (Canc)' })),
-    ];
+    return section;
   }
 
-  /**
-   * Una griglia di scelte col logo (le piattaforme di un virtualizzatore, i sistemi operativi):
-   * un clic sceglie, quella in uso e' accesa; none, se c'e', toglie la scelta.
-   */
-  brandGrid(id, field, brands, label, none = null) {
-    const grid = h('div', { class: 'dm-vpns dm-brands', role: 'radiogroup', 'aria-label': label });
-    const choices = [...brands, ...(none ? [null] : [])];
-    for (const brand of choices) {
-      const chip = h('button', {
-        class: `dm-vpn dm-press edit${brand ? '' : ' none'}`,
-        type: 'button',
-        role: 'radio',
-        'data-brand': brand?.id ?? '',
-        title: brand ? brand.label : none,
-        style: brand ? { '--vpn': brand.color } : null,
-        onclick: () => this.store.update(id, { [field]: brand?.id ?? '' }),
-      }, brand ? brandSvg(brand, 15) : null, h('span', {}, brand ? brand.short ?? brand.label : none));
-      grid.append(chip);
-      this.ups.push(() => {
-        const on = (this.store.find(id)?.[field] ?? '') === (brand?.id ?? '');
-        chip.classList.toggle('on', on);
-        chip.setAttribute('aria-checked', String(on));
-      });
-    }
-    return grid;
-  }
-
-  /** Lo stato dell'indirizzo, con i pulsanti per controllarlo e per vederlo nella pagina Rete. */
-  status(node) {
-    if (!node?.host) return [h('span', { class: 'dm-hint' }, 'Con un indirizzo DuckNote controlla l\'apparato e lo colora col suo stato.')];
-    const host = this.store.hostOf(node);
-    const state = this.store.stateOf(node);
-    const look = STATE[state] ?? STATE.unknown;
-    const details = [];
-    if (state === 'up' && host?.rtt) details.push(host.rtt);
-    if (host?.ip && hostKey(host.ip) !== hostKey(node.host)) details.push(host.ip);
-    return [
-      h('span', { class: `dm-chip tone-${look.tone}` }, h('span', { class: `dm-dot st-${state}` }), look.label, details.length ? h('span', { class: 'dm-chip-sub' }, details.join(' · ')) : null),
-      h('span', { class: 'dm-spacer' }),
-      h('button', { class: 'dm-tool small dm-press', type: 'button', title: 'Controlla adesso', onclick: () => this.actions.check(node.host) }, icon(uiIcons.pulse, 14)),
-      h('button', { class: 'dm-tool small dm-press', type: 'button', title: 'Apri nella pagina Rete', onclick: () => this.actions.reveal(node.host) }, icon(uiIcons.open, 14)),
-    ];
+  /** I cavi di un apparato: verso chi, le porte ai due capi, velocita' e VLAN; un clic sceglie il cavo. */
+  cableRows(node, links) {
+    const nodes = new Map(this.store.map.nodes.map((n) => [n.id, n]));
+    return links.map((link) => {
+      const mine = link.a === node.id;
+      const other = nodes.get(mine ? link.b : link.a);
+      const ports = [mine ? link.pa : link.pb, mine ? link.pb : link.pa];
+      const detail = [ports[0] || ports[1] ? `${ports[0] || '?'} → ${ports[1] || '?'}` : '', link.speed, link.vlan ? `VLAN ${link.vlan}` : ''].filter(Boolean).join(' · ');
+      return h('button', { class: `dm-cable k-${link.kind}`, type: 'button', onclick: () => this.store.select([link.id]) },
+        h('span', { class: 'dm-cable-line' }),
+        h('span', { class: 'dm-cable-text' }, h('span', { class: 'dm-cable-name' }, other?.name || 'Apparato'), detail ? h('span', { class: 'dm-cable-sub' }, detail) : null));
+    });
   }
 
   /** Il pannello frontale: una casella per porta, piena se un cavo la usa. */
@@ -1110,30 +1433,6 @@ export class Inspector {
       cells: [h('div', { class: 'dm-ports-grid', dataset: { ports: node.ports, sfp: node.sfp } }, ...cells),
         h('div', { class: 'dm-hint', title: `La porta di un cavo si conta dal numero in fondo al nome: ${named}.` }, `Il numero in fondo al nome è la porta (${named.split(';')[0]}).`)],
     };
-  }
-
-  /**
-   * I cavi dell'apparato (un clic li seleziona) e «Collega a…»: un altro apparato scelto da un
-   * elenco, senza trascinare (comodo sulle mappe grandi).
-   */
-  cables(node) {
-    if (!node) return [];
-    const nodes = new Map(this.store.map.nodes.map((n) => [n.id, n]));
-    const links = this.store.map.links.filter((l) => l.a === node.id || l.b === node.id);
-    const add = this.store.readonly || this.store.map.nodes.length < 2 ? null : this.button(uiIcons.link, 'Collega a…', null, { title: 'Un cavo verso un altro apparato della mappa, scelto da un elenco' });
-    if (add) add.onclick = () => this.connectTo(add, node.id);
-    const head = h('div', { class: 'dm-sect-head' }, h('span', {}, 'Cavi'), h('span', { class: 'dm-sect-aside dm-cables-aside' }, links.length ? h('span', {}, String(links.length)) : null, add));
-    if (links.length === 0) return add ? [head, h('div', { class: 'dm-hint' }, 'Nessun cavo: «Collega a…», o trascina dal pallino sul bordo dell\'apparato.')] : [];
-    const rows = links.map((link) => {
-      const mine = link.a === node.id;
-      const other = nodes.get(mine ? link.b : link.a);
-      const ports = [mine ? link.pa : link.pb, mine ? link.pb : link.pa];
-      const detail = [ports[0] || ports[1] ? `${ports[0] || '?'} → ${ports[1] || '?'}` : '', link.speed, link.vlan ? `VLAN ${link.vlan}` : ''].filter(Boolean).join(' · ');
-      return h('button', { class: `dm-cable k-${link.kind}`, type: 'button', onclick: () => this.store.select([link.id]) },
-        h('span', { class: 'dm-cable-line' }),
-        h('span', { class: 'dm-cable-text' }, h('span', { class: 'dm-cable-name' }, other?.name || 'Apparato'), detail ? h('span', { class: 'dm-cable-sub' }, detail) : null));
-    });
-    return [head, ...rows];
   }
 
   /**
@@ -1293,69 +1592,51 @@ export class Inspector {
       toggle.disabled = hosted.length === 0;
       said.textContent = hosted.length === 0 ? 'Nessuno ha un indirizzo.'
         : `${on === hosted.length ? 'Si leggono tutti' : on === 0 ? 'Nessuno si legge' : `Se ne leggono ${on} su ${hosted.length}`}${hosted.length < all.length ? ` (${all.length - hosted.length} senza indirizzo)` : ''}.`;
-      const values = [...new Set(all.map((one) => one.access ?? ''))];
+      const values = [...new Set(all.map((one) => (one.access ?? '').trim()))];
       const lone = values.length === 1 ? values[0] : null;
-      const known = lone ? list.find((one) => one.name.toLowerCase() === lone.toLowerCase()) : null;
+      const known = lone ? this.store.accessOf({ access: lone }) : null;
       const missing = lone && !known ? lone : '';
-      const sig = JSON.stringify([list, values.length > 1, missing]);
+      const defaults = this.store.snmpDefault;
+      const sig = JSON.stringify([list, defaults, values.length > 1, missing]);
       if (box.dataset.sig !== sig) {
         box.dataset.sig = sig;
+        // tutti gli accessi, divisi per protocollo; «Nuovo accesso…» si fa dalla scheda di uno
         fill(box,
           values.length > 1 ? h('option', { value: '*' }, 'Diversi') : null,
           h('option', { value: '' }, 'Automatico'),
-          ...list.map((one) => h('option', { value: one.name, title: one.label }, `${one.name} · ${accessShort(one)}`)),
-          missing ? h('option', { value: missing }, `${missing} · non c'è più nelle Impostazioni`) : null);
+          missing ? h('option', { value: missing }, `${missing} · non c'è più nelle Impostazioni`) : null,
+          ACCESS_GROUPS.map((group) => accessItems(group.id, list, defaults, false))
+            .map((items, at) => (items.length ? h('optgroup', { label: ACCESS_GROUPS[at].label },
+              ...items.map((one) => h('option', { value: one.value, title: one.title || null }, one.label))) : null)));
       }
       const value = values.length > 1 ? '*' : known?.name ?? missing;
       if (box.value !== value) box.value = value;
       note.textContent = values.length > 1 ? 'Ognuno ha il suo: se ne sceglie uno per tutti.' : `Per tutti i ${all.length} scelti che si leggono.`;
     });
-    const section = this.section('SNMP e API', toggle, said, row);
+    const section = this.section('Lettura', toggle, said, row);
     section.classList.add('dm-snmp');
     return section;
   }
 
-  /**
-   * Il menu «Accesso» della scheda: Automatico (quello che vale per l'indirizzo, o l'SNMP
-   * predefinito) e gli accessi delle Impostazioni; uno scelto che non c'e' piu' resta, segnato.
-   * Si rifa' solo se cambia: un menu aperto non si chiude da solo a ogni lettura.
-   */
-  accessOptions(box, note, node, chosen) {
-    const list = this.store.access;
-    const missing = node.access && !chosen ? node.access : '';
-    const sig = JSON.stringify([list, missing]);
-    if (box.dataset.sig !== sig) {
-      box.dataset.sig = sig;
-      fill(box,
-        h('option', { value: '' }, 'Automatico'),
-        ...list.map((one) => h('option', { value: one.name, title: one.label }, `${one.name} · ${accessShort(one)}`)),
-        missing ? h('option', { value: missing }, `${missing} · non c'è più nelle Impostazioni`) : null);
-    }
-    const value = chosen?.name ?? missing;
-    if (box.value !== value) box.value = value;
-    note.textContent = missing
-      ? 'Nelle Impostazioni › Accessi non c\'è più (o la cassaforte è chiusa): si legge con l\'SNMP predefinito.'
-      : chosen ? chosen.label || readVia(chosen)
-        : list.length ? 'Quello che nelle Impostazioni › Accessi vale per questo indirizzo; se nessuno, l\'SNMP predefinito.'
-          : 'L\'SNMP predefinito. Community, utenti v3 e chiavi API si aggiungono in Impostazioni › Accessi.';
-  }
-
-  /** Una proposta SNMP: cosa, dove e da dove si sa, col pulsante che la applica (si annulla con Annulla). */
+  /** Una proposta: cosa, dove e da dove si sa, col pulsante che la applica (si annulla con Annulla). */
   offerRow(id, offer) {
-    const label = offer.kind === 'link' ? 'Collega' : offer.kind === 'panel' || offer.kind === 'bays' ? 'Usa' : offer.kind === 'vlans' ? 'Aggiungi' : 'Completa';
-    const glyph = { panel: uiIcons.table, card: uiIcons.pen, vlans: uiIcons.network, vlan: uiIcons.network }[offer.kind] ?? uiIcons.link;
     return h('div', { class: `dm-snmp-offer ${offer.kind}`, 'data-key': offer.key },
-      h('span', { class: 'dm-snmp-offer-icon' }, offer.kind === 'bays' ? icon(kindIcons.nas, 13, 24) : icon(glyph, 13)),
+      h('span', { class: 'dm-snmp-offer-icon' }, offer.kind === 'bays' ? icon(kindIcons.nas, 13, 24) : icon(OFFER_ICON[offer.kind] ?? uiIcons.link, 13)),
       h('div', { class: 'dm-snmp-offer-text' },
         h('div', { class: 'dm-snmp-offer-title' }, offer.title),
+        offer.seen ? h('div', { class: 'dm-snmp-offer-seen' }, offer.seen) : null,
         h('div', { class: 'dm-snmp-offer-detail' }, offer.detail),
         offer.hint ? h('div', { class: 'dm-snmp-offer-hint' }, offer.hint) : null),
       h('button', {
         class: 'dm-button small dm-press',
         type: 'button',
         title: 'Si annulla con Annulla',
-        onclick: () => this.actions.snmpApply?.(id, [offer]),
-      }, h('span', {}, label)));
+        onclick: () => {
+          // quella di adesso: le righe si rifanno solo quando cambia quello che dicono
+          const now = (this.actions.proposals?.(id) ?? []).find((one) => one.key === offer.key);
+          if (now) this.actions.snmpApply?.(id, [now]);
+        },
+      }, h('span', {}, OFFER_LABEL[offer.kind] ?? 'Completa')));
   }
 
   /** Ignora (o torna a contare) un avviso di un apparato: resta scritto nella mappa. */

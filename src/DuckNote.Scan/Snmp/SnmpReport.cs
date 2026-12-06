@@ -155,6 +155,9 @@ public sealed record SnmpReport(string Address)
     /// <summary>SNMPv3: l'agente non conosce l'utente.</summary>
     public const string V3User = "v3user";
 
+    /// <summary>SNMPv3 chiesto (sulla scheda) senza un utente da presentare: non parte niente.</summary>
+    public const string V3None = "v3none";
+
     /// <summary>SNMPv3: la firma non torna (password o protocollo di autenticazione).</summary>
     public const string V3Auth = "v3auth";
 

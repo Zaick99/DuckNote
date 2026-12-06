@@ -176,6 +176,7 @@ public static class MapFeed
             SnmpReport.NotLocal => $"SNMP solo verso la rete locale: «{host}» non è un indirizzo privato.",
             SnmpReport.TooSlow => "La lettura SNMP ci ha messo troppo ed è stata interrotta.",
             SnmpReport.V3User => "SNMPv3: l'apparato non conosce questo utente. Controlla il nome nelle Impostazioni.",
+            SnmpReport.V3None => "SNMPv3 senza utente: scrivilo nelle Impostazioni › Accessi, SNMP predefinito, o scegli sulla scheda un accesso SNMPv3.",
             SnmpReport.V3Auth => "SNMPv3: la password o il tipo di autenticazione non tornano (sugli apparati UniFi è SHA).",
             SnmpReport.V3Priv => "SNMPv3: la cifratura non torna, tipo o password (sugli apparati UniFi è AES-128 con la stessa password).",
             SnmpReport.V3Level => "SNMPv3: l'utente sull'apparato vuole un altro livello di sicurezza (con o senza cifratura).",

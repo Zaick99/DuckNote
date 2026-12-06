@@ -632,7 +632,8 @@ const listed = (items, most, rest) => `${items.slice(0, most).join(' · ')}${ite
  * seriale, firmware, l'UPS) sua e dei vicini che si presentano, il pannello delle porte, le VLAN
  * della mappa, i cavi che mancano (Collega), le porte e le velocita' che mancano o non tornano
  * sui cavi che ci sono, le VLAN dei cavi. Solo i campi vuoti: niente di scritto a mano si perde.
- * Ognuna: { key, kind, title, detail, hint, apply: { links, patches, vlans? } }.
+ * Ognuna: { key, kind, title, detail, hint, apply: { links, patches, vlans? } }; quelle della
+ * scheda anche card: { said, shown, via }, i campi uno per uno (per toglierne uno).
  */
 export function proposalsFor(map, node, report, context) {
   if (!report?.ok) return [];
@@ -658,6 +659,7 @@ export function proposalsFor(map, node, report, context) {
       title: `Scheda: ${card.said.join(', ')}`,
       detail: `${card.shown.join(' · ')} · ${sourceText(report)}`,
       hint: '',
+      card: { said: card.said, shown: card.shown, via: sourceText(report) },
       apply: { links: [], patches: [{ id: node.id, patch: card.patch }] },
     });
   }
@@ -683,6 +685,7 @@ export function proposalsFor(map, node, report, context) {
           title: `Scheda di «${nameOf(other)}»: ${theirs.said.join(', ')}`,
           detail: `${theirs.shown.join(' · ')} · ${viaText(via, report)}`,
           hint: '',
+          card: { said: theirs.said, shown: theirs.shown, via: viaText(via, report) },
           apply: { links: [], patches: [{ id: other.id, patch: theirs.patch }] },
         });
       }

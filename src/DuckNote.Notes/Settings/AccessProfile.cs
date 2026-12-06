@@ -136,7 +136,8 @@ public sealed class AccessProfile
     /// <summary>Un accesso scritto a mano (o da una versione vecchia) non rompe niente: ogni valore torna in un insieme noto.</summary>
     public AccessProfile Sane()
     {
-        Name = Clip(Name, 60);
+        // il @ in testa e' degli accessi gia' pronti della scheda (@v1, @v2c, @v3): uno scritto a mano lo perde
+        Name = Clip(Clip(Name, 60).TrimStart(AccessProfiles.Reserved), 60);
         Kind = Kind is UniFi or MikroTik ? Kind : Snmp;
         SnmpVersion = SnmpVersion is "1" or "3" or "3+2c" ? SnmpVersion : "2c";
         Community = Clip(Community, 128);
@@ -299,15 +300,61 @@ public static class AccessProfiles
     /// <summary>Quanti accessi si tengono.</summary>
     public const int Most = 64;
 
+    /// <summary>
+    /// Gli accessi gia' pronti della scheda: l'SNMP predefinito delle Impostazioni con la versione
+    /// scelta (v1, v2c, v3). Cominciano con @, che nei nomi degli accessi non si puo' usare.
+    /// </summary>
+    public const string SnmpV1 = "@v1";
+
+    public const string SnmpV2c = "@v2c";
+
+    public const string SnmpV3 = "@v3";
+
+    /// <summary>Un nome che comincia cosi' e' di un accesso gia' pronto della scheda.</summary>
+    public const char Reserved = '@';
+
+    /// <summary>Uno degli accessi gia' pronti della scheda (@v1, @v2c, @v3), senza badare alle maiuscole.</summary>
+    public static bool IsBuiltIn(string? name) => BuiltIn(name) is not null;
+
+    private static string? BuiltIn(string? name)
+    {
+        string wanted = (name ?? string.Empty).Trim();
+        return new[] { SnmpV1, SnmpV2c, SnmpV3 }.FirstOrDefault(one => string.Equals(one, wanted, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// L'SNMP predefinito con la versione scelta sulla scheda: la community per v1 e v2c, l'utente
+    /// per v3 (senza utente la lettura dice che manca, non ripiega sulla community).
+    /// </summary>
+    public static SnmpCredentials DefaultSnmp(AppSettings settings, string builtIn)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        SnmpCredentials basis = settings.ToSnmpCredentials();
+        return BuiltIn(builtIn) switch
+        {
+            SnmpV1 => basis with { Version = 1, Fallback = false },
+            SnmpV3 => basis with { Version = 3, Fallback = false, User = (settings.SnmpUser ?? string.Empty).Trim() },
+            _ => basis with { Version = 2, Fallback = false }
+        };
+    }
+
     public static AccessProfile? Named(IEnumerable<AccessProfile> profiles, string? name)
     {
         string wanted = (name ?? string.Empty).Trim();
-        return wanted.Length == 0 ? null : profiles.FirstOrDefault(one => string.Equals(one.Name, wanted, StringComparison.OrdinalIgnoreCase));
+        return wanted.Length == 0 || wanted[0] == Reserved ? null : profiles.FirstOrDefault(one => string.Equals(one.Name, wanted, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>L'accesso di un apparato: quello scelto sulla scheda se c'e' ancora, poi il primo che copre l'indirizzo o il nome; null: il predefinito.</summary>
+    /// <summary>
+    /// L'accesso di un apparato: quello scelto sulla scheda se c'e' ancora, poi il primo che copre
+    /// l'indirizzo o il nome; null: il predefinito (anche per gli accessi gia' pronti, @v1 @v2c @v3).
+    /// </summary>
     public static AccessProfile? For(IEnumerable<AccessProfile> profiles, string? chosen, params string?[] hosts)
     {
+        if (IsBuiltIn(chosen))
+        {
+            return null;
+        }
+
         List<AccessProfile> list = [.. profiles];
         return Named(list, chosen) ?? list.FirstOrDefault(one => hosts.Any(one.Covers));
     }
@@ -316,6 +363,11 @@ public static class AccessProfiles
     public static DeviceAccess Resolve(AppSettings settings, string? chosen, params string?[] hosts)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (BuiltIn(chosen) is { } builtIn)
+        {
+            return DeviceAccess.Of(DefaultSnmp(settings, builtIn));
+        }
+
         return For(settings.AccessProfiles, chosen, hosts)?.ToDeviceAccess() ?? DeviceAccess.Of(settings.ToSnmpCredentials());
     }
 
@@ -327,6 +379,11 @@ public static class AccessProfiles
         if (name.Length == 0)
         {
             return "Scrivi un nome per l'accesso: è quello che si sceglie sulla mappa.";
+        }
+
+        if (name[0] == Reserved)
+        {
+            return "Un nome che comincia con @ è degli accessi già pronti della scheda: scegline un altro.";
         }
 
         if (others.Any(one => !ReferenceEquals(one, profile) && string.Equals(one.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)))
@@ -391,14 +448,64 @@ public static class AccessProfiles
         return pattern.Length <= 253 && pattern.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '.' or '_' or '*');
     }
 
-    /// <summary>Gli accessi come li vede la pagina della mappa: nome, tipo, riassunto. Niente credenziali.</summary>
+    /// <summary>
+    /// Gli accessi come li vede la pagina della mappa: nome, tipo, versione SNMP (per metterli sotto
+    /// v1, v2c o v3 nella scheda), riassunto. Niente credenziali.
+    /// </summary>
     public static List<Dictionary<string, string>> ForPage(IEnumerable<AccessProfile> profiles) =>
     [
-        .. profiles.Where(one => one.Name.Trim().Length > 0).Select(one => new Dictionary<string, string>(StringComparer.Ordinal)
+        .. profiles.Where(one => one.Name.Trim().Length > 0 && one.Name.Trim()[0] != Reserved).Select(one => new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["name"] = one.Name.Trim(),
             ["kind"] = one.Kind,
+            ["version"] = one.Kind == AccessProfile.Snmp ? one.SnmpVersion : string.Empty,
             ["label"] = one.Summary()
         })
     ];
+
+    /// <summary>
+    /// Un accesso nuovo come lo chiede la scheda della mappa («Nuovo accesso…»): il tipo e la
+    /// versione scelti e un nome che non c'e' ancora (quello proposto, poi con 2, 3...). Le
+    /// credenziali le scrive chi lo crea, nella finestra dell'accesso.
+    /// </summary>
+    public static AccessProfile Preset(string? kind, string? version, string? name, IEnumerable<AccessProfile> existing)
+    {
+        AccessProfile preset = new AccessProfile
+        {
+            Kind = kind ?? string.Empty,
+            SnmpVersion = version ?? string.Empty,
+            Name = name ?? string.Empty
+        }.Sane();
+        string basis = preset.Name.Length > 0 ? preset.Name : preset.Kind switch
+        {
+            AccessProfile.UniFi => "Console UniFi",
+            AccessProfile.MikroTik => "Router MikroTik",
+            _ => preset.SnmpVersion is "3" or "3+2c" ? "SNMPv3" : preset.SnmpVersion == "1" ? "SNMP v1" : "SNMP v2c"
+        };
+
+        List<AccessProfile> list = [.. existing];
+        string candidate = basis;
+        for (int n = 2; list.Any(one => string.Equals((one.Name ?? string.Empty).Trim(), candidate, StringComparison.OrdinalIgnoreCase)); n++)
+        {
+            string suffix = string.Create(CultureInfo.InvariantCulture, $" {n}");
+            candidate = (basis.Length + suffix.Length > 60 ? basis[..(60 - suffix.Length)].TrimEnd() : basis) + suffix;
+        }
+
+        preset.Name = candidate;
+        return preset;
+    }
+
+    /// <summary>
+    /// L'SNMP predefinito come lo vede la scheda: la versione e se c'e' un utente v3 (per l'accesso
+    /// gia' pronto «SNMP v3»). Ne' la community ne' il nome dell'utente.
+    /// </summary>
+    public static Dictionary<string, object> DefaultForPage(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["version"] = settings.SnmpVersion is "1" or "3" or "3+2c" ? settings.SnmpVersion : "2c",
+            ["v3"] = !string.IsNullOrWhiteSpace(settings.SnmpUser)
+        };
+    }
 }

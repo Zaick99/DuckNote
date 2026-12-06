@@ -177,7 +177,7 @@ public class AccessProfileTests
     }
 
     [Fact]
-    public void The_map_page_sees_only_name_kind_and_summary()
+    public void The_map_page_sees_only_name_kind_version_and_summary()
     {
         List<AccessProfile> profiles =
         [
@@ -190,9 +190,105 @@ public class AccessProfileTests
         string json = JsonSerializer.Serialize(page);
 
         Assert.DoesNotContain("MARCATORE", json, StringComparison.Ordinal);
-        Assert.All(page, one => Assert.Equal(["name", "kind", "label"], one.Keys));
+        Assert.All(page, one => Assert.Equal(["name", "kind", "version", "label"], one.Keys));
         Assert.Equal(["Switch", "UniFi", "Router"], page.Select(one => one["name"]));
+        // la versione serve a mettere l'accesso sotto v1, v2c o v3 nella scheda; le API non ne hanno
+        Assert.Equal(["3", string.Empty, string.Empty], page.Select(one => one["version"]));
         Assert.Equal("API UniFi · 192.168.1.1", page[1]["label"]);
+    }
+
+    [Theory]
+    [InlineData("@v1", 1, "casa")]
+    [InlineData("@V2C", 2, "casa")]
+    [InlineData(" @v3 ", 3, "casa")]
+    public void The_ready_made_accesses_of_the_card_are_the_default_snmp_with_their_version(string chosen, int version, string community)
+    {
+        AppSettings settings = new() { SnmpCommunity = "casa", SnmpVersion = "3+2c", SnmpUser = " lettore ", SnmpAuthPassword = "segreta" };
+        // un accesso che coprirebbe l'indirizzo non conta: sulla scheda si e' scelto quello pronto
+        settings.AccessProfiles.Add(new AccessProfile { Name = "Tutti", SnmpVersion = "1", Community = "altra", Hosts = "10.0.0.0/8" });
+
+        DeviceAccess access = AccessProfiles.Resolve(settings, chosen, "10.0.0.5");
+
+        Assert.Null(access.Api);
+        Assert.Equal(string.Empty, access.Profile);
+        Assert.Equal(version, access.Snmp.Version);
+        Assert.Equal(community, access.Snmp.Community);
+        Assert.False(access.Snmp.Fallback);
+        Assert.Equal(version == 3, access.Snmp.IsV3);
+        Assert.Equal("lettore", access.Snmp.User);
+        Assert.Null(AccessProfiles.For(settings.AccessProfiles, chosen, "10.0.0.5"));
+        Assert.True(AccessProfiles.IsBuiltIn(chosen));
+    }
+
+    [Fact]
+    public void Snmp_v3_from_the_card_without_a_user_stays_v3_and_does_not_fall_back_on_the_community()
+    {
+        AppSettings settings = new() { SnmpCommunity = "casa", SnmpVersion = "2c" };
+
+        SnmpCredentials credentials = AccessProfiles.Resolve(settings, AccessProfiles.SnmpV3, "10.0.0.5").Snmp;
+
+        Assert.Equal(3, credentials.Version);
+        Assert.Equal(string.Empty, credentials.User);
+        Assert.False(credentials.IsV3);
+        Assert.False(credentials.Fallback);
+    }
+
+    [Fact]
+    public void A_name_starting_with_at_belongs_to_the_card_and_never_shadows_the_ready_made_accesses()
+    {
+        AccessProfile hand = new AccessProfile { Name = "@v1", Community = "mano" }.Sane();
+        Assert.Equal("v1", hand.Name);
+        Assert.Equal("Un nome che comincia con @ è degli accessi già pronti della scheda: scegline un altro.", AccessProfiles.Problem(new AccessProfile { Name = " @casa" }, []));
+
+        // anche se ce n'e' uno cosi' (scritto prima delle regole), la scheda non lo vede e @v1 resta quello pronto
+        AppSettings settings = new() { SnmpCommunity = "casa" };
+        settings.AccessProfiles.Add(new AccessProfile { Name = "@v1", Community = "mano" });
+        Assert.Empty(AccessProfiles.ForPage(settings.AccessProfiles));
+        Assert.Null(AccessProfiles.Named(settings.AccessProfiles, "@v1"));
+        Assert.Equal("casa", AccessProfiles.Resolve(settings, "@v1").Snmp.Community);
+        Assert.False(AccessProfiles.IsBuiltIn("@v4"));
+        Assert.False(AccessProfiles.IsBuiltIn(null));
+    }
+
+    [Fact]
+    public void A_new_access_from_the_card_starts_with_its_kind_version_and_a_free_name()
+    {
+        List<AccessProfile> existing = [new() { Name = "Switch core (SNMPv3)" }, new() { Name = "switch core (snmpv3) 2" }, new() { Name = "Console UniFi" }];
+
+        AccessProfile v3 = AccessProfiles.Preset("snmp", "3", " Switch core (SNMPv3) ", existing);
+        Assert.Equal(("Switch core (SNMPv3) 3", AccessProfile.Snmp, "3"), (v3.Name, v3.Kind, v3.SnmpVersion));
+        Assert.Equal(string.Empty, v3.User + v3.Community + v3.ApiKey + v3.Hosts);
+
+        AccessProfile unifi = AccessProfiles.Preset("unifi", "", null, existing);
+        Assert.Equal(("Console UniFi 2", AccessProfile.UniFi), (unifi.Name, unifi.Kind));
+        Assert.Equal(("Router MikroTik", AccessProfile.MikroTik), (AccessProfiles.Preset("mikrotik", null, "", []).Name, AccessProfiles.Preset("mikrotik", null, "", []).Kind));
+        Assert.Equal(("SNMP v1", "1"), (AccessProfiles.Preset("telnet", "1", "", []).Name, AccessProfiles.Preset("telnet", "1", "", []).SnmpVersion));
+        Assert.Equal("SNMP v2c", AccessProfiles.Preset(null, "9", null, []).Name);
+        // il @ e' della scheda; un nome lunghissimo resta sotto i 60 caratteri anche col numero
+        Assert.Equal("casa", AccessProfiles.Preset("snmp", "2c", "@casa", []).Name);
+        string longest = new('x', 70);
+        AccessProfile clipped = AccessProfiles.Preset("snmp", "2c", longest, [new() { Name = new string('x', 60) }]);
+        Assert.Equal(new string('x', 58) + " 2", clipped.Name);
+        Assert.Null(AccessProfiles.Problem(clipped, existing));
+    }
+
+    [Theory]
+    [InlineData("2c", "", "2c", false)]
+    [InlineData("3", "lettore", "3", true)]
+    [InlineData("3+2c", "  ", "3+2c", false)]
+    [InlineData("chissa", "x", "2c", true)]
+    public void The_card_knows_the_default_snmp_version_and_whether_it_has_a_v3_user_never_who(string version, string user, string said, bool v3)
+    {
+        AppSettings settings = new() { SnmpVersion = version, SnmpUser = user, SnmpCommunity = "MARCATORE-COMMUNITY", SnmpAuthPassword = "MARCATORE-AUTH" };
+
+        Dictionary<string, object> page = AccessProfiles.DefaultForPage(settings);
+
+        Assert.Equal(["version", "v3"], page.Keys);
+        Assert.Equal(said, page["version"]);
+        Assert.Equal(v3, page["v3"]);
+        string json = JsonSerializer.Serialize(page);
+        Assert.DoesNotContain("MARCATORE", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("lettore", json, StringComparison.Ordinal);
     }
 
     [Fact]

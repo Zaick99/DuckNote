@@ -539,6 +539,25 @@ await check('la scheda dell apparato: gruppi, il tipo si cambia dal pulsante con
   assert((await page.textContent('.dm-kind-button')).includes('NAS'), 'il pulsante non dice il tipo nuovo');
   // i comandi restano in fondo alla scheda
   assert(await page.isVisible('.dm-inspector .dm-insp-actions button:has-text("Elimina")'), 'Elimina non si vede');
+  // senza indirizzo niente comandi rapidi
+  assert(!(await page.isVisible('.dm-inspector .dm-quick')), 'comandi rapidi senza indirizzo');
+
+  // con l'indirizzo: sotto il nome i comandi rapidi; i gruppi sempre nello stesso ordine; in fondo
+  // Promemoria, Duplica, Nascondi, Elimina (per ultimo)
+  await clickNode('nrouter');
+  const quick = await page.$$eval('.dm-inspector .dm-quick .dm-quick-button', (els) => els.map((el) => el.textContent));
+  assert(quick.join(',') === 'Controlla,In Rete', quick.join(','));
+  await messages();
+  await page.click('.dm-inspector .dm-quick-button:has-text("Controlla")');
+  await page.click('.dm-inspector .dm-quick-button:has-text("In Rete")');
+  const sent = (await messages()).filter((x) => x.t === 'check' || x.t === 'reveal');
+  assert(JSON.stringify(sent) === '[{"t":"check","host":"10.0.0.1"},{"t":"reveal","host":"10.0.0.1"}]', JSON.stringify(sent));
+  const order = await page.$$eval('.dm-inspector .dm-sect:not([hidden]) > .dm-sect-head > span:first-child', (els) => els.map((el) => el.textContent));
+  // Avvisi e Proposte ci sono solo quando servono, e sempre prima di Rete
+  assert(order.filter((name) => !['Avvisi', 'Proposte'].includes(name)).join(',') === 'Rete,Lettura,Apparato,Porte,Collegamenti,Note', order.join(','));
+  assert(['Avvisi', 'Proposte'].every((name) => !order.includes(name) || order.indexOf(name) < order.indexOf('Rete')), order.join(','));
+  const last = await page.$$eval('.dm-inspector .dm-node-actions button', (els) => els.map((el) => el.textContent));
+  assert(last.join(',') === 'Promemoria,Duplica,Nascondi,Elimina', last.join(','));
 });
 
 await check('la scheda dell apparato apre quello che la scansione ha trovato (web, SSH), e chiede all app', async () => {
@@ -600,18 +619,22 @@ await check('Completa dalla rete riempie solo i campi vuoti e si annulla', async
   await page.evaluate((list) => dm.hosts(list), hosts);
   await frame();
   await clickNode('nprn');
-  const text = await page.textContent('.dm-inspector .dm-offer');
-  assert(/MAC/.test(text) && /marca e modello/.test(text) && /tipo/.test(text) && /nome/.test(text), text);
-  await page.click('.dm-inspector .dm-offer button');
+  // la proposta della scansione sta con le altre, in «Proposte»: cosa e i valori
+  const offer = '.dm-inspector .dm-offers-sect .dm-snmp-offer[data-key="net"]';
+  const title = await page.textContent(`${offer} .dm-snmp-offer-title`);
+  assert(title === 'Dalla scansione: MAC, marca e modello, tipo, nome', title);
+  const values = await page.textContent(`${offer} .dm-snmp-offer-detail`);
+  assert(values === 'AA:BB:CC:DD:EE:01 · Brother · Stampante · stampante', values);
+  await page.click(`${offer} button:has-text("Completa")`);
   let node = (await map()).nodes.find((n) => n.id === 'nprn');
   assert(node.mac === 'AA:BB:CC:DD:EE:01' && node.model === 'Brother' && node.kind === 'printer' && node.name === 'stampante', JSON.stringify(node));
-  assert(!(await page.isVisible('.dm-inspector .dm-offer')), 'la proposta resta anche a campi pieni');
+  assert(!(await page.isVisible(offer)), 'la proposta resta anche a campi pieni');
   await page.keyboard.press(`${mod}+z`);
   node = (await map()).nodes.find((n) => n.id === 'nprn');
   assert(node.mac === '' && node.kind === 'other', `Annulla non torna indietro: ${JSON.stringify(node)}`);
   // un campo scritto a mano non si tocca: il NAS ha gia' il modello e un nome suo, la rete non aggiunge niente
   await clickNode('nnas');
-  assert(!(await page.isVisible('.dm-inspector .dm-offer')), 'proposta su un apparato che non ha niente da completare');
+  assert(!(await page.isVisible('.dm-inspector .dm-offers-sect')), 'proposta su un apparato che non ha niente da completare');
 });
 
 await check('Collega a dalla scheda: si cerca, Invio, e il cavo va sulla prima porta libera', async () => {
@@ -717,14 +740,19 @@ await check('UPS, virtualizzatore, VM e container: logo della piattaforma, colle
   await frame();
   const badges = await page.$$eval('.dm-link-badge', (els) => els.filter((el) => el.innerHTML.length > 0).length);
   assert(badges === 2, `loghi sui collegamenti virtuali: ${badges}`);
-  // la piattaforma si cambia dalla scheda: VMware
-  await page.click('.dm-inspector .dm-brands button[data-brand="vmware"]');
+  // la piattaforma si cambia dalla scheda: il campo col logo apre l'elenco, VMware
+  assert((await page.textContent('.dm-inspector [data-field="platform"]')).trim() === 'Proxmox VE', await page.textContent('.dm-inspector [data-field="platform"]'));
+  await page.click('.dm-inspector [data-field="platform"]');
+  await page.click('.dm-brand-pop button[data-brand="vmware"]');
+  assert(!(await page.isVisible('.dm-brand-pop')), 'l elenco resta aperto dopo la scelta');
   assert((await map()).nodes.find((n) => n.id === 'npve').platform === 'vmware', 'la piattaforma non cambia');
+  assert((await page.textContent('.dm-inspector [data-field="platform"]')).trim() === 'VMware ESXi', 'il campo non segue la scelta');
   await frame();
   assert(await page.evaluate(() => document.querySelector('[data-id="npve"]').textContent.includes('VMware')), 'la scheda non mostra la piattaforma nuova');
   // il sistema di un PC: Linux dalla scheda
   await clickNode('npc1');
-  await page.click('.dm-inspector .dm-brands button[data-brand="linux"]');
+  await page.click('.dm-inspector [data-field="os"]');
+  await page.click('.dm-brand-pop button[data-brand="linux"]');
   assert((await map()).nodes.find((n) => n.id === 'npc1').os === 'linux', 'il sistema non cambia');
   await frame();
   assert(await page.evaluate(() => document.querySelector('[data-id="npc1"] .dm-node-os title')?.textContent === 'Linux'), 'la scheda non mostra il sistema nuovo');
@@ -1130,10 +1158,13 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   };
   await page.evaluate((r) => dm.snmp('10.2.0.2', r), report);
   await frame();
-  const line = (await page.textContent('.dm-inspector .dm-snmp-text')).trim();
-  assert(/^sw-core · letto alle \d\d:\d\d · 6 interfacce · 1 vicino · 2 MAC$/.test(line), line);
+  const title = (await page.textContent('.dm-inspector .dm-snmp-title')).trim();
+  assert(/^Letta alle \d\d:\d\d$/.test(title), title);
+  const detail = (await page.textContent('.dm-inspector .dm-snmp-detail')).trim();
+  assert(detail === 'sw-core · 6 interfacce · 1 vicino · 2 MAC', detail);
 
-  // le proposte: il pannello, i due cavi che mancano (con dove sta il NAS ora), le porte del cavo che c'e'
+  // le proposte, tutte in un posto sopra Rete: il nome, il pannello, i due cavi che mancano (con
+  // dove sta il NAS ora), le porte del cavo che c'e'. Il nome una volta sola, non anche nella scheda
   const offers = () => page.$$eval('.dm-inspector .dm-snmp-offer', (els) => els.map((el) => [
     el.querySelector('.dm-snmp-offer-title').textContent,
     el.querySelector('.dm-snmp-offer-detail').textContent,
@@ -1142,13 +1173,15 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   ].join(' | ')));
   const all = await offers();
   assert(all.join('\n') === [
-    'Scheda: nome | sw-core · SNMP |  | Completa',
+    'Nome: «sw-core» | Lo dice SNMP |  | Rinomina',
     'Pannello: 4 porte e 1 SFP | Dalle interfacce lette via SNMP |  | Usa',
     'Collega «NAS» | Gi1/0/2 ↔ eth0 · LLDP | Sulla mappa sta sotto «Router» | Collega',
     'Collega «PC» | Gi1/0/3 · tabella MAC |  | Collega',
     'Cavo con «Router» | Gi1/0/1 · 1G · tabella MAC |  | Completa',
   ].join('\n'), all.join('\n'));
-  assert((await page.textContent('.dm-inspector .dm-snmp-offers .dm-snmp-head')).includes('5 proposte'), 'manca il conto delle proposte');
+  assert((await page.textContent('.dm-inspector .dm-offers-sect .dm-offers-count')).trim() === '5', 'manca il conto delle proposte');
+  const sections = await page.$$eval('.dm-inspector .dm-sect:not([hidden]) > .dm-sect-head > span:first-child', (els) => els.map((el) => el.textContent));
+  assert(sections.join(' | ').includes('Proposte | Rete | Lettura | Apparato'), sections.join(' | '));
   const ports = await page.$$eval('.dm-inspector .dm-snmp-port', (els) => els.map((el) => `${el.querySelector('.dm-snmp-port-name').textContent}: ${el.querySelector('.dm-snmp-port-rate').textContent}`));
   // la porta verso il router (sta sopra) si legge come il suo cavo: ↓ entra nello switch
   assert(ports.join(' | ') === 'Gi1/0/2: ↓ 300 ↑ 20 Mbit/s | Gi1/0/3: ↓ 95 Mbit/s ↑ 500 kbit/s | Gi1/0/1uplink: ↓ 1 ↑ 10 Mbit/s', ports.join(' | '));
@@ -1168,7 +1201,7 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   assert((await map()).links.length === 2, 'Annulla non toglie il cavo proposto');
 
   // Applica tutte: un passo solo di Annulla
-  await page.click('.dm-inspector .dm-snmp-offers button:has-text("Applica tutte")');
+  await page.click('.dm-inspector .dm-offers-sect button:has-text("Applica tutte")');
   m = await map();
   const sw = m.nodes.find((n) => n.id === 'nsws');
   const nas = m.links.find((l) => l.a === 'nsws' && l.b === 'nnass');
@@ -1178,9 +1211,9 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   assert(m.links.some((l) => l.a === 'nsws' && l.b === 'npcs' && l.pa === 'Gi1/0/3'), JSON.stringify(m.links));
   assert(uplink.pb === 'Gi1/0/1' && uplink.speed === '1G' && !uplink.pa, JSON.stringify(uplink));
   assert(m.links.some((l) => l.id === 'ls2'), 'il cavo vecchio del NAS lo toglie chi guarda, non la proposta');
-  assert((await page.textContent('.dm-statusline')).includes('SNMP: 2 cavi nuovi e 3 correzioni'), await page.textContent('.dm-statusline'));
+  assert((await page.textContent('.dm-statusline')).includes('Fatto: 2 cavi nuovi e 3 correzioni'), await page.textContent('.dm-statusline'));
   await frame();
-  assert((await offers()).length === 0, 'restano proposte dopo Applica tutte');
+  assert((await offers()).length === 0 && !(await page.isVisible('.dm-inspector .dm-offers-sect')), 'restano proposte dopo Applica tutte');
   // ora le porte sono scritte sui cavi: il traffico di ognuno dalla sua porta, rosso il PC al 95% dei suoi 100 Mbit/s
   const flows = await page.$$eval('.dm-link-labels .dm-link-traffic', (els) => els.filter((el) => el.style.display !== 'none' && el.textContent).map((el) => `${el.textContent}${el.classList.contains('red') ? ' red' : ''}`).sort());
   assert(flows.join(' | ') === '↓ 1 ↑ 10 Mbit/s | ↓ 300 ↑ 20 Mbit/s | ↓ 95 Mbit/s ↑ 500 kbit/s red', flows.join(' | '));
@@ -1195,15 +1228,18 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   assert((await page.textContent('.dm-inspector .dm-snmp-text')).trim() === 'Nessuna risposta SNMP: controlla la community.', 'il motivo');
   assert((await offers()).length === 0 && !(await page.isVisible('.dm-link-labels[data-id="ls1"] .dm-link-traffic')), 'proposte o traffico da una lettura fallita');
   await messages();
-  await page.click('.dm-inspector button[aria-label="Leggi adesso via SNMP"]');
-  assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.2"}]', 'Leggi adesso non chiede la lettura');
+  assert((await page.getAttribute('.dm-inspector .dm-snmp-state button', 'title')) === 'Leggi adesso via SNMP', 'il titolo di Leggi ora');
+  await page.click('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")');
+  assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.2"}]', 'Leggi ora non chiede la lettura');
   assert((await page.textContent('.dm-inspector .dm-snmp-text')).trim() === 'Lettura in corso…', 'non dice che sta leggendo');
-  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi adesso via SNMP"]'), 'una seconda lettura mentre la prima e in giro');
+  assert(await page.isDisabled('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")'), 'una seconda lettura mentre la prima e in giro');
 
   // l'interruttore: spento dice cosa fa, acceso chiede subito la lettura; il PC non ha la sezione
   await clickNode('nnass');
-  assert((await page.textContent('.dm-inspector .dm-snmp-text')).includes('LLDP e CDP'), 'spento non dice cosa fa');
-  await page.click('.dm-inspector button[aria-label="Leggi via SNMP"]');
+  assert((await page.textContent('.dm-inspector .dm-snmp-title')).trim() === 'Spenta.', 'spento non lo dice');
+  assert((await page.textContent('.dm-inspector .dm-snmp-detail')).includes('LLDP e CDP'), 'spento non dice cosa fa');
+  assert(!(await page.isVisible('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")')), 'Leggi ora con la lettura spenta');
+  await page.click('.dm-inspector button[aria-label="Leggi l\'apparato"]');
   assert((await map()).nodes.find((n) => n.id === 'nnass').snmp === true, 'l interruttore non e scritto');
   assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.20"}]', 'acceso non chiede la lettura');
   await clickNode('npcs');
@@ -1213,9 +1249,10 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   await page.evaluate((r) => dm.snmp('10.2.0.2', r), report);
   await page.click('.dm-edit-toggle');
   await clickNode('nsws');
-  assert((await page.textContent('.dm-inspector .dm-snmp-text')).startsWith('sw-core'), 'in sola vista la lettura non si vede');
+  assert((await page.textContent('.dm-inspector .dm-snmp-detail')).startsWith('sw-core'), 'in sola vista la lettura non si vede');
   assert(!(await page.isVisible('.dm-inspector .dm-snmp-offer')), 'proposte in sola vista');
-  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi via SNMP"]'), 'l interruttore si tocca in sola vista');
+  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi l\'apparato"]'), 'l interruttore si tocca in sola vista');
+  assert((await page.textContent('.dm-inspector .dm-read-via')).trim() === 'Automatico' && !(await page.isVisible('.dm-inspector .dm-proto')), 'in sola vista l accesso si dice, il protocollo non si sceglie');
   await page.click('.dm-edit-toggle');
 });
 
@@ -1262,8 +1299,10 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
   report.interfaces.find((one) => one.index === 12).outBps = 2e7;
   await page.evaluate((r) => dm.snmp('10.3.0.1', r), report);
   await frame();
-  const line = (await page.textContent('.dm-inspector .dm-snmp-text')).trim();
-  assert(/^UDM-SE · Ubiquiti UDM-SE · letto alle \d\d:\d\d \(SNMPv3\) · 11 porte · 14 interfacce · 1 vicino · 1 MAC$/.test(line), line);
+  const title = (await page.textContent('.dm-inspector .dm-snmp-title')).trim();
+  assert(/^Letta alle \d\d:\d\d \(SNMPv3\)$/.test(title), title);
+  const detail = (await page.textContent('.dm-inspector .dm-snmp-detail')).trim();
+  assert(detail === 'UDM-SE · Ubiquiti UDM-SE · 11 porte · 14 interfacce · 1 vicino · 1 MAC', detail);
 
   const offers = () => page.$$eval('.dm-inspector .dm-snmp-offer', (els) => els.map((el) => [
     el.querySelector('.dm-snmp-offer-title').textContent,
@@ -1273,7 +1312,8 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
   ].join(' | ')));
   const all = await offers();
   assert(all.join('\n') === [
-    'Scheda: modello, tipo, nome, seriale, firmware | Ubiquiti UDM-SE · Router · UDM-SE · S/N 245A4C000001 · firmware 4.0.6 · SNMP |  | Completa',
+    'Nome: «UDM-SE» | Lo dice SNMP |  | Rinomina',
+    'Scheda: modello, tipo, seriale, firmware | Ubiquiti UDM-SE · Router · S/N 245A4C000001 · firmware 4.0.6 · SNMP |  | Completa',
     'Scheda di «Switch»: modello, nome, seriale, firmware | Ubiquiti USW-24-PoE · USW-24-PoE · S/N 245A4C000002 · firmware 7.0.50 · LLDP |  | Completa',
     'Pannello: 9 porte e 2 SFP (ora 48) | Dal modello Ubiquiti UDM-SE | I cavi sulle porte che non ci sono più restano, col loro nome | Usa',
     '2 VLAN nella mappa | 10 Uffici · 20 · configurate sull\'apparato |  | Aggiungi',
@@ -1282,7 +1322,7 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
     'VLAN sul cavo con «AP» | eth5 30 · SNMP |  | Completa',
   ].join('\n'), all.join('\n'));
 
-  await page.click('.dm-inspector .dm-snmp-offers button:has-text("Applica tutte")');
+  await page.click('.dm-inspector .dm-offers-sect button:has-text("Applica tutte")');
   const m = await map();
   const udm = m.nodes.find((n) => n.id === 'nudm');
   assert(udm.kind === 'router' && udm.name === 'UDM-SE' && udm.model === 'Ubiquiti UDM-SE' && udm.serial === '245A4C000001' && udm.firmware === '4.0.6', JSON.stringify(udm));
@@ -1295,7 +1335,7 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
   assert(toSwitch && toSwitch.pa === 'eth3' && toSwitch.pb === 'Port 25' && toSwitch.vlan === '1,10,20' && toSwitch.speed === '1G', JSON.stringify(toSwitch));
   assert(toNas && toNas.pa === 'sfp2' && toNas.vlan === '10' && toNas.speed === '10G', JSON.stringify(toNas));
   assert(m.links.find((l) => l.id === 'lap3').vlan === '30', 'la VLAN del cavo dell AP');
-  assert((await page.textContent('.dm-statusline')).includes('SNMP: 2 cavi nuovi, 2 VLAN nuove e 4 correzioni'), await page.textContent('.dm-statusline'));
+  assert((await page.textContent('.dm-statusline')).includes('Fatto: 2 cavi nuovi, 2 VLAN nuove e 5 correzioni'), await page.textContent('.dm-statusline'));
 
   // i cavi stanno sulle prese giuste: eth3 la 4, eth5 la 6, sfp2 la seconda gabbia
   await frame();
@@ -1309,7 +1349,7 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
 
   // la lettura dopo: il modello scritto sulla scheda va all'app, per riconoscere quello vero
   await messages();
-  await page.click('.dm-inspector button[aria-label="Leggi adesso via SNMP"]');
+  await page.click('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")');
   assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.3.0.1","model":"Ubiquiti UDM-SE"}]', 'il modello non va all app');
 
   // Annulla: tutto in un passo
@@ -1590,8 +1630,9 @@ await check('Esplora: una per volta, l app occupata o una UDM che non risponde',
   assert(await page.isEnabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'occupata, non si riparte');
 });
 
-await check('Accesso della scheda (solo il nome), Rinomina da SNMP e Collega da SNMP in un passo di Annulla', async () => {
-  // gli accessi delle Impostazioni arrivano senza credenziali; i doppioni e quelli senza nome no
+await check('Accesso della scheda (solo il nome), le proposte dalle letture, Rinomina e Collega da SNMP in un passo di Annulla', async () => {
+  // gli accessi delle Impostazioni arrivano senza credenziali; i doppioni, quelli senza nome e
+  // quelli che si spacciano per gli accessi gia' pronti (@v2c) no
   await reset({ v: 1, current: 'macc', maps: [{ id: 'macc', name: 'Accessi', nodes: [
     { id: 'nudm', kind: 'router', name: 'Router', host: '10.7.0.1', snmp: true, x: 0, y: -260 },
     { id: 'nsw5', kind: 'switch', name: 'Switch 2', host: '10.7.0.2', snmp: true, x: 0, y: 0 },
@@ -1600,9 +1641,10 @@ await check('Accesso della scheda (solo il nome), Rinomina da SNMP e Collega da 
   ], links: [{ id: 'l51', a: 'nudm', b: 'nsw5', kind: 'eth' }], zones: [], view: { x: 420, y: 330, k: 0.7 } }] }, {
     access: [
       { name: 'Console UniFi', kind: 'unifi', label: 'API UniFi · 10.7.0.1' },
-      { name: 'Switch v3', kind: 'snmp', label: 'SNMPv3 · SHA/AES-128' },
-      { name: 'console unifi', kind: 'snmp', label: 'doppione' },
-      { name: '  ', kind: 'snmp', label: 'senza nome' },
+      { name: 'Switch v3', kind: 'snmp', version: '3', label: 'SNMPv3 · SHA/AES-128' },
+      { name: 'console unifi', kind: 'snmp', version: '2c', label: 'doppione' },
+      { name: '  ', kind: 'snmp', version: '2c', label: 'senza nome' },
+      { name: '@v2c', kind: 'snmp', version: '1', label: 'finto' },
     ],
   });
   let asked = [];
@@ -1613,9 +1655,16 @@ await check('Accesso della scheda (solo il nome), Rinomina da SNMP e Collega da 
   assert(asked.filter((x) => x.t === 'snmp').map((x) => JSON.stringify(x)).sort().join(' ') === '{"t":"snmp","host":"10.7.0.1"} {"t":"snmp","host":"10.7.0.2"}', JSON.stringify(asked));
 
   await clickNode('nsw5');
+  // Lettura: il protocollo (Auto), poi l'accesso; con Auto tutti quelli che ci sono, divisi per protocollo
   const options = () => page.$$eval('.dm-inspector select[data-field="access"] option', (els) => els.map((el) => `${el.value}=${el.textContent}`).join(' | '));
-  assert(await options() === '=Automatico | Console UniFi=Console UniFi · API UniFi | Switch v3=Switch v3 · SNMPv3', await options());
-  assert((await page.textContent('.dm-inspector .dm-snmp .dm-sect-head span')).trim() === 'SNMP', 'titolo della sezione');
+  const groups = () => page.$$eval('.dm-inspector select[data-field="access"] optgroup', (els) => els.map((el) => el.label).join(' | '));
+  const proto = () => page.$$eval('.dm-inspector .dm-proto .dm-segment-item.on', (els) => els.map((el) => el.textContent).join(','));
+  const note = async () => (await page.textContent('.dm-inspector .dm-access-row .dm-fbelow')).trim();
+  assert((await page.textContent('.dm-inspector .dm-snmp > .dm-sect-head > span')).trim() === 'Lettura', 'titolo della sezione');
+  assert(await proto() === 'Auto', await proto());
+  assert(await options() === '=Automatico | @v1=Community predefinita | @v2c=Community predefinita | @v3=Utente v3 predefinito · manca | Switch v3=Switch v3 | Console UniFi=Console UniFi · UniFi', await options());
+  assert(await groups() === 'SNMP v1 | SNMP v2c | SNMPv3 | API della marca', await groups());
+  assert(await note() === 'L\'accesso delle Impostazioni che copre questo indirizzo; se nessuno, l\'SNMP predefinito (v2c).', await note());
 
   // la console UniFi con l'API: il suo nome e quelli dei client; lo switch in SNMPv3 vede il PC
   // nella tabella MAC, l'AP e la console con LLDP
@@ -1645,20 +1694,24 @@ await check('Accesso della scheda (solo il nome), Rinomina da SNMP e Collega da 
     return JSON.stringify({ source: r.source, version: r.version, access: r.access, names: [...r.names], poe: r.ports.map((p) => [p.poe, p.powered]), disks: r.disks.map((d) => [d.slot, d.state, d.kind, d.bytes, d.celsius]), volumes: r.volumes.map((v) => [v.name, v.level, v.free]), bays: r.bays });
   });
   assert(kept === JSON.stringify({ source: 'unifi', version: 'API UniFi', access: 'Console UniFi', names: [['00:11:22:aa:cc:30', 'PC di Anna'], ['00:11:22:aa:cc:40', 'AP Salotto']], poe: [['at', true], ['', false]], disks: [[1, 'ok', 'hdd', 4e12, 36], [2, 'ok', '', 0, 0]], volumes: [['Volume 1', 'RAID 1', 1e12]], bays: 4 }), kept);
-  const line = (await page.textContent('.dm-inspector .dm-snmp-text')).trim();
-  assert(/^sw-piano1\.example\.local · letto alle \d\d:\d\d \(SNMPv3\) con «Switch v3» · 3 interfacce · 2 vicini · 1 MAC$/.test(line), line);
+  const title = (await page.textContent('.dm-inspector .dm-snmp-title')).trim();
+  assert(/^Letta alle \d\d:\d\d \(SNMPv3\) con «Switch v3»$/.test(title), title);
+  assert((await page.textContent('.dm-inspector .dm-snmp-detail')).trim() === 'sw-piano1.example.local · 3 interfacce · 2 vicini · 1 MAC', await page.textContent('.dm-inspector .dm-snmp-detail'));
 
-  // la scelta dell'accesso: solo il nome sulla mappa, e la lettura riparte con quello
+  // la scelta dell'accesso: solo il nome sulla mappa, e la lettura riparte con quello; il protocollo lo segue
   await page.selectOption('.dm-inspector select[data-field="access"]', 'Console UniFi');
   let node = (await map()).nodes.find((n) => n.id === 'nsw5');
   assert(node.access === 'Console UniFi', JSON.stringify(node));
   assert(!JSON.stringify(await map()).includes('API UniFi · 10.7.0.1'), 'il riassunto dell accesso e\' finito nella mappa');
   asked = (await messages()).filter((x) => x.t === 'snmp');
   assert(asked.length === 1 && asked[0].host === '10.7.0.2' && asked[0].access === 'Console UniFi', JSON.stringify(asked));
-  assert((await page.textContent('.dm-inspector .dm-snmp .dm-sect-head span')).trim() === 'API UniFi', 'il titolo non segue l accesso');
-  assert((await page.textContent('.dm-inspector .dm-access-row .dm-fbelow')).trim() === 'API UniFi · 10.7.0.1', await page.textContent('.dm-inspector .dm-access-row .dm-fbelow'));
-  // cambiato di nuovo mentre la lettura e' in giro: si rilegge appena torna
-  await page.selectOption('.dm-inspector select[data-field="access"]', 'Switch v3');
+  assert(await proto() === 'API', 'il protocollo non segue l accesso');
+  assert(await options() === 'Console UniFi=Console UniFi · UniFi | +unifi=Nuovo accesso API UniFi… | +mikrotik=Nuovo accesso API MikroTik…', await options());
+  assert(await note() === 'API UniFi · 10.7.0.1', await note());
+  // cambiato di nuovo mentre la lettura e' in giro (dal protocollo: v3 prende l'unico accesso v3): si rilegge appena torna
+  await page.click('.dm-inspector .dm-proto .dm-segment-item span:text-is("v3")');
+  assert((await map()).nodes.find((n) => n.id === 'nsw5').access === 'Switch v3', 'v3 non prende l accesso v3');
+  assert(await options() === '@v3=Utente v3 predefinito · manca | Switch v3=Switch v3 | +snmp:3=Nuovo accesso SNMPv3…', await options());
   assert((await messages()).filter((x) => x.t === 'snmp').length === 0, 'due letture insieme per lo stesso apparato');
   await page.evaluate((b) => dm.snmp('10.7.0.2', b), { ...sw, access: 'Console UniFi', ok: false, error: 'La console non conosce 10.7.0.2' });
   asked = (await messages()).filter((x) => x.t === 'snmp');
@@ -1666,19 +1719,38 @@ await check('Accesso della scheda (solo il nome), Rinomina da SNMP e Collega da 
   await page.evaluate((b) => dm.snmp('10.7.0.2', b), sw);
   // la cassaforte si chiude: gli accessi spariscono, quello scelto resta scritto e si dice
   await page.evaluate(() => dm.access([]));
-  assert((await options()) === '=Automatico | Switch v3=Switch v3 · non c\'è più nelle Impostazioni', await options());
-  assert((await page.textContent('.dm-inspector .dm-access-row .dm-fbelow')).includes('non c\'è più'), 'manca il perche\'');
-  await page.evaluate(() => dm.access([{ name: 'Console UniFi', kind: 'unifi', label: 'API UniFi · 10.7.0.1' }, { name: 'Switch v3', kind: 'snmp', label: 'SNMPv3 · SHA/AES-128' }]));
+  assert((await options()) === '=Automatico | Switch v3=Switch v3 · non c\'è più nelle Impostazioni | @v1=Community predefinita | @v2c=Community predefinita | @v3=Utente v3 predefinito · manca', await options());
+  assert(await groups() === 'SNMP v1 | SNMP v2c | SNMPv3', 'un gruppo vuoto nel menu: ' + await groups());
+  assert(await proto() === '', 'un protocollo scelto per un accesso che non c\'e\' piu\'');
+  assert((await note()).includes('non c\'è più'), 'manca il perche\'');
+  await page.evaluate(() => dm.access([{ name: 'Console UniFi', kind: 'unifi', label: 'API UniFi · 10.7.0.1' }, { name: 'Switch v3', kind: 'snmp', version: '3', label: 'SNMPv3 · SHA/AES-128' }]));
+  assert(await proto() === 'v3' && await note() === 'SNMPv3 · SHA/AES-128', 'l accesso tornato non si rivede');
 
-  // la scheda del PC: il nome dalla console, il cavo dalla tabella MAC dello switch
+  // la scheda del PC: tutto tra le proposte, il nome dalla console e il cavo dalla tabella MAC dello
+  // switch (con chi lo dice); le letture degli altri non hanno piu' una striscia a parte
   await clickNode('npc5');
-  assert(await page.isVisible('.dm-inspector .dm-from-snmp'), 'manca la striscia Da SNMP');
-  assert((await page.textContent('.dm-inspector .dm-from-snmp-text')).trim() === 'Secondo l\'API UniFi: si chiama «PC di Anna», 1 cavo', await page.textContent('.dm-inspector .dm-from-snmp-text'));
-  await page.click('.dm-inspector .dm-from-snmp button:has-text("Rinomina da SNMP")');
-  assert((await map()).nodes.find((n) => n.id === 'npc5').name === 'PC di Anna', 'Rinomina da SNMP');
-  assert(!(await page.isVisible('.dm-inspector .dm-from-snmp button:has-text("Rinomina da SNMP")')), 'il nome e\' gia\' quello: il pulsante resta');
+  const offers = () => page.$$eval('.dm-inspector .dm-offers-sect .dm-snmp-offer', (els) => els.map((el) => [
+    el.querySelector('.dm-snmp-offer-title').textContent,
+    el.querySelector('.dm-snmp-offer-seen')?.textContent ?? '',
+    el.querySelector('.dm-snmp-offer-detail').textContent,
+    el.querySelector('button').textContent,
+  ].join(' | ')));
+  assert((await offers()).join('\n') === [
+    'Nome: «PC di Anna» |  | Lo dice l\'API UniFi | Rinomina',
+    'Collega «Switch 2» | Dalla lettura di «Switch 2» | Port 2 · tabella MAC | Collega',
+  ].join('\n'), (await offers()).join('\n'));
+  assert(!(await page.isVisible('.dm-inspector .dm-from-snmp')), 'la striscia Da SNMP su un apparato solo');
+  await page.click('.dm-inspector .dm-snmp-offer[data-key="name"] button');
+  assert((await map()).nodes.find((n) => n.id === 'npc5').name === 'PC di Anna', 'Rinomina dalla proposta');
+  assert((await offers()).length === 1, 'il nome e\' gia\' quello: la proposta resta');
   await page.keyboard.press(`${mod}+z`);
   assert((await map()).nodes.find((n) => n.id === 'npc5').name === 'PC', 'Annulla non torna al nome di prima');
+  // il cavo, proposto dalla scheda del PC: le porte le dice lo switch che lo legge
+  await page.click('.dm-inspector .dm-snmp-offer[data-key="nsw5/link:npc5"] button');
+  const fromPc = (await map()).links.find((l) => [l.a, l.b].includes('npc5'));
+  assert(fromPc && fromPc.a === 'nsw5' && fromPc.pa === 'Port 2', JSON.stringify(fromPc));
+  await page.keyboard.press(`${mod}+z`);
+  assert(!(await map()).links.some((l) => [l.a, l.b].includes('npc5')), 'Annulla non toglie il cavo');
 
   // tutti insieme: quattro nomi e tre cavi (due nuovi, uno con le porte), un Annulla ciascuno
   await page.evaluate(() => dm.store.select(['nudm', 'nsw5', 'npc5', 'nap5']));
@@ -1728,6 +1800,135 @@ await check('Accesso della scheda (solo il nome), Rinomina da SNMP e Collega da 
   assert(await page.isEnabled('.dm-menu-row:has-text("Collega da SNMP")'), 'Collega da SNMP nel menu');
   await page.click('.dm-menu-row:has-text("Rinomina da SNMP")');
   assert((await map()).nodes.find((n) => n.id === 'nap5').name === 'ap-salotto', 'Rinomina da SNMP dal menu');
+});
+
+await check('Lettura dalla scheda: il protocollo (Auto, v1, v2c, v3, API) sceglie l\'accesso, «Nuovo accesso…» lo chiede all\'app', async () => {
+  // un router MikroTik spento, un firewall che si legge, una stampante senza indirizzo; gli
+  // accessi delle Impostazioni: due API (UniFi prima) e un SNMP v1; l'SNMP predefinito senza utente v3
+  await reset({ v: 1, current: 'mproto', maps: [{ id: 'mproto', name: 'Protocolli', nodes: [
+    { id: 'nmk', kind: 'router', name: 'Router', host: '10.9.0.1', model: 'MikroTik hEX', x: 0, y: 0 },
+    { id: 'nfw', kind: 'firewall', name: 'Firewall', host: '10.9.0.2', snmp: true, x: 300, y: 0 },
+    { id: 'npr', kind: 'printer', name: 'Stampante', x: 0, y: 300 },
+  ], links: [], zones: [], view: { x: 300, y: 200, k: 0.8 } }] }, {
+    access: [
+      { name: 'Console UniFi', kind: 'unifi', label: 'API UniFi · 10.9.0.10' },
+      { name: 'Router MikroTik', kind: 'mikrotik', label: 'API MikroTik · 10.9.0.1' },
+      { name: 'Stampanti', kind: 'snmp', version: '1', label: 'SNMP v1 · community personalizzata' },
+    ],
+    snmpDefault: { version: '3+2c', v3: false },
+  });
+  const options = () => page.$$eval('.dm-inspector select[data-field="access"] option', (els) => els.map((el) => `${el.value}=${el.textContent}`).join(' | '));
+  const proto = () => page.$$eval('.dm-inspector .dm-proto .dm-segment-item.on', (els) => els.map((el) => el.textContent).join(','));
+  const note = async () => (await page.textContent('.dm-inspector .dm-access-row .dm-fbelow')).trim();
+  const warned = () => page.$eval('.dm-inspector .dm-access-row .dm-fbelow span', (el) => el.classList.contains('warn'));
+  const pick = (label) => page.click(`.dm-inspector .dm-proto .dm-segment-item span:text-is("${label}")`);
+  const access = async (id) => (await map()).nodes.find((n) => n.id === id).access ?? '';
+  const asks = async (host) => (await messages()).filter((x) => (x.t === 'snmp' && x.host === host) || x.t === 'access-new');
+
+  await clickNode('nmk');
+  assert(await proto() === 'Auto', await proto());
+  assert(await note() === 'L\'accesso delle Impostazioni che copre questo indirizzo; se nessuno, l\'SNMP predefinito (v3, poi v2c).', await note());
+  assert((await page.textContent('.dm-inspector .dm-snmp-title')).trim() === 'Spenta.', 'la lettura spenta non lo dice');
+
+  // v1 e v2c: la community delle Impostazioni con quella versione (gli accessi gia' pronti @v1, @v2c)
+  await pick('v1');
+  assert(await access('nmk') === '@v1' && await proto() === 'v1', await access('nmk'));
+  assert(await options() === '@v1=Community predefinita | Stampanti=Stampanti | +snmp:1=Nuovo accesso SNMP v1…', await options());
+  assert(await note() === 'La community delle Impostazioni › Accessi, SNMP predefinito, in SNMP v1.' && !(await warned()), await note());
+  await page.selectOption('.dm-inspector select[data-field="access"]', 'Stampanti');
+  assert(await access('nmk') === 'Stampanti' && await proto() === 'v1' && await note() === 'SNMP v1 · community personalizzata', await note());
+  await pick('v2c');
+  assert(await access('nmk') === '@v2c' && await proto() === 'v2c', await access('nmk'));
+  assert(await options() === '@v2c=Community predefinita | +snmp:2c=Nuovo accesso SNMP v2c…', await options());
+  assert((await asks('10.9.0.1')).length === 0, 'una lettura con l interruttore spento');
+
+  // v3 senza utente predefinito e senza accessi v3: niente cambia sulla mappa, il menu chiede di crearne uno
+  await pick('v3');
+  assert(await access('nmk') === '@v2c' && await proto() === 'v3', 'v3 senza utente ha scritto un accesso');
+  assert(await options() === '?=Scegli o crea un accesso SNMPv3 | @v3=Utente v3 predefinito · manca | +snmp:3=Nuovo accesso SNMPv3…', await options());
+  assert(await page.inputValue('.dm-inspector select[data-field="access"]') === '?', 'il menu non chiede di scegliere');
+  assert((await note()).startsWith('Nessun utente SNMPv3') && await warned(), await note());
+  // di nuovo v2c: si torna a quello scritto
+  await pick('v2c');
+  assert(await proto() === 'v2c' && await note() === 'La community delle Impostazioni › Accessi, SNMP predefinito, in SNMP v2c.', await note());
+  await pick('v3');
+
+  // «Nuovo accesso SNMPv3…»: lo chiede all'app (tipo, versione, indirizzo; mai credenziali), il menu resta com'era
+  await messages();
+  await page.selectOption('.dm-inspector select[data-field="access"]', '+snmp:3');
+  assert(JSON.stringify(await asks('10.9.0.1')) === '[{"t":"access-new","node":"nmk","kind":"snmp","version":"3","host":"10.9.0.1","name":""}]', 'la richiesta all app');
+  assert(await page.inputValue('.dm-inspector select[data-field="access"]') === '?' && await access('nmk') === '@v2c', 'il menu non torna com era');
+
+  // l'app l'ha creato: arriva con gli altri, l'apparato lo prende e si legge subito (un passo di Annulla)
+  await page.evaluate(() => {
+    dm.access([
+      { name: 'Console UniFi', kind: 'unifi', label: 'API UniFi · 10.9.0.10' },
+      { name: 'Router MikroTik', kind: 'mikrotik', label: 'API MikroTik · 10.9.0.1' },
+      { name: 'Stampanti', kind: 'snmp', version: '1', label: 'SNMP v1 · community personalizzata' },
+      { name: 'Router v3', kind: 'snmp', version: '3', label: 'SNMPv3 · SHA/AES-128' },
+    ], { version: '3+2c', v3: false });
+  });
+  assert(await page.evaluate(() => dm.accessMade('nmk', 'Router v3')) === true, 'accessMade');
+  let node = (await map()).nodes.find((n) => n.id === 'nmk');
+  assert(node.access === 'Router v3' && node.snmp === true, JSON.stringify(node));
+  assert(JSON.stringify(await asks('10.9.0.1')) === '[{"t":"snmp","host":"10.9.0.1","model":"MikroTik hEX","access":"Router v3"}]', 'non si legge col nuovo accesso');
+  assert(await proto() === 'v3' && await note() === 'SNMPv3 · SHA/AES-128' && !(await warned()), await note());
+  assert((await page.textContent('.dm-statusline')).includes('«Router v3» per Router: si legge con questo accesso'), await page.textContent('.dm-statusline'));
+  // gli accessi gia' pronti e gli apparati che non ci sono non si prendono da li'
+  assert(await page.evaluate(() => [dm.accessMade('nmk', '@v1'), dm.accessMade('nessuno', 'Router v3'), dm.accessMade('nmk', '  ')].every((one) => one === false)), 'accessMade accetta di tutto');
+  await page.evaluate((r) => dm.snmp('10.9.0.1', r), { ok: false, error: 'Nessuna risposta SNMPv3: controlla utente e chiavi.' });
+  await frame();
+  assert((await page.textContent('.dm-inspector .dm-snmp-title')).trim() === 'Nessuna risposta SNMPv3: controlla utente e chiavi.', 'il motivo');
+
+  // API: quello della marca riconosciuta (MikroTik), anche se UniFi viene prima; si rilegge con quello
+  await pick('API');
+  assert(await access('nmk') === 'Router MikroTik' && await proto() === 'API', await access('nmk'));
+  assert(await options() === 'Console UniFi=Console UniFi · UniFi | Router MikroTik=Router MikroTik · MikroTik | +unifi=Nuovo accesso API UniFi… | +mikrotik=Nuovo accesso API MikroTik…', await options());
+  assert(JSON.stringify(await asks('10.9.0.1')) === '[{"t":"snmp","host":"10.9.0.1","model":"MikroTik hEX","access":"Router MikroTik"}]', 'non si rilegge con l API');
+  assert((await page.getAttribute('.dm-inspector .dm-snmp-state button', 'title')) === 'Leggi adesso via API MikroTik', 'Leggi ora non dice come legge');
+  await page.selectOption('.dm-inspector select[data-field="access"]', '+mikrotik');
+  assert(JSON.stringify(await asks('10.9.0.1')) === '[{"t":"access-new","node":"nmk","kind":"mikrotik","version":"","host":"10.9.0.1","name":""}]', 'Nuovo accesso API MikroTik');
+  assert(await access('nmk') === 'Router MikroTik', 'Nuovo accesso ha cambiato l accesso');
+  await pick('Auto');
+  assert(await access('nmk') === '' && await proto() === 'Auto', await access('nmk'));
+
+  // con l'utente v3 predefinito, v3 prende quello
+  await page.evaluate(() => dm.access(dm.store.access, { version: '2c', v3: true }));
+  await clickNode('nfw');
+  assert(await note() === 'L\'accesso delle Impostazioni che copre questo indirizzo; se nessuno, l\'SNMP predefinito (v2c).', await note());
+  await pick('v3');
+  assert(await access('nfw') === '@v3' && await proto() === 'v3', await access('nfw'));
+  assert(await options() === '@v3=Utente v3 predefinito | Router v3=Router v3 | +snmp:3=Nuovo accesso SNMPv3…', await options());
+  assert(await note() === 'L\'utente v3 delle Impostazioni › Accessi, SNMP predefinito.' && !(await warned()), await note());
+
+  // senza indirizzo: l'accesso si sceglie lo stesso, la lettura no; un passo di Annulla
+  await clickNode('npr');
+  assert((await page.textContent('.dm-inspector .dm-snmp-title')).trim() === 'Serve l\'indirizzo dell\'apparato.', 'senza indirizzo non lo dice');
+  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi l\'apparato"]'), 'l interruttore senza indirizzo');
+  await messages();
+  assert(await page.evaluate(() => dm.accessMade('npr', 'Stampanti')) === true, 'accessMade senza indirizzo');
+  node = (await map()).nodes.find((n) => n.id === 'npr');
+  assert(node.access === 'Stampanti' && !node.snmp && (await messages()).every((x) => x.t !== 'snmp' || x.host !== ''), JSON.stringify(node));
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+z`);
+  assert(await access('npr') === '', 'un Annulla non toglie l accesso creato');
+
+  // piu' apparati: gli accessi gia' pronti anche per tutti insieme
+  await page.evaluate(() => dm.store.select(['nmk', 'nfw']));
+  await frame();
+  const many = await page.$$eval('.dm-inspector select[data-field="access-many"] option', (els) => els.map((el) => el.value).join(' | '));
+  assert(many === '* |  | @v1 | Stampanti | @v2c | @v3 | Router v3 | Console UniFi | Router MikroTik', many);
+  await page.selectOption('.dm-inspector select[data-field="access-many"]', '@v1');
+  assert(JSON.stringify((await map()).nodes.map((n) => n.access ?? '')) === '["@v1","@v1",""]', 'lo stesso accesso a tutti');
+  assert(await page.inputValue('.dm-inspector select[data-field="access-many"]') === '@v1', 'il menu non dice quello di tutti');
+
+  // in sola vista: l'accesso in breve accanto all'interruttore, il protocollo non si sceglie
+  await page.evaluate(() => dm.store.deselect());
+  await page.click('.dm-edit-toggle');
+  await clickNode('nmk');
+  assert((await page.textContent('.dm-inspector .dm-read-via')).trim() === 'SNMP v1', await page.textContent('.dm-inspector .dm-read-via'));
+  assert(!(await page.isVisible('.dm-inspector .dm-proto')) && await page.isDisabled('.dm-inspector select[data-field="access"]'), 'il protocollo o l accesso si scelgono in sola vista');
+  await page.click('.dm-edit-toggle');
 });
 
 await check('NAS: gli alloggiamenti sulla scheda, i dischi e i volumi letti, la proposta degli alloggiamenti', async () => {
