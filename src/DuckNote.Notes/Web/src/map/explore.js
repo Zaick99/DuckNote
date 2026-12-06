@@ -128,12 +128,15 @@ function neighborData(neighbor, scan, network) {
   };
 }
 
-/** La scheda di un host trovato in una tabella MAC: dalla scansione se c'e', se no dalla marca. */
-function hostData(mac, ip, scan, vendor, radio) {
+/**
+ * La scheda di un host trovato in una tabella MAC: il nome che gli da' la console (UniFi lo sa di
+ * tutti i client), se no dalla scansione, se no dalla marca.
+ */
+function hostData(mac, ip, scan, vendor, radio, known = '') {
   const named = String(scan?.name ?? '').trim() ? nameFromScan(scan) : '';
   return {
     kind: scan ? kindFromScan(scan) : kindFromVendor(vendor, mac, radio),
-    name: named || vendor || ip || `Host ${mac.slice(-5).replace(':', '')}`,
+    name: known || named || vendor || ip || `Host ${mac.slice(-5).replace(':', '')}`,
     host: ip || String(scan?.ip || scan?.key || ''),
     mac,
     model: vendor,
@@ -166,6 +169,9 @@ export function explorePlan(map, reports, context = {}) {
   const all = (reports ?? []).map((one) => one?.report).filter((report) => report?.ok);
   const plan = { read: all.length, nodes: [], links: [], patches: [], vlans: [] };
   if (all.length === 0) return plan;
+  // i nomi dei client che le letture conoscono (la console UniFi), per MAC
+  const clientNames = new Map();
+  for (const report of all) for (const [mac, name] of report.names ?? []) if (!clientNames.has(mac)) clientNames.set(mac, name);
 
   const index = nodeIndex(map, hostOf, all);
   const byId = new Map(map.nodes.map((node) => [node.id, node]));
@@ -443,7 +449,7 @@ export function explorePlan(map, reports, context = {}) {
     hostCount++;
     const scan = scanByMac.get(mac) ?? (ip ? scanByIp.get(ip) : null);
     const vendor = vendorName(vendors.get(mac) ?? '') || vendorName(scan?.vendor);
-    const data = hostData(mac, ip, scan, vendor, radio);
+    const data = hostData(mac, ip, scan, vendor, radio, clientNames.get(mac) ?? '');
     const target = { ref: create(radio ? 'wifi' : data.host ? 'hosts' : 'quiet', data, { info: { mac, scan, vendor } }) };
     hostRefs.set(mac, target);
     return target;

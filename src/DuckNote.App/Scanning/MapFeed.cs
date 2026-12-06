@@ -152,17 +152,27 @@ public static class MapFeed
         return doors.FirstOrDefault(door => door.Kind == kind && door.Label == label) ?? doors.FirstOrDefault(door => door.Kind == kind);
     }
 
-    /// <summary>
-    /// Una lettura SNMP com'e' per la pagina (dm.snmp): chi e' l'apparato (marca, modello,
-    /// seriale, firmware, tipo), le prese del pannello, le interfacce col traffico, le VLAN, i
-    /// vicini LLDP/CDP, i MAC imparati su ogni interfaccia, la tabella ARP, l'UPS. La community
-    /// e le credenziali v3 non ci sono mai. error: perche' non c'e' niente, gia' scritto per chi legge.
-    /// </summary>
-    public static Dictionary<string, object?> Snmp(string host, SnmpReport report)
+    /// <summary>Perche' una lettura non e' riuscita, detto per chi deve sistemarla (vuoto se e' riuscita).</summary>
+    public static string ErrorText(string host, SnmpReport report)
     {
-        string error = report.Error switch
+        ArgumentNullException.ThrowIfNull(report);
+        string api = report.Source == DuckNote.Scan.Api.ApiAccess.MikroTik ? "MikroTik" : "UniFi";
+        bool viaApi = report.Source != "snmp";
+        return report.Error switch
         {
             null => string.Empty,
+            SnmpReport.NotLocal when viaApi => $"API {api} solo verso la rete locale: l'apparato o la console non hanno un indirizzo privato.",
+            SnmpReport.TooSlow when viaApi => $"L'API {api} ci ha messo troppo a rispondere.",
+            SnmpReport.NoAnswer when viaApi => $"L'API {api} non risponde: la porta HTTPS è chiusa o l'indirizzo della console è sbagliato.",
+            SnmpReport.ApiKey => report.Source == DuckNote.Scan.Api.ApiAccess.MikroTik
+                ? "API MikroTik: utente o password non accettati (nell'accesso, nelle Impostazioni)."
+                : "API UniFi: la chiave non è accettata. Creala in UniFi Network, Impostazioni › Control Plane › Integrations, e scrivila nell'accesso.",
+            SnmpReport.ApiMissing => report.Source == DuckNote.Scan.Api.ApiAccess.MikroTik
+                ? "API MikroTik: niente REST a questo indirizzo (serve RouterOS 7 con il servizio www-ssl acceso)."
+                : "API UniFi: a questo indirizzo non c'è una console UniFi che risponde (serve UniFi Network 9 o successivo).",
+            SnmpReport.ApiCertificate => $"API {api}: il certificato non è più quello della prima volta. Se l'hai rinnovato tu, «Dimentica il certificato» nell'accesso, nelle Impostazioni.",
+            SnmpReport.ApiDevice => "La console UniFi non ha un apparato con questo indirizzo: controlla l'indirizzo della console nell'accesso.",
+            SnmpReport.ApiSite => "Il sito scritto nell'accesso non c'è sulla console UniFi.",
             SnmpReport.NotLocal => $"SNMP solo verso la rete locale: «{host}» non è un indirizzo privato.",
             SnmpReport.TooSlow => "La lettura SNMP ci ha messo troppo ed è stata interrotta.",
             SnmpReport.V3User => "SNMPv3: l'apparato non conosce questo utente. Controlla il nome nelle Impostazioni.",
@@ -172,8 +182,79 @@ public static class MapFeed
             SnmpReport.V3Context => "SNMPv3: il contesto scritto nelle Impostazioni non c'è sull'apparato.",
             SnmpReport.V3Time => "SNMPv3: l'orologio dell'apparato non si riesce ad allineare.",
             SnmpReport.V3Access => "SNMPv3: l'utente c'è ma non ha il permesso di leggere (la vista sull'apparato non lo include).",
-            _ => "Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community (o l'utente v3) nelle Impostazioni."
+            _ => "Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community (o l'utente v3) nel suo accesso o nelle Impostazioni."
         };
+    }
+
+    /// <summary>
+    /// L'esito della prova di un accesso (il tasto «Prova» delle Impostazioni) in una riga: chi ha
+    /// risposto, come, cosa si e' visto; o perche' non va.
+    /// </summary>
+    public static (bool Ok, string Text) TestText(string host, AccessTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        SnmpReport report = test.Report;
+        if (!report.Ok)
+        {
+            return (false, ErrorText(host, report));
+        }
+
+        System.Globalization.CultureInfo culture = System.Globalization.CultureInfo.CurrentCulture;
+        string devices = test.Devices == 1 ? "1 apparato" : string.Create(culture, $"{test.Devices} apparati");
+        string site = test.Site.Length > 0 ? $" nel sito «{test.Site}»" : string.Empty;
+        if (report.Source == DuckNote.Scan.Api.ApiAccess.UniFi && !test.Found)
+        {
+            return (true, test.Console
+                ? $"La console UniFi risponde: {devices}{site}."
+                : $"La console UniFi risponde ({devices}{site}), ma nessuno ha l'indirizzo {report.Address}: prova con quello di un suo apparato.");
+        }
+
+        string how = report.Source switch
+        {
+            DuckNote.Scan.Api.ApiAccess.UniFi => "l'API UniFi",
+            DuckNote.Scan.Api.ApiAccess.MikroTik => "l'API MikroTik",
+            _ => report.Version switch { SnmpPdu.Version1 => "SNMP v1", SnmpPdu.Version3 => "SNMPv3", _ => "SNMP v2c" }
+        };
+
+        string name = report.Name.Length > 0 ? report.Name : report.Address;
+        List<string> parts = [$"{name} risponde con {how}"];
+        string model = report.Model.Length == 0 ? report.Vendor
+            : report.Vendor.Length == 0 || report.Model.StartsWith(report.Vendor, StringComparison.OrdinalIgnoreCase) ? report.Model
+            : $"{report.Vendor} {report.Model}";
+        if (model.Length > 0)
+        {
+            parts.Add(model);
+        }
+
+        if (report.Ports.Count > 0)
+        {
+            parts.Add(report.Ports.Count == 1 ? "1 porta" : string.Create(culture, $"{report.Ports.Count} porte"));
+        }
+
+        if (report.Disks.Count > 0)
+        {
+            parts.Add(report.Disks.Count == 1 ? "1 disco" : string.Create(culture, $"{report.Disks.Count} dischi"));
+        }
+
+        if (report.Source == DuckNote.Scan.Api.ApiAccess.UniFi && test.Devices > 0)
+        {
+            parts.Add($"{devices} sulla console{site}");
+        }
+
+        return (true, string.Join(" · ", parts) + ".");
+    }
+
+    /// <summary>
+    /// Una lettura SNMP com'e' per la pagina (dm.snmp): chi e' l'apparato (marca, modello,
+    /// seriale, firmware, tipo), le prese del pannello, le interfacce col traffico, le VLAN, i
+    /// vicini LLDP/CDP, i MAC imparati su ogni interfaccia, la tabella ARP, l'UPS. La community
+    /// e le credenziali v3 non ci sono mai. error: perche' non c'e' niente, gia' scritto per chi legge.
+    /// </summary>
+    public static Dictionary<string, object?> Snmp(string host, SnmpReport report)
+    {
+        string api = report.Source == DuckNote.Scan.Api.ApiAccess.MikroTik ? "MikroTik" : "UniFi";
+        bool viaApi = report.Source != "snmp";
+        string error = ErrorText(host, report);
 
         // i MAC per interfaccia e l'ARP per indirizzo: le chiavi non si ripetono migliaia di volte
         Dictionary<string, List<string>> macs = new(StringComparer.Ordinal);
@@ -207,7 +288,9 @@ public static class MapFeed
             ["description"] = report.Description,
             ["location"] = report.Location,
             ["uptime"] = report.Uptime is { } uptime ? (long)uptime.TotalSeconds : null,
-            ["version"] = report.Version switch { SnmpPdu.Version1 => "v1", SnmpPdu.Version3 => "v3", _ => "v2c" },
+            ["version"] = viaApi ? $"API {api}" : report.Version switch { SnmpPdu.Version1 => "v1", SnmpPdu.Version3 => "v3", _ => "v2c" },
+            ["source"] = report.Source,
+            ["access"] = report.Access,
             ["window"] = Math.Round(report.RateSeconds),
             ["vendor"] = report.Vendor,
             ["model"] = report.Model,
@@ -221,7 +304,9 @@ public static class MapFeed
                 ["kind"] = port.Kind,
                 ["number"] = port.Number,
                 ["label"] = port.Label,
-                ["role"] = port.Role
+                ["role"] = port.Role,
+                ["poe"] = port.Poe,
+                ["powered"] = port.Powered
             }).ToList(),
             ["portsFrom"] = report.PortsFrom,
             ["vlans"] = report.Vlans.Select(vlan => new Dictionary<string, object>(StringComparer.Ordinal)
@@ -242,7 +327,17 @@ public static class MapFeed
                 ["charge"] = ups.Charge,
                 ["minutes"] = ups.Minutes,
                 ["onBattery"] = ups.OnBattery,
-                ["load"] = ups.Load
+                ["load"] = ups.Load,
+                ["battery"] = ups.Battery,
+                ["replace"] = ups.Replace,
+                ["source"] = ups.Source,
+                ["celsius"] = ups.Celsius,
+                ["inputVolts"] = ups.InputVolts,
+                ["outputVolts"] = ups.OutputVolts,
+                ["watts"] = ups.Watts,
+                ["secondsOnBattery"] = ups.SecondsOnBattery,
+                ["test"] = ups.Test,
+                ["alarms"] = ups.Alarms.ToList()
             } : null,
             ["interfaces"] = report.Interfaces.Select(one => new Dictionary<string, object?>(StringComparer.Ordinal)
             {
@@ -274,7 +369,30 @@ public static class MapFeed
                 ["firmware"] = one.Firmware
             }).ToList(),
             ["macs"] = macs,
-            ["arp"] = arp
+            ["arp"] = arp,
+            // i nomi dei client che l'apparato conosce (la console UniFi): danno un nome agli host trovati sulle porte
+            ["names"] = report.Names.Take(MostVendors).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            ["disks"] = report.Disks.Select(disk => new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["slot"] = disk.Slot,
+                ["name"] = disk.Name,
+                ["model"] = disk.Model,
+                ["state"] = disk.State,
+                ["detail"] = disk.Detail,
+                ["kind"] = disk.Kind,
+                ["bytes"] = disk.Bytes,
+                ["celsius"] = disk.Celsius
+            }).ToList(),
+            ["volumes"] = report.Volumes.Select(volume => new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["name"] = volume.Name,
+                ["level"] = volume.Level,
+                ["state"] = volume.State,
+                ["detail"] = volume.Detail,
+                ["bytes"] = volume.Bytes,
+                ["free"] = volume.FreeBytes
+            }).ToList(),
+            ["bays"] = report.Bays
         };
     }
 

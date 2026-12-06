@@ -6,6 +6,25 @@
        due colonne: a finestra normale nessuna scheda deve scorrere. Ogni riga ha il testo a
        sinistra e il controllo a destra (SetRow). Ogni modifica vale subito: niente tasto Salva.
        La scheda Cassaforte ospita la VaultPage senza la sua intestazione. -->
+  <UserControl.Resources>
+    <!-- le righe della scheda Informazioni: l'etichetta a sinistra, il valore a destra (si seleziona e si copia) -->
+    <Style x:Key="FactRow" TargetType="DockPanel">
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="Margin" Value="16,3"/>
+      <Setter Property="LastChildFill" Value="True"/>
+    </Style>
+    <Style x:Key="FactLabel" TargetType="TextBlock" BasedOn="{StaticResource SetLabel}">
+      <Setter Property="DockPanel.Dock" Value="Left"/>
+      <Setter Property="Width" Value="112"/>
+      <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+    </Style>
+    <Style x:Key="FactValue" TargetType="TextBox" BasedOn="{StaticResource ReadOnlyValue}">
+      <Setter Property="TextAlignment" Value="Right"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+  </UserControl.Resources>
   <Grid Margin="20,2,20,16">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>
@@ -37,6 +56,7 @@
         <RadioButton x:Name="SecNote" Style="{StaticResource SegSlide}" Content="Nota" GroupName="sec" Checked="OnSection"/>
         <RadioButton x:Name="SecScan" Style="{StaticResource SegSlide}" Content="Scansione" GroupName="sec" Checked="OnSection"/>
         <RadioButton x:Name="SecProbe" Style="{StaticResource SegSlide}" Content="Raccolta" GroupName="sec" Checked="OnSection"/>
+        <RadioButton x:Name="SecAccess" Style="{StaticResource SegSlide}" Content="Accessi" GroupName="sec" Checked="OnSection"/>
         <RadioButton x:Name="SecVault" Style="{StaticResource SegSlide}" Content="Cassaforte" GroupName="sec" Checked="OnSection"/>
         <RadioButton x:Name="SecSystem" Style="{StaticResource SegSlide}" Content="Sistema" GroupName="sec" Checked="OnSection"/>
       </StackPanel>
@@ -338,12 +358,89 @@
               <CheckBox x:Name="Snmp" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
                 <StackPanel Style="{StaticResource SetText}">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Interrogazione SNMP"/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Con l'SNMP predefinito della scheda Accessi."/>
               </StackPanel>
               </CheckBox>
             </DockPanel>
             <Rectangle Style="{StaticResource SetSep}"/>
             <DockPanel Style="{StaticResource SetRow}">
-              <ComboBox x:Name="SnmpVersionBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="150"
+              <CheckBox x:Name="Shares" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
+                <StackPanel Style="{StaticResource SetText}">
+                <TextBlock Style="{StaticResource SetLabel}" Text="Condivisioni SMB"/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Più lento."/>
+              </StackPanel>
+              </CheckBox>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource SetRow}">
+              <CheckBox x:Name="Wmi" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
+                <StackPanel Style="{StaticResource SetText}">
+                <TextBlock Style="{StaticResource SetLabel}" Text="Inventario via WMI/WinRM"/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Credenziali dell'utente corrente; fuori dominio serve un account locale."/>
+              </StackPanel>
+              </CheckBox>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+      <ScrollViewer x:Name="PanelAccess" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+        <Grid Margin="0,0,4,8">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="18"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel>
+        <TextBlock Text="ACCESSI PER APPARATO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+        <Border Style="{StaticResource GroupCard}" >
+          <StackPanel Margin="0,4">
+            <StackPanel x:Name="AccessList"/>
+            <DockPanel Style="{StaticResource SetRow}">
+              <Button x:Name="BtnAddAccess" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Aggiungi un accesso" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnAddAccess"/>
+              <StackPanel Style="{StaticResource SetText}">
+                <TextBlock x:Name="AccessCount" Style="{StaticResource SetLabel}"/>
+                <TextBlock x:Name="AccessNote" Style="{StaticResource SetNote}"/>
+              </StackPanel>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="COME SI SCEGLIE" Style="{StaticResource SetHeader}"/>
+        <Border Style="{StaticResource GroupCard}" >
+          <StackPanel Margin="16,12,16,14">
+            <DockPanel Margin="0,0,0,8">
+              <Border DockPanel.Dock="Left" Style="{StaticResource ChipBlue}" Width="22" Height="22" CornerRadius="11" Padding="0" Margin="0,0,10,0" VerticalAlignment="Top">
+                <TextBlock Text="1" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Blue}"/>
+              </Border>
+              <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,2,0,0"
+                         Text="L'accesso scelto sulla scheda dell'apparato, nella mappa (SNMP o API › Accesso): vale per qualunque apparato, router e firewall compresi."/>
+            </DockPanel>
+            <DockPanel Margin="0,0,0,8">
+              <Border DockPanel.Dock="Left" Style="{StaticResource ChipBlue}" Width="22" Height="22" CornerRadius="11" Padding="0" Margin="0,0,10,0" VerticalAlignment="Top">
+                <TextBlock Text="2" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Blue}"/>
+              </Border>
+              <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,2,0,0"
+                         Text="Altrimenti il primo accesso che, con «Vale per», copre il suo indirizzo, la sua rete o il suo nome."/>
+            </DockPanel>
+            <DockPanel Margin="0,0,0,10">
+              <Border DockPanel.Dock="Left" Style="{StaticResource ChipBlue}" Width="22" Height="22" CornerRadius="11" Padding="0" Margin="0,0,10,0" VerticalAlignment="Top">
+                <TextBlock Text="3" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Blue}"/>
+              </Border>
+              <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,2,0,0"
+                         Text="Altrimenti l'SNMP predefinito, qui a destra."/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap"
+                       Text="Esplora da una console UniFi letta con l'API: arrivano tutti i suoi apparati, con porte, uplink, client e reti. Da uno switch o un router letti via SNMP o con l'API MikroTik: i vicini LLDP, CDP e MNDP, ognuno col suo accesso."/>
+          </StackPanel>
+        </Border>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+        <TextBlock Text="SNMP PREDEFINITO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+        <Border Style="{StaticResource GroupCard}" >
+          <StackPanel Margin="0,4">
+            <DockPanel Style="{StaticResource SetRow}">
+              <ComboBox x:Name="SnmpVersionBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="184"
                         VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice"
                         AutomationProperties.Name="Versione SNMP"/>
               <StackPanel Style="{StaticResource SetText}">
@@ -417,24 +514,19 @@
                 </StackPanel>
               </DockPanel>
             </StackPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Shares" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Condivisioni SMB"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Più lento."/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Wmi" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Inventario via WMI/WinRM"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Credenziali dell'utente corrente; fuori dominio serve un account locale."/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="SICUREZZA" Style="{StaticResource SetHeader}"/>
+        <Border Style="{StaticResource GroupCard}" >
+          <StackPanel Margin="16,12,16,14">
+            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Le credenziali restano nelle Impostazioni, cifrate con la cassaforte quando c'è. Sulla mappa e nella nota c'è solo il nome dell'accesso."/>
+            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="SNMP e API solo verso indirizzi della rete locale (privati), senza proxy né redirezioni: le credenziali non escono dalla rete."/>
+            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Le console e i router con un certificato fatto da sé: il primo che si vede si ricorda per il suo indirizzo, poi vale solo quello (come SSH)."/>
+            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap"
+                       Text="Meglio utenti di sola lettura: SNMPv3 con autenticazione e cifratura, un utente del gruppo read su MikroTik, una chiave UniFi solo per DuckNote."/>
           </StackPanel>
         </Border>
           </StackPanel>
@@ -448,7 +540,59 @@
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
           <StackPanel>
-        <TextBlock Text="DATI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+        <TextBlock Text="INFORMAZIONI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+        <Border Style="{StaticResource GroupCard}" >
+          <StackPanel Margin="0,4">
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="DuckNote"/>
+              <TextBox x:Name="FactVersion" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="Sistema"/>
+              <TextBox x:Name="FactSystem" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="Runtime"/>
+              <TextBox x:Name="FactRuntime" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="Motore web"/>
+              <TextBox x:Name="FactEngine" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="Nella nota"/>
+              <TextBox x:Name="FactNote" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="Indirizzi"/>
+              <TextBox x:Name="FactHosts" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="Cassaforte"/>
+              <TextBox x:Name="FactVault" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource FactRow}">
+              <TextBlock Style="{StaticResource FactLabel}" Text="Salvataggio"/>
+              <TextBox x:Name="FactSaved" Style="{StaticResource FactValue}"/>
+            </DockPanel>
+            <Rectangle Style="{StaticResource SetSep}"/>
+            <DockPanel Style="{StaticResource SetRow}">
+              <Button DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Copia" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnCopyFacts"/>
+              <StackPanel Style="{StaticResource SetText}">
+                <TextBlock Style="{StaticResource SetLabel}" Text="Copia le informazioni"/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Versione, sistema e contenuto della nota, senza percorsi né nomi: da incollare in una segnalazione."/>
+              </StackPanel>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="DATI" Style="{StaticResource SetHeader}"/>
         <Border Style="{StaticResource GroupCard}" >
           <StackPanel Margin="0,4">
             <DockPanel Style="{StaticResource SetRow}">
@@ -456,23 +600,12 @@
               <StackPanel Style="{StaticResource SetText}">
                 <TextBlock Style="{StaticResource SetLabel}" Text="Cartella dei dati"/>
                 <TextBlock x:Name="DataFolder" Style="{StaticResource SetNote}" FontFamily="{StaticResource FMono}"/>
+                <TextBlock x:Name="DataSize" Style="{StaticResource SetNote}"/>
               </StackPanel>
             </DockPanel>
           </StackPanel>
         </Border>
         <TextBlock Style="{StaticResource SetFooter}" Text="La variabile DUCKNOTE_HOME sposta tutto altrove, per esempio su una chiavetta accanto all'eseguibile."/>
-        <TextBlock Text="DISINSTALLAZIONE" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" BorderBrush="{DynamicResource RedBorder}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <Button DockPanel.Dock="Right" Style="{StaticResource DangerBtn}" Content="Cancella tutto..." VerticalAlignment="Center" Margin="16,0,0,0" Click="OnWipe"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Cancella tutti i dati"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Nota, copie, impostazioni, scansioni e cassaforte: i byte vengono sovrascritti, poi i file rimossi. Non si torna indietro."/>
-              </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
           </StackPanel>
           <StackPanel Grid.Column="2">
         <TextBlock Text="AGGIORNAMENTI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
@@ -505,6 +638,18 @@
               <TextBox x:Name="Fingerprint" Style="{StaticResource ReadOnlyValue}" FontFamily="{StaticResource FMono}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
               <TextBlock x:Name="FingerprintPath" Style="{StaticResource SetNote}" FontFamily="{StaticResource FMono}"/>
             </StackPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="DISINSTALLAZIONE" Style="{StaticResource SetHeader}"/>
+        <Border Style="{StaticResource GroupCard}" BorderBrush="{DynamicResource RedBorder}" >
+          <StackPanel Margin="0,4">
+            <DockPanel Style="{StaticResource SetRow}">
+              <Button DockPanel.Dock="Right" Style="{StaticResource DangerBtn}" Content="Cancella tutto..." VerticalAlignment="Center" Margin="16,0,0,0" Click="OnWipe"/>
+              <StackPanel Style="{StaticResource SetText}">
+                <TextBlock Style="{StaticResource SetLabel}" Text="Cancella tutti i dati"/>
+                <TextBlock Style="{StaticResource SetNote}" Text="Nota, copie, impostazioni, scansioni e cassaforte: i byte vengono sovrascritti, poi i file rimossi. Non si torna indietro."/>
+              </StackPanel>
+            </DockPanel>
           </StackPanel>
         </Border>
           </StackPanel>

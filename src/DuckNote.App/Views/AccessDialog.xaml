@@ -1,0 +1,223 @@
+<Window x:Class="DuckNote.App.Views.AccessDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:DuckNote.App.Ui"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        SizeToContent="Height" Width="640" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="{StaticResource FText}" FontSize="12.5" Title="Accesso">
+  <!-- un accesso agli apparati della mappa: SNMP (v1, v2c, v3) o l'API della marca (UniFi, MikroTik),
+       a chi vale da solo, e la prova su un apparato vero. I campi a coppie si dividono la larghezza. -->
+  <Border x:Name="Root" Margin="18" Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource Separator}"
+          BorderThickness="1" CornerRadius="{StaticResource RPanel}" Opacity="0" RenderTransformOrigin="0.5,0.5">
+    <Border.RenderTransform>
+      <TransformGroup><ScaleTransform/><TranslateTransform/></TransformGroup>
+    </Border.RenderTransform>
+    <Border.Effect>
+      <DropShadowEffect BlurRadius="28" ShadowDepth="8" Direction="270" Opacity="0.35" Color="Black"/>
+    </Border.Effect>
+    <Grid Margin="22,18,22,16">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+        <Border x:Name="HeadChip" Style="{StaticResource ChipBlue}" Width="30" Height="30" CornerRadius="15" Padding="0">
+          <TextBlock x:Name="HeadGlyph" Text="&#xE8D7;" Style="{StaticResource Icon}" HorizontalAlignment="Center" Foreground="{DynamicResource Blue}"/>
+        </Border>
+        <TextBlock x:Name="Head" Style="{StaticResource TxtSub}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+
+      <ScrollViewer x:Name="Body" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Margin="0,0,6,0">
+          <TextBlock Style="{StaticResource GroupFooter}" Margin="2,0,0,12" TextWrapping="Wrap"
+                     Text="Come DuckNote legge un apparato: SNMP o l'API della marca. Sulla mappa resta solo il nome dell'accesso; le credenziali stanno qui, cifrate con la cassaforte quando c'è."/>
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="14"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="NOME" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+              <TextBox x:Name="NameBox" Style="{StaticResource HintField}" Height="34" MaxLength="60" Tag="Switch del piano terra, Console UniFi..."
+                       AutomationProperties.Name="Nome dell'accesso"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="TIPO" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+              <Border Style="{StaticResource WellBox}" ui:Seg.Slide="True" Padding="3" HorizontalAlignment="Left" Height="34">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton x:Name="KindSnmp" Style="{StaticResource SegSlideSmall}" Content="SNMP" GroupName="kind" Checked="OnKind"/>
+                  <RadioButton x:Name="KindUniFi" Style="{StaticResource SegSlideSmall}" Content="API UniFi" GroupName="kind" Checked="OnKind"/>
+                  <RadioButton x:Name="KindMikroTik" Style="{StaticResource SegSlideSmall}" Content="API MikroTik" GroupName="kind" Checked="OnKind"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+
+          <!-- SNMP -->
+          <StackPanel x:Name="SnmpPanel" Margin="0,14,0,0">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="VERSIONE" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                <ComboBox x:Name="VersionBox" Style="{StaticResource Combo}" Height="34" SelectionChanged="OnVersion"
+                          AutomationProperties.Name="Versione SNMP"/>
+              </StackPanel>
+              <StackPanel x:Name="CommunityRow" Grid.Column="2">
+                <TextBlock Text="COMMUNITY" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                <TextBox x:Name="CommunityBox" Style="{StaticResource HintMono}" Height="34" MaxLength="128" Tag="public"
+                         AutomationProperties.Name="Community SNMP"/>
+              </StackPanel>
+            </Grid>
+            <StackPanel x:Name="V3Rows">
+              <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="14"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="UTENTE" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                  <TextBox x:Name="UserBox" Style="{StaticResource HintMono}" Height="34" MaxLength="128" Tag="utente"
+                           AutomationProperties.Name="Utente SNMPv3"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="CONTESTO" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                  <TextBox x:Name="ContextBox" Style="{StaticResource HintMono}" Height="34" MaxLength="64" Tag="quasi sempre vuoto"
+                           AutomationProperties.Name="Contesto SNMPv3"/>
+                </StackPanel>
+              </Grid>
+              <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="14"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="AUTENTICAZIONE" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                  <ComboBox x:Name="AuthBox" Style="{StaticResource Combo}" Height="34" AutomationProperties.Name="Autenticazione SNMPv3"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="PASSWORD" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                  <PasswordBox x:Name="AuthPwd" Style="{StaticResource PwdField}" Height="34" AutomationProperties.Name="Password di autenticazione SNMPv3"/>
+                </StackPanel>
+              </Grid>
+              <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="14"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="CIFRATURA" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                  <ComboBox x:Name="PrivBox" Style="{StaticResource Combo}" Height="34" AutomationProperties.Name="Cifratura SNMPv3"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="PASSWORD DI CIFRATURA" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                  <PasswordBox x:Name="PrivPwd" Style="{StaticResource PwdField}" Height="34" AutomationProperties.Name="Password di cifratura SNMPv3"/>
+                </StackPanel>
+              </Grid>
+              <TextBlock Style="{StaticResource GroupFooter}" Margin="2,8,0,0" TextWrapping="Wrap"
+                         Text="Automatica: DuckNote prova i tipi più comuni. Password di cifratura vuota: la stessa dell'autenticazione. Sugli apparati UniFi: SHA e AES-128."/>
+            </StackPanel>
+          </StackPanel>
+
+          <!-- API UniFi -->
+          <StackPanel x:Name="UniFiPanel" Margin="0,14,0,0">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="CONSOLE" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                <TextBox x:Name="ConsoleBox" Style="{StaticResource HintMono}" Height="34" MaxLength="260" Tag="192.168.1.1 (vuoto: l'apparato stesso)"
+                         AutomationProperties.Name="Indirizzo della console UniFi"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="SITO" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                <TextBox x:Name="SiteBox" Style="{StaticResource HintMono}" Height="34" MaxLength="128" Tag="default"
+                         AutomationProperties.Name="Sito UniFi"/>
+              </StackPanel>
+            </Grid>
+            <TextBlock Text="CHIAVE API" Style="{StaticResource GroupHeader}" Margin="2,12,0,6"/>
+            <PasswordBox x:Name="KeyPwd" Style="{StaticResource PwdField}" Height="34" AutomationProperties.Name="Chiave dell'API UniFi"/>
+            <TextBlock Style="{StaticResource GroupFooter}" Margin="2,8,0,0" TextWrapping="Wrap"
+                       Text="La chiave si crea in UniFi Network, Impostazioni › Control Plane › Integrations (UniFi Network 9 o successivo). Una console vale per tutti i suoi apparati: switch, access point, gateway."/>
+          </StackPanel>
+
+          <!-- API MikroTik -->
+          <StackPanel x:Name="MikroTikPanel" Margin="0,14,0,0">
+            <TextBlock Text="ROUTER" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+            <TextBox x:Name="RouterBox" Style="{StaticResource HintMono}" Height="34" MaxLength="260" Tag="vuoto: l'apparato stesso"
+                     AutomationProperties.Name="Indirizzo del router MikroTik"/>
+            <Grid Margin="0,12,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="UTENTE" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                <TextBox x:Name="ApiUserBox" Style="{StaticResource HintMono}" Height="34" MaxLength="128" Tag="ducknote"
+                         AutomationProperties.Name="Utente MikroTik"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="PASSWORD" Style="{StaticResource GroupHeader}" Margin="2,0,0,6"/>
+                <PasswordBox x:Name="ApiPwd" Style="{StaticResource PwdField}" Height="34" AutomationProperties.Name="Password MikroTik"/>
+              </StackPanel>
+            </Grid>
+            <TextBlock Style="{StaticResource GroupFooter}" Margin="2,8,0,0" TextWrapping="Wrap"
+                       Text="RouterOS 7 con il servizio www-ssl acceso (IP › Services). Basta un utente del gruppo read."/>
+          </StackPanel>
+
+          <!-- il certificato della console: ricordato la prima volta, da li' vale solo quello -->
+          <Border x:Name="CertificateRow" Style="{StaticResource WellBox}" Margin="0,12,0,0" Padding="12,9">
+            <DockPanel>
+              <Button x:Name="BtnForget" DockPanel.Dock="Right" Style="{StaticResource QuietBtn}" Content="Dimentica il certificato"
+                      VerticalAlignment="Center" Margin="12,0,0,0" Click="OnForget"/>
+              <StackPanel>
+                <TextBlock Text="Certificato" FontWeight="SemiBold" Foreground="{DynamicResource Label}"/>
+                <TextBlock x:Name="CertificateText" Style="{StaticResource GroupFooter}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <TextBlock Text="VALE PER, UNO PER RIGA" Style="{StaticResource GroupHeader}" Margin="2,16,0,6"/>
+          <TextBox x:Name="HostsBox" Style="{StaticResource HintArea}" Height="92" TextChanged="OnHosts"
+                   Tag="192.168.10.0/24&#x0a;10.0.0.1-50&#x0a;sw-*.example.local" AutomationProperties.Name="Apparati a cui vale"/>
+          <TextBlock x:Name="HostsText" Style="{StaticResource GroupFooter}" Margin="2,8,0,0" TextWrapping="Wrap"/>
+
+          <TextBlock Text="PROVA" Style="{StaticResource GroupHeader}" Margin="2,16,0,6"/>
+          <DockPanel>
+            <Button x:Name="BtnTest" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Prova" Height="34" MinWidth="90"
+                    Margin="10,0,0,0" Click="OnTest"/>
+            <TextBox x:Name="TestBox" Style="{StaticResource HintMono}" Height="34" MaxLength="253" Tag="l'indirizzo di un apparato"
+                     AutomationProperties.Name="Indirizzo da provare"/>
+          </DockPanel>
+          <TextBlock x:Name="TestText" Style="{StaticResource GroupFooter}" Margin="2,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+          <Border x:Name="Problem" Style="{StaticResource ErrorBox}" Margin="0,12,0,0" Visibility="Collapsed">
+            <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Red}"/>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <Grid Grid.Row="2" Margin="0,18,0,0">
+        <Button x:Name="BtnRemove" Style="{StaticResource DangerBtn}" Content="Elimina l'accesso" HorizontalAlignment="Left"
+                Visibility="Collapsed" Click="OnRemove"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Style="{StaticResource QuietBtn}" Content="Annulla" Margin="0,0,8,0" IsCancel="True" Click="OnCancel"/>
+          <Button x:Name="BtnSave" Style="{StaticResource PrimaryBtn}" Content="Salva" Click="OnSave"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

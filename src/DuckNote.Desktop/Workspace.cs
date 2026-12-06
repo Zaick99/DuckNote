@@ -191,8 +191,47 @@ public sealed class Workspace
 
     private SnmpReader? _snmp;
 
-    /// <summary>Le letture SNMP chieste dalla mappa (interfacce, vicini, tabelle MAC, traffico).</summary>
-    public SnmpReader Snmp => _snmp ??= new SnmpReader(vendors: () => Session.VendorLookup);
+    /// <summary>Le letture chieste dalla mappa, SNMP o API (interfacce, vicini, tabelle MAC, traffico, dischi).</summary>
+    public SnmpReader Snmp => _snmp ??= CreateSnmp();
+
+    /// <summary>Gli accessi per apparato sono cambiati (le Impostazioni, lo sblocco): la mappa aggiorna il suo elenco.</summary>
+    public event Action? AccessChanged;
+
+    private SnmpReader CreateSnmp()
+    {
+        SnmpReader reader = new(vendors: () => Session.VendorLookup);
+        // il certificato fatto da se' di una console visto la prima volta: lo si ricorda nell'accesso
+        reader.CertificateSeen += (profile, host, fingerprint) => _ = DuckNote.App.Scanning.UiThread.Run(() => RememberCertificate(profile, host, fingerprint));
+        return reader;
+    }
+
+    /// <summary>Gli accessi modificati nelle Impostazioni: si salvano, le letture ripartono da capo, la mappa li rilegge.</summary>
+    public void AccessEdited()
+    {
+        Snmp.Forget();
+        Settings.Save();
+        AccessChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Il certificato fatto da se' di una console o di un router, visto la prima volta da un accesso:
+    /// si ricorda nell'accesso per quell'indirizzo, e da li' vale solo quello (come per SSH).
+    /// </summary>
+    private void RememberCertificate(string profile, string host, string fingerprint)
+    {
+        string value = DuckNote.Scan.Api.ApiCertificateCheck.Normalize(fingerprint);
+        if (IsLocked || value.Length == 0 || host.Length == 0
+            || DuckNote.Notes.Settings.AccessProfiles.Named(Settings.AccessProfiles, profile) is not { } access
+            || access.Certificates.ContainsKey(host) || access.Certificates.Count >= DuckNote.Notes.Settings.AccessProfile.MostCertificates)
+        {
+            return;
+        }
+
+        access.Certificates[host] = value;
+        Settings.Save();
+        string pretty = DuckNote.Scan.Api.ApiCertificateCheck.Pretty(value);
+        Say($"Accesso «{profile}»: ricordato il certificato di {host} ({(pretty.Length > 23 ? pretty[..23] + "…" : pretty)}). Da ora per {host} vale solo questo.");
+    }
 
     public Notebook Book { get; private set; } = Notebook.Of(SheetDoc.Blank());
 
@@ -1277,6 +1316,8 @@ public sealed class Workspace
         _reservedWritten = ReservedSettings.Write(Settings);
         Settings.KeepReservedOut = true;
         Settings.Save();
+        // gli accessi per apparato sono tornati dalla cassaforte: la mappa li rilegge
+        AccessChanged?.Invoke();
     }
 
     /// <summary>

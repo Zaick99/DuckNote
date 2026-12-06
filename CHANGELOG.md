@@ -2,6 +2,127 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.33] - 2026-12-06
+
+**Every device on the map is read with its own access — SNMP v1, v2c or v3,
+or the API of a UniFi console or a MikroTik router — routers and firewalls
+included. NAS show their disks and bays, UPSes their battery, network devices
+the logo of their maker; names and cables come from SNMP in one click, and the
+device card widens to fit what it shows.**
+
+### Added
+
+- **Accesses per device** (**Impostazioni › Accessi**, **Aggiungi un
+  accesso**): each access has a name and is either SNMP — **1**, **2c**, **3**
+  or **3, poi 2c**, with its community or its v3 user, authentication,
+  encryption and context — or an API: a **UniFi** console with its API key
+  (created in UniFi Network, *Settings › Control Plane › Integrations*) and its
+  site, or a **MikroTik** router with the user and password of its REST service
+  (RouterOS 7, `www-ssl`). **Vale per** gives it by itself to addresses,
+  networks (`10.0.0.0/24`), ranges (`10.0.0.1-50`) and names
+  (`sw-*.example.local`). A device is read with the access chosen in its card
+  (**Accesso**, in the **SNMP** or **API** section), otherwise with the first
+  one that covers its address or name, otherwise with the default SNMP.
+  **Prova** reads a device with the access before it is saved and says in one
+  line who answered, how and what was seen (`crs-core risponde con l'API
+  MikroTik · MikroTik CRS326-24G-2S+ · 26 porte.`), or what to fix. With
+  several devices selected, their card switches the reading on or off and sets
+  one access for all of them, in one step.
+- **UniFi consoles through their API**: one reading of the console gives every
+  device of the site, as an SNMP reading would — the ports with PoE and
+  whether they are powering something, the radios with band, channel and
+  width, the uplinks between the devices, the clients on each port or radio
+  with their names, and the networks with their VLANs. It uses the official
+  Network Integration API, plus the classic one when it accepts the same key.
+  **Esplora la rete da qui** on a console read this way brings all its
+  devices at once.
+- **MikroTik through REST**: identity, board, serial and RouterOS version, the
+  interfaces with their traffic, the front-panel ports (`ether`, `combo`,
+  `sfp-sfpplus`, `qsfp`), the LLDP, CDP and MNDP neighbours, the bridge MAC
+  table, ARP and the VLANs of the bridge (PVID and tagged ports). Exploring
+  from a switch or a router follows the neighbours, each read with its own
+  access.
+- **Rinomina da SNMP** and **Collega da SNMP**, in a device's card, in the
+  right-click menu and for a selection: the first gives the devices the name
+  their readings know (the system name, LLDP and CDP, the UniFi console), the
+  second draws the cables the readings see, with their ports, and completes
+  the ports of the cables already drawn. One step each, which one **Annulla**
+  takes back.
+- **The disks of a NAS**: Synology (SYNOLOGY-DISK-MIB and SYNOLOGY-RAID-MIB),
+  QNAP (NAS-MIB) and the others through HOST-RESOURCES-MIB (TrueNAS,
+  ReadyNAS, any Linux) give their disks — bay, model, HDD, SSD or NVMe, size,
+  temperature and state — and their volumes with RAID level, state and free
+  space. The bays come from the model (the common Synology and QNAP ones), from
+  the rows of the disk table or from the disks found. The card draws one
+  drawer per bay, the empty ones dashed, and says `Dischi 3/4`; the **Dischi**
+  section of the device card lists disks and volumes, and **Vani** sets the
+  bays (2, 4, 6, 8 or 12 one click away).
+- **The battery of a UPS**: charge, minutes left, load, mains or battery, the
+  state of the battery (good, low, depleted, faulty, missing) and whether it
+  has to be replaced, where the output power comes from (mains, battery,
+  bypass, boost, trim, eco, test), temperature, input and output volts, watts,
+  time on battery, the last self-test and the alarms (UPS-MIB, and the APC
+  MIB). The card draws the battery filled as much as it is charged — green,
+  yellow under 50%, red under 20% or when it has to be replaced — with a
+  lightning bolt while the mains are there and a pulsing yellow edge while it
+  runs on battery, and says the minutes left and the load; the **Batteria**
+  section of the device card has the gauge, the numbers and the alarms.
+- **New warnings**: a failed disk (red) or one to check, a degraded or failed
+  volume, a volume over 90% full (red from 97%); a UPS on battery, a low or
+  depleted battery, a battery to replace or missing, a load over 85% (red from
+  100%), a failed self-test, an alarm of the UPS.
+- **The logo of the maker** before the model of network devices, NAS, UPSes
+  and printers: 61 makers — Cisco, Ubiquiti, MikroTik, HP, Aruba, HPE,
+  Fortinet, Juniper, Palo Alto, Synology, QNAP, APC, Eaton and more —
+  recognised from the model written on the card, from the SNMP or API reading,
+  or from the maker of the network card. 32 come with their logo (Simple
+  Icons, CC0); the others are written in their own colour. The model no longer
+  repeats the maker, the device card says where the maker comes from (`Cisco ·
+  dal modello`), and the SVG and PNG exports carry the logos.
+- **Impostazioni › Sistema › Informazioni**: the version (installed, portable
+  or the macOS app), the system with its build and architecture (`Windows 11
+  (build 22631) · x64`, `macOS 14.5 · Apple Silicon`), the .NET runtime, the
+  web engine of the map and the calendar, what the note holds (sheets, maps
+  with devices and cables, calendar items, scan groups), how many addresses are
+  in the sheets and how many are monitored, the vault and its key derivation,
+  the last save. **Copia** puts it all on the clipboard without paths or names,
+  ready for a bug report; **Dati** says how much the data folder takes.
+
+### Changed
+
+- **The device card fits what it shows.** Dragging its left edge widens it up
+  to 640 pixels, never more than 60% of the map — the arrow keys do it too, a
+  double click goes back — and the width is remembered. The fields fill their
+  row; pairs of fields (serial and firmware, download and upload, power and
+  runtime) sit side by side once
+  the card is about 440 pixels wide; the port grid follows the front panel (a
+  48-port switch is three rows of 16 on a wide card); the notes grow with
+  their text.
+- **The popups of the exploration and of the warnings** look like DuckNote's
+  notices: a tab with the kind and the time, the accent line, the tile of the
+  icon, title and text, then the list and the buttons.
+
+### Fixed
+
+- **Esplora la rete da qui** started from a device that does not answer: its
+  card now says why — the community, the v3 user, the API key, the time —
+  instead of only that nothing answered.
+- **Calendar**: a selected day in a corner of the month no longer shows a
+  black corner outside its rounded border.
+
+### Security
+
+- **Credentials stay in the settings**, inside the encrypted container when
+  the vault is on; the map and the note keep only the name of the access, and
+  the map page never sees a community, a key or a password.
+- **SNMP and the APIs only towards the local network**: the device and the
+  console it is read through must have a private address; the connection goes
+  to the address that was checked, with no proxy and no redirects.
+- **Self-signed certificates** of consoles and routers are remembered by their
+  SHA-256 the first time, for each address, and from then on only that one is
+  accepted, as with SSH; **Dimentica il certificato**, in the access, forgets
+  it after a renewal.
+
 ## [0.0.32] - 2026-12-05
 
 **The map fills itself in from SNMP: from a switch or a router, one click

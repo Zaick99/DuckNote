@@ -1,30 +1,42 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using DuckNote.Scan;
+using DuckNote.Scan.Api;
 using DuckNote.Scan.Snmp;
 
 namespace DuckNote.App.Scanning;
 
 /// <summary>
-/// Le letture SNMP che chiede la mappa, per gli apparati con l'interruttore SNMP acceso: solo
-/// verso la rete locale, una per apparato alla volta, poche insieme. L'ultima lettura riuscita
-/// di ogni apparato resta qui: fa da primo campione del traffico della lettura dopo. Niente
-/// WPF qui: lo usano le due app (e le prove, con un agente finto).
+/// Le letture che chiede la mappa, per gli apparati con l'interruttore della lettura acceso: via
+/// SNMP (v1, v2c, v3) o con l'API della marca (la console UniFi con la sua chiave, un MikroTik con
+/// REST), secondo l'accesso scelto. Solo verso la rete locale, una per apparato alla volta, poche
+/// insieme. L'ultima lettura SNMP riuscita di ogni apparato resta qui: fa da primo campione del
+/// traffico della lettura dopo. Una console UniFi si legge tutta in una volta e vale per tutti i
+/// suoi apparati per qualche decina di secondi. Niente WPF qui: lo usano le due app (e le prove).
 /// </summary>
 public sealed class SnmpReader
 {
     /// <summary>Oltre questo tempo una lettura si interrompe (uno switch lento con una tabella MAC enorme).</summary>
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(90);
 
+    /// <summary>Per quanto una lettura della console UniFi vale per i suoi apparati (e un errore, per non insistere).</summary>
+    private static readonly TimeSpan ConsoleFresh = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan ConsoleFailedFresh = TimeSpan.FromSeconds(10);
+
     private readonly ConcurrentDictionary<string, SnmpReport> _last = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (SnmpCredentials Asked, SnmpCredentials Working)> _working = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _running = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (Task<UniFiSnapshot> Read, DateTimeOffset At)> _consoles = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _slots = new(4, 4);
     private readonly Func<IPEndPoint, ISnmpTransport> _transport;
     private readonly Func<string, CancellationToken, Task<IPAddress?>> _resolve;
     private readonly SnmpReadOptions _options;
     private readonly Func<IVendorLookup?>? _vendors;
     private readonly Func<IPAddress, CancellationToken, Task<UbiquitiInfo?>> _ubiquiti;
+    private readonly Func<ApiCertificateCheck, HttpClient> _http;
     private int _exploring;
 
     public SnmpReader(
@@ -32,26 +44,41 @@ public sealed class SnmpReader
         Func<string, CancellationToken, Task<IPAddress?>>? resolve = null,
         SnmpReadOptions? options = null,
         Func<IVendorLookup?>? vendors = null,
-        Func<IPAddress, CancellationToken, Task<UbiquitiInfo?>>? ubiquiti = null)
+        Func<IPAddress, CancellationToken, Task<UbiquitiInfo?>>? ubiquiti = null,
+        Func<ApiCertificateCheck, HttpClient>? http = null)
     {
         _transport = transport ?? (endpoint => new UdpSnmpTransport(endpoint, TimeSpan.FromSeconds(1.5)));
         _resolve = resolve ?? SnmpTarget.ResolveAsync;
         _options = options ?? new SnmpReadOptions();
         _vendors = vendors;
         _ubiquiti = ubiquiti ?? ((address, token) => UbiquitiDiscovery.AskAsync(address, TimeSpan.FromSeconds(1.5), token));
+        _http = http ?? (check => ApiHttp.Create(check));
     }
+
+    /// <summary>
+    /// Un certificato fatto da se' visto per la prima volta da un accesso API (il nome
+    /// dell'accesso, l'indirizzo a cui si e' chiesto e l'impronta): l'app lo ricorda, e da li'
+    /// per quell'indirizzo accetta solo quello.
+    /// </summary>
+    public event Action<string, string, string>? CertificateSeen;
 
     /// <summary>La lettura con la sola community (v1 e v2c).</summary>
     public Task<Dictionary<string, object?>?> ReadAsync(string host, string community, CancellationToken cancellationToken = default) =>
         ReadAsync(host, SnmpCredentials.FromCommunity(community), string.Empty, cancellationToken);
 
+    /// <summary>La lettura SNMP con queste credenziali (quelle predefinite delle Impostazioni).</summary>
+    public Task<Dictionary<string, object?>?> ReadAsync(string host, SnmpCredentials credentials, string modelHint = "", CancellationToken cancellationToken = default) =>
+        ReadAsync(host, DeviceAccess.Of(credentials), modelHint, string.Empty, cancellationToken);
+
     /// <summary>
-    /// La lettura di un apparato com'e' per la pagina (<see cref="MapFeed.Snmp"/>). Null se ce n'e'
-    /// gia' una in corso per lo stesso indirizzo: quella arriva comunque alla pagina. modelHint:
-    /// il modello scritto sulla scheda della mappa, per riconoscere quello del catalogo.
+    /// La lettura di un apparato com'e' per la pagina (<see cref="MapFeed.Snmp"/>), con l'accesso
+    /// scelto (SNMP o API). Null se ce n'e' gia' una in corso per lo stesso indirizzo: quella
+    /// arriva comunque alla pagina. modelHint: il modello scritto sulla scheda della mappa; mac:
+    /// il MAC che la mappa conosce (trova l'apparato fra quelli della console UniFi).
     /// </summary>
-    public async Task<Dictionary<string, object?>?> ReadAsync(string host, SnmpCredentials credentials, string modelHint = "", CancellationToken cancellationToken = default)
+    public async Task<Dictionary<string, object?>?> ReadAsync(string host, DeviceAccess access, string modelHint = "", string mac = "", CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(access);
         string key = host.Trim();
         if (key.Length == 0 || !_running.TryAdd(key, 0))
         {
@@ -63,7 +90,7 @@ public sealed class SnmpReader
             await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                return MapFeed.Snmp(key, await ReadReportAsync(key, credentials, modelHint, _options, cancellationToken).ConfigureAwait(false));
+                return MapFeed.Snmp(key, await ReadReportAsync(key, access, modelHint, mac, _options, cancellationToken).ConfigureAwait(false));
             }
             finally
             {
@@ -76,15 +103,31 @@ public sealed class SnmpReader
         }
     }
 
+    /// <summary>L'esplorazione con le credenziali SNMP predefinite (come prima degli accessi).</summary>
+    public Task<SnmpExploreResult?> ExploreAsync(
+        string seed, SnmpCredentials credentials, string modelHint, IProgress<SnmpExploreStep>? progress, int most = SnmpExplorer.Most, CancellationToken cancellationToken = default) =>
+        ExploreAsync(seed, DeviceAccess.Of(credentials), _ => DeviceAccess.Of(credentials), modelHint, string.Empty, progress, most, cancellationToken);
+
     /// <summary>
-    /// Esplora la rete da un apparato (<see cref="SnmpExplorer"/>): lo legge, poi i vicini LLDP e
-    /// CDP con un indirizzo della rete locale, a cascata. Le stesse regole delle letture (solo la
-    /// rete locale, quattro letture alla volta in tutta l'app), senza il secondo campione del
-    /// traffico. Ogni passo arriva a progress. Null se un'esplorazione e' gia' in corso.
+    /// Esplora la rete da un apparato. Da una console UniFi letta con l'API: tutti i suoi apparati
+    /// in una volta. Altrimenti a cascata (<see cref="SnmpExplorer"/>): lo legge, poi i vicini LLDP,
+    /// CDP e MNDP con un indirizzo della rete locale, ognuno col suo accesso (accessFor: quello
+    /// che vale per il suo indirizzo, o il predefinito). Le stesse regole delle letture (solo la
+    /// rete locale, quattro alla volta in tutta l'app), senza il secondo campione del traffico. Ogni
+    /// passo arriva a progress. Null se un'esplorazione e' gia' in corso.
     /// </summary>
     public async Task<SnmpExploreResult?> ExploreAsync(
-        string seed, SnmpCredentials credentials, string modelHint, IProgress<SnmpExploreStep>? progress, int most = SnmpExplorer.Most, CancellationToken cancellationToken = default)
+        string seed,
+        DeviceAccess access,
+        Func<string, DeviceAccess> accessFor,
+        string modelHint,
+        string mac,
+        IProgress<SnmpExploreStep>? progress,
+        int most = SnmpExplorer.Most,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(accessFor);
         if (Interlocked.Exchange(ref _exploring, 1) == 1)
         {
             return null;
@@ -93,6 +136,11 @@ public sealed class SnmpReader
         try
         {
             string first = seed.Trim();
+            if (access.Api is { Kind: ApiAccess.UniFi } unifi)
+            {
+                return await ExploreConsoleAsync(first, unifi, mac, progress, most, cancellationToken).ConfigureAwait(false);
+            }
+
             SnmpReadOptions quick = _options with { SkipTraffic = true };
             return await SnmpExplorer.ExploreAsync(
                 first,
@@ -101,8 +149,9 @@ public sealed class SnmpReader
                     await _slots.WaitAsync(token).ConfigureAwait(false);
                     try
                     {
-                        // il modello scritto sulla scheda vale solo per l'apparato da cui si parte
-                        return await ReadReportAsync(address, credentials, string.Equals(address, first, StringComparison.OrdinalIgnoreCase) ? modelHint : string.Empty, quick, token).ConfigureAwait(false);
+                        // il modello scritto sulla scheda e l'accesso scelto valgono per l'apparato da cui si parte
+                        bool start = string.Equals(address, first, StringComparison.OrdinalIgnoreCase);
+                        return await ReadReportAsync(address, start ? access : accessFor(address), start ? modelHint : string.Empty, start ? mac : string.Empty, quick, token).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -120,17 +169,27 @@ public sealed class SnmpReader
         }
     }
 
-    /// <summary>Si dimentica le letture e i protocolli v3 trovati (la nota si chiude a chiave, le credenziali cambiano).</summary>
+    /// <summary>Si dimentica le letture, i protocolli v3 trovati e le console UniFi lette (la nota si chiude a chiave, gli accessi cambiano).</summary>
     public void Forget()
     {
         _last.Clear();
         _working.Clear();
+        _consoles.Clear();
+    }
+
+    /// <summary>La lettura vera, SNMP o API, col nome dell'accesso scritto nel rapporto.</summary>
+    internal async Task<SnmpReport> ReadReportAsync(string key, DeviceAccess access, string modelHint, string mac, SnmpReadOptions baseOptions, CancellationToken cancellationToken)
+    {
+        SnmpReport report = access.Api is { } api
+            ? await ReadApiAsync(key, api, mac, cancellationToken).ConfigureAwait(false)
+            : await ReadReportAsync(key, access.Snmp, modelHint, baseOptions, cancellationToken).ConfigureAwait(false);
+        return access.Profile.Length > 0 ? report with { Access = access.Profile } : report;
     }
 
     /// <summary>
-    /// La lettura vera: solo verso la rete locale, con i protocolli v3 gia' trovati la volta
-    /// prima per lo stesso apparato (se le credenziali sono le stesse), la lettura di prima come
-    /// primo campione del traffico.
+    /// La lettura SNMP: solo verso la rete locale, con i protocolli v3 gia' trovati la volta prima
+    /// per lo stesso apparato (se le credenziali sono le stesse), la lettura di prima come primo
+    /// campione del traffico.
     /// </summary>
     internal async Task<SnmpReport> ReadReportAsync(string key, SnmpCredentials credentials, string modelHint, SnmpReadOptions baseOptions, CancellationToken cancellationToken)
     {
@@ -174,4 +233,266 @@ public sealed class SnmpReader
 
         return report;
     }
+
+    /// <summary>
+    /// La lettura con l'API: l'apparato e chi risponde per lui (la console, il router) devono essere
+    /// della rete locale; la connessione va all'indirizzo risolto. UniFi: l'apparato e' quello della
+    /// console col MAC o l'indirizzo giusto.
+    /// </summary>
+    internal async Task<SnmpReport> ReadApiAsync(string key, ApiAccess api, string mac, CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = _options.Time.GetUtcNow();
+        IPAddress? address = await _resolve(key, cancellationToken).ConfigureAwait(false);
+        string written = api.Address.Trim().Length > 0 ? api.Address.Trim() : key;
+        IPAddress? target = address is not null && written == key ? address : await _resolve(ApiHttp.HostOf(written), cancellationToken).ConfigureAwait(false);
+        if (address is null || target is null)
+        {
+            return new SnmpReport(address?.ToString() ?? key) { Error = SnmpReport.NotLocal, TakenAt = now, Source = api.Kind };
+        }
+
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(Longest);
+        string connect = ApiHttp.WithAddress(written, target);
+        try
+        {
+            if (api.Kind == ApiAccess.MikroTik)
+            {
+                ApiCertificateCheck check = new(api.CertificateFor(written));
+                using HttpClient http = _http(check);
+                SnmpReport read = await MikroTikApi.ReadAsync(http, connect, api.User, api.Password, address.ToString(), check, _options.Time, deadline.Token).ConfigureAwait(false);
+                Remember(api, written, check);
+                return read;
+            }
+
+            UniFiSnapshot snapshot = await ConsoleAsync(api, written, connect, deadline.Token).ConfigureAwait(false);
+            if (snapshot.Error is not null)
+            {
+                return new SnmpReport(address.ToString()) { Error = snapshot.Error, TakenAt = now, Source = ApiAccess.UniFi, Requests = snapshot.Requests };
+            }
+
+            return Pick(snapshot, address, mac, target) is { } found
+                ? found
+                : new SnmpReport(address.ToString()) { Error = SnmpReport.ApiDevice, TakenAt = now, Source = ApiAccess.UniFi };
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new SnmpReport(address.ToString()) { Error = SnmpReport.TooSlow, TakenAt = now, Source = api.Kind };
+        }
+    }
+
+    /// <summary>L'apparato della console: col MAC che la mappa conosce, o con l'indirizzo; la console stessa se e' fra gli apparati.</summary>
+    private static SnmpReport? Pick(UniFiSnapshot snapshot, IPAddress address, string mac, IPAddress console)
+    {
+        string wanted = Hex(mac ?? string.Empty);
+        if (wanted.Length == 12 && snapshot.Reports.FirstOrDefault(one => one.Interfaces.Any(port => Hex(port.Mac) == wanted)) is { } byMac)
+        {
+            return byMac;
+        }
+
+        string text = address.ToString();
+        return snapshot.Reports.FirstOrDefault(one => one.Address == text)
+            ?? (address.Equals(console) ? snapshot.Reports.FirstOrDefault(one => one.Kind == "router") : null);
+    }
+
+    private static string Hex(string mac) => new([.. mac.Where(Uri.IsHexDigit).Select(char.ToLowerInvariant)]);
+
+    /// <summary>
+    /// La lettura di una console UniFi: una sola alla volta per console, chiave e sito, e la stessa
+    /// per qualche decina di secondi (un errore per pochi: non si insiste con una chiave sbagliata).
+    /// </summary>
+    private Task<UniFiSnapshot> ConsoleAsync(ApiAccess api, string written, string connect, CancellationToken cancellationToken)
+    {
+        string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(api.Key)))[..16];
+        string cacheKey = $"{connect}|{api.Site.Trim().ToLowerInvariant()}|{fingerprint}|{api.CertificateFor(written)}";
+        DateTimeOffset now = _options.Time.GetUtcNow();
+        if (_consoles.TryGetValue(cacheKey, out (Task<UniFiSnapshot> Read, DateTimeOffset At) known))
+        {
+            bool fresh = !known.Read.IsCompleted
+                || (known.Read.IsCompletedSuccessfully && now - known.At < (known.Read.Result.Error is null ? ConsoleFresh : ConsoleFailedFresh));
+            if (fresh)
+            {
+                return known.Read.WaitAsync(cancellationToken);
+            }
+        }
+
+        // la lettura non dipende da chi l'ha chiesta per primo: chi arriva dopo la aspetta anche se il primo rinuncia
+        Task<UniFiSnapshot> read = ReadConsoleAsync(api, written, connect);
+        _consoles[cacheKey] = (read, now);
+        return read.WaitAsync(cancellationToken);
+    }
+
+    private async Task<UniFiSnapshot> ReadConsoleAsync(ApiAccess api, string written, string connect)
+    {
+        await Task.Yield();
+        using CancellationTokenSource deadline = new(Longest);
+        ApiCertificateCheck check = new(api.CertificateFor(written));
+        using HttpClient http = _http(check);
+        try
+        {
+            UniFiSnapshot snapshot = await UniFiApi.ReadAsync(http, connect, api.Key, api.Site, check, _options.Time, deadline.Token).ConfigureAwait(false);
+            Remember(api, written, check);
+            return snapshot;
+        }
+        catch (OperationCanceledException)
+        {
+            return UniFiSnapshot.Failed(SnmpReport.TooSlow, 0, _options.Time.GetUtcNow());
+        }
+    }
+
+    /// <summary>Il certificato fatto da se' visto la prima volta a quell'indirizzo: lo ricorda l'app nell'accesso.</summary>
+    private void Remember(ApiAccess api, string written, ApiCertificateCheck check)
+    {
+        if (api.Profile.Length > 0 && check.Expected.Length == 0 && check.Seen.Length > 0 && !check.Trusted)
+        {
+            CertificateSeen?.Invoke(api.Profile, ApiAccess.CertificateKey(written), check.Seen);
+        }
+    }
+
+    /// <summary>Da una console UniFi: tutti i suoi apparati, quello di partenza per primo.</summary>
+    private async Task<SnmpExploreResult> ExploreConsoleAsync(string seed, ApiAccess api, string mac, IProgress<SnmpExploreStep>? progress, int most, CancellationToken cancellationToken)
+    {
+        SnmpReport first = await ReadApiAsync(seed, api, mac, cancellationToken).ConfigureAwait(false);
+        if (!first.Ok && first.Error != SnmpReport.ApiDevice)
+        {
+            progress?.Report(new SnmpExploreStep(first.Address, first with { Access = api.Profile }, 0, 0, 1) { Seed = true });
+            return new SnmpExploreResult(first.Address, [], 1, false);
+        }
+
+        IPAddress? address = await _resolve(seed, cancellationToken).ConfigureAwait(false);
+        string written = api.Address.Trim().Length > 0 ? api.Address.Trim() : seed;
+        IPAddress? target = await _resolve(ApiHttp.HostOf(written), cancellationToken).ConfigureAwait(false);
+        if (address is null || target is null)
+        {
+            return new SnmpExploreResult(seed, [], 1, false);
+        }
+
+        UniFiSnapshot snapshot = await ConsoleAsync(api, written, ApiHttp.WithAddress(written, target), cancellationToken).ConfigureAwait(false);
+        List<SnmpReport> order = [.. snapshot.Reports];
+        SnmpReport? start = first.Ok ? order.FirstOrDefault(one => one.Address == first.Address) : null;
+        if (start is not null)
+        {
+            order.Remove(start);
+            order.Insert(0, start);
+        }
+
+        List<string> read = [];
+        int limit = Math.Max(1, most);
+        foreach (SnmpReport report in order.Where(one => IPAddress.TryParse(one.Address, out IPAddress? ip) && SnmpTarget.IsLocal(ip)).Take(limit))
+        {
+            read.Add(report.Address);
+            progress?.Report(new SnmpExploreStep(report.Address, report with { Access = api.Profile }, read.Count, Math.Min(order.Count, limit) - read.Count, 0) { Seed = report == start });
+        }
+
+        return new SnmpExploreResult(start?.Address ?? address.ToString(), read, 0, order.Count > limit);
+    }
+
+    /// <summary>
+    /// La prova di un accesso (il tasto «Prova» delle Impostazioni): una lettura vera di quell'apparato,
+    /// senza il traffico e senza la console UniFi letta da poco. Con l'API UniFi dice anche quanti
+    /// apparati ha il sito. Il certificato fatto da se' visto torna nel risultato: chi prova un
+    /// accesso non ancora salvato lo ricorda da se'. Le stesse regole delle letture: solo la rete locale.
+    /// </summary>
+    public async Task<AccessTest> TestAsync(string host, DeviceAccess access, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        string key = host.Trim();
+        DateTimeOffset now = _options.Time.GetUtcNow();
+        if (key.Length == 0)
+        {
+            return new AccessTest(new SnmpReport(string.Empty) { Error = SnmpReport.NotLocal, TakenAt = now, Source = access.Api?.Kind ?? "snmp" });
+        }
+
+        await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (access.Api is not { } api)
+            {
+                SnmpReadOptions quick = _options with { SkipTraffic = true, MostMacs = 256, MostArp = 256 };
+                return new AccessTest(await ReadReportAsync(key, access.Snmp, string.Empty, quick, cancellationToken).ConfigureAwait(false));
+            }
+
+            IPAddress? address = await _resolve(key, cancellationToken).ConfigureAwait(false);
+            string written = api.Address.Trim().Length > 0 ? api.Address.Trim() : key;
+            IPAddress? target = address is not null && written == key ? address : await _resolve(ApiHttp.HostOf(written), cancellationToken).ConfigureAwait(false);
+            if (address is null || target is null)
+            {
+                return new AccessTest(new SnmpReport(address?.ToString() ?? key) { Error = SnmpReport.NotLocal, TakenAt = now, Source = api.Kind });
+            }
+
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(Longest);
+            ApiCertificateCheck check = new(api.CertificateFor(written));
+            string connect = ApiHttp.WithAddress(written, target);
+            try
+            {
+                using HttpClient http = _http(check);
+                if (api.Kind == ApiAccess.MikroTik)
+                {
+                    SnmpReport read = await MikroTikApi.ReadAsync(http, connect, api.User, api.Password, address.ToString(), check, _options.Time, deadline.Token).ConfigureAwait(false);
+                    return new AccessTest(read) { Certificate = SelfSigned(check), CertificateHost = ApiAccess.CertificateKey(written) };
+                }
+
+                UniFiSnapshot snapshot = await UniFiApi.ReadAsync(http, connect, api.Key, api.Site, check, _options.Time, deadline.Token).ConfigureAwait(false);
+                if (snapshot.Error is not null)
+                {
+                    return new AccessTest(new SnmpReport(address.ToString()) { Error = snapshot.Error, TakenAt = now, Source = ApiAccess.UniFi, Requests = snapshot.Requests })
+                    {
+                        Certificate = SelfSigned(check),
+                        CertificateHost = ApiAccess.CertificateKey(written)
+                    };
+                }
+
+                // la console ha risposto: l'apparato provato, se e' dei suoi (la console stessa quando e' un gateway)
+                SnmpReport? device = Pick(snapshot, address, string.Empty, target);
+                return new AccessTest(device ?? new SnmpReport(address.ToString()) { TakenAt = now, Source = ApiAccess.UniFi })
+                {
+                    Found = device is not null,
+                    Console = address.Equals(target),
+                    Devices = snapshot.Reports.Count,
+                    Site = snapshot.Site,
+                    Certificate = SelfSigned(check),
+                    CertificateHost = ApiAccess.CertificateKey(written)
+                };
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return new AccessTest(new SnmpReport(address.ToString()) { Error = SnmpReport.TooSlow, TakenAt = now, Source = api.Kind });
+            }
+        }
+        finally
+        {
+            _slots.Release();
+        }
+    }
+
+    /// <summary>L'impronta del certificato visto, se non e' di quelli di cui il sistema si fida gia'.</summary>
+    private static string SelfSigned(ApiCertificateCheck check) => check.Trusted ? string.Empty : check.Seen;
+}
+
+/// <summary>
+/// Com'e' andata la prova di un accesso: la lettura dell'apparato (o perche' non e' riuscita). Con
+/// l'API UniFi anche quanti apparati ha il sito e se l'indirizzo provato e' uno dei suoi.
+/// </summary>
+public sealed record AccessTest(SnmpReport Report)
+{
+    /// <summary>UniFi: l'indirizzo provato e' un apparato della console.</summary>
+    public bool Found { get; init; } = true;
+
+    /// <summary>UniFi: l'indirizzo provato e' quello della console.</summary>
+    public bool Console { get; init; }
+
+    /// <summary>UniFi: quanti apparati ha il sito.</summary>
+    public int Devices { get; init; }
+
+    /// <summary>UniFi: il sito letto.</summary>
+    public string Site { get; init; } = string.Empty;
+
+    /// <summary>L'impronta SHA-256 del certificato fatto da se' visto (vuota: nessuno, o uno di cui il sistema si fida).</summary>
+    public string Certificate { get; init; } = string.Empty;
+
+    /// <summary>A quale indirizzo l'ha presentato (la chiave con cui l'accesso lo ricorda).</summary>
+    public string CertificateHost { get; init; } = string.Empty;
+
+    /// <summary>Il certificato visto non e' quello ricordato per quell'indirizzo.</summary>
+    public bool CertificateChanged => Report.Error == SnmpReport.ApiCertificate;
 }

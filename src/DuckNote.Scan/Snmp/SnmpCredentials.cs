@@ -42,7 +42,7 @@ public sealed record SnmpCredentials
 {
     public const string DefaultCommunity = "public";
 
-    /// <summary>2: v2c (e v1 per chi parla solo quello); 3: SNMPv3.</summary>
+    /// <summary>2: v2c (e v1 per chi parla solo quello); 1: solo v1 (apparati vecchi); 3: SNMPv3.</summary>
     public int Version { get; init; } = 2;
 
     public string Community { get; init; } = DefaultCommunity;
@@ -158,5 +158,5 @@ public sealed record SnmpCredentials
     /// <summary>Le password non si stampano: nei log e nei messaggi d'errore resta solo chi e' l'utente.</summary>
     public override string ToString() => IsV3
         ? $"SNMPv3 {User} ({Label(EffectiveAuth)}, {Label(EffectivePriv)})"
-        : "SNMP v2c";
+        : Version == 1 ? "SNMP v1" : "SNMP v2c";
 }

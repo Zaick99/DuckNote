@@ -378,7 +378,7 @@ the view.
 | left, **Apparati** | 18 kinds of device — Internet, firewall, router, switch, access point, server, NAS, PC, laptop, phone, printer, camera, IoT, UPS, virtualizer, virtual machine, container, other. Drag one onto the map, or click it to drop it in the middle |
 | left, **Persone** | the people of the map: how many devices each has, who is at home (one of their phones answers); a click lights only their devices |
 | left, **Dalla rete** | the hosts DuckNote knows — written in the sheets or found by a scan — with their state, group by group: **Tutti i gruppi**, **Nota**, a scan group, **Ricerca**. Dragged onto the map, a host arrives with its name, address, MAC, vendor and the kind of device the scan recognised. **Aggiungi tutti** brings in those of the chosen group still missing, each into the zone of its subnet |
-| right | the card of what is selected: a device, a cable, a zone, or several of them |
+| right | the card of what is selected: a device, a cable, a zone, or several of them. Dragging its left edge widens it up to 640 pixels, never more than 60% of the map, and the width is remembered: fields fill their row, pairs of fields sit side by side, the port grid follows the front panel, the notes grow with their text |
 | bottom | how many devices, cables and zones, how many devices are down, the warnings, the hidden devices; the zoom |
 
 **Every device is a card.** Its tab sits astride the top edge with the name
@@ -389,7 +389,13 @@ known now: the response time and the system, *non risponde*, the place.
 Computers, phones, servers, NAS, VMs and IoT devices carry the logo of their
 system on a corner of the icon (Windows, macOS, iOS, Android, Linux, Ubuntu,
 Debian, Raspberry Pi OS, FreeBSD). Internet is a cloud outlined in its blue,
-with the speed of the line and its provider; a UPS says its power and how long it lasts. Typing an
+with the speed of the line and its provider. Network devices, NAS, UPSes and
+printers carry the logo of their maker before the model — 61 of them, from
+Cisco, Ubiquiti, MikroTik, HP, Aruba and Fortinet to Synology, QNAP, APC and
+Eaton — recognised from the model, from the SNMP or API reading or from the
+maker of the network card. A NAS draws its bays, one drawer each, with the
+disks in them (`Dischi 3/4`); a UPS draws its battery, filled as much as it is
+charged and edged in yellow while it runs on it, and says how long it lasts. Typing an
 address the scan already knows fills the empty fields of the card at once —
 MAC, make and model, kind, name, system.
 
@@ -458,13 +464,14 @@ counts them.
 **Switches say what is plugged where (SNMP).** In the card of a switch, a
 router, a firewall, an access point, a server, a NAS, a virtualizer, a UPS or a
 printer, **SNMP** has DuckNote read the device every two minutes while the map
-is on screen, with the community or the SNMPv3 user of the settings: what it
-is (maker, model, serial, firmware, place), its interfaces and their counters,
-its physical ports, the LLDP and CDP neighbours, the MAC addresses learnt on
-each port, its ARP table and its VLANs. SNMP v2c (v1 when that is all the
-device speaks) or SNMPv3 — MD5, SHA and SHA-2 signatures, DES and AES
-encryption, found by themselves with **Automatica** — and only towards local
-addresses: the community and the passwords never leave the network. From the
+is on screen: what it is (maker, model, serial, firmware, place), its
+interfaces and their counters, its physical ports, the LLDP and CDP
+neighbours, the MAC addresses learnt on each port, its ARP table and its
+VLANs; the disks and volumes of a NAS (Synology, QNAP, and TrueNAS or any
+Linux through HOST-RESOURCES), the battery, load and alarms of a UPS. SNMP v1,
+v2c or SNMPv3 — MD5, SHA and SHA-2 signatures, DES and AES encryption, found by
+themselves with **Automatica** — and only towards local addresses: the
+community and the passwords never leave the network. From the
 reading the card proposes what the map lacks — **Collega «NAS»** for a cable
 that is not drawn, with the ports on both sides and whether LLDP, CDP or the
 MAC table says so; **Completa** for the ports and the speed of a cable already
@@ -472,6 +479,22 @@ there; the card itself (model, serial, firmware, type); the port panel of the
 device; the VLANs of the device and of its cables — one at a time or with
 **Applica tutte**, which one **Annulla** takes back. Nothing is moved or deleted
 by itself: a device that sits under another one on the map is only pointed out.
+**Rinomina da SNMP** gives devices the name their readings know, and **Collega
+da SNMP** draws the cables the readings see, with their ports — for one device,
+from the right-click menu, or for a whole selection, in one step.
+
+**Each device is read with its own access.** **Impostazioni › Accessi** holds
+named accesses: SNMP with its version, community or v3 user, or an API — a
+**UniFi** console with its API key, a **MikroTik** router with the user of its
+REST service. **Vale per** gives an access by itself to addresses, networks,
+ranges and names (`10.0.0.0/24`, `10.0.0.1-50`, `sw-*.example.local`); the
+card of a device can choose one (**Accesso**); a device with neither is read
+with the SNMP of the settings — routers and firewalls as well as switches. **Prova** reads a device with the
+access before it is saved and says what answered or what to fix. The
+credentials stay in the settings (in the encrypted container with the vault);
+the map keeps only the name of the access. Consoles and routers with a
+self-signed certificate are trusted the first time and from then on only with
+that certificate, as with SSH.
 
 **UniFi consoles show their real ports.** UniFi OS lists dozens of virtual
 interfaces as Ethernet, so a Dream Machine SE looked like a 48-port switch.
@@ -479,13 +502,20 @@ DuckNote recognises the UniFi consoles, gateways, switches and access points —
 from SNMP, from the model written on the card or from the Ubiquiti discovery
 on UDP 10001 — and draws their panel as it is: 8 LAN ports, the WAN and two
 SFP+ on a UDM SE, each cable on its jack. UniFi devices speak SNMPv3 with SHA
-and AES-128 and one password, for authentication and encryption.
+and AES-128 and one password, for authentication and encryption — or the
+console answers for all of them through its API: one reading gives every
+device of the site with its ports and PoE, its radios, the uplinks between
+devices, the clients on each port with their names and the networks with
+their VLANs. A MikroTik read through REST gives the same as SNMP, MNDP
+neighbours included.
 
 **One click explores the network.** **Esplora la rete da qui**, in the SNMP
-section of a card, reads the device and then, one after the other, its LLDP
-and CDP neighbours that are network devices with a local address (four at a
-time; at most 64 devices and five minutes). When it is done a summary lists
-what the map lacks, by group: the network devices, the cables between them
+or API section of a card, reads the device and then, one after the other, its
+LLDP, CDP and MNDP neighbours that are network devices with a local address,
+each with its own access (four at a time; at most 64 devices and five
+minutes); from a UniFi console read through its API, all its devices come at
+once. When it is done a summary lists what the map lacks, by group: the
+network devices, the cables between them
 with the port at both ends, the hosts on each port — the MAC address on the
 port that sees the fewest, the address from the ARP tables, name and type from
 the scan or from the maker of the card — the unmanaged switches where several
@@ -521,8 +551,11 @@ public address in http, a management page only in http; a certificate expired
 network devices, 10 or 100 Mbit/s to a computer, a server or a NAS; two devices
 with the same address; a MAC that now answers at another address (**Usa …**
 writes the new one); cameras and smart devices in the same network as servers
-and computers. The count at the bottom opens the list, red first; **Ignora**
-silences one warning of one device, and it is written in the map.
+and computers; a failed disk or one to check, a degraded volume or one over
+90% full; a UPS on battery, with a low battery or one to replace, overloaded,
+with a failed self-test or an alarm. The count at the bottom opens the list,
+red first; **Ignora** silences one warning of one device, and it is written in
+the map.
 
 **Devices belong to people.** The **Persone** tab of the library holds the
 people of the map; **Di chi**, in a device's card, picks one or writes a new
@@ -610,16 +643,19 @@ with ports and speed — to keep editing in diagrams.net, to **JSON** (devices,
 cables, zones and VLANs of the map) and to two CSV files, the device inventory
 and the cable list, that Excel opens as they are.
 
-**Not done**: SNMP towards addresses outside the local networks, and reading
-the UniFi controller (its API) instead of the devices. SNMP and the exploration
-add and complete; they never move, replace or delete what you drew.
+**Not done**: SNMP and the APIs towards addresses outside the local networks,
+and writing anything to the devices — DuckNote only reads them. SNMP, the APIs
+and the exploration add and complete; they never move, replace or delete what
+you drew.
 
 Bubbles, people, warnings and the SNMP topology are ideas from
 [Omini](https://github.com/riccardoalv/omini), written anew for DuckNote.
 
-The logos of the VPN services come from [Simple Icons](https://simpleicons.org)
-(CC0) and, for NetBird, from its repository (BSD-3-Clause); the trademarks
-belong to their owners and are used only to tell the services apart. See
+The logos of the VPN services, of the systems and platforms and of the device
+makers come from [Simple Icons](https://simpleicons.org) (CC0) and, for
+NetBird, from its repository (BSD-3-Clause); makers without a logo there are
+written as their name. The trademarks belong to their owners and are used only
+to tell services and devices apart. See
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
@@ -717,8 +753,9 @@ aperta** (encrypted on disk, key in memory), **Bloccata**.
   write, MAC verified before decrypting, padded to 4 KiB steps.
 - **Everything in one container**, `store.bin`: the sheets, the maps, the
   previous note, the last scan, the hosts set aside and the reserved settings
-  (last range, SNMP community, SNMPv3 user and passwords, DNS server), which
-  leave `settings.json`. While it exists, nothing is written in the clear.
+  (last range, SNMP community, SNMPv3 user and passwords, the accesses with
+  their API keys and passwords, DNS server), which leave `settings.json`.
+  While it exists, nothing is written in the clear.
 - **Saving tells the truth**: the bar shows **Salvataggio…**, **Salvato alle
   11.39** or **Salvataggio non riuscito · Riprova**, which stays until a write
   succeeds and retries by itself. If the disk refuses the last edit when the
@@ -821,9 +858,13 @@ note is written there. **Impostazioni › Sistema › Cancella tutto...** (delet
 everything) removes it together with the data.
 
 Nothing leaves the computer. The only connections are towards the hosts you
-scan and, a few seconds after startup, one anonymous request to GitHub to see
-whether a newer version exists — **Impostazioni › Sistema › Aggiornamenti**
-turns it off. The map and the calendar load nothing from the network. Notes,
+scan, the devices of the map read via SNMP or through their API (local
+addresses only) and, a few seconds after startup, one anonymous request to
+GitHub to see whether a newer version exists — **Impostazioni › Sistema ›
+Aggiornamenti** turns it off. **Impostazioni › Sistema** also tells the
+version, the system, the runtime, the web engine, what the note holds and how
+much the data folder takes; **Copia** copies it, without paths or names, for a
+bug report. The map and the calendar load nothing from the network. Notes,
 containers and settings written by earlier versions open as they were; versions
 from 0.0.19 to 0.0.21 keep the groups and the calendar of a note without
 showing them, versions before 0.0.19 do not know the map either and would leave

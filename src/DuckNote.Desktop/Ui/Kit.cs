@@ -56,6 +56,24 @@ public static class Kit
         return row;
     }
 
+    /// <summary>Una riga d'informazione: l'etichetta a sinistra, il valore a destra (si seleziona e si copia).</summary>
+    public static Grid Fact(string label, SelectableTextBlock value)
+    {
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("120,*"), Margin = new Thickness(16, 9) };
+        TextBlock title = new() { Text = label, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("LabelSecondary"));
+        row.Children.Add(title);
+        value.FontSize = 12.5;
+        value.TextWrapping = TextWrapping.Wrap;
+        value.TextAlignment = TextAlignment.Right;
+        value.VerticalAlignment = VerticalAlignment.Center;
+        value.Margin = new Thickness(12, 0, 0, 0);
+        value.Bind(TextBlock.ForegroundProperty, value.GetResourceObservable("Label"));
+        Grid.SetColumn(value, 1);
+        row.Children.Add(value);
+        return row;
+    }
+
     /// <summary>Una riga con l'icona davanti (le spiegazioni della cassaforte).</summary>
     public static Grid IconRow(string icon, string tone, string label, string note, string labelTone = "Label")
     {

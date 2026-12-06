@@ -4,7 +4,7 @@
 // qui vengono le proposte (la scheda, il pannello, i cavi che mancano e le loro porte, le VLAN) e
 // il traffico sui cavi, visto da chi sta sotto: ↓ verso di lui, ↑ da lui.
 
-import { KINDS, KIND, SPEEDS, isIpv4, physical, portNumber, sfpNumber } from './model.js';
+import { KINDS, KIND, SPEEDS, BAY_KINDS, MOST_BAYS, isIpv4, physical, portNumber, sfpNumber } from './model.js';
 
 /** Gli apparati che si leggono via SNMP: la rete, i server, le stampanti; non i PC o le VM. */
 export const SNMP_KINDS = new Set(['firewall', 'router', 'switch', 'ap', 'server', 'nas', 'hypervisor', 'ups', 'printer', 'other']);
@@ -31,7 +31,18 @@ export function macKey(value) {
 
 /** Le capacita' che i vicini LLDP e CDP dicono di avere. */
 const CAPABILITIES = new Set(['other', 'repeater', 'bridge', 'ap', 'router', 'phone', 'docsis', 'station']);
-const PORTS_FROM = new Set(['catalog', 'entity', 'interfaces']);
+const PORTS_FROM = new Set(['catalog', 'entity', 'interfaces', 'api']);
+/** Come si e' saputo di un vicino: LLDP, CDP, MNDP (MikroTik) o l'API della marca (UniFi). */
+const PROTOCOLS = new Set(['lldp', 'cdp', 'mndp', 'api']);
+/** Da dove viene una lettura: SNMP, o l'API di una marca. */
+const SOURCES = new Set(['snmp', 'unifi', 'mikrotik']);
+const VERSIONS = new Set(['v1', 'v2c', 'v3', 'API UniFi', 'API MikroTik']);
+const DISK_STATES = new Set(['ok', 'warning', 'failed', 'empty']);
+const DISK_KINDS = new Set(['hdd', 'ssd', 'nvme']);
+/** La batteria di un UPS, da dove arriva la corrente in uscita, l'ultima prova (MapFeed.Snmp). */
+const UPS_BATTERY = new Set(['ok', 'low', 'depleted', 'fault', 'absent']);
+const UPS_SOURCES = new Set(['line', 'battery', 'bypass', 'boost', 'trim', 'eco', 'test', 'off']);
+const UPS_TESTS = new Set(['pass', 'warning', 'failed', 'running']);
 
 /** La lettura che arriva dall'app, ripulita: niente che non sia del tipo giusto. */
 export function normalizeReport(raw) {
@@ -54,7 +65,7 @@ export function normalizeReport(raw) {
   const neighbors = (Array.isArray(o.neighbors) ? o.neighbors : []).slice(0, 1024).map((one) => ({
     ifIndex: num(one?.ifIndex) ?? 0,
     port: text(one?.port, 80),
-    protocol: one?.protocol === 'cdp' ? 'cdp' : 'lldp',
+    protocol: PROTOCOLS.has(one?.protocol) ? one.protocol : 'lldp',
     name: text(one?.name, 80),
     mac: macKey(one?.mac),
     address: isIpv4(one?.address) ? one.address.trim() : '',
@@ -89,6 +100,9 @@ export function normalizeReport(raw) {
     number: Math.round(num(one?.number) ?? 0),
     label: text(one?.label, 40),
     role: one?.role === 'wan' || one?.role === 'lan' ? one.role : '',
+    // PoE della presa (l'API UniFi lo dice): lo standard ("af", "at", "bt") o "poe"; e se sta dando corrente
+    poe: /^[a-z0-9+. -]{1,16}$/i.test(String(one?.poe ?? '').trim()) ? String(one.poe).trim().toLowerCase() : '',
+    powered: one?.powered === true,
   })).filter((one) => {
     const key = `${one.kind}${one.number}`;
     if (one.number < 1 || one.number > 128 || seen.has(key)) return false;
@@ -108,16 +122,62 @@ export function normalizeReport(raw) {
       portVlans.set(n, { untagged: vlanId(value.untagged), tagged });
     }
   }
+  // un UPS: quello che dice (-1 dall'app vuol dire «non lo dice»: qui null)
+  const known = (value, low, high) => {
+    const n = num(value);
+    return n != null && n >= low && n <= high ? Math.round(n) : null;
+  };
+  const source = o.ups && UPS_SOURCES.has(o.ups.source) ? o.ups.source : o.ups?.onBattery === true ? 'battery' : '';
   const ups = o.ups && typeof o.ups === 'object' ? {
     vendor: text(o.ups.vendor, 60),
     model: text(o.ups.model, 80),
     firmware: text(o.ups.firmware, 60),
     va: Math.max(0, Math.round(num(o.ups.va) ?? 0)),
-    charge: (num(o.ups.charge) ?? -1) >= 0 ? num(o.ups.charge) : null,
-    minutes: Math.max(0, Math.round(num(o.ups.minutes) ?? 0)),
-    onBattery: o.ups.onBattery === true,
-    load: (num(o.ups.load) ?? -1) >= 0 ? num(o.ups.load) : null,
+    charge: known(o.ups.charge, 0, 100),
+    minutes: known(o.ups.minutes, 0, 10_000),
+    onBattery: o.ups.onBattery === true || source === 'battery',
+    load: known(o.ups.load, 0, 1000),
+    battery: UPS_BATTERY.has(o.ups.battery) ? o.ups.battery : '',
+    replace: o.ups.replace === true,
+    source,
+    celsius: o.ups.celsius === -1 ? null : known(o.ups.celsius, -40, 150),
+    inputVolts: known(o.ups.inputVolts, 1, 1000),
+    outputVolts: known(o.ups.outputVolts, 1, 1000),
+    watts: known(o.ups.watts, 1, 1_000_000),
+    secondsOnBattery: known(o.ups.secondsOnBattery, 0, 100_000_000),
+    test: UPS_TESTS.has(o.ups.test) ? o.ups.test : '',
+    alarms: [...new Set((Array.isArray(o.ups.alarms) ? o.ups.alarms : []).slice(0, 24).map((one) => text(one, 60)).filter(Boolean))],
   } : null;
+  // i nomi dei client che l'apparato conosce (la console UniFi), per MAC
+  const names = new Map();
+  if (o.names && typeof o.names === 'object') {
+    for (const [mac, name] of Object.entries(o.names)) {
+      if (names.size >= 16_384) break;
+      const key = macKey(mac);
+      const said = text(name, 80);
+      if (key && said) names.set(key, said);
+    }
+  }
+  // i dischi e i volumi di un NAS (o di un server), e quanti alloggiamenti ha
+  const bytes = (value) => Math.max(0, Math.round(num(value) ?? 0));
+  const disks = (Array.isArray(o.disks) ? o.disks : []).slice(0, 64).map((one) => ({
+    slot: Math.max(0, Math.round(num(one?.slot) ?? 0)),
+    name: text(one?.name, 60),
+    model: text(one?.model, 80),
+    state: DISK_STATES.has(one?.state) ? one.state : 'ok',
+    detail: text(one?.detail, 60),
+    kind: DISK_KINDS.has(one?.kind) ? one.kind : '',
+    bytes: bytes(one?.bytes),
+    celsius: Math.max(0, Math.min(150, Math.round(num(one?.celsius) ?? 0))),
+  }));
+  const volumes = (Array.isArray(o.volumes) ? o.volumes : []).slice(0, 32).map((one) => ({
+    name: text(one?.name, 60),
+    level: text(one?.level, 30),
+    state: DISK_STATES.has(one?.state) ? one.state : 'ok',
+    detail: text(one?.detail, 60),
+    bytes: bytes(one?.bytes),
+    free: bytes(one?.free),
+  }));
   return {
     ok: o.ok === true,
     error: text(o.error, 300),
@@ -126,7 +186,9 @@ export function normalizeReport(raw) {
     description: text(o.description, 300),
     location: text(o.location, 120),
     uptime: num(o.uptime),
-    version: o.version === 'v1' || o.version === 'v3' ? o.version : 'v2c',
+    version: VERSIONS.has(o.version) ? o.version : 'v2c',
+    source: SOURCES.has(o.source) ? o.source : 'snmp',
+    access: text(o.access, 60),
     window: Math.max(0, num(o.window) ?? 0),
     vendor: text(o.vendor, 60),
     model: text(o.model, 80),
@@ -143,6 +205,10 @@ export function normalizeReport(raw) {
     neighbors,
     macs,
     arp,
+    names,
+    disks,
+    volumes,
+    bays: Math.max(0, Math.min(64, Math.round(num(o.bays) ?? 0))),
   };
 }
 
@@ -370,13 +436,23 @@ export function attachedTo(map, node, report, { hostOf, tree, reports = [report]
 
 // ------------------------------------------------------------------ proposte
 
-const VIA = { lldp: 'LLDP', cdp: 'CDP', mac: 'tabella MAC' };
+const VIA = { lldp: 'LLDP', cdp: 'CDP', mndp: 'MNDP', mac: 'tabella MAC' };
+
+/** Da dove viene la lettura, per le proposte: SNMP o l'API della marca. */
+export function sourceText(report) {
+  if (report?.source === 'unifi') return 'API UniFi';
+  if (report?.source === 'mikrotik') return 'API MikroTik';
+  return 'SNMP';
+}
+
+/** Da dove si sa un collegamento: il protocollo del vicino, la tabella MAC o l'API della marca. */
+const viaText = (via, report) => (via === 'api' ? sourceText(report) : VIA[via] ?? sourceText(report));
 const nameOf = (node) => node?.name || KINDS.find((kind) => kind.id === node?.kind)?.label || 'apparato';
 
 /**
  * Le prese di rete del pannello: quelle della lettura (dal catalogo dei modelli, dall'inventario
  * ENTITY-MIB o dalle interfacce fisiche, mai i bridge, le VLAN e i tunnel); senza, contate dalle
- * interfacce. from: da dove si sa ('catalog', 'entity', 'interfaces', '').
+ * interfacce. from: da dove si sa ('catalog', 'entity', 'interfaces', 'api', '').
  */
 export function panelFrom(report) {
   if (report?.portsFrom) {
@@ -433,6 +509,33 @@ export function systemName(value) {
   if (!name || isIpv4(name)) return '';
   const short = name.split('.')[0];
   return (short.length >= 2 ? short : name).slice(0, 160);
+}
+
+/**
+ * I nomi che SNMP (o l'API della marca) sa degli apparati della mappa, per «Rinomina da SNMP»:
+ * il nome di sistema di chi si fa leggere, quello che i vicini LLDP, CDP e MNDP dicono di chi sta
+ * loro accanto, quello che la console UniFi da' ai suoi client. Il primo che si sa vale.
+ * context: { hostOf(node), reportOf(node) (la lettura sua, se c'e'), reports (tutte quelle buone) }.
+ * Map id → { name, from } (from: «SNMP», «API UniFi», «LLDP»...).
+ */
+export function snmpNames(map, { hostOf = () => null, reportOf = () => null, reports = [] } = {}) {
+  const out = new Map();
+  const all = reports.filter((one) => one?.ok);
+  const index = nodeIndex(map, hostOf, all);
+  const take = (node, name, from) => {
+    if (node && node.kind !== 'internet' && name && !out.has(node.id)) out.set(node.id, { name: name.slice(0, 160), from });
+  };
+  for (const node of map.nodes) {
+    const report = reportOf(node);
+    if (report?.ok) take(node, systemName(report.name), sourceText(report));
+  }
+  for (const report of all) {
+    for (const neighbor of report.neighbors) take(neighborNode(neighbor, index), systemName(neighbor.name), viaText(neighbor.protocol, report));
+  }
+  for (const report of all) {
+    for (const [mac, name] of report.names ?? []) take(found(index.byMac, mac), String(name ?? '').trim(), sourceText(report));
+  }
+  return out;
 }
 
 /** Il tipo di un vicino da quello che dice di saper fare (LLDP, CDP); vuoto se non e' chiaro. */
@@ -553,7 +656,7 @@ export function proposalsFor(map, node, report, context) {
       kind: 'card',
       other: node.id,
       title: `Scheda: ${card.said.join(', ')}`,
-      detail: `${card.shown.join(' · ')} · SNMP`,
+      detail: `${card.shown.join(' · ')} · ${sourceText(report)}`,
       hint: '',
       apply: { links: [], patches: [{ id: node.id, patch: card.patch }] },
     });
@@ -578,7 +681,7 @@ export function proposalsFor(map, node, report, context) {
           kind: 'card',
           other: other.id,
           title: `Scheda di «${nameOf(other)}»: ${theirs.said.join(', ')}`,
-          detail: `${theirs.shown.join(' · ')} · ${VIA[via]}`,
+          detail: `${theirs.shown.join(' · ')} · ${viaText(via, report)}`,
           hint: '',
           apply: { links: [], patches: [{ id: other.id, patch: theirs.patch }] },
         });
@@ -606,7 +709,7 @@ export function proposalsFor(map, node, report, context) {
         kind: 'link',
         other: other.id,
         title: `Collega «${nameOf(other)}»`,
-        detail: `${where}${vlan ? ` · VLAN ${vlan}` : ''} · ${VIA[via]}`,
+        detail: `${where}${vlan ? ` · VLAN ${vlan}` : ''} · ${viaText(via, report)}`,
         hint: elsewhere ? `Sulla mappa sta sotto «${nameOf(elsewhere)}»` : '',
         apply: { links: [{ a: node.id, b: other.id, extra }], patches: [] },
       });
@@ -636,7 +739,7 @@ export function proposalsFor(map, node, report, context) {
       other: other.id,
       link: link.id,
       title: `Cavo con «${nameOf(other)}»`,
-      detail: `${changes.join(' · ')} · ${VIA[via]}`,
+      detail: `${changes.join(' · ')} · ${viaText(via, report)}`,
       hint: '',
       apply: { links: [], patches: [{ id: link.id, patch }] },
     });
@@ -644,7 +747,7 @@ export function proposalsFor(map, node, report, context) {
 
   // il pannello: quante prese, se l'apparato non le ha ancora o se il modello dice altro
   const { copper, sfp, from } = panelFrom(report);
-  const sure = from === 'catalog' || from === 'entity';
+  const sure = from === 'catalog' || from === 'entity' || from === 'api';
   if (copper + sfp > 0 && ((!node.ports && !node.sfp) || (sure && (node.ports !== copper || node.sfp !== sfp)))) {
     const had = node.ports || node.sfp ? ` (ora ${node.ports}${node.sfp ? ` e ${node.sfp} SFP` : ''})` : '';
     out.push({
@@ -654,9 +757,25 @@ export function proposalsFor(map, node, report, context) {
       title: `Pannello: ${plural(copper, 'porta', 'porte')}${sfp ? ` e ${sfp} SFP` : ''}${had}`,
       detail: from === 'catalog' ? `Dal modello ${modelText(report.vendor, report.model) || 'riconosciuto'}`
         : from === 'entity' ? 'Dall\'inventario dell\'apparato (ENTITY-MIB)'
-          : from === 'interfaces' ? 'Dalle interfacce fisiche lette via SNMP' : 'Dalle interfacce lette via SNMP',
+          : from === 'api' ? `Dalle porte che dice l'${sourceText(report)}`
+            : from === 'interfaces' ? 'Dalle interfacce fisiche lette via SNMP' : 'Dalle interfacce lette via SNMP',
       hint: had ? 'I cavi sulle porte che non ci sono più restano, col loro nome' : '',
       apply: { links: [], patches: [{ id: node.id, patch: { ports: copper, sfp } }] },
+    });
+  }
+
+  // un NAS (o un server) che dice quanti alloggiamenti ha: il pannello coi cassetti
+  const bays = Math.min(report.bays, MOST_BAYS);
+  if (BAY_KINDS.has(node.kind) && bays > 0 && node.bays !== bays) {
+    const present = report.disks.filter((disk) => disk.state !== 'empty').length;
+    out.push({
+      key: `bays:${node.id}`,
+      kind: 'bays',
+      other: node.id,
+      title: `Alloggiamenti: ${bays}${node.bays ? ` (ora ${node.bays})` : ''}`,
+      detail: `${present ? `${plural(present, 'disco', 'dischi')} in ${plural(bays, 'alloggiamento', 'alloggiamenti')}` : `${plural(bays, 'alloggiamento', 'alloggiamenti')}, nessun disco`} · ${sourceText(report)}`,
+      hint: '',
+      apply: { links: [], patches: [{ id: node.id, patch: { bays } }] },
     });
   }
 
@@ -716,6 +835,19 @@ export function rateParts(bps) {
   const scaled = value / size;
   const rounded = scaled >= 10 || size === 1 ? Math.round(scaled) : Math.round(scaled * 10) / 10;
   return { value: String(rounded).replace('.', ','), unit };
+}
+
+/** Una misura di disco come la scrive chi li vende (unita' decimali): «4 TB», «1,5 TB», «500 GB». */
+export function bytesText(bytes) {
+  const units = [['TB', 1e12], ['GB', 1e9], ['MB', 1e6]];
+  for (const [unit, size] of units) {
+    if (bytes >= size * 0.95 || unit === 'MB') {
+      const value = bytes / size;
+      const shown = value >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
+      return `${String(shown).replace('.', ',')} ${unit}`;
+    }
+  }
+  return '';
 }
 
 /** «↓ 12 ↑ 1,2 Mbit/s» (un'unita' sola se e' la stessa), «↓ 1,2 Gbit/s ↑ 40 Mbit/s». */

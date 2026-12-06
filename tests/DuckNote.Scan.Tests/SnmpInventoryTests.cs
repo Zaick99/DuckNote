@@ -243,11 +243,64 @@ public class SnmpInventoryTests
         agent.Int("1.3.6.1.2.1.33.1.4.1.0", 3);
         agent.Int("1.3.6.1.2.1.33.1.4.4.1.5.1", 31);
         agent.Int("1.3.6.1.2.1.33.1.9.5.0", 1500);
+        agent.Int("1.3.6.1.2.1.33.1.2.2.0", 0);
+        agent.Int("1.3.6.1.2.1.33.1.2.7.0", 27);
+        agent.Int("1.3.6.1.2.1.33.1.3.3.1.3.1", 231);
+        agent.Int("1.3.6.1.2.1.33.1.4.4.1.2.1", 230);
+        agent.Int("1.3.6.1.2.1.33.1.4.4.1.4.1", 465);
+        agent.Gauge("1.3.6.1.2.1.33.1.6.1.0", 0);
+        agent.Int("1.3.6.1.2.1.33.1.7.3.0", 1);
 
         SnmpReport report = await SnmpTopology.ReadAsync(new SnmpSession(agent, "public"), "192.168.1.5", null, Quick);
 
         Assert.Equal(("Eaton", "5PX 1500", "ups"), (report.Vendor, report.Model, report.Kind));
-        Assert.Equal(new SnmpUps("EATON", "5PX 1500", "INV: 01.14.0026", 1500, 97, 42, false, 31), report.Ups);
+        Assert.Equal(new SnmpUps("EATON", "5PX 1500", "INV: 01.14.0026", 1500, 97, 42, false, 31)
+        {
+            Battery = "ok",
+            Source = "line",
+            Celsius = 27,
+            InputVolts = 231,
+            OutputVolts = 230,
+            Watts = 465,
+            SecondsOnBattery = 0,
+            Test = "pass",
+        }, report.Ups);
+        Assert.Empty(report.Ups!.Alarms);
+    }
+
+    [Fact]
+    public async Task The_alarms_of_an_ups_say_replace_the_battery_overload_and_on_battery()
+    {
+        FakeAgent agent = new();
+        agent.Text("1.3.6.1.2.1.1.1.0", "NetMan 204");
+        agent.Set("1.3.6.1.2.1.1.2.0", () => Oid("1.3.6.1.4.1.5491.6"));
+        agent.Text("1.3.6.1.2.1.33.1.1.1.0", "RPS SpA");
+        agent.Text("1.3.6.1.2.1.33.1.1.2.0", "SEP 2200");
+        agent.Int("1.3.6.1.2.1.33.1.2.1.0", 3);
+        agent.Int("1.3.6.1.2.1.33.1.2.2.0", 185);
+        agent.Int("1.3.6.1.2.1.33.1.2.3.0", 6);
+        agent.Int("1.3.6.1.2.1.33.1.2.4.0", 18);
+        agent.Int("1.3.6.1.2.1.33.1.2.7.0", -2);
+        agent.Int("1.3.6.1.2.1.33.1.3.3.1.3.1", 0);
+        agent.Int("1.3.6.1.2.1.33.1.4.4.1.5.1", 104);
+        agent.Gauge("1.3.6.1.2.1.33.1.6.1.0", 4);
+        agent.Set("1.3.6.1.2.1.33.1.6.2.1.2.1", () => Oid("1.3.6.1.2.1.33.1.6.3.1"));
+        agent.Set("1.3.6.1.2.1.33.1.6.2.1.2.2", () => Oid("1.3.6.1.2.1.33.1.6.3.8"));
+        agent.Set("1.3.6.1.2.1.33.1.6.2.1.2.3", () => Oid("1.3.6.1.2.1.33.1.6.3.2"));
+        agent.Set("1.3.6.1.2.1.33.1.6.2.1.2.4", () => Oid("1.3.6.1.4.1.5491.99.1"));
+        agent.Set("1.3.6.1.2.1.33.1.6.2.1.2.5", () => Oid("1.3.6.1.2.1.33.1.6.3.8"));
+        agent.Int("1.3.6.1.2.1.33.1.7.3.0", 3);
+
+        SnmpReport report = await SnmpTopology.ReadAsync(new SnmpSession(agent, "public"), "192.168.1.7", null, Quick);
+
+        SnmpUps ups = Assert.IsType<SnmpUps>(report.Ups);
+        Assert.Equal(["Batteria da sostituire", "Sovraccarico"], ups.Alarms);
+        Assert.True(ups.Replace);
+        Assert.True(ups.OnBattery);
+        Assert.Equal(("low", "battery", "failed", 185), (ups.Battery, ups.Source, ups.Test, ups.SecondsOnBattery));
+        Assert.Equal((18, 6, 104), (ups.Charge, ups.Minutes, ups.Load));
+        // -2 gradi si', 0 volt in ingresso (manca la corrente) e' «non si sa»
+        Assert.Equal((-2, -1, -1, -1), (ups.Celsius, ups.InputVolts, ups.OutputVolts, ups.Watts));
     }
 
     [Fact]
@@ -263,12 +316,28 @@ public class SnmpInventoryTests
         agent.Set("1.3.6.1.4.1.318.1.1.1.2.2.3.0", () => new SnmpValue(SnmpValue.TimeTicks, Ber.Unsigned(360_000)));
         agent.Int("1.3.6.1.4.1.318.1.1.1.4.1.1.0", 3);
         agent.Gauge("1.3.6.1.4.1.318.1.1.1.4.2.3.0", 18);
+        agent.Int("1.3.6.1.4.1.318.1.1.1.2.1.1.0", 2);
+        agent.Set("1.3.6.1.4.1.318.1.1.1.2.1.2.0", () => new SnmpValue(SnmpValue.TimeTicks, Ber.Unsigned(18_000)));
+        agent.Gauge("1.3.6.1.4.1.318.1.1.1.2.2.2.0", 31);
+        agent.Int("1.3.6.1.4.1.318.1.1.1.2.2.4.0", 2);
+        agent.Gauge("1.3.6.1.4.1.318.1.1.1.3.2.1.0", 0);
+        agent.Gauge("1.3.6.1.4.1.318.1.1.1.4.2.1.0", 230);
+        agent.Int("1.3.6.1.4.1.318.1.1.1.7.2.3.0", 1);
 
         SnmpReport report = await SnmpTopology.ReadAsync(new SnmpSession(agent, "public"), "192.168.1.6", null, Quick);
 
         Assert.Equal(SnmpPdu.Version1, report.Version);
         Assert.Equal(("APC", "Smart-UPS 1500", "AS1234567890", "ups"), (report.Vendor, report.Model, report.Serial, report.Kind));
-        Assert.Equal(new SnmpUps("APC", "Smart-UPS 1500", "UPS 09.3", 1500, 100, 60, true, 18), report.Ups);
+        Assert.Equal(new SnmpUps("APC", "Smart-UPS 1500", "UPS 09.3", 1500, 100, 60, true, 18)
+        {
+            Battery = "ok",
+            Replace = true,
+            Source = "battery",
+            Celsius = 31,
+            OutputVolts = 230,
+            SecondsOnBattery = 180,
+            Test = "pass",
+        }, report.Ups);
     }
 
     [Fact]

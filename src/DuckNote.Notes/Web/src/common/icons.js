@@ -62,6 +62,8 @@ export const ui = {
   repeat: 'M2.5,7.2 A5.3,5.3 0 0 1 12.3,4.6 M12.6,1.9 V4.9 H9.6 M13.5,8.8 A5.3,5.3 0 0 1 3.7,11.4 M3.4,14.1 V11.1 H6.4',
   bell: 'M4,11.2 V7 A4,4 0 0 1 12,7 V11.2 L13.5,12.5 H2.5 Z M6.6,14.3 A1.6,1.6 0 0 0 9.4,14.3',
   shield: 'M8,1.5 L13.5,3.5 V8 C13.5,11.5 10.5,13.5 8,14.5 C5.5,13.5 2.5,11.5 2.5,8 V3.5 Z',
+  // un radar (l'esplorazione SNMP: da un apparato ai suoi vicini)
+  explore: 'M8,1.8 A6.2,6.2 0 1 1 7.99,1.8 Z M8,4.9 A3.1,3.1 0 1 0 11.1,8 M8,8 L12.4,3.6 M8,8 h0.1',
 };
 
 // Gli apparati: griglia 24x24, tratto 1.6, punte arrotondate.

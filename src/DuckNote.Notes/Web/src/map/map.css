@@ -377,15 +377,31 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
   position: absolute;
   top: 12px;
   right: 12px;
+  display: flex;
+  flex-direction: column;
   width: 320px;
+  /* la larghezza la sceglie chi tira il bordo; la mappa resta sempre visibile */
+  max-width: min(calc(100% - 24px), max(320px, 60%));
   max-height: calc(100% - 68px);
-  overflow-y: auto;
+  overflow: hidden;
   border: 1px solid var(--c-Separator);
   border-radius: 12px;
   background: var(--c-BgContent);
   box-shadow: 0 6px 18px var(--c-Shadow);
+  container: insp / inline-size;
 }
+.dm-insp-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dm-insp-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; }
+/* il bordo sinistro: si tira per allargare la scheda, doppio clic per tornare a quella normale */
+.dm-insp-grip { position: absolute; z-index: 3; top: 0; bottom: 0; left: 0; width: 8px; cursor: ew-resize; touch-action: none; outline: none; }
+.dm-insp-grip::after {
+  content: ''; position: absolute; top: 50%; left: 2px; width: 3px; height: 40px; margin-top: -20px;
+  border-radius: 2px; background: var(--c-Accent); opacity: 0; transition: opacity 0.15s ease-out;
+}
+.dm-insp-grip:hover::after, .dm-inspector.resizing .dm-insp-grip::after { opacity: 0.9; }
+.dm-insp-grip:focus-visible::after { opacity: 1; box-shadow: 0 0 0 2px var(--c-AccentRing, var(--c-AccentSoft)); }
+.dm-inspector.resizing, .dm-inspector.resizing * { cursor: ew-resize !important; user-select: none; }
+.viewing .dm-insp-grip::after { background: var(--c-LabelTertiary); }
 .dm-insp-head { display: flex; align-items: flex-start; gap: 10px; }
 .dm-insp-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dm-insp-title { font-size: 14px; font-weight: 600; }
@@ -425,10 +441,17 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-fbelow { grid-column: 2; min-width: 0; }
 .dm-fbelow .dm-status { min-height: 22px; }
 .dm-frow .dm-port-count { gap: 5px; }
-.dm-frow .dm-port-count .dm-field { width: 52px; height: 26px; padding-right: 2px; }
-.dm-frow .dm-picks { gap: 2px; flex-wrap: nowrap; }
-.dm-frow .dm-pick { min-width: 22px; padding: 0 5px; }
-.dm-sect .dm-field.notes { min-height: 64px; resize: vertical; }
+/* il numero e' largo uguale su ogni riga (cresce con la scheda), le scelte rapide si dividono il resto */
+.dm-frow .dm-port-count .dm-field { flex: 0 0 56px; flex: 0 0 clamp(56px, 24cqi - 20px, 112px); width: auto; min-width: 0; height: 26px; padding-right: 2px; }
+.dm-frow .dm-picks { flex: 1 1 0; gap: 2px; flex-wrap: nowrap; }
+.dm-frow .dm-pick { flex: 1 1 0; min-width: 22px; max-width: 64px; padding: 0 5px; }
+.dm-sect .dm-field.notes { min-height: 64px; max-height: 320px; resize: vertical; }
+/* due righe in coppia: una sotto l'altra, affiancate quando la scheda e' larga */
+.dm-fpair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px 16px; }
+@container insp (min-width: 440px) {
+  .dm-fpair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.viewing .dm-inspector .dm-fpair:not(:has(.dm-field:not(:placeholder-shown))) { display: none; }
 .dm-sect .dm-ports { margin-top: 2px; }
 
 /* i comandi in fondo alla scheda, fermi anche quando la scheda scorre */
@@ -534,10 +557,10 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 }
 .dm-choice.k-virt .dm-choice-line, .dm-cable.k-virt .dm-cable-line { border-top-style: dashed; border-color: var(--k-virt); }
 /* le griglie dei loghi nella scheda (piattaforme, sistemi) e i campi con l'unita' */
-.dm-brands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dm-vpns.dm-brands { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
 .dm-brands .dm-vpn { padding: 0 6px; gap: 5px; }
 .dm-unit { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.dm-unit .dm-field { width: 96px; flex: none; }
+.dm-unit .dm-field { flex: 1; width: auto; min-width: 0; }
 .dm-unit > span { color: var(--c-LabelTertiary); font-size: 11.5px; }
 
 /* i tipi di cavo: lo stesso colore sul cavo, nei pulsanti "Tipo" della scheda e nella legenda */
@@ -555,7 +578,49 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
   --vpn-cloudflare: #f38020; --vpn-wireguard: #88171a; --vpn-openvpn: #ea7e20; --vpn-ipsec: #5b5bd6;
 }
 :root[data-theme="dark"] .dm-app { --vpn-tailscale: #e8e8e8; --vpn-wireguard: #e2575b; --vpn-zerotier: #ffb441; --vpn-ipsec: #8b8bf0; }
-.dm-vpns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; flex: 1; min-width: 0; }
+/* i produttori sulle schede (vendors.js): il colore del logo, nel tema chiaro scurito quanto basta
+   per leggersi sul bianco, nel tema scuro schiarito per leggersi sul nero; MikroTik, NETGEAR,
+   Synology, ASUS, Linksys, pfSense e APC prendono l'inchiostro */
+.dm-app, .dm-popups {
+  --vendor-meraki: #4da33e; --vendor-aruba: #e07300; --vendor-hpe: #01a982; --vendor-hp: #0096d6;
+  --vendor-keenetic: #009ee2; --vendor-ubiquiti: #0559c9; --vendor-fortinet: #ee3124;
+  --vendor-juniper: #78a130; --vendor-paloalto: #f04e23; --vendor-sonicwall: #f06400;
+  --vendor-watchguard: #e31b23; --vendor-checkpoint: #e5007d; --vendor-zyxel: #0071ce;
+  --vendor-sophos: #2006f7; --vendor-opnsense: #e44a20; --vendor-openwrt: #009cc3; --vendor-cisco: #1a99ce;
+  --vendor-tplink: #269ea8; --vendor-dlink: #0b8bbd; --vendor-draytek: #0a5daa; --vendor-teltonika: #0054a6;
+  --vendor-ruckus: #eb7000; --vendor-arista: #1f4e96; --vendor-extreme: #7f35b2; --vendor-huawei: #ff0000;
+  --vendor-zte: #008ed3; --vendor-tenda: #f56600; --vendor-fritz: #e2001a; --vendor-xiaomi: #f56500;
+  --vendor-qnap: #0c2e82; --vendor-truenas: #0095d5; --vendor-unraid: #f15a2c; --vendor-netapp: #0067c5;
+  --vendor-dell: #007db8; --vendor-lenovo: #e2231a; --vendor-fujitsu: #ff0000; --vendor-supermicro: #151f6d;
+  --vendor-nvidia: #69a500; --vendor-eaton: #005eb8; --vendor-cyberpower: #0047bb; --vendor-riello: #004b93;
+  --vendor-vertiv: #fe5000; --vendor-schneider: #2aa341; --vendor-grandstream: #e1251b;
+  --vendor-hikvision: #e60012; --vendor-dahua: #e7211a; --vendor-axis: #bc8a00; --vendor-epson: #003399;
+  --vendor-kyocera: #df0522; --vendor-brother: #0d2c8f; --vendor-canon: #cc0000; --vendor-ricoh: #cf142b;
+  --vendor-xerox: #d6001c; --vendor-lexmark: #00a651;
+}
+:root[data-theme="dark"] .dm-app, :root[data-theme="dark"] .dm-popups {
+  --vendor-meraki: #58b947; --vendor-aruba: #ff8300; --vendor-hpe: #01a982; --vendor-hp: #0096d6;
+  --vendor-keenetic: #009ee2; --vendor-ubiquiti: #066bf1; --vendor-fortinet: #ee3124;
+  --vendor-juniper: #84b135; --vendor-paloalto: #f04e23; --vendor-sonicwall: #ff791a;
+  --vendor-watchguard: #e31b23; --vendor-checkpoint: #e5007d; --vendor-zyxel: #0071ce;
+  --vendor-sophos: #6654fb; --vendor-opnsense: #e44a20; --vendor-openwrt: #00b5e2; --vendor-cisco: #1ba0d7;
+  --vendor-tplink: #4acbd6; --vendor-dlink: #0b8bbd; --vendor-draytek: #0c72d1; --vendor-teltonika: #006ed9;
+  --vendor-ruckus: #ff7a00; --vendor-arista: #2b6dd1; --vendor-extreme: #984fcb; --vendor-huawei: #ff0000;
+  --vendor-zte: #008ed3; --vendor-tenda: #ff6a00; --vendor-fritz: #e2001a; --vendor-xiaomi: #ff6900;
+  --vendor-qnap: #3167ec; --vendor-truenas: #0095d5; --vendor-unraid: #f15a2c; --vendor-netapp: #0072d9;
+  --vendor-dell: #007db8; --vendor-lenovo: #e2231a; --vendor-fujitsu: #ff0000; --vendor-supermicro: #5a69df;
+  --vendor-nvidia: #76b900; --vendor-eaton: #006ed7; --vendor-cyberpower: #0363ff; --vendor-riello: #006fda;
+  --vendor-vertiv: #fe5000; --vendor-schneider: #3dcd58; --vendor-grandstream: #e1251b;
+  --vendor-hikvision: #e60012; --vendor-dahua: #e7211a; --vendor-axis: #e5a800; --vendor-epson: #1463ff;
+  --vendor-kyocera: #df0522; --vendor-brother: #3d67ed; --vendor-canon: #e00000; --vendor-ricoh: #e2162f;
+  --vendor-xerox: #e0001d; --vendor-lexmark: #00a651;
+}
+.dm-vendor-logo { display: block; flex: none; overflow: visible; }
+.dm-brand-found { display: flex; align-items: center; gap: 7px; min-width: 0; height: 18px; color: var(--c-LabelSecondary); font-size: 11px; }
+.dm-brand-found[hidden] { display: none; }
+.dm-brand-mark { display: flex; align-items: center; flex: none; }
+.dm-brand-said { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dm-vpns { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 1fr)); gap: 4px; flex: 1; min-width: 0; }
 .dm-vpn { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--c-Separator); border-radius: 7px; background: var(--c-BgFieldAlt); color: var(--c-LabelSecondary); font: 500 11.5px var(--font-text); text-align: left; cursor: pointer; }
 .dm-vpn > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dm-vpn .dm-vpn-logo { flex: none; }
@@ -603,6 +668,73 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 /* da guardare il numero basta: le scelte rapide servono a cambiarlo */
 .viewing .dm-inspector .dm-pick, .readonly .dm-inspector .dm-pick { display: none; }
 .dm-ports { display: flex; flex-direction: column; gap: 6px; }
+
+/* i dischi e i volumi di un NAS: l'alloggiamento, cosa c'e', la spia del suo stato */
+.dm-sect-aside.red { color: var(--vt-crit-text); font-weight: 600; }
+.dm-disks { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.dm-disks[hidden], .dm-disks:empty { display: none; }
+.dm-disk { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 4px 6px; border-radius: 7px; }
+.dm-disk:hover { background: var(--c-BgHover); }
+.dm-disk-slot {
+  display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px;
+  background: var(--c-BgFieldAlt); border: 1px solid var(--c-Separator); color: var(--c-LabelSecondary);
+  font: 600 10.5px var(--font-mono); font-variant-numeric: tabular-nums;
+}
+.dm-disk.empty .dm-disk-slot { border-style: dashed; background: transparent; color: var(--c-LabelTertiary); }
+.dm-disk-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.dm-disk-name { color: var(--c-Label); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-disk.empty .dm-disk-name { color: var(--c-LabelTertiary); font-weight: 400; }
+.dm-disk-detail { color: var(--c-LabelTertiary); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-disk.warning .dm-disk-detail { color: var(--vt-warn); }
+.dm-disk.failed .dm-disk-detail { color: var(--vt-crit-text); font-weight: 600; }
+.dm-disk-led { flex: none; width: 8px; height: 8px; margin-right: 2px; border-radius: 50%; background: var(--vt-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-ok) 18%, transparent); }
+.dm-disk.warning .dm-disk-led { background: var(--vt-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-warn) 20%, transparent); }
+.dm-disk.failed .dm-disk-led { background: var(--vt-crit); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-crit) 22%, transparent); animation: dm-disk-blink 1.4s ease-in-out infinite; }
+.dm-disk.empty .dm-disk-led { background: transparent; box-shadow: inset 0 0 0 1.5px var(--vt-port-off); }
+.dm-volume { margin-top: 4px; }
+.dm-volume .dm-disk-slot { color: var(--c-Accent); background: var(--c-AccentSoft); border-color: var(--c-AccentBorder); }
+.dm-volume .dm-disk-slot .dm-icon { stroke-width: 1.8; }
+.dm-volume-bar { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--c-SeparatorSoft, var(--c-Separator)); overflow: hidden; }
+.dm-volume-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--c-Accent); transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+.dm-volume.full .dm-volume-bar > span { background: var(--vt-warn); }
+.dm-volume.failed .dm-volume-bar > span { background: var(--vt-crit); }
+@keyframes dm-disk-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .dm-disk.failed .dm-disk-led { animation: none; } }
+
+/* la batteria di un UPS: la pila con la carica, la percentuale grande, da dove arriva la corrente */
+.dm-ups-gauge { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 1px; align-items: center; padding: 2px 2px 4px; }
+.dm-ups-cell {
+  grid-row: span 2; position: relative; box-sizing: border-box; width: 58px; height: 30px; padding: 3px; margin-right: 4px;
+  border: 1.5px solid var(--c-Separator); border-radius: 7px; background: var(--c-BgFieldAlt);
+}
+.dm-ups-cell::after { content: ''; position: absolute; top: 50%; right: -5.5px; width: 3.5px; height: 11px; margin-top: -5.5px; border-radius: 0 2px 2px 0; background: var(--c-Separator); }
+.dm-ups-fill { display: block; height: 100%; max-width: 100%; border-radius: 4px; background: var(--vt-ok); transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+.dm-ups-gauge.mid .dm-ups-fill { background: var(--vt-warn); }
+.dm-ups-gauge.low .dm-ups-fill, .dm-ups-gauge.bad .dm-ups-fill { background: var(--vt-crit); }
+.dm-ups-gauge.bad .dm-ups-cell, .dm-ups-gauge.bad .dm-ups-cell::after { border-color: var(--vt-crit); }
+.dm-ups-gauge.discharging .dm-ups-cell { border-color: var(--vt-warn); animation: dm-ups-pulse 1.6s ease-in-out infinite; }
+.dm-ups-gauge.discharging .dm-ups-cell::after { background: var(--vt-warn); }
+.dm-ups-big { align-self: end; color: var(--c-Label); font: 700 20px/1.1 var(--font-text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.dm-ups-state { align-self: start; min-width: 0; color: var(--c-LabelSecondary); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-ups-gauge.discharging .dm-ups-state { color: var(--vt-warn); font-weight: 600; }
+.dm-ups-gauge.bypass .dm-ups-state { color: var(--vt-warn); }
+.dm-ups-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; }
+.dm-ups-stats:empty { display: none; }
+.dm-ups-stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 9px; border: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); border-radius: 8px; background: var(--c-BgFieldAlt); }
+.dm-ups-stat-label { color: var(--c-LabelTertiary); font-size: 10.5px; font-weight: 600; }
+.dm-ups-stat-value { color: var(--c-Label); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-ups-stat.yellow { border-color: color-mix(in srgb, var(--vt-warn) 45%, transparent); }
+.dm-ups-stat.yellow .dm-ups-stat-value { color: var(--vt-warn); }
+.dm-ups-stat.red { border-color: color-mix(in srgb, var(--vt-crit) 45%, transparent); background: color-mix(in srgb, var(--vt-crit) 7%, var(--c-BgFieldAlt)); }
+.dm-ups-stat.red .dm-ups-stat-value { color: var(--vt-crit-text); }
+.dm-ups-alarms { display: flex; flex-wrap: wrap; gap: 4px; }
+.dm-ups-alarms[hidden] { display: none; }
+.dm-ups-alarm { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 11px; background: color-mix(in srgb, var(--vt-warn) 14%, transparent); color: var(--vt-warn); font-size: 11px; font-weight: 600; }
+@keyframes dm-ups-pulse { 50% { border-color: color-mix(in srgb, var(--vt-warn) 35%, transparent); } }
+/* sulla mappa: a batteria il bordo della pila pulsa */
+.dm-battery.discharging .dm-battery-body { animation: dm-battery-pulse 1.6s ease-in-out infinite; }
+@keyframes dm-battery-pulse { 50% { stroke-opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .dm-ups-gauge.discharging .dm-ups-cell, .dm-battery.discharging .dm-battery-body { animation: none; } }
 
 .dm-cables { display: flex; flex-direction: column; gap: 2px; }
 .dm-cables:empty { display: none; }
@@ -877,6 +1009,21 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-snmp-port-rate { flex: none; color: var(--vt-flow); font-size: 11.5px; font-variant-numeric: tabular-nums; font-weight: 600; }
 .viewing .dm-inspector .dm-snmp-offers { display: none; }
 
+/* l'accesso con cui si legge (SNMP o l'API della marca): il menu prende tutta la riga */
+.dm-access-row select.dm-field { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.dm-access-row .dm-fbelow { color: var(--c-LabelSecondary); font-size: 11px; line-height: 14px; }
+
+/* «Rinomina da SNMP» e «Collega da SNMP»: una striscia sotto il nome, solo quando servono */
+.dm-from-snmp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 4px; padding: 8px 8px 8px 10px; border: 1px solid var(--c-AccentSoft); border-radius: 10px; background: color-mix(in srgb, var(--c-Accent) 7%, var(--c-BgContent)); }
+.dm-from-snmp[hidden], .dm-from-snmp .dm-button[hidden] { display: none; }
+.dm-from-snmp-icon { flex: none; display: inline-flex; color: var(--c-Accent); }
+.dm-from-snmp-text { flex: 1 1 0; min-width: 0; color: var(--c-Label); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.dm-from-snmp-buttons { display: flex; flex: 1 1 100%; gap: 6px; }
+.dm-from-snmp .dm-button { flex: 1 1 0; min-width: 0; height: 26px; justify-content: center; padding: 0 8px; }
+.dm-from-snmp .dm-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewing .dm-inspector .dm-from-snmp { display: none; }
+.dm-many-read-text { padding-top: 0; color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
+
 /* l'esplorazione a cascata: il pulsante nella scheda, come va, e il riepilogo da scegliere */
 .dm-snmp-explore { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .dm-snmp-explore[hidden], .dm-snmp-explore-line[hidden], .dm-snmp-explore .dm-button[hidden] { display: none; }
@@ -890,15 +1037,21 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 @keyframes dm-explore-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .dm-explore-spin { animation-duration: 2.4s; } }
 .dm-status-explore { display: inline-flex; align-items: center; gap: 6px; }
-.dm-explore-pop { width: 390px; max-width: calc(100vw - 24px); padding: 8px; }
-.dm-explore-pop .dm-pop-title { padding: 2px 4px 4px; }
-.dm-explore-pop .dm-pop-text { max-width: none; padding: 0 4px 8px; font-size: 12px; }
-.dm-explore-cut { margin: 0 4px 8px; padding: 6px 8px; border-radius: 7px; background: var(--t-Yellow-soft); color: var(--vt-warn-text); font-size: 11.5px; line-height: 15px; }
-.dm-explore-list { display: flex; flex-direction: column; gap: 2px; max-height: min(440px, 58vh); overflow-y: auto; }
-.dm-explore-row { display: flex; align-items: flex-start; gap: 9px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: var(--c-Label); font: inherit; text-align: left; cursor: default; }
+/* l'esplorazione finita: un avviso di DuckNote coi gruppi di quello che manca, ciascuno con la sua
+   icona (accesa se scelto) e la spunta a destra */
+.dm-explore-pop { width: 410px; max-width: calc(100vw - 24px); }
+.dm-explore-cut { display: flex; align-items: flex-start; gap: 7px; margin: 0 2px 8px 4px; padding: 7px 9px; border-radius: 8px; background: var(--t-Yellow-soft); color: var(--vt-warn-text); font-size: 11.5px; line-height: 15px; }
+.dm-explore-cut .dm-icon { margin-top: 1px; }
+.dm-explore-list { display: flex; flex-direction: column; gap: 2px; max-height: min(400px, 52vh); overflow-y: auto; }
+.dm-explore-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border: 0; border-radius: 8px; background: none; color: var(--c-Label); font: inherit; text-align: left; cursor: default; }
+.dm-explore-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--c-BgFieldAlt); color: var(--c-LabelTertiary); }
+.dm-explore-row.on .dm-explore-icon { background: var(--c-AccentSoft); color: var(--c-AccentInk); }
+.dm-explore-ready { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c-Green); box-shadow: 0 0 0 3px var(--c-GreenSoft); animation: dm-explore-ready 1.8s ease-in-out infinite; }
+@keyframes dm-explore-ready { 50% { box-shadow: 0 0 0 1px var(--c-GreenSoft); } }
+@media (prefers-reduced-motion: reduce) { .dm-explore-ready { animation: none; } }
 .dm-explore-row:hover, .dm-explore-row:focus-visible { background: var(--c-BgHover, var(--c-BgFieldAlt)); }
 .dm-explore-row:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: -2px; }
-.dm-explore-check { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 1px; border: 1.5px solid var(--c-LabelQuaternary); border-radius: 5px; color: transparent; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.dm-explore-check { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid var(--c-LabelQuaternary); border-radius: 5px; color: transparent; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
 .dm-explore-row.on .dm-explore-check { border-color: transparent; background: linear-gradient(135deg, #ffd700, #ff8c00); color: var(--c-AccentText); }
 .dm-explore-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dm-explore-title { display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; font-weight: 600; line-height: 16px; }
@@ -912,13 +1065,17 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-status-warn.red { color: var(--c-Red); }
 .dm-warn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vt-warn); }
 .dm-warn-dot.red { background: var(--c-Red); }
-.dm-warn-pop { width: 320px; max-width: calc(100vw - 24px); padding: 6px; }
-.dm-warn-pop .dm-pop-title { padding: 2px 4px 6px; }
-.dm-warn-list { display: flex; flex-direction: column; gap: 2px; max-height: min(360px, 60vh); overflow-y: auto; }
-.dm-warn-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 0; border-radius: 7px; background: none; color: var(--c-Label); font: inherit; text-align: left; cursor: pointer; }
+/* l'elenco degli avvisi: un avviso di DuckNote, una riga per avviso con l'icona dell'apparato
+   nel colore dell'avviso; un clic porta all'apparato */
+.dm-warn-pop { width: 350px; max-width: calc(100vw - 24px); }
+.dm-warn-list { display: flex; flex-direction: column; gap: 2px; max-height: min(360px, 56vh); overflow-y: auto; }
+.dm-warn-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border: 0; border-radius: 8px; background: none; color: var(--c-Label); font: inherit; text-align: left; cursor: pointer; }
 .dm-warn-row:hover, .dm-warn-row:focus-visible { background: var(--c-BgHover, var(--c-BgFieldAlt)); outline: none; }
-.dm-warn-icon { flex: none; padding-top: 1px; color: var(--vt-warn); }
-.dm-warn-row.red .dm-warn-icon { color: var(--c-Red); }
+.dm-warn-row:focus-visible { box-shadow: inset 0 0 0 2px var(--c-AccentRing, var(--c-Accent)); }
+.dm-warn-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--t-Yellow-soft); color: var(--vt-warn); }
+.dm-warn-row.red .dm-warn-icon { background: var(--c-RedSoft); color: var(--c-Red); }
+.dm-warn-go { flex: none; color: var(--c-LabelQuaternary); }
+.dm-warn-row:hover .dm-warn-go, .dm-warn-row:focus-visible .dm-warn-go { color: var(--c-LabelSecondary); }
 .dm-warn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dm-warn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
 .dm-warn-title { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }

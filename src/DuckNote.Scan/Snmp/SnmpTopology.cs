@@ -187,6 +187,11 @@ public static partial class SnmpTopology
             macs.AddRange(more);
         }
 
+        // i dischi e i volumi di un NAS (Synology, QNAP, gli altri da HOST-RESOURCES)
+        (List<SnmpDisk> disks, List<SnmpVolume> volumes, int bays) = inventory.Kind == "nas" || enterprise is 6574 or 24681
+            ? await StorageAsync(session, enterprise, inventory.Vendor, inventory.Model, cancellationToken).ConfigureAwait(false)
+            : ([], [], 0);
+
         // il traffico: dalla lettura di prima se e' recente (e lo stesso apparato non si e' riavviato), o da un secondo campione
         Counters final = first;
         long finalStamp = firstStamp;
@@ -267,6 +272,9 @@ public static partial class SnmpTopology
             Neighbors = neighbors,
             Macs = macs,
             Arp = arp,
+            Disks = disks,
+            Volumes = volumes,
+            Bays = bays,
             Requests = session.Requests + extraRequests
         };
     }

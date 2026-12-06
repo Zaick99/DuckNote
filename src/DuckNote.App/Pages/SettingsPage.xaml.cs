@@ -10,6 +10,7 @@ using DuckNote.App.Dialogs;
 using DuckNote.App.Theme;
 using DuckNote.App.Ui;
 using DuckNote.Notes.Settings;
+using DuckNote.Notes.Status;
 using DuckNote.Notes.Updates;
 using DuckNote.Scan.Snmp;
 
@@ -26,8 +27,9 @@ public partial class SettingsPage : UserControl, IDuckPage
         ("note", "Nota", "Quando si salva, e quando una parola scritta diventa un host da controllare."),
         ("network", "Scansione", "Il monitoraggio degli host della nota, il ritmo delle analisi e le porte da provare."),
         ("hosts", "Raccolta", "Cosa chiedere a ogni host: nomi, produttori, servizi, inventario."),
+        ("password", "Accessi", "Come DuckNote legge router, firewall, switch, access point e NAS: SNMP v1, v2c, v3 o l'API di UniFi e MikroTik."),
         ("vault", "Cassaforte", ""),
-        ("system", "Sistema", "Dove stanno i dati, la verifica dell'eseguibile, la disinstallazione.")
+        ("system", "Sistema", "Versione e sistema, cosa c'è nella nota, dove stanno i dati, la verifica dell'eseguibile.")
     ];
 
     private readonly Workspace _ws;
@@ -61,6 +63,8 @@ public partial class SettingsPage : UserControl, IDuckPage
         _loading = false;
 
         Updates.AppUpdates.Session.Changed += () => Dispatcher.BeginInvoke(ShowUpdate);
+        _ws.AccessChanged += () => Dispatcher.BeginInvoke(ShowAccess);
+        _ws.Locked += () => Dispatcher.BeginInvoke(ShowAccess);
     }
 
     private AppSettings S => _ws.Settings;
@@ -130,6 +134,7 @@ public partial class SettingsPage : UserControl, IDuckPage
         SnmpPrivPwd.Password = S.SnmpPrivPassword;
         SnmpContext.Text = S.SnmpContext;
         ShowSnmpV3();
+        ShowAccess();
         Shares.IsChecked = S.ProbeShares;
         Wmi.IsChecked = S.ProbeWmi;
         CheckUpdates.IsChecked = S.CheckUpdates;
@@ -138,18 +143,19 @@ public partial class SettingsPage : UserControl, IDuckPage
 
         DataFolder.Text = AppPaths.Folder;
         ShowFingerprint();
+        ShowFacts();
     }
 
     private void OnSection(object sender, RoutedEventArgs e)
     {
         // parte anche durante InitializeComponent (radio preselezionato): i pannelli possono essere null
-        if (PanelLook is null || PanelNote is null || PanelScan is null || PanelProbe is null || PanelVault is null || PanelSystem is null || Vault is null)
+        if (PanelLook is null || PanelNote is null || PanelScan is null || PanelProbe is null || PanelAccess is null || PanelVault is null || PanelSystem is null || Vault is null)
         {
             return;
         }
 
-        FrameworkElement[] panels = [PanelLook, PanelNote, PanelScan, PanelProbe, PanelVault, PanelSystem];
-        RadioButton[] tabs = [SecLook, SecNote, SecScan, SecProbe, SecVault, SecSystem];
+        FrameworkElement[] panels = [PanelLook, PanelNote, PanelScan, PanelProbe, PanelAccess, PanelVault, PanelSystem];
+        RadioButton[] tabs = [SecLook, SecNote, SecScan, SecProbe, SecAccess, SecVault, SecSystem];
         int index = Math.Max(0, Array.FindIndex(tabs, tab => tab.IsChecked == true));
         (string art, string title, string sub) = Sections[index];
 
@@ -301,6 +307,129 @@ public partial class SettingsPage : UserControl, IDuckPage
         SnmpV3Rows.Visibility = S.SnmpVersion == "2c" ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    // ------------------------------------------------------------------ accessi
+
+    /// <summary>L'elenco degli accessi: uno per riga, col tipo, il riassunto e a chi vale.</summary>
+    private void ShowAccess()
+    {
+        if (AccessList is null)
+        {
+            return;
+        }
+
+        AccessList.Children.Clear();
+        bool locked = _ws.IsLocked;
+        foreach (AccessProfile profile in locked ? [] : S.AccessProfiles)
+        {
+            AccessList.Children.Add(AccessRow(profile));
+            AccessList.Children.Add(new System.Windows.Shapes.Rectangle { Style = (Style)FindResource("SetSep") });
+        }
+
+        int count = S.AccessProfiles.Count;
+        AccessCount.Text = locked ? "Cassaforte chiusa" : Views.AccessDialog.Count(count);
+        AccessNote.Text = locked
+            ? "Sblocca la nota per vedere e modificare gli accessi: le loro credenziali stanno nella cassaforte."
+            : count == 0
+                ? "Tutti gli apparati usano l'SNMP predefinito. Aggiungi un accesso per SNMP v3 o v1, una community diversa, l'API di UniFi o di MikroTik."
+                : "SNMP v1, v2c o v3, oppure l'API di UniFi e MikroTik: per router, firewall, switch, access point e NAS.";
+        BtnAddAccess.IsEnabled = !locked && count < AccessProfiles.Most;
+    }
+
+    private FrameworkElement AccessRow(AccessProfile profile)
+    {
+        DockPanel row = new() { Style = (Style)FindResource("SetRow") };
+        Button edit = new() { Content = "Modifica", Style = (Style)FindResource("SoftBtn"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+        edit.Click += (_, _) => EditAccess(profile);
+        System.Windows.Automation.AutomationProperties.SetName(edit, $"Modifica l'accesso {profile.Name}");
+        DockPanel.SetDock(edit, Dock.Right);
+        row.Children.Add(edit);
+
+        (string chip, string ink, string glyph) = profile.Kind switch
+        {
+            AccessProfile.UniFi => ("ChipBlue", "Blue", "\uE943"),
+            AccessProfile.MikroTik => ("ChipPurple", "Purple", "\uE943"),
+            _ => ("ChipOrange", "Orange", "\uE8D7")
+        };
+        TextBlock icon = new() { Text = glyph, Style = (Style)FindResource("Icon"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        icon.SetResourceReference(TextBlock.ForegroundProperty, ink);
+        Border badge = new()
+        {
+            Style = (Style)FindResource(chip),
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(15),
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = icon
+        };
+        DockPanel.SetDock(badge, Dock.Left);
+        row.Children.Add(badge);
+
+        StackPanel text = new() { Style = (Style)FindResource("SetText") };
+        text.Children.Add(new TextBlock { Text = profile.Name, Style = (Style)FindResource("SetLabel") });
+        text.Children.Add(new TextBlock { Text = Describe(profile), Style = (Style)FindResource("SetNote"), TextWrapping = TextWrapping.Wrap });
+        row.Children.Add(text);
+        return row;
+    }
+
+    /// <summary>"SNMPv3 · SHA/AES-128 · vale per 10.0.0.0/24 e sw-*", "API UniFi · 192.168.1.1 · solo dove lo scegli sulla mappa".</summary>
+    internal static string Describe(AccessProfile profile)
+    {
+        IReadOnlyList<string> hosts = profile.HostPatterns();
+        string where = hosts.Count switch
+        {
+            0 => "solo dove lo scegli sulla mappa",
+            1 => $"vale per {hosts[0]}",
+            2 => $"vale per {hosts[0]} e {hosts[1]}",
+            _ => $"vale per {hosts[0]}, {hosts[1]} e altri {hosts.Count - 2}"
+        };
+        string pins = profile.Certificates.Count switch
+        {
+            0 => string.Empty,
+            1 => " · 1 certificato ricordato",
+            _ => $" · {profile.Certificates.Count} certificati ricordati"
+        };
+        return $"{profile.Summary()} · {where}{pins}";
+    }
+
+    private void OnAddAccess(object sender, RoutedEventArgs e) => EditAccess(null);
+
+    /// <summary>La finestra dell'accesso: nuovo (null) o da modificare; al ritorno si salva, le letture ripartono.</summary>
+    private void EditAccess(AccessProfile? profile)
+    {
+        if (_ws.IsLocked)
+        {
+            ShowAccess();
+            return;
+        }
+
+        List<AccessProfile> others = [.. S.AccessProfiles.Where(one => !ReferenceEquals(one, profile))];
+        if (Views.AccessDialog.Ask(Window.GetWindow(this), profile, others, _ws.Snmp) is not { } choice || _ws.IsLocked)
+        {
+            return;
+        }
+
+        int index = profile is null ? -1 : S.AccessProfiles.IndexOf(profile);
+        if (choice.Removed)
+        {
+            S.AccessProfiles.Remove(choice.Profile);
+            Toast.Info("Accesso eliminato", $"«{choice.Profile.Name}» non c'è più: gli apparati che lo usavano tornano all'SNMP predefinito o all'accesso del loro indirizzo.");
+        }
+        else if (index >= 0)
+        {
+            S.AccessProfiles[index] = choice.Profile;
+        }
+        else
+        {
+            S.AccessProfiles.Add(choice.Profile);
+            Toast.Success("Accesso aggiunto", $"«{choice.Profile.Name}» si sceglie sulla scheda degli apparati della mappa{(choice.Profile.HostPatterns().Count > 0 ? " e vale da solo per gli indirizzi che hai scritto" : string.Empty)}.");
+        }
+
+        _ws.AccessEdited();
+        ShowAccess();
+    }
+
     /// <summary>Un numero fuori misura torna nel suo intervallo; uno illeggibile resta quello di prima.</summary>
     private static int Read(TextBox field, int current, int least, int most)
     {
@@ -406,6 +535,69 @@ public partial class SettingsPage : UserControl, IDuckPage
     }
 
     // ------------------------------------------------------------------ sistema
+
+    // ------------------------------------------------------------------ informazioni
+
+    /// <summary>
+    /// La scheda Informazioni: la versione (installata o portabile), il sistema, il runtime, il
+    /// motore della mappa, cosa c'e' nella nota, la cassaforte, l'ultimo salvataggio; e quanto
+    /// occupa la cartella dei dati, contata in background.
+    /// </summary>
+    private async void ShowFacts()
+    {
+        string? exe = Environment.ProcessPath;
+        bool installed = exe is not null && File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? string.Empty, "unins000.exe"));
+        FactVersion.Text = $"{UpdateFeed.Describe(Updates.AppUpdates.Current)}, {(installed ? "installata" : "portabile")}";
+        FactSystem.Text = AppFacts.System();
+        FactRuntime.Text = AppFacts.Runtime();
+        FactEngine.Text = EngineVersion();
+        NoteFacts note = AppFacts.Note(_ws.Book.Sheets.Count, _ws.Book.Map, _ws.Book.Calendar, _ws.Book.Groups);
+        FactNote.Text = note.Text;
+        FactHosts.Text = $"{AppFacts.Count(_ws.NoteHostCount, "indirizzo", "indirizzi")} nei fogli · {AppFacts.Count(_ws.MonitoredCount, "controllato", "controllati")} dal monitoraggio";
+        FactVault.Text = _ws.Vault.IsOpen
+            ? $"attiva: la nota è cifrata sul disco con {(_ws.Vault.Kdf?.Algorithm == DuckNote.Core.Crypto.KdfAlgorithm.LegacyDuck ? "la derivazione storica (formato 2)" : "Argon2id")}"
+            : "non attiva: la nota è in chiaro nella cartella dei dati";
+        FactSaved.Text = SaveStatus.Of(_ws.HasUnsaved || _ws.IsWriting, _ws.LastSaved, _ws.SaveProblem, _ws.Settings.AutosaveEnabled).Text;
+        DataSize.Text = "Si conta quanto occupa…";
+        (long Bytes, int Files) folder = await Task.Run(() => AppFacts.Folder(AppPaths.Folder));
+        DataSize.Text = AppFacts.FolderText(folder);
+    }
+
+    /// <summary>La versione di WebView2, il motore con cui si aprono la mappa e il calendario.</summary>
+    private static string EngineVersion()
+    {
+        try
+        {
+            return $"WebView2 {Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString()}";
+        }
+        catch (Exception problem) when (problem is Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException or DllNotFoundException or System.Runtime.InteropServices.COMException)
+        {
+            return "WebView2 non trovato: la mappa e il calendario non si aprono";
+        }
+    }
+
+    /// <summary>Le informazioni negli appunti, per una segnalazione: senza percorsi ne' nomi.</summary>
+    private void OnCopyFacts(object sender, RoutedEventArgs e)
+    {
+        string text = string.Join(Environment.NewLine,
+            $"DuckNote {FactVersion.Text}",
+            $"Sistema: {FactSystem.Text}",
+            $"Runtime: {FactRuntime.Text}",
+            $"Motore web: {FactEngine.Text}",
+            $"Nella nota: {FactNote.Text.Replace(Environment.NewLine, " · ", StringComparison.Ordinal)}",
+            $"Indirizzi: {FactHosts.Text}",
+            $"Cassaforte: {FactVault.Text}");
+
+        try
+        {
+            Clipboard.SetText(text);
+            _ws.Say("Informazioni copiate: versione, sistema e contenuto, senza percorsi né nomi.");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            _ws.Say("Gli appunti sono occupati da un altro programma: riprova.");
+        }
+    }
 
     private void ShowFingerprint()
     {

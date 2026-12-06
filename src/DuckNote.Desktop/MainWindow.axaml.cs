@@ -325,6 +325,12 @@ public sealed partial class MainWindow : Window
             }
         };
         _map.ReminderWanted += Compose;
+        // l'avviso della fine di un'esplorazione: si torna sulla mappa, sull'apparato di partenza
+        _map.ShowWanted += host =>
+        {
+            Navigate("map");
+            _map.Reveal(host);
+        };
         _network.ReminderWanted += Compose;
         _network.MapWanted += host =>
         {

@@ -159,6 +159,21 @@ public static class NetworkMap
         return devices;
     }
 
+    /// <summary>Quante mappe, quanti apparati e quanti cavi in tutto.</summary>
+    public static (int Maps, int Devices, int Cables) Totals(byte[]? json)
+    {
+        int maps = 0;
+        int devices = 0;
+        int cables = 0;
+        Visit(json, map =>
+        {
+            maps++;
+            devices += Count(map, "nodes");
+            cables += Count(map, "links");
+        });
+        return (maps, devices, cables);
+    }
+
     private static int Count(JsonElement map, string name) =>
         map.TryGetProperty(name, out JsonElement items) && items.ValueKind == JsonValueKind.Array ? items.GetArrayLength() : 0;
 
