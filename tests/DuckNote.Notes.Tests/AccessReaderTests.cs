@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using DuckNote.App.Scanning;
+using DuckNote.Notes.Settings;
 using DuckNote.Scan;
 using DuckNote.Scan.Api;
 using DuckNote.Scan.Snmp;
@@ -80,6 +81,18 @@ public class AccessReaderTests
 
         Assert.Equal(SnmpReport.NotLocal, test.Report.Error);
         Assert.Equal((false, "SNMP solo verso la rete locale: «8.8.8.8» non è un indirizzo privato."), MapFeed.TestText("8.8.8.8", test));
+    }
+
+    [Fact]
+    public async Task Snmp_v3_chosen_on_the_card_without_a_user_sends_nothing_and_says_what_is_missing()
+    {
+        SnmpReader reader = new(transport: _ => throw new InvalidOperationException("senza utente non parte niente"));
+        AppSettings settings = new() { SnmpCommunity = "casa" };
+
+        AccessTest test = await reader.TestAsync("192.168.1.2", AccessProfiles.Resolve(settings, AccessProfiles.SnmpV3, "192.168.1.2"));
+
+        Assert.Equal(SnmpReport.V3None, test.Report.Error);
+        Assert.Equal((false, "SNMPv3 senza utente: scrivilo nelle Impostazioni › Accessi, SNMP predefinito, o scegli sulla scheda un accesso SNMPv3."), MapFeed.TestText("192.168.1.2", test));
     }
 
     [Fact]

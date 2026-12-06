@@ -169,11 +169,26 @@ const inspector = new Inspector(store, {
   warnings: (id) => scene.warnings().get(id) ?? [],
   // SNMP (snmp.js): la lettura con le sue proposte, leggere adesso, applicare le proposte
   snmp: (id) => snmpView(id),
+  // solo com'e' andata la lettura (la sezione Lettura), e le porte con piu' traffico (Porte)
+  reading: (id) => {
+    const node = store.node(id);
+    return node ? { report: store.snmpOf(node), busy: store.snmpWaiting(node, SNMP_LOST) } : null;
+  },
+  traffic: (id) => {
+    const node = store.node(id);
+    const report = node ? store.snmpOf(node) : null;
+    return report?.ok ? { top: busiest(report), uplink: uplinkOf(store.map, node, report, snmpContext())?.index ?? null } : null;
+  },
   snmpRead: (id) => {
     const node = store.node(id);
     if (node?.snmp && node.host) askSnmp(node, true);
   },
   snmpApply: (id, list) => applySnmp(id, list),
+  // le proposte della scheda di un apparato, tutte insieme: la scansione, il nome, le letture sue e
+  // degli altri apparati
+  proposals: (id) => proposalsOf(id),
+  // «Nuovo accesso…» dalla scheda: l'app apre la finestra dell'accesso (le credenziali restano li')
+  newAccess: (id, kind, version) => askNewAccess(id, kind, version),
   // un NAS (o un server) letto: i dischi e i volumi, per la sezione «Dischi» della scheda
   storage: (id) => {
     const node = store.node(id);
@@ -1506,6 +1521,16 @@ function snmpTick() {
 
 setInterval(snmpTick, 15_000);
 
+/** Quello che serve alle proposte e al verso del traffico: gli host, l'albero della mappa, le letture buone. */
+function snmpContext() {
+  return {
+    hostOf: (one) => store.hostOf(one),
+    tree: scene.visible().tree,
+    reports: snmpNodes().map((one) => store.snmpOf(one)).filter((one) => one?.ok),
+    kindBetween: (a, b) => store.kindBetween(a, b),
+  };
+}
+
 /** La lettura di un apparato per la sua scheda: com'e' andata, se e' in corso, le proposte, le porte piu' trafficate. */
 function snmpView(id) {
   const node = store.node(id);
@@ -1513,28 +1538,22 @@ function snmpView(id) {
   const report = store.snmpOf(node);
   const busy = store.snmpWaiting(node, SNMP_LOST);
   if (!report?.ok) return { report, busy, proposals: [], top: [], uplink: null };
-  const context = {
-    hostOf: (one) => store.hostOf(one),
-    tree: scene.visible().tree,
-    reports: snmpNodes().map((one) => store.snmpOf(one)).filter((one) => one?.ok),
-    kindBetween: (a, b) => store.kindBetween(a, b),
-  };
+  const context = snmpContext();
   const proposals = store.readonly ? [] : proposalsFor(store.map, node, report, context);
   return { report, busy, proposals, top: busiest(report), uplink: uplinkOf(store.map, node, report, context)?.index ?? null };
 }
 
-/** Applica le proposte SNMP di un apparato (tutte, se list e' null): un passo solo di Annulla. */
+/**
+ * Applica le proposte della scheda di un apparato (tutte, se list e' null): un passo solo di
+ * Annulla. I cavi uno per coppia, e sullo stesso cavo la porta di ogni capo la dice lui.
+ */
 function applySnmp(id, list) {
   if (store.readonly) return;
-  const chosen = list ?? snmpView(id)?.proposals ?? [];
+  const chosen = list ?? proposalsOf(id);
   if (chosen.length === 0) return;
   const before = store.map.links.length;
   const vlansBefore = store.map.vlans?.length ?? 0;
-  store.applyAll({
-    links: chosen.flatMap((one) => one.apply.links),
-    patches: chosen.flatMap((one) => one.apply.patches),
-    vlans: chosen.flatMap((one) => one.apply.vlans ?? []),
-  });
+  store.applyAll(mergeProposals(chosen));
   const added = store.map.links.length - before;
   const vlans = (store.map.vlans?.length ?? 0) - vlansBefore;
   const fixed = chosen.filter((one) => one.kind !== 'link' && one.kind !== 'vlans').length;
@@ -1543,7 +1562,133 @@ function applySnmp(id, list) {
     vlans ? (vlans === 1 ? '1 VLAN nuova' : `${vlans} VLAN nuove`) : '',
     fixed ? (fixed === 1 ? '1 correzione' : `${fixed} correzioni`) : '',
   ].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' e $1');
-  if (said) hint(`SNMP: ${said}. Si annulla con Annulla`);
+  if (said) hint(`Fatto: ${said}. Si annulla con Annulla`);
+}
+
+/**
+ * Piu' proposte in un passo solo ({ links, patches, vlans } per store.applyAll): un cavo per coppia
+ * di apparati; sullo stesso cavo la porta di ogni capo la dice chi lo legge (from), il resto il
+ * primo che lo dice; sulla scheda di un apparato vale l'ultima (la sua lettura, dopo la scansione).
+ */
+function mergeProposals(list) {
+  const links = new Map();
+  const cables = new Map();
+  const cards = new Map();
+  const vlans = [];
+  for (const one of list) {
+    const from = one.from ?? '';
+    for (const link of one.apply?.links ?? []) {
+      const pair = [link.a, link.b].sort().join('|');
+      const had = links.get(pair);
+      if (!had) {
+        links.set(pair, { a: link.a, b: link.b, extra: { ...link.extra } });
+        continue;
+      }
+      const own = had.a === link.a ? 'pa' : 'pb';
+      const other = own === 'pa' ? 'pb' : 'pa';
+      if (link.extra?.pa) had.extra[own] = link.extra.pa;
+      if (link.extra?.pb && !had.extra[other]) had.extra[other] = link.extra.pb;
+      for (const field of ['speed', 'vlan', 'lag']) if (link.extra?.[field] && !had.extra[field]) had.extra[field] = link.extra[field];
+    }
+    for (const { id, patch } of one.apply?.patches ?? []) {
+      const item = store.find(id);
+      if (!item || !patch) continue;
+      if (store.typeOf(id) !== 'link') {
+        cards.set(id, { ...cards.get(id), ...patch });
+        continue;
+      }
+      const own = item.a === from ? 'pa' : item.b === from ? 'pb' : '';
+      if (!cables.has(id)) cables.set(id, {});
+      const edit = cables.get(id);
+      for (const [field, value] of Object.entries(patch)) if (field === own || !(field in edit)) edit[field] = value;
+    }
+    vlans.push(...(one.apply?.vlans ?? []));
+  }
+  const patches = [...cards, ...cables].map(([id, patch]) => ({ id, patch }));
+  return { links: [...links.values()], patches, vlans };
+}
+
+/** Chi dice un nome: «SNMP», «LLDP», «l'API UniFi». */
+const whoSays = (from) => (String(from).startsWith('API') ? `l'${from}` : String(from));
+
+/**
+ * Le proposte della scheda di un apparato, in un elenco solo: i campi vuoti che la scansione sa, il
+ * nome che dicono le letture, quello che le letture degli altri apparati vedono di lui (i cavi verso
+ * di lui, la sua scheda) e le proposte della sua lettura. Ognuna { key, kind, title, detail, hint,
+ * from, apply: { links, patches, vlans } }; from e' chi la dice (per le porte dei cavi).
+ */
+function proposalsOf(id) {
+  const node = store.node(id);
+  if (!node || store.readonly) return [];
+  const out = [];
+  const renamed = snmpRenames([id])[0] ?? null;
+  // il nome che dicono le letture vale piu' di quello della scansione: quello non si propone
+  const net = fromNetwork(node, node.host ? store.hostOf(node) : null, renamed ? ['name'] : []);
+  if (net) {
+    out.push({
+      key: 'net', kind: 'net', from: id, title: `Dalla scansione: ${net.said.join(', ')}`, detail: net.shown.join(' · '), hint: '',
+      apply: { links: [], patches: [{ id, patch: net.patch }] },
+    });
+  }
+  if (renamed) {
+    out.push({
+      key: 'name', kind: 'name', from: id, title: `Nome: «${renamed.name}»`, detail: `Lo dice ${whoSays(renamed.from)}`, hint: '',
+      apply: { links: [], patches: [{ id, patch: { name: renamed.name } }] },
+    });
+  }
+  const own = snmpView(id)?.proposals ?? [];
+  const rest = [...snmpFromOthers(node, own), ...own.map((one) => ({ ...one, from: id }))];
+  // il nome lo propone gia' «Nome»: le schede di questo apparato non lo ripetono
+  out.push(...(renamed ? rest.map((one) => (one.kind === 'card' && one.other === id ? withoutName(one) : one)).filter(Boolean) : rest));
+  return out;
+}
+
+/** Una proposta della scheda senza il nome; null se non resta niente da proporre. */
+function withoutName(proposal) {
+  const at = proposal.card?.said.indexOf('nome') ?? -1;
+  if (at < 0) return proposal;
+  const said = proposal.card.said.filter((_, i) => i !== at);
+  const shown = proposal.card.shown.filter((_, i) => i !== at);
+  if (said.length === 0) return null;
+  const patches = proposal.apply.patches.map((one) => {
+    const { name, ...patch } = one.patch;
+    return { ...one, patch };
+  });
+  return {
+    ...proposal,
+    title: `Scheda: ${said.join(', ')}`,
+    detail: `${shown.join(' · ')} · ${proposal.card.via}`,
+    card: { ...proposal.card, said, shown },
+    apply: { ...proposal.apply, patches },
+  };
+}
+
+/**
+ * Quello che le letture degli altri apparati vedono di node, detto dalla sua parte: i cavi verso di
+ * lui, le porte di quelli che ci sono, la sua scheda (LLDP-MED, CDP). Un cavo che propone gia' la
+ * sua lettura (own) non si ripete.
+ */
+function snmpFromOthers(node, own) {
+  const pairs = new Set(own.filter((one) => one.kind === 'link').map((one) => one.other));
+  const out = [];
+  for (const { from, proposal } of snmpKnowledge().about) {
+    if (from === node.id || proposal.other !== node.id) continue;
+    if (proposal.kind === 'link' && pairs.has(from)) continue;
+    const reader = store.node(from);
+    const who = `«${reader?.name || KIND[reader?.kind]?.label || 'Apparato'}»`;
+    const title = proposal.kind === 'link' ? `Collega ${who}`
+      : proposal.kind === 'ports' ? `Cavo con ${who}`
+        : proposal.title.replace(/^Scheda di «.*?»: /, 'Scheda: ');
+    out.push({ ...proposal, key: `${from}/${proposal.key}`, from, title, seen: `Dalla lettura di ${who}` });
+  }
+  return out;
+}
+
+/** «Nuovo accesso…» dalla scheda: l'app apre la finestra dell'accesso col tipo e la versione scelti. */
+function askNewAccess(id, kind, version) {
+  const node = store.node(id);
+  if (!node || store.readonly) return;
+  send({ t: 'access-new', node: node.id, kind: ['unifi', 'mikrotik'].includes(kind) ? kind : 'snmp', version: ['1', '2c', '3'].includes(version) ? version : '', host: String(node.host ?? '').trim(), name: '' });
 }
 
 // ------------------------------------------------------------------ da SNMP: nomi e cavi
@@ -1553,19 +1698,23 @@ function applySnmp(id, list) {
  * (snmpNames) e, per ogni apparato letto, i cavi che mancano e le porte di quelli che ci sono.
  * Serve a «Rinomina da SNMP» e «Collega da SNMP» (la scheda, il menu del destro, la selezione).
  */
-let snmpMemo = { key: '', names: new Map(), cables: [] };
+let snmpMemo = { key: '', names: new Map(), cables: [], about: [] };
 function snmpKnowledge() {
   const key = `${store.map.id}|${store.revision}|${store.snmpRevision}|${store.hostsRevision}|${store.readonly}`;
   if (snmpMemo.key === key) return snmpMemo;
   const reports = [...store.snmp.values()].filter((one) => one?.ok);
   const names = snmpNames(store.map, { hostOf: (one) => store.hostOf(one), reportOf: (one) => store.snmpOf(one), reports });
   const cables = [];
+  // e quello che ogni lettura dice degli altri apparati (i cavi, la scheda dei vicini): per la
+  // sezione Proposte della loro scheda
+  const about = [];
   for (const node of snmpNodes()) {
     for (const proposal of snmpView(node.id)?.proposals ?? []) {
       if (proposal.kind === 'link' || proposal.kind === 'ports') cables.push({ from: node.id, proposal });
+      if ((proposal.kind === 'link' || proposal.kind === 'ports' || proposal.kind === 'card') && proposal.other !== node.id) about.push({ from: node.id, proposal });
     }
   }
-  snmpMemo = { key, names, cables };
+  snmpMemo = { key, names, cables, about };
   return snmpMemo;
 }
 
@@ -1588,33 +1737,9 @@ function snmpRenames(ids) {
  */
 function snmpCables(ids) {
   const wanted = new Set(ids);
-  const links = new Map();
-  const edits = new Map();
-  for (const { from, proposal } of snmpKnowledge().cables) {
-    if (!wanted.has(from) && !wanted.has(proposal.other)) continue;
-    for (const link of proposal.apply.links) {
-      const pair = [link.a, link.b].sort().join('|');
-      const had = links.get(pair);
-      if (!had) {
-        links.set(pair, { a: link.a, b: link.b, extra: { ...link.extra } });
-        continue;
-      }
-      const own = had.a === link.a ? 'pa' : 'pb';
-      const other = own === 'pa' ? 'pb' : 'pa';
-      if (link.extra.pa) had.extra[own] = link.extra.pa;
-      if (link.extra.pb && !had.extra[other]) had.extra[other] = link.extra.pb;
-      for (const field of ['speed', 'vlan', 'lag']) if (link.extra[field] && !had.extra[field]) had.extra[field] = link.extra[field];
-    }
-    for (const { id, patch } of proposal.apply.patches) {
-      const link = store.find(id);
-      if (!link) continue;
-      const own = link.a === from ? 'pa' : link.b === from ? 'pb' : '';
-      if (!edits.has(id)) edits.set(id, {});
-      const edit = edits.get(id);
-      for (const [field, value] of Object.entries(patch)) if (field === own || !(field in edit)) edit[field] = value;
-    }
-  }
-  return { links: [...links.values()], patches: [...edits].map(([id, patch]) => ({ id, patch })) };
+  const seen = snmpKnowledge().cables.filter(({ from, proposal }) => wanted.has(from) || wanted.has(proposal.other));
+  const { links, patches } = mergeProposals(seen.map(({ from, proposal }) => ({ ...proposal, from })));
+  return { links, patches };
 }
 
 function renameTitle(list) {
@@ -1934,7 +2059,8 @@ window.dm = {
     // i nascosti si rivedono per un po': un'altra nota (o la stessa riaperta) riparte senza
     scene.showHidden = false;
     if (options.hosts) store.setHosts(options.hosts, options.groups);
-    if (options.access) store.setAccess(options.access);
+    if (options.access) store.setAccess(options.access, options.snmpDefault);
+    else if (options.snmpDefault) store.setSnmpDefault(options.snmpDefault);
     store.load(raw);
     clearFilters();
     const blank = store.map.nodes.length === 0 && store.map.zones.length === 0;
@@ -2000,11 +2126,30 @@ window.dm = {
   },
 
   /**
-   * Gli accessi delle Impostazioni, per il menu «Accesso» della scheda: [{ name, kind, label }]
-   * (SNMP v1/v2c/v3, API UniFi o MikroTik). Solo nomi e riassunti: le credenziali restano all'app.
+   * Gli accessi delle Impostazioni, per il menu «Accesso» della scheda: [{ name, kind, version,
+   * label }] (SNMP v1/v2c/v3, API UniFi o MikroTik), e l'SNMP predefinito ({ version, v3 }: se
+   * c'e' l'utente v3). Solo nomi e riassunti: le credenziali restano all'app.
    */
-  access(list) {
-    store.setAccess(list);
+  access(list, defaults) {
+    store.setAccess(list, defaults);
+    return true;
+  },
+
+  /**
+   * L'accesso creato con «Nuovo accesso…» dalla scheda di un apparato (gia' nelle Impostazioni):
+   * l'apparato lo prende, e si legge subito con quello (un passo di Annulla).
+   */
+  accessMade(id, name) {
+    const node = store.node(String(id ?? ''));
+    const wanted = String(name ?? '').trim().slice(0, 60);
+    if (!node || !wanted || wanted.startsWith('@') || store.readonly) return false;
+    const patch = { access: wanted };
+    if (node.host && SNMP_KINDS.has(node.kind) && !node.snmp) patch.snmp = true;
+    store.update(node.id, patch);
+    store.cut();
+    const now = store.node(node.id);
+    if (now?.snmp && now.host) askSnmp(now, true);
+    hint(`«${wanted}» per ${now?.name || 'l\'apparato'}: si legge con questo accesso. Si annulla con Annulla`);
     return true;
   },
 

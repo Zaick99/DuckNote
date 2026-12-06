@@ -213,6 +213,16 @@ public sealed class Workspace
         AccessChanged?.Invoke();
     }
 
+    /// <summary>L'SNMP predefinito e' cambiato (versione, utente v3): la scheda della mappa sa se «SNMP v3» ha un utente.</summary>
+    public event Action? SnmpDefaultChanged;
+
+    /// <summary>Community, utente o protocolli dell'SNMP predefinito cambiati: le letture ripartono, la mappa lo sa.</summary>
+    public void SnmpDefaultEdited()
+    {
+        Snmp.Forget();
+        SnmpDefaultChanged?.Invoke();
+    }
+
     /// <summary>
     /// Il certificato fatto da se' di una console o di un router, visto la prima volta da un accesso:
     /// si ricorda nell'accesso per quell'indirizzo, e da li' vale solo quello (come per SSH).

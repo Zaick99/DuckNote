@@ -38,7 +38,11 @@ public static class AccessDialog
         _ => string.Create(CultureInfo.CurrentCulture, $"{count} accessi")
     };
 
-    public static async Task<AccessChoice?> Ask(Window? owner, AccessProfile? profile, IReadOnlyList<AccessProfile> others, SnmpReader reader, string suggestedHost = "")
+    /// <summary>
+    /// La finestra per un accesso nuovo (profile null, preset per partire gia' impostati) o da
+    /// modificare; null se si annulla.
+    /// </summary>
+    public static async Task<AccessChoice?> Ask(Window? owner, AccessProfile? profile, IReadOnlyList<AccessProfile> others, SnmpReader reader, string suggestedHost = "", AccessProfile? preset = null)
     {
         if (owner is null)
         {
@@ -47,7 +51,8 @@ public static class AccessDialog
 
         AccessChoice? choice = null;
         bool editing = profile is not null;
-        AccessProfile shown = profile?.Copy() ?? new AccessProfile();
+        // un accesso nuovo puo' arrivare gia' impostato (dalla scheda della mappa: tipo, versione, nome)
+        AccessProfile shown = profile?.Copy() ?? preset?.Copy() ?? new AccessProfile();
         Dictionary<string, string> certificates = new(shown.Certificates, StringComparer.Ordinal);
         CancellationTokenSource? testing = null;
         Window window = Dialog.Make(editing ? "Modifica l'accesso" : "Nuovo accesso", 620);

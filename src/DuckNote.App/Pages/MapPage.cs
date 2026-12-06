@@ -69,6 +69,7 @@ public sealed class MapPage : UserControl, IDuckPage
 
         ws.NoteReplaced += () => Dispatcher.BeginInvoke(() => Load(focus: false));
         ws.AccessChanged += () => Dispatcher.BeginInvoke(PushAccess);
+        ws.SnmpDefaultChanged += () => Dispatcher.BeginInvoke(PushAccess);
         ws.HostsChanged += () =>
         {
             if (!_hosts.IsEnabled)
@@ -408,13 +409,42 @@ public sealed class MapPage : UserControl, IDuckPage
         Toast.Success("Esplorazione finita", $"Da {host}: {read}{silent}. Le proposte sono nella scheda dell'apparato.", () => ShowWanted?.Invoke(host), tab: "Mappa");
     }
 
-    /// <summary>Gli accessi delle Impostazioni (nome, tipo, riassunto: mai le credenziali) per il menu della scheda.</summary>
+    /// <summary>
+    /// Gli accessi delle Impostazioni (nome, tipo, versione, riassunto: mai le credenziali) e l'SNMP
+    /// predefinito (versione, se c'e' l'utente v3) per il menu della scheda.
+    /// </summary>
     private void PushAccess()
     {
         if (_ready && !_ws.IsLocked)
         {
-            Call($"dm.access({Js(DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles))})");
+            Call($"dm.access({Js(DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles))}, {Js(DuckNote.Notes.Settings.AccessProfiles.DefaultForPage(_ws.Settings))})");
         }
+    }
+
+    /// <summary>
+    /// «Nuovo accesso…» dalla scheda di un apparato: la finestra dell'accesso col tipo e la versione
+    /// scelti, il nome proposto e l'indirizzo dell'apparato per «Prova». Creato, va nelle
+    /// Impostazioni › Accessi e l'apparato lo prende (sulla mappa, un passo di Annulla).
+    /// </summary>
+    private void NewAccess(string node, string kind, string version, string host, string name)
+    {
+        if (!_ready || _ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        AccessProfile preset = AccessProfiles.Preset(kind, version, name, _ws.Settings.AccessProfiles);
+        if (Views.AccessDialog.Ask(Window.GetWindow(this), null, [.. _ws.Settings.AccessProfiles], _ws.Snmp, host, preset) is not { Removed: false } choice || _ws.IsLocked)
+        {
+            return;
+        }
+
+        _ws.Settings.AccessProfiles.Add(choice.Profile);
+        _ws.AccessEdited();
+        PushAccess();
+        string made = choice.Profile.Name.Trim();
+        Call($"dm.accessMade({Js(node)}, {Js(made)})");
+        Toast.Success("Accesso aggiunto", $"«{made}» è nelle Impostazioni › Accessi e l'apparato lo usa già.", tab: "Mappa");
     }
 
     /// <summary>La mappa chiede di tornare davanti (un clic sull'avviso della fine di un'esplorazione).</summary>
@@ -450,7 +480,8 @@ public sealed class MapPage : UserControl, IDuckPage
             ["focus"] = focus && _front,
             ["hosts"] = MapFeed.Hosts(_ws.Session, _ws.Groups),
             ["groups"] = MapFeed.Groups(_ws.Groups),
-            ["access"] = DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles)
+            ["access"] = DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles),
+            ["snmpDefault"] = DuckNote.Notes.Settings.AccessProfiles.DefaultForPage(_ws.Settings)
         });
 
         Call($"dm.load({_ws.MapJson ?? "null"}, {options})");
@@ -585,6 +616,12 @@ public sealed class MapPage : UserControl, IDuckPage
             // l'esplorazione a cascata (LLDP e CDP) da un apparato: anche questa solo verso la rete locale
             case "snmp-explore" when message["host"]?.GetValue<string>() is { Length: > 0 and <= 253 } host:
                 ExploreSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()), Short(message["access"]), Short(message["mac"]));
+                break;
+
+            // «Nuovo accesso…» dalla scheda di un apparato: la finestra dell'accesso gia' impostata (tipo,
+            // versione, nome); creato, va nelle Impostazioni e l'apparato lo prende. Credenziali solo qui
+            case "access-new" when Short(message["node"]) is { Length: > 0 } node:
+                NewAccess(node, Short(message["kind"]), Short(message["version"]), Short(message["host"]), Short(message["name"]));
                 break;
 
             // l'URL pubblico di un apparato esposto: solo una pagina web, aperta dal browser

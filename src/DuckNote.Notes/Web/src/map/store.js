@@ -40,6 +40,12 @@ class History {
 
 const photoOf = (map) => JSON.stringify({ name: map.name, nodes: map.nodes, links: map.links, zones: map.zones, vlans: map.vlans ?? [], people: map.people ?? [], orient: map.orient });
 
+/** Gli accessi gia' pronti della scheda: l'SNMP predefinito delle Impostazioni con la versione scelta. */
+export const BUILT_IN_ACCESS = { '@v1': '1', '@v2c': '2c', '@v3': '3' };
+
+/** Una versione SNMP come la dicono le Impostazioni: '1', '2c', '3' o '3+2c' (v3, poi v2c). */
+const snmpVersion = (value) => (['1', '2c', '3', '3+2c'].includes(value) ? value : '2c');
+
 export class Store {
   constructor() {
     this.doc = blankDoc();
@@ -58,8 +64,10 @@ export class Store {
     this.snmp = new Map();
     this.snmpBusy = new Map();
     this.snmpRevision = 0;
-    // gli accessi delle Impostazioni (dm.access): nome, tipo e riassunto, mai le credenziali
+    // gli accessi delle Impostazioni (dm.access): nome, tipo, versione SNMP e riassunto, mai le
+    // credenziali; e l'SNMP predefinito (la versione, se c'e' l'utente v3: ne' community ne' utente)
     this.access = [];
+    this.snmpDefault = { version: '2c', v3: false };
   }
 
   get map() {
@@ -489,29 +497,43 @@ export class Store {
   }
 
   /**
-   * Gli accessi delle Impostazioni per il menu della scheda: [{ name, kind, label }], uno per nome
-   * (kind: 'snmp', 'unifi' o 'mikrotik'). Le credenziali non arrivano mai alla pagina.
+   * Gli accessi delle Impostazioni per il menu della scheda: [{ name, kind, version, label }], uno
+   * per nome (kind: 'snmp', 'unifi' o 'mikrotik'; version, solo per SNMP: '1', '2c', '3' o '3+2c').
+   * defaults, se c'e': l'SNMP predefinito ({ version, v3 }). Le credenziali non arrivano mai alla pagina.
    */
-  setAccess(list) {
+  setAccess(list, defaults) {
     const seen = new Set();
     const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max).trim() : '');
-    this.access = (Array.isArray(list) ? list : []).slice(0, 64).map((one) => ({
-      name: text(one?.name, 60),
-      kind: ['unifi', 'mikrotik'].includes(one?.kind) ? one.kind : 'snmp',
-      label: text(one?.label, 120),
-    })).filter((one) => {
+    this.access = (Array.isArray(list) ? list : []).slice(0, 64).map((one) => {
+      const kind = ['unifi', 'mikrotik'].includes(one?.kind) ? one.kind : 'snmp';
+      return { name: text(one?.name, 60), kind, version: kind === 'snmp' ? snmpVersion(one?.version) : '', label: text(one?.label, 120) };
+    }).filter((one) => {
       const key = one.name.toLowerCase();
-      if (!one.name || seen.has(key)) return false;
+      // il @ in testa e' degli accessi gia' pronti (@v1, @v2c, @v3): nelle Impostazioni non ci sono
+      if (!one.name || one.name.startsWith('@') || seen.has(key)) return false;
       seen.add(key);
       return true;
     });
+    if (defaults !== undefined) this.setSnmpDefault(defaults);
     this.emit('access');
   }
 
-  /** L'accesso scelto sulla scheda di un apparato, se c'e' ancora nelle Impostazioni. */
+  /** L'SNMP predefinito delle Impostazioni, come lo vede la scheda: la versione e se c'e' un utente v3. */
+  setSnmpDefault(defaults) {
+    this.snmpDefault = { version: snmpVersion(defaults?.version), v3: defaults?.v3 === true };
+    this.emit('access');
+  }
+
+  /**
+   * L'accesso scelto sulla scheda di un apparato: uno delle Impostazioni, se c'e' ancora, o uno di
+   * quelli gia' pronti (@v1, @v2c, @v3: l'SNMP predefinito con quella versione, builtIn).
+   */
   accessOf(node) {
     const name = String(node?.access ?? '').trim().toLowerCase();
-    return name ? this.access.find((one) => one.name.toLowerCase() === name) ?? null : null;
+    if (!name) return null;
+    const version = BUILT_IN_ACCESS[name];
+    if (version) return { name, kind: 'snmp', version, label: '', builtIn: true };
+    return this.access.find((one) => one.name.toLowerCase() === name) ?? null;
   }
 
   /** La lettura SNMP di un apparato (per indirizzo), se l'interruttore e' acceso. */

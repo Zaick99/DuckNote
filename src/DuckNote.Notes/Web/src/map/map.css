@@ -417,6 +417,28 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
    l'etichetta a sinistra, i comandi in fondo sempre a portata */
 .dm-insp-name { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
 .dm-insp-name .dm-field.big { height: 30px; }
+.dm-insp-name > .dm-field.big { width: 100%; }
+.dm-insp-kindline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
+.dm-node-head { position: relative; }
+.dm-node-head > .dm-tool { position: absolute; top: 0; right: 0; }
+.dm-node-head .dm-insp-name > .dm-field.big { width: calc(100% - 34px); }
+.dm-insp-state { display: inline-flex; min-width: 0; }
+.dm-insp-state:empty { display: none; }
+.dm-insp-state .dm-chip { height: 24px; max-width: 100%; gap: 5px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; }
+.dm-quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -2px; }
+.dm-quick-button {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 26px; padding: 0 7px;
+  border: 1px solid var(--c-Separator); border-radius: 7px; background: var(--c-BgFieldAlt);
+  color: var(--c-Label); font: 500 11.5px var(--font-text); cursor: pointer;
+}
+.dm-quick-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-quick-button .dm-icon { flex: none; color: var(--c-LabelSecondary); }
+.dm-quick-button:hover { border-color: var(--c-AccentBorder); background: var(--c-BgField); }
+.dm-quick-button:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: 1px; }
+.dm-quick-button.dm-door { border-color: var(--c-AccentBorder, var(--c-Separator)); background: var(--c-AccentSoft); color: var(--c-AccentInk); font-weight: 600; }
+.dm-quick-button.dm-door .dm-icon { color: var(--c-AccentInk); }
+.dm-quick-button.dm-door:hover { border-color: var(--c-Accent); }
+.dm-quick-button.dm-wake .dm-icon { color: var(--c-Green); }
 .dm-kind-button {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 24px; padding: 0 7px 0 4px;
   border: 1px solid var(--c-Separator); border-radius: 7px; background: var(--c-BgFieldAlt);
@@ -431,10 +453,15 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .viewing .dm-inspector .dm-kind-chevron, .dm-inspector .dm-kind-button:disabled .dm-kind-chevron { display: none; }
 .dm-inspector .dm-kind-button:disabled { opacity: 1; }
 
-.dm-sect, .dm-cables:not(:empty) { display: flex; flex-direction: column; gap: 6px; padding-top: 11px; border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); }
+.dm-sect { display: flex; flex-direction: column; gap: 6px; padding-top: 11px; border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); }
 .dm-sect[hidden] { display: none; }
 .dm-sect-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 1px; color: var(--c-LabelSecondary); font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
 .dm-sect-aside { color: var(--c-LabelTertiary); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+/* a destra del titolo: un conteggio, un interruttore, un comando («Applica tutte», «Collega a…») */
+.dm-sect-tools { display: inline-flex; align-self: center; align-items: center; gap: 8px; min-width: 0; color: var(--c-LabelTertiary); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.dm-sect-tools .dm-link-button { margin: -2px -4px -2px 0; }
+.dm-offers-count, .dm-read-via { font-variant-numeric: tabular-nums; }
+.dm-read-via:empty, .dm-offers-count:empty { display: none; }
 .dm-frow { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 4px; min-height: 30px; }
 .dm-flabel { color: var(--c-LabelSecondary); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-frow > .dm-field { min-width: 0; height: 28px; }
@@ -461,6 +488,13 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
   flex-wrap: wrap; align-items: center;
 }
 .dm-inspector .dm-insp-actions .dm-button.danger { margin-left: auto; }
+.dm-inspector .dm-insp-actions.dm-node-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.dm-node-actions .dm-button { justify-content: center; min-width: 0; }
+.dm-node-actions .dm-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-inspector .dm-insp-actions.dm-node-actions .dm-button.danger { margin-left: 0; }
+@container insp (min-width: 440px) {
+  .dm-inspector .dm-insp-actions.dm-node-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 
 /* sotto la sottorete: quanti indirizzi, e Analizza la rete */
 .dm-subnet-below { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -486,12 +520,6 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-offer-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-offer .dm-button { flex: none; height: 24px; }
 
-/* le aperture dell'host: pagina web, condivisioni, SSH, desktop remoto */
-.dm-frow[hidden] { display: none; }
-.dm-doors { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.dm-door { display: inline-flex; align-items: center; gap: 5px; height: 24px; max-width: 100%; padding: 0 8px; border: 1px solid var(--c-AccentBorder, var(--c-Separator)); border-radius: 7px; background: var(--c-AccentSoft); color: var(--c-AccentInk); font: 600 11.5px var(--font-text); cursor: pointer; }
-.dm-door > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dm-door:hover { border-color: var(--c-Accent); color: var(--c-Label); }
 
 /* la porta di un capo: scritta, o scelta sul pannello dell'apparato */
 .dm-port-pick { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -893,6 +921,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-switch:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: 2px; }
 .dm-switch:disabled { opacity: 0.5; cursor: default; }
 .dm-sect-head .dm-switch { margin: -3px 0; }
+.dm-expose { display: flex; flex-direction: column; gap: 6px; }
+.dm-switch-line { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 28px; }
+.dm-switch-said { min-width: 0; overflow: hidden; color: var(--c-LabelSecondary); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .dm-expose .dm-unit .dm-field { flex: 1; min-width: 0; height: 28px; }
 .dm-expose .dm-unit .dm-tool:disabled { opacity: 0.4; }
 @media (prefers-reduced-motion: reduce) { .dm-switch, .dm-switch-knob { transition: none; } }
@@ -941,6 +972,17 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-over-person { --net: var(--c-Accent); align-items: center; padding-left: 10px; }
 .dm-over-person .dm-net-text { padding-left: 9px; }
 .dm-over-person-count { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vt-muted); font-size: 11.5px; }
+/* il sistema operativo e la piattaforma: un campo col logo che apre l'elenco */
+.dm-brand-pick { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; cursor: pointer; text-align: left; }
+.dm-brand-pick-mark { display: inline-flex; flex: none; }
+.dm-brand-pick-mark:empty { display: none; }
+.dm-brand-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-brand-pick.empty .dm-brand-pick-name { color: var(--c-LabelTertiary); }
+.dm-brand-pick:disabled { cursor: default; }
+.viewing .dm-inspector .dm-brand-pick .dm-owner-more { display: none; }
+.dm-brand-pop { width: 316px; padding: 8px 10px 10px; }
+.dm-brand-pop .dm-pop-title { padding: 2px 2px 8px; }
+.dm-brand-pop .dm-brands { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* «Di chi»: un campo che apre l'elenco delle persone */
 .dm-owner { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; cursor: pointer; text-align: left; }
 .dm-owner .dm-owner-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -987,7 +1029,10 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 /* SNMP nella scheda: com'e' andata la lettura, le proposte coi loro pulsanti, le porte piu' trafficate */
 .dm-snmp-state { display: flex; align-items: flex-start; gap: 8px; color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
 .dm-snmp-text { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
-.dm-snmp-state.bad .dm-snmp-text { color: var(--c-Red); }
+.dm-snmp-title { color: var(--c-Label); font-weight: 600; }
+.dm-snmp-detail { margin-top: 1px; color: var(--c-LabelSecondary); }
+.dm-snmp.blank .dm-snmp-title { color: var(--c-LabelSecondary); }
+.dm-snmp-state.bad .dm-snmp-text, .dm-snmp-state.bad .dm-snmp-title { color: var(--c-Red); }
 .dm-snmp-state .dm-tool:disabled { opacity: 0.4; }
 .dm-snmp.blank .dm-snmp-text { padding-top: 0; }
 .dm-snmp-offers, .dm-snmp-top { display: flex; flex-direction: column; gap: 6px; }
@@ -1001,17 +1046,28 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-snmp-offer-detail { color: var(--c-LabelSecondary); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 15px; overflow-wrap: anywhere; }
 .dm-snmp-offer.panel .dm-snmp-offer-detail { font-family: var(--font-text); }
 .dm-snmp-offer-hint { color: var(--vt-warn-text); font-size: 11px; line-height: 15px; }
+.dm-snmp-offer-seen { color: var(--c-LabelSecondary); font-size: 11px; line-height: 15px; }
 .dm-snmp-offer .dm-button { flex: none; height: 24px; }
 .dm-snmp-port { display: flex; align-items: baseline; gap: 8px; padding: 3px 2px; border-bottom: 1px solid var(--c-Separator); font-size: 12px; }
 .dm-snmp-port:last-child { border-bottom: 0; }
 .dm-snmp-port-name { flex: 1; min-width: 0; overflow: hidden; color: var(--c-Label); font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .dm-snmp-port-alias { margin-left: 6px; color: var(--c-LabelTertiary); font-family: var(--font-text); }
 .dm-snmp-port-rate { flex: none; color: var(--vt-flow); font-size: 11.5px; font-variant-numeric: tabular-nums; font-weight: 600; }
-.viewing .dm-inspector .dm-snmp-offers { display: none; }
+.viewing .dm-inspector .dm-snmp-offers, .viewing .dm-inspector .dm-offers-sect { display: none; }
+.dm-snmp-offer.net .dm-snmp-offer-detail, .dm-snmp-offer.name .dm-snmp-offer-detail { font-family: var(--font-text); }
+/* l'UPS letto, in cima ad Alimentazione */
+.dm-ups-live { display: flex; flex-direction: column; gap: 8px; }
 
+/* il protocollo con cui si legge: le linguette prendono tutta la riga */
+.dm-proto { display: flex; width: 100%; min-width: 0; }
+.dm-proto .dm-segment-item { flex: 1 1 0; min-width: 0; height: 24px; justify-content: center; padding: 0 4px; font-size: 11.5px; }
+.dm-proto .dm-segment-item:disabled { opacity: 0.5; }
+.dm-proto.none .dm-segment-pill { opacity: 0; }
 /* l'accesso con cui si legge (SNMP o l'API della marca): il menu prende tutta la riga */
 .dm-access-row select.dm-field { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .dm-access-row .dm-fbelow { color: var(--c-LabelSecondary); font-size: 11px; line-height: 14px; }
+.dm-access-row .dm-fbelow .warn { color: var(--vt-warn-text); }
+.dm-snmp-state .dm-button { flex: none; gap: 5px; height: 24px; padding: 0 8px; }
 
 /* «Rinomina da SNMP» e «Collega da SNMP»: una striscia sotto il nome, solo quando servono */
 .dm-from-snmp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 4px; padding: 8px 8px 8px 10px; border: 1px solid var(--c-AccentSoft); border-radius: 10px; background: color-mix(in srgb, var(--c-Accent) 7%, var(--c-BgContent)); }

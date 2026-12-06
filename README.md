@@ -365,10 +365,10 @@ the view.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/map-switch-dark.png">
-  <img src="assets/readme/map-switch-light.png" alt="The map being edited: router, firewall and the core switch selected, with its 24 RJ45 jacks, 4 SFP cages and the VLAN bars under each used port; its card on the right with address, state, MAC, model, place, the quick choices for the number of ports and SFP cages, and the list of its ports" width="900">
+  <img src="assets/readme/map-switch-light.png" alt="The map being edited: router, firewall and the core switch selected, with its 24 RJ45 jacks, 4 SFP cages and the VLAN bars under each used port; its card on the right with the name, the kind and the state on one line, the quick commands Controlla, In Rete, https and http, the Rete section with address and MAC, the Lettura section with the protocol (Auto, v1, v2c, v3, API) and the access, the start of Apparato, and Promemoria, Duplica, Nascondi and Elimina at the bottom" width="900">
 </picture>
 
-*Editing: a switch with its jacks, SFP cages and VLAN bars, and its card with the number of ports one click away.*
+*Editing: a switch with its jacks, SFP cages and VLAN bars, and its card — quick commands under the name, then Rete, Lettura and Apparato.*
 
 </div>
 
@@ -399,6 +399,17 @@ charged and edged in yellow while it runs on it, and says how long it lasts. Typ
 address the scan already knows fills the empty fields of the card at once —
 MAC, make and model, kind, name, system.
 
+**The card of a device is always in the same order.** Under the name, the
+kind and the state; one row of quick commands; the warnings; **Proposte**;
+**Rete** (address, MAC, what faces the Internet); **Lettura** (SNMP or API);
+**Apparato** (model and maker, system or platform, serial and firmware, place,
+owner); then what the kind has — line, power, ports, disks —, **Collegamenti**
+and **Note**. **Promemoria**, **Duplica**, **Nascondi** and **Elimina** close
+it, **Elimina** always last. **Proposte** gathers everything the scan and the
+readings know that the card or the map lacks — empty fields, a name, cables,
+ports, the port panel, VLANs —, each with its button, or all together with
+**Applica tutte** in one step that one **Annulla** takes back.
+
 **The ports are on the card, as on the real thing.** Every device but
 Internet can have ports — copper and, apart, **SFP** cages — chosen with one
 click among the usual numbers of its kind (5, 8, 16, 24, 48 for a switch; 1 or
@@ -415,10 +426,11 @@ at the other end, its VLANs with the names of their zones.
 **Every device with an address is checked like an address in a sheet.** Green
 up, red down, grey never checked; a cable to a device that is down turns red
 and dashed. The monitor pings the devices of the map together with the hosts of
-the sheets, and they count in the badges of **Rete**. From a device's card,
-one click checks it now, another opens it in **Rete**, and **Promemoria** starts
-an item of the calendar tied to the device; what the scan found open on it —
-its web page, the shares, SSH, the remote desktop — opens from there too.
+the sheets, and they count in the badges of **Rete**. Under the name of a
+device's card, **Controlla** checks it now, **In Rete** opens it in **Rete**,
+and what the scan found open on it — its web page, the shares, SSH, the remote
+desktop — opens from the same row; **Promemoria**, at the bottom, starts an
+item of the calendar tied to the device.
 
 **Cables carry what it takes to rebuild the network.** The type — copper,
 fibre, Wi-Fi, VPN, WAN — the speed, from 10M to 100G, the port at each end
@@ -463,8 +475,8 @@ counts them.
 
 **Switches say what is plugged where (SNMP).** In the card of a switch, a
 router, a firewall, an access point, a server, a NAS, a virtualizer, a UPS or a
-printer, **SNMP** has DuckNote read the device every two minutes while the map
-is on screen: what it is (maker, model, serial, firmware, place), its
+printer, the switch of **Lettura** has DuckNote read the device every two
+minutes while the map is on screen: what it is (maker, model, serial, firmware, place), its
 interfaces and their counters, its physical ports, the LLDP and CDP
 neighbours, the MAC addresses learnt on each port, its ARP table and its
 VLANs; the disks and volumes of a NAS (Synology, QNAP, and TrueNAS or any
@@ -472,25 +484,35 @@ Linux through HOST-RESOURCES), the battery, load and alarms of a UPS. SNMP v1,
 v2c or SNMPv3 — MD5, SHA and SHA-2 signatures, DES and AES encryption, found by
 themselves with **Automatica** — and only towards local addresses: the
 community and the passwords never leave the network. From the
-reading the card proposes what the map lacks — **Collega «NAS»** for a cable
+reading, **Proposte** offers what the map lacks — **Collega «NAS»** for a cable
 that is not drawn, with the ports on both sides and whether LLDP, CDP or the
 MAC table says so; **Completa** for the ports and the speed of a cable already
-there; the card itself (model, serial, firmware, type); the port panel of the
-device; the VLANs of the device and of its cables — one at a time or with
-**Applica tutte**, which one **Annulla** takes back. Nothing is moved or deleted
-by itself: a device that sits under another one on the map is only pointed out.
-**Rinomina da SNMP** gives devices the name their readings know, and **Collega
-da SNMP** draws the cables the readings see, with their ports — for one device,
-from the right-click menu, or for a whole selection, in one step.
+there; the name and the card itself (model, serial, firmware, type); the port
+panel of the device; the VLANs of the device and of its cables — one at a time
+or with **Applica tutte**, which one **Annulla** takes back. What a switch sees
+of a PC is proposed in the PC's card too, saying whose reading it comes from.
+Nothing is moved or deleted by itself: a device that sits under another one on
+the map is only pointed out. **Rinomina da SNMP** gives devices the name their
+readings know, and **Collega da SNMP** draws the cables the readings see, with
+their ports — from the right-click menu, or for a whole selection, in one
+step.
 
 **Each device is read with its own access.** **Impostazioni › Accessi** holds
 named accesses: SNMP with its version, community or v3 user, or an API — a
 **UniFi** console with its API key, a **MikroTik** router with the user of its
 REST service. **Vale per** gives an access by itself to addresses, networks,
-ranges and names (`10.0.0.0/24`, `10.0.0.1-50`, `sw-*.example.local`); the
-card of a device can choose one (**Accesso**); a device with neither is read
-with the SNMP of the settings — routers and firewalls as well as switches. **Prova** reads a device with the
-access before it is saved and says what answered or what to fix. The
+ranges and names (`10.0.0.0/24`, `10.0.0.1-50`, `sw-*.example.local`); a
+device with neither is read with the SNMP of the settings — routers and
+firewalls as well as switches. In **Lettura**, the card of a device chooses
+the protocol — **Auto**, **v1**, **v2c**, **v3**, **API** — and then the
+access among those of that protocol: the default SNMP with that version
+(**Community predefinita**, **Utente v3 predefinito**), the accesses of the
+settings, or **Nuovo accesso…**, which opens the access window with the kind
+and the version already chosen; once saved, the device is read with it at
+once. **API** picks the access of the maker recognised on the card, and a line
+under the menu says what will be used or what is missing. **Prova** reads a
+device with the access before it is saved and says what answered or what to
+fix. The
 credentials stay in the settings (in the encrypted container with the vault);
 the map keeps only the name of the access. Consoles and routers with a
 self-signed certificate are trusted the first time and from then on only with
@@ -509,8 +531,8 @@ devices, the clients on each port with their names and the networks with
 their VLANs. A MikroTik read through REST gives the same as SNMP, MNDP
 neighbours included.
 
-**One click explores the network.** **Esplora la rete da qui**, in the SNMP
-or API section of a card, reads the device and then, one after the other, its
+**One click explores the network.** **Esplora la rete da qui**, in the
+**Lettura** section of a card, reads the device and then, one after the other, its
 LLDP, CDP and MNDP neighbours that are network devices with a local address,
 each with its own access (four at a time; at most 64 devices and five
 minutes); from a UniFi console read through its API, all its devices come at
@@ -536,10 +558,10 @@ device lists its busiest ports.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/map-snmp-dark.png">
-  <img src="assets/readme/map-snmp-light.png" alt="An office map: Internet, a firewall and a core switch read via SNMP, with an access point, a NAS and a server below it and a printer not connected yet; the traffic written on each cable, the NAS cable in yellow at 76%; on the right the SNMP section of the switch's card, with two proposals, Collega «Stampante» from the MAC table and Cavo con «Server» from LLDP, and the busiest ports" width="900">
+  <img src="assets/readme/map-snmp-light.png" alt="An office map: Internet, a firewall and a core switch read via SNMP, with an access point, a NAS and a server below it and a printer not connected yet; the traffic written on each cable, the NAS cable in yellow at 76%; on the right the card of the switch with three proposals at the top — the name of the firewall from LLDP, Collega «Stampante» from the MAC table and Cavo con «Server» from LLDP — and Applica tutte, then Rete, and Lettura switched on with the protocol and the access" width="900">
 </picture>
 
-*A switch read via SNMP: traffic on its cables, two proposals, its busiest ports.*
+*A switch read via SNMP: traffic on its cables, its proposals at the top of the card, Lettura with protocol and access.*
 
 </div>
 
@@ -563,8 +585,8 @@ one. A person is at home when one of their phones answers (a green dot); a
 click lights only their devices, the search finds devices by their owner and
 the CSV export has a column for it.
 
-**Wake a device up.** When a device with a MAC does not answer, a power button
-next to its MAC sends the Wake-on-LAN magic packet (UDP 9 and 7, to the
+**Wake a device up.** When a device with a MAC does not answer, **Accendi**,
+among the quick commands of its card, sends the Wake-on-LAN magic packet (UDP 9 and 7, to the
 broadcast of the local networks); 45 seconds later its address is checked
 again. On the **Rete** page the same is **Accendi (Wake-on-LAN)** in the menu
 of a host that is down.

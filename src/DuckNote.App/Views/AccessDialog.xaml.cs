@@ -38,14 +38,15 @@ public partial class AccessDialog : Window
     private CancellationTokenSource? _testing;
     private AccessChoice? _choice;
 
-    private AccessDialog(AccessProfile? profile, IReadOnlyList<AccessProfile> others, SnmpReader reader, string suggestedHost)
+    private AccessDialog(AccessProfile? profile, IReadOnlyList<AccessProfile> others, SnmpReader reader, string suggestedHost, AccessProfile? preset)
     {
         InitializeComponent();
         _original = profile;
         _others = others;
         _reader = reader;
 
-        AccessProfile shown = profile?.Copy() ?? new AccessProfile();
+        // un accesso nuovo puo' arrivare gia' impostato (dalla scheda della mappa: tipo, versione, nome)
+        AccessProfile shown = profile?.Copy() ?? preset?.Copy() ?? new AccessProfile();
         _certificates = new Dictionary<string, string>(shown.Certificates, StringComparer.Ordinal);
         bool editing = profile is not null;
         Head.Text = editing ? "Modifica l'accesso" : "Nuovo accesso";
@@ -121,10 +122,13 @@ public partial class AccessDialog : Window
         };
     }
 
-    /// <summary>La finestra per un accesso nuovo (profile null) o da modificare; null se si annulla.</summary>
-    public static AccessChoice? Ask(Window? owner, AccessProfile? profile, IReadOnlyList<AccessProfile> others, SnmpReader reader, string suggestedHost = "")
+    /// <summary>
+    /// La finestra per un accesso nuovo (profile null, preset per partire gia' impostati) o da
+    /// modificare; null se si annulla.
+    /// </summary>
+    public static AccessChoice? Ask(Window? owner, AccessProfile? profile, IReadOnlyList<AccessProfile> others, SnmpReader reader, string suggestedHost = "", AccessProfile? preset = null)
     {
-        AccessDialog dialog = new(profile, others, reader, suggestedHost);
+        AccessDialog dialog = new(profile, others, reader, suggestedHost, preset);
 
         if (owner is { IsVisible: true })
         {

@@ -273,8 +273,8 @@ public partial class SettingsPage : UserControl, IDuckPage
         S.SnmpContext = SnmpContext.Text.Trim();
         S.Save();
 
-        // i protocolli v3 trovati con le credenziali di prima non valgono piu'
-        _ws.Snmp.Forget();
+        // i protocolli v3 trovati con le credenziali di prima non valgono piu'; la mappa sa se c'e' l'utente v3
+        _ws.SnmpDefaultEdited();
     }
 
     /// <summary>Le versioni di SNMP come le scrive l'impostazione e come si leggono.</summary>
@@ -296,7 +296,7 @@ public partial class SettingsPage : UserControl, IDuckPage
         S.SnmpAuthProtocol = SnmpCredentials.Name(SnmpAuths[Math.Max(0, SnmpAuthBox.SelectedIndex)]);
         S.SnmpPrivProtocol = SnmpCredentials.Name(SnmpPrivs[Math.Max(0, SnmpPrivBox.SelectedIndex)]);
         S.Save();
-        _ws.Snmp.Forget();
+        _ws.SnmpDefaultEdited();
         ShowSnmpV3();
     }
 
