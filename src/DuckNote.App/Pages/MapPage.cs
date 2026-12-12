@@ -274,14 +274,14 @@ public sealed class MapPage : UserControl, IDuckPage
 
     private async void Call(string script)
     {
-        if (!_ready || _web.CoreWebView2 is null)
+        if (!_ready || Core() is not { } core)
         {
             return;
         }
 
         try
         {
-            await _web.CoreWebView2.ExecuteScriptAsync(script);
+            await core.ExecuteScriptAsync(script);
         }
         catch (Exception problem) when (problem is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
         {
@@ -490,17 +490,36 @@ public sealed class MapPage : UserControl, IDuckPage
     /// <summary>La nota si chiude a chiave: via la mappa dalla pagina, subito.</summary>
     public void Forget() => Call("dm.clear()");
 
+    /// <summary>
+    /// La pagina e' aperta e ha qualcosa da dare alla nota. No per quella preparata in anticipo e
+    /// mai mostrata (il motore non e' partito), con la nota chiusa a chiave o col motore fermo.
+    /// </summary>
+    public bool CanFlush => _ready && !_ws.IsLocked && Core() is not null;
+
+    /// <summary>Il motore della pagina; null se non c'e' o non c'e' piu' (chiuso, fermato).</summary>
+    private CoreWebView2? Core()
+    {
+        try
+        {
+            return _web.CoreWebView2;
+        }
+        catch (Exception problem) when (problem is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Le mappe come sono adesso nella pagina, prima di salvare per chiudere o bloccare.</summary>
     public async Task Flush()
     {
-        if (!_ready || _ws.IsLocked || _web.CoreWebView2 is null)
+        if (!_ready || _ws.IsLocked || Core() is not { } core)
         {
             return;
         }
 
         try
         {
-            string raw = await _web.CoreWebView2.ExecuteScriptAsync("dm.doc()");
+            string raw = await core.ExecuteScriptAsync("dm.doc()");
 
             if (raw is { Length: > 2 })
             {

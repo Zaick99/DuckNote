@@ -324,16 +324,36 @@ public partial class MainWindow : Window
 
     private bool _mapFlushed;
     private bool _saveChecked;
+    private bool _shutDown;
+    private bool _closed;
 
     protected override async void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        // la mappa e' una pagina web: quello che ci sta ancora dentro va nella nota prima di chiudere
-        if (!_mapFlushed && Page("map") is MapPage map)
+        // la mappa e' una pagina web: quello che ci sta ancora dentro va nella nota prima di chiudere.
+        // Solo se la pagina e' aperta davvero: quella preparata in anticipo e mai mostrata, o con
+        // la nota chiusa a chiave, non ha niente da dare e la finestra si chiude subito
+        if (!_mapFlushed && Page("map") is MapPage { CanFlush: true } map)
         {
             e.Cancel = true;
             _mapFlushed = true;
-            await map.Flush();
-            Close();
+
+            try
+            {
+                await map.Flush();
+            }
+            finally
+            {
+                // mai Close() dentro Closing: WPF lo vieta ("...while a Window is closing") e Flush
+                // puo' finire senza aspettare. Si richiude appena finito questo giro
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (!_closed)
+                    {
+                        Close();
+                    }
+                });
+            }
+
             return;
         }
 
@@ -358,9 +378,35 @@ public partial class MainWindow : Window
             }
         }
 
-        _flock.Animate = false;
-        _ws.Shutdown();
+        // l'evento Closing prima di salvare: quello che vi si scrive (le misure della finestra)
+        // entra nelle impostazioni che Shutdown salva
         base.OnClosing(e);
+
+        if (e.Cancel)
+        {
+            _saveChecked = false;
+            _mapFlushed = false;
+            return;
+        }
+
+        _flock.Animate = false;
+        _shutDown = true;
+        _ws.Shutdown();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+
+        // una chiusura che non si puo' annullare (Windows che si spegne o esce dall'account) non
+        // aspetta la mappa: la nota si salva lo stesso, qui
+        if (!_shutDown)
+        {
+            _shutDown = true;
+            _ws.Shutdown();
+        }
+
+        base.OnClosed(e);
     }
 
     private void OnMin(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
