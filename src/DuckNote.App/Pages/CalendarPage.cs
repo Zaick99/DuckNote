@@ -244,18 +244,31 @@ public sealed class CalendarPage : UserControl, IDuckPage
 
     private async void Call(string script)
     {
-        if (!_ready || _web.CoreWebView2 is null)
+        if (!_ready || Core() is not { } core)
         {
             return;
         }
 
         try
         {
-            await _web.CoreWebView2.ExecuteScriptAsync(script);
+            await core.ExecuteScriptAsync(script);
         }
         catch (Exception problem) when (problem is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
         {
             System.Diagnostics.Debug.WriteLine($"calendario: {problem.Message}");
+        }
+    }
+
+    /// <summary>Il motore della pagina; null se non c'e' o non c'e' piu' (chiuso, fermato).</summary>
+    private CoreWebView2? Core()
+    {
+        try
+        {
+            return _web.CoreWebView2;
+        }
+        catch (Exception problem) when (problem is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
         }
     }
 
