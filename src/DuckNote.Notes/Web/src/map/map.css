@@ -325,6 +325,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-tip .crit { color: var(--vt-crit-text); }
 .dm-port-tip .warn { color: var(--vt-warn-text); }
 .dm-port-tip .muted, .dm-port-tip .dm-tip-line.muted { color: var(--vt-muted); }
+/* i problemi vanno a capo: si leggono tutti */
+.dm-port-tip > .dm-tip-line.wrap { white-space: normal; overflow: visible; }
+.dm-port-tip .dm-tip-line b { font-weight: 600; }
 .lod-tiny .dm-node-info, .lod-tiny .dm-node-ip, .lod-far .dm-jack text { display: none; }
 
 .dm-handles { opacity: 0; }
@@ -577,6 +580,8 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-cell.st-up::after { background: var(--c-Green); }
 .dm-port-cell.half::after { background: var(--c-Orange); }
 .dm-port-cell.errors::after { background: var(--c-Red); }
+.dm-port-cell.issue-warn::after { background: var(--c-Orange); }
+.dm-port-cell.issue-crit::after { background: var(--c-Red); }
 .dm-port-cell.st-disabled { opacity: 0.5; text-decoration: line-through; }
 .dm-port-cell.st-disabled::after { display: none; }
 .dm-port-cell.st-down.on::after { background: var(--c-Red); }
@@ -710,6 +715,8 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 
 /* i dischi e i volumi di un NAS: l'alloggiamento, cosa c'e', la spia del suo stato */
 .dm-sect-aside.red { color: var(--vt-crit-text); font-weight: 600; }
+.dm-sect-aside.yellow { color: var(--vt-warn-text); font-weight: 600; }
+.dm-sect-aside.green { color: var(--vt-ok-text); }
 .dm-disks { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
 .dm-disks[hidden], .dm-disks:empty { display: none; }
 .dm-disk { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 4px 6px; border-radius: 7px; }
@@ -730,6 +737,18 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-disk.warning .dm-disk-led { background: var(--vt-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-warn) 20%, transparent); }
 .dm-disk.failed .dm-disk-led { background: var(--vt-crit); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-crit) 22%, transparent); animation: dm-disk-blink 1.4s ease-in-out infinite; }
 .dm-disk.empty .dm-disk-led { background: transparent; box-shadow: inset 0 0 0 1.5px var(--vt-port-off); }
+/* due spie come sulle porte: lo stato che dice il NAS, e i problemi (spenta se non ce ne sono) */
+.dm-disk-leds { display: flex; flex: none; align-items: center; gap: 7px; margin-right: 2px; }
+.dm-disk-leds .dm-disk-led { margin-right: 0; }
+.dm-disk-alert { flex: none; width: 8px; height: 8px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--vt-port-off); }
+.dm-disk-alert.warn { background: var(--vt-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-warn) 20%, transparent); }
+.dm-disk-alert.crit { background: var(--vt-crit); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-crit) 22%, transparent); }
+.dm-disk.issue-crit { background: color-mix(in srgb, var(--vt-crit) 6%, transparent); }
+.dm-disk-detail.hot-warn { color: var(--vt-warn-text); }
+.dm-disk-detail.hot-crit { color: var(--vt-crit-text); font-weight: 600; }
+.dm-disk-smart { color: var(--c-LabelSecondary); }
+.dm-disk-states { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.dm-disk-states:empty, .dm-disk-states[hidden] { display: none; }
 .dm-volume { margin-top: 4px; }
 .dm-volume .dm-disk-slot { color: var(--c-Accent); background: var(--c-AccentSoft); border-color: var(--c-AccentBorder); }
 .dm-volume .dm-disk-slot .dm-icon { stroke-width: 1.8; }
@@ -1059,6 +1078,14 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-issue { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 1px; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
 .dm-port-issue.crit { background: var(--c-RedSoft); color: var(--c-Label); }
 .dm-port-issue.warn { background: var(--c-OrangeSoft); color: var(--c-Label); }
+.dm-port-issue.info { background: var(--c-BgFieldAlt); color: var(--c-LabelSecondary); }
+/* l'esito, sempre detto: nessun problema (verde), o quanti (giallo, rosso) */
+.dm-verdict { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 1px; padding: 5px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+.dm-verdict .dm-icon { flex: none; }
+.dm-verdict.ok { background: var(--c-GreenSoft); color: var(--vt-ok-text); }
+.dm-verdict.warn { background: var(--c-OrangeSoft); color: var(--vt-warn-text); }
+.dm-verdict.crit { background: var(--c-RedSoft); color: var(--vt-crit-text); }
+.dm-verdict-sub { flex-basis: 100%; padding-left: 19px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 400; }
 .dm-port-issue-name { flex: none; min-width: 112px; font-weight: 600; }
 .dm-port-issue-port { margin-left: 6px; color: var(--c-LabelTertiary); font: 400 11px var(--font-mono, ui-monospace, monospace); }
 .dm-port-issue-text { flex: 1 1 140px; min-width: 0; }
@@ -1094,6 +1121,57 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-access-row .dm-fbelow { color: var(--c-LabelSecondary); font-size: 11px; line-height: 14px; }
 .dm-access-row .dm-fbelow .warn { color: var(--vt-warn-text); }
 .dm-snmp-state .dm-button { flex: none; gap: 5px; height: 24px; padding: 0 8px; }
+/* «Leggi ora ▾»: la lettura subito, la freccia apre il menu (anche «Esplora la rete da qui») */
+.dm-split { display: inline-flex; flex: none; }
+.dm-split[hidden] { display: none; }
+.dm-split .dm-split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.dm-split .dm-split-more { width: 24px; padding: 0; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.dm-split .dm-split-more[hidden] { display: none; }
+.dm-split.single .dm-split-main { border-radius: 7px; }
+.dm-split .dm-split-more.open { background: var(--c-BgPressed); }
+
+/* la salute: l'esito, processore e memoria con la linea delle ultime letture, i sensori, il resto */
+.dm-health-verdict { display: flex; flex-direction: column; gap: 4px; }
+.dm-health-meters { display: flex; flex-direction: column; gap: 6px; }
+.dm-health-meters:empty { display: none; }
+.dm-meter { display: grid; grid-template-columns: minmax(84px, auto) 1fr 38px 60px; align-items: center; gap: 8px; font-size: 12px; }
+.dm-meter-label { display: flex; flex-direction: column; min-width: 0; color: var(--c-Label); font-weight: 500; }
+.dm-meter-sub { color: var(--c-LabelTertiary); font-size: 10.5px; font-weight: 400; }
+.dm-meter-bar { display: block; height: 6px; border-radius: 3px; background: var(--c-SeparatorSoft, var(--c-Separator)); overflow: hidden; }
+.dm-meter-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--vt-ok); transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+.dm-meter.warn .dm-meter-bar > span { background: var(--vt-warn); }
+.dm-meter.crit .dm-meter-bar > span { background: var(--vt-crit); }
+.dm-meter-value { color: var(--c-Label); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.dm-meter.warn .dm-meter-value { color: var(--vt-warn-text); }
+.dm-meter.crit .dm-meter-value { color: var(--vt-crit-text); }
+.dm-spark { display: block; width: 60px; height: 18px; }
+.dm-spark svg { display: block; overflow: visible; }
+.dm-spark-base { stroke: var(--c-SeparatorSoft, var(--c-Separator)); stroke-width: 1; }
+.dm-spark-line { fill: none; stroke: var(--c-Accent); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.dm-spark-dot { fill: var(--c-Accent); }
+.dm-meter.warn .dm-spark-line { stroke: var(--vt-warn); }
+.dm-meter.warn .dm-spark-dot { fill: var(--vt-warn); }
+.dm-meter.crit .dm-spark-line { stroke: var(--vt-crit); }
+.dm-meter.crit .dm-spark-dot { fill: var(--vt-crit); }
+.dm-health-sensors { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 12px; }
+.dm-health-sensors:empty, .dm-health-sensors[hidden] { display: none; }
+.dm-sensor { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 0; font-size: 12px; }
+.dm-sensor-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--vt-ok); }
+.dm-sensor.warn .dm-sensor-dot { background: var(--vt-warn); }
+.dm-sensor.crit .dm-sensor-dot { background: var(--vt-crit); }
+.dm-sensor-name { flex: 1; min-width: 0; color: var(--c-LabelSecondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-sensor-value { flex: none; color: var(--c-Label); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dm-sensor.warn .dm-sensor-value { color: var(--vt-warn-text); }
+.dm-sensor.crit .dm-sensor-value { color: var(--vt-crit-text); }
+.dm-health-facts { display: flex; flex-direction: column; gap: 2px; }
+.dm-health-facts:empty { display: none; }
+.dm-fact { display: flex; align-items: baseline; gap: 10px; font-size: 12px; }
+.dm-fact-label { flex: none; min-width: 84px; color: var(--c-LabelSecondary); }
+.dm-fact-value { flex: 1; min-width: 0; color: var(--c-Label); }
+.dm-fact.warn .dm-fact-value { color: var(--vt-warn-text); font-weight: 600; }
+.dm-fact.crit .dm-fact-value { color: var(--vt-crit-text); font-weight: 600; }
+.dm-health-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.dm-health-tools .dm-button { height: 24px; gap: 5px; padding: 0 8px; }
 
 /* «Rinomina da SNMP» e «Collega da SNMP»: una striscia sotto il nome, solo quando servono */
 .dm-from-snmp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 4px; padding: 8px 8px 8px 10px; border: 1px solid var(--c-AccentSoft); border-radius: 10px; background: color-mix(in srgb, var(--c-Accent) 7%, var(--c-BgContent)); }

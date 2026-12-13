@@ -15,6 +15,9 @@ export const SNMP_EVERY = 120_000;
 /** Dopo quanto una lettura chiesta e mai tornata si da' per persa (si puo' richiedere). */
 export const SNMP_LOST = 100_000;
 
+/** Quante letture di processore e memoria si tengono per apparato (le linee della sezione «Salute»). */
+export const SNMP_TRAIL = 30;
+
 /** I tipi di interfaccia (IF-MIB ifType) delle prese di rete vere. */
 const ETHERNET = new Set([6, 62, 69, 117]);
 const WIRELESS = new Set([71]);
@@ -43,6 +46,16 @@ const DISK_KINDS = new Set(['hdd', 'ssd', 'nvme']);
 const UPS_BATTERY = new Set(['ok', 'low', 'depleted', 'fault', 'absent']);
 const UPS_SOURCES = new Set(['line', 'battery', 'bypass', 'boost', 'trim', 'eco', 'test', 'off']);
 const UPS_TESTS = new Set(['pass', 'warning', 'failed', 'running']);
+/** Il PoE e lo Spanning Tree di una porta, la salute SMART e il ruolo di un disco (MapFeed.Snmp). */
+const PORT_POE = new Set(['on', 'searching', 'off', 'fault', 'test']);
+const PORT_STP = new Set(['forwarding', 'blocking', 'listening', 'learning', 'disabled', 'broken']);
+const DISK_HEALTH = new Set(['ok', 'warning', 'critical', 'failing']);
+const DISK_ROLES = new Set(['data', 'spare', 'cache']);
+/** I sensori della salute: cosa misurano, lo stato che dice l'apparato, l'unita'. */
+const SENSOR_KINDS = new Set(['temperature', 'fan', 'power', 'voltage', 'current', 'watts', 'system']);
+const SENSOR_STATES = new Set(['ok', 'warning', 'critical', 'failed']);
+const SENSOR_UNITS = new Set(['°C', 'rpm', 'V', 'A', 'W']);
+const POE_STATES = new Set(['on', 'off', 'faulty']);
 
 /** La lettura che arriva dall'app, ripulita: niente che non sia del tipo giusto. */
 export function normalizeReport(raw) {
@@ -54,6 +67,11 @@ export function normalizeReport(raw) {
   const count = (value) => {
     const n = num(value);
     return n != null && n >= 0 ? Math.round(n) : null;
+  };
+  // dei watt, al decimo
+  const watts = (value) => {
+    const n = num(value);
+    return n != null && n >= 0 && n < 100_000 ? Math.round(n * 10) / 10 : null;
   };
   const interfaces = (Array.isArray(o.interfaces) ? o.interfaces : []).slice(0, 2048).map((one) => {
     const up = one?.up === true;
@@ -78,6 +96,16 @@ export function normalizeReport(raw) {
       newInErrors: count(one?.newInErrors),
       newOutErrors: count(one?.newOutErrors),
       duplex: one?.duplex === 'full' || one?.duplex === 'half' ? one.duplex : '',
+      // gli scarti (pacchetti buttati con le code piene), se e' caduta e tornata dalla lettura di
+      // prima, il PoE (on, searching, off, fault, test) e lo Spanning Tree della porta
+      inDiscards: count(one?.inDiscards),
+      outDiscards: count(one?.outDiscards),
+      newInDiscards: count(one?.newInDiscards),
+      newOutDiscards: count(one?.newOutDiscards),
+      flapped: one?.flapped === true,
+      poe: PORT_POE.has(one?.poe) ? one.poe : '',
+      poeWatts: watts(one?.poeWatts),
+      stp: PORT_STP.has(one?.stp) ? one.stp : '',
     };
   }).filter((one) => one.index > 0);
   const neighbors = (Array.isArray(o.neighbors) ? o.neighbors : []).slice(0, 1024).map((one) => ({
@@ -187,6 +215,15 @@ export function normalizeReport(raw) {
     kind: DISK_KINDS.has(one?.kind) ? one.kind : '',
     bytes: bytes(one?.bytes),
     celsius: Math.max(0, Math.min(150, Math.round(num(one?.celsius) ?? 0))),
+    // i dati SMART che il NAS riassume: la salute, i settori danneggiati e i tentativi (in tutto e
+    // nuovi dalla lettura di prima), la vita residua di un SSD, a cosa serve (data, spare, cache)
+    health: DISK_HEALTH.has(one?.health) ? one.health : '',
+    badSectors: count(one?.badSectors),
+    newBadSectors: count(one?.newBadSectors),
+    retries: count(one?.retries),
+    newRetries: count(one?.newRetries),
+    life: known(one?.life, 0, 100),
+    role: DISK_ROLES.has(one?.role) ? one.role : '',
   }));
   const volumes = (Array.isArray(o.volumes) ? o.volumes : []).slice(0, 32).map((one) => ({
     name: text(one?.name, 60),
@@ -203,7 +240,10 @@ export function normalizeReport(raw) {
     name: text(o.name, 80),
     description: text(o.description, 300),
     location: text(o.location, 120),
-    uptime: num(o.uptime),
+    uptime: count(o.uptime),
+    // si e' riavviato dalla lettura di prima
+    rebooted: o.rebooted === true,
+    health: healthOf(o.health, { text, num, count, watts }),
     version: VERSIONS.has(o.version) ? o.version : 'v2c',
     source: SOURCES.has(o.source) ? o.source : 'snmp',
     access: text(o.access, 60),
@@ -230,6 +270,48 @@ export function normalizeReport(raw) {
     volumes,
     bays: Math.max(0, Math.min(64, Math.round(num(o.bays) ?? 0))),
   };
+}
+
+/**
+ * La salute letta: CPU e memoria in % (null se non le dice), memoryBytes (0 se non si sa), i
+ * sensori [{ kind, name, value, unit, state, high }], il PoE { budget, used, state } e lo Spanning
+ * Tree (cambi di topologia in tutto, dalla lettura di prima, secondi dall'ultimo); null se la
+ * lettura non dice niente di questo.
+ */
+function healthOf(raw, { text, num, count, watts }) {
+  if (!raw || typeof raw !== 'object') return null;
+  const percent = (value) => {
+    const n = num(value);
+    return n != null && n >= 0 && n <= 100 ? Math.round(n) : null;
+  };
+  const sensors = (Array.isArray(raw.sensors) ? raw.sensors : []).slice(0, 48).map((one) => {
+    const value = num(one?.value);
+    const high = num(one?.high);
+    return {
+      kind: SENSOR_KINDS.has(one?.kind) ? one.kind : '',
+      name: text(one?.name, 60),
+      value: value != null && Math.abs(value) < 1_000_000 ? Math.round(value * 100) / 100 : null,
+      unit: SENSOR_UNITS.has(one?.unit) ? one.unit : '',
+      state: SENSOR_STATES.has(one?.state) ? one.state : '',
+      high: high != null && high > 0 && high < 1_000_000 ? Math.round(high * 10) / 10 : null,
+    };
+  }).filter((one) => one.kind && (one.value != null || one.state));
+  const budget = watts(raw.poe?.budget);
+  const poeState = POE_STATES.has(raw.poe?.state) ? raw.poe.state : '';
+  const poe = raw.poe && typeof raw.poe === 'object' && (budget > 0 || poeState === 'faulty')
+    ? { budget: budget ?? 0, used: watts(raw.poe.used) ?? 0, state: poeState }
+    : null;
+  const health = {
+    cpu: percent(raw.cpu),
+    memory: percent(raw.memory),
+    memoryBytes: Math.max(0, Math.round(num(raw.memoryBytes) ?? 0)),
+    sensors,
+    poe,
+    topologyChanges: count(raw.topologyChanges),
+    newTopologyChanges: count(raw.newTopologyChanges),
+    sinceTopologyChange: count(raw.sinceTopologyChange),
+  };
+  return health.cpu == null && health.memory == null && !sensors.length && !poe && health.topologyChanges == null ? null : health;
 }
 
 // ------------------------------------------------------------------ interfacce
@@ -385,10 +467,20 @@ export function durationText(seconds) {
 /** Un numero intero con i punti delle migliaia: «1.234.567». */
 const whole = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
+/** «negli ultimi 2 minuti», «nell'ultimo minuto», «negli ultimi 5 secondi». */
+function lastText(window) {
+  const span = window >= 90 ? durationText(window) : `${Math.round(window) || 5} secondi`;
+  return `${/^1 /.test(span) ? 'nell\'ultimo' : 'negli ultimi'} ${span.replace(/^1 /, '')}`;
+}
+
 /** «12 errori negli ultimi 2 minuti», «1 errore negli ultimi 5 secondi». */
 export function errorsText(count, window) {
-  const span = window >= 90 ? durationText(window) : `${Math.round(window) || 5} secondi`;
-  return `${whole(count)} ${count === 1 ? 'errore' : 'errori'} ${/^1 /.test(span) ? 'nell\'ultimo' : 'negli ultimi'} ${span.replace(/^1 /, '')}`;
+  return `${whole(count)} ${count === 1 ? 'errore' : 'errori'} ${lastText(window)}`;
+}
+
+/** «300 pacchetti scartati negli ultimi 2 minuti». */
+export function discardsText(count, window) {
+  return `${whole(count)} ${count === 1 ? 'pacchetto scartato' : 'pacchetti scartati'} ${lastText(window)}`;
 }
 
 /** La velocita' di una porta per esteso: «1 Gbit/s», «100 Mbit/s», «2,5 Gbit/s». */
@@ -397,9 +489,28 @@ export function mbpsText(mbps) {
   return mbps >= 1000 ? `${String(mbps / 1000).replace('.', ',')} Gbit/s` : `${mbps} Mbit/s`;
 }
 
+/** Dei watt: «4,5 W», «120 W». */
+export function wattsText(watts) {
+  return `${String(Math.round((watts ?? 0) * 10) / 10).replace('.', ',')} W`;
+}
+
+/** Lo Spanning Tree di una porta, quando non e' quello di tutti i giorni (inoltra o non c'e'). */
+export const STP_TEXT = { blocking: 'bloccata', broken: 'rotta', listening: 'in ascolto', learning: 'impara gli indirizzi' };
+
+/** Gli scarti nuovi di una porta (entrata e uscita); null se la lettura non li conta. */
+function droppedOf(iface) {
+  return iface?.newInDiscards == null && iface?.newOutDiscards == null ? null : (iface.newInDiscards ?? 0) + (iface.newOutDiscards ?? 0);
+}
+
+/**
+ * Tanti scarti da dirlo: almeno uno al secondo in media sulla finestra della lettura (e almeno
+ * 10). Qualcuno ogni tanto e' normale: un picco di traffico riempie le code per un attimo.
+ */
+const manyDropped = (dropped, window) => dropped >= (window > 0 ? Math.max(10, window) : 100);
+
 /**
  * La porta letta in una riga, per il titolo della presa e il riquadro col mouse sopra:
- * «accesa da 3 giorni · 1 Gbit/s full duplex · 12 errori negli ultimi 2 minuti».
+ * «accesa da 3 giorni · 1 Gbit/s full duplex · PoE 4,5 W · 12 errori negli ultimi 2 minuti».
  */
 export function portText(iface, window = 0) {
   const live = portState(iface);
@@ -410,21 +521,86 @@ export function portText(iface, window = 0) {
     const duplex = iface.duplex ? `${iface.duplex} duplex` : '';
     if (speed || duplex) parts.push([speed, duplex].filter(Boolean).join(' '));
   }
+  if (iface.poe === 'on') parts.push(`PoE${iface.poeWatts ? ` ${wattsText(iface.poeWatts)}` : ''}`);
+  else if (iface.poe === 'fault') parts.push('PoE in errore');
   if (live.errors) parts.push(errorsText(live.errors, window));
+  const dropped = droppedOf(iface);
+  if (dropped && manyDropped(dropped, window)) parts.push(discardsText(dropped, window));
+  if (iface.flapped && live.state === 'up') parts.push('caduta e tornata dalla lettura di prima');
+  if (STP_TEXT[iface.stp]) parts.push(`Spanning Tree: ${STP_TEXT[iface.stp]}`);
   return parts.join(' · ');
+}
+
+/**
+ * Chi oggi va almeno a 1 Gbit/s: una porta verso di loro a 100 Mbit/s e' quasi sempre il cavo
+ * (non telecamere, stampanti, UPS; e non gli apparati di rete, che a 100 ci sono ancora).
+ */
+const GIGABIT = new Set(['pc', 'laptop', 'server', 'nas', 'hypervisor']);
+const LEVELS = { crit: 0, warn: 1, info: 2 };
+/** Dal piu' grave: rossi, gialli, poi quello che e' solo da sapere. */
+export const byLevel = (list) => list.sort((a, b) => LEVELS[a.level] - LEVELS[b.level]);
+/** Il livello di un elenco di problemi: 'crit', 'warn' o '' (quelli da sapere non contano). */
+export const levelOf = (list) => (list.some((one) => one.level === 'crit') ? 'crit' : list.some((one) => one.level === 'warn') ? 'warn' : '');
+
+/**
+ * I problemi di una porta letta, dal piu' grave: [{ level, rule, text }]. level 'crit' (rosso:
+ * da sistemare), 'warn' (giallo: da guardare), 'info' (da sapere: una porta bloccata dallo
+ * Spanning Tree e' un percorso di riserva, non un guasto). cable: il cavo della mappa sulla presa
+ * ({ other, kind, speed }: il nome e il tipo di chi c'e' dall'altra parte, la velocita' scritta).
+ * rule: la regola dell'avviso sulla scheda (warnings.js).
+ */
+export function portProblems(iface, { window = 0, cable = null } = {}) {
+  const live = portState(iface);
+  if (!live?.state) return [];
+  const out = [];
+  const add = (level, rule, text) => out.push({ level, rule, text });
+  const other = cable ? `«${cable.other || 'un apparato'}»` : '';
+  if (live.errors) add('crit', 'port-errors', errorsText(live.errors, window));
+  if (cable && live.state === 'down') add('crit', 'port-down', `spenta, ma c'è il cavo per ${other}`);
+  if (cable && live.state === 'disabled') add('warn', 'port-disabled', `disattivata, ma c'è il cavo per ${other}`);
+  if (iface.poe === 'fault') add('crit', 'port-poe', 'PoE in errore: chi è collegato chiede troppa corrente, o il cavo è in corto');
+  if (iface.stp === 'broken') add('crit', 'port-stp', 'Spanning Tree: porta rotta (un anello, o una configurazione che non torna)');
+  if (live.half) add('warn', 'port-half', 'in half duplex');
+  if (live.state === 'up' && iface.speed) {
+    const written = SPEED_MBPS[cable?.speed] ?? 0;
+    if (iface.speed === 10) add('warn', 'port-slow', 'collegata a 10 Mbit/s');
+    else if (written > iface.speed) add('warn', 'port-slow', `va a ${mbpsText(iface.speed)}, ma il cavo è da ${cable.speed}`);
+    else if (iface.speed === 100 && !written && GIGABIT.has(cable?.kind)) add('warn', 'port-slow', `va a 100 Mbit/s verso ${other}, che regge almeno 1 Gbit/s`);
+  }
+  const dropped = droppedOf(iface);
+  if (dropped && manyDropped(dropped, window)) add('warn', 'port-discards', discardsText(dropped, window));
+  if (iface.flapped && live.state === 'up') add('warn', 'port-flap', 'è caduta e tornata su dalla lettura di prima');
+  if (iface.stp === 'blocking') add('info', 'port-stp', 'bloccata dallo Spanning Tree: è un percorso di riserva');
+  return byLevel(out);
 }
 
 const liveCache = new WeakMap();
 
+/** Il cavo della mappa su una presa, come lo vuole portProblems: chi c'e' dall'altra parte e la velocita' scritta. */
+function cableOf(one) {
+  if (!one) return null;
+  const other = one.other && typeof one.other === 'object' ? one.other : null;
+  return {
+    other: other ? other.name || KIND[other.kind]?.label || '' : String(one.other ?? ''),
+    kind: other?.kind ?? one.otherKind ?? '',
+    speed: one.speed ?? '',
+  };
+}
+
 /**
- * Lo stato letto di ogni presa della scheda: Map('rj45:5' -> { iface, state, errors, half,
- * text }). Le prese vengono dal pannello della lettura (le porte vere); quelle con un cavo che
- * dice la sua porta (used: le porte usate della scheda, da usedPorts) anche senza pannello. Solo
- * le prese che la scheda disegna.
+ * Lo stato letto di ogni presa della scheda: Map('rj45:5' -> { iface, state, errors, half, text,
+ * problems, level, alert }). Le prese vengono dal pannello della lettura (le porte vere); quelle con un
+ * cavo che dice la sua porta (used: le porte usate della scheda, da usedPorts) anche senza
+ * pannello. problems: i guai della porta (portProblems, coi cavi della mappa); level: il piu'
+ * grave ('crit', 'warn' o ''); alert: lo stesso senza il cavo su una porta spenta (la seconda
+ * spia della presa: quello lo dice la prima). Solo le prese che la scheda disegna.
  */
 export function liveJacks(report, node, used = null) {
   if (!report?.ok || !node) return new Map();
-  const key = `${node.ports}:${node.sfp}:${used ? [...used].map(([at, one]) => `${at}=${one.label ?? ''}`).join(',') : ''}`;
+  const key = `${node.ports}:${node.sfp}:${used ? [...used].map(([at, one]) => {
+    const cable = cableOf(one);
+    return `${at}=${one.label ?? ''}/${cable.other}/${cable.kind}/${cable.speed}`;
+  }).join(',') : ''}`;
   let byNode = liveCache.get(report);
   if (!byNode) liveCache.set(report, byNode = new Map());
   const cached = byNode.get(node.id);
@@ -432,7 +608,11 @@ export function liveJacks(report, node, used = null) {
   const value = new Map();
   const put = (at, iface) => {
     const live = portState(iface);
-    if (live?.state) value.set(at, { iface, ...live, text: portText(iface, report.errorWindow) });
+    if (!live?.state) return;
+    const problems = portProblems(iface, { window: report.errorWindow, cable: cableOf(used?.get(at)) });
+    // alert: la seconda spia della presa; il cavo su una porta spenta lo dice gia' la prima, rossa
+    const alert = levelOf(problems.filter((one) => one.rule !== 'port-down'));
+    value.set(at, { iface, ...live, text: portText(iface, report.errorWindow), problems, level: levelOf(problems), alert });
   };
   if (report.portsFrom) {
     const byIndex = new Map(report.interfaces.map((one) => [one.index, one]));
@@ -453,18 +633,333 @@ export function liveJacks(report, node, used = null) {
 }
 
 /**
- * Quante porte del pannello sono accese, spente, disattivate e con errori o in half duplex:
- * { up, down, disabled, absent, errors, half, total }.
+ * Quante porte del pannello sono accese, spente, disattivate, con errori o in half duplex, e con
+ * un problema (rosso o giallo): { up, down, disabled, absent, testing, errors, half, problems, total }.
  */
 export function portCounts(live) {
-  const counts = { up: 0, down: 0, disabled: 0, absent: 0, testing: 0, errors: 0, half: 0, total: 0 };
+  const counts = { up: 0, down: 0, disabled: 0, absent: 0, testing: 0, errors: 0, half: 0, problems: 0, total: 0 };
   for (const one of live.values()) {
     counts.total++;
     if (one.state in counts) counts[one.state]++;
     if (one.errors) counts.errors++;
     if (one.half) counts.half++;
+    if (one.level) counts.problems++;
   }
   return counts;
+}
+
+// ------------------------------------------------------------------ salute e dischi
+
+const WORDS = {
+  temperature: 'Temperatura',
+  fan: 'Ventola',
+  power: 'Alimentatore',
+  voltage: 'Tensione',
+  current: 'Corrente',
+  watts: 'Consumo',
+  system: 'Stato',
+};
+/** Un nome che dice gia' cosa misura il sensore: «Ventola di sistema» non diventa «Ventola Ventola di sistema». */
+const SAYS = {
+  temperature: /temp/i,
+  fan: /ventol|\bfan/i,
+  power: /aliment|power|psu/i,
+  voltage: /tension|volt/i,
+  current: /corrent|current/i,
+  watts: /consum|potenz|power|watt/i,
+  system: /./,
+};
+/** I nomi dei sensori di RouterOS in italiano: «cpu-temperature» e' la CPU, «fan1-speed» la ventola 1. */
+const ROUTEROS_NAMES = [
+  [/^cpu-temperature$/, 'CPU'],
+  [/^temperature$/, 'Apparato'],
+  [/^board-temperature(\d*)$/, 'Scheda $1'],
+  [/^switch-temperature$/, 'Switch'],
+  [/^sfp-temperature$/, 'SFP'],
+  [/^phy-temperature$/, 'PHY'],
+  [/^fan(\d*)-speed$/, 'Ventola $1'],
+  [/^fan-state$/, 'Ventole'],
+  [/^psu(\d*)-state$/, 'Alimentatore $1'],
+  [/^psu(\d*)-voltage$/, 'Alimentatore $1'],
+  [/^psu(\d*)-current$/, 'Alimentatore $1'],
+  [/^power-consumption$/, 'Apparato'],
+  [/^poe-out-consumption$/, 'PoE in uscita'],
+  [/^voltage$/, 'Ingresso'],
+  [/^current$/, 'Ingresso'],
+  // i nomi semplici degli altri (ENTITY-SENSOR, Cisco): «Fan 2», «Power Supply A»
+  [/^fan[\s_-]*(\d+)$/i, 'Ventola $1'],
+  [/^power[\s_-]*supply[\s_-]*([a-z0-9]{0,3})$/i, 'Alimentatore $1'],
+];
+
+/** Il nome di un sensore da mostrare: quelli di RouterOS e i piu' semplici in italiano, gli altri come li dice l'apparato. */
+export function sensorName(sensor) {
+  const name = String(sensor?.name ?? '').trim();
+  for (const [pattern, said] of ROUTEROS_NAMES) {
+    if (pattern.test(name)) return name.replace(pattern, said).trim();
+  }
+  return name;
+}
+
+/** Il sensore detto con quello che misura: «Temperatura CPU», «Ventola di sistema», «Alimentatore PS1». */
+export function sensorTitle(sensor) {
+  const name = sensorName(sensor);
+  const word = WORDS[sensor?.kind] ?? 'Sensore';
+  if (!name) return word;
+  if (SAYS[sensor.kind]?.test(name)) return name;
+  // «Temperatura sistema», ma «Temperatura CPU»
+  return `${word} ${/^[A-ZÀ-Ý][a-zà-ÿ]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name}`;
+}
+
+/** Il valore di un sensore: «56 °C», «4.200 giri/min», «12,1 V»; vuoto se dice solo lo stato. */
+export function sensorValue(sensor) {
+  if (sensor?.value == null) return '';
+  const value = sensor.unit === 'rpm' || sensor.unit === '°C' ? Math.round(sensor.value) : Math.round(sensor.value * 10) / 10;
+  const said = sensor.unit === 'rpm' ? whole(value) : String(value).replace('.', ',');
+  return `${said} ${sensor.unit === 'rpm' ? 'giri/min' : sensor.unit}`.trim();
+}
+
+/** Le temperature dei chip (processore, ASIC, PHY) reggono di piu' di quelle dell'aria dentro l'apparato. */
+const SILICON = /cpu|processor|processore|soc|core|asic|switch|phy|chip|hotspot|die\b/i;
+
+/**
+ * Quanto e' grave un sensore: 'crit', 'warn' o ''. Lo stato che dice l'apparato prima; per le
+ * temperature anche il valore: oltre la soglia dell'apparato (gialla 5 gradi prima) o, se non la
+ * dice, 90/100 °C per i chip e 75/90 °C per il resto. Una ventola ferma senza stato non e' un
+ * guaio: tante si fermano da sole quando fa fresco.
+ */
+export function sensorLevel(sensor) {
+  const said = sensor.state === 'critical' || sensor.state === 'failed' ? 'crit' : sensor.state === 'warning' ? 'warn' : '';
+  if (said || sensor.kind !== 'temperature' || sensor.value == null) return said;
+  const [warm, hot] = sensor.high ? [sensor.high - 5, sensor.high] : SILICON.test(sensor.name) ? [90, 100] : [75, 90];
+  return sensor.value >= hot ? 'crit' : sensor.value >= warm ? 'warn' : '';
+}
+
+const SENSOR_STATE_TEXT = { ok: 'funziona', warning: 'da controllare', critical: 'critico', failed: 'non funziona' };
+const SENSOR_RULE = { temperature: 'health-temperature', fan: 'health-fan', power: 'health-power', voltage: 'health-power', current: 'health-power', watts: 'health-power', system: 'health-sensor' };
+
+/** Lo stato di un sensore a parole: «funziona», «non funziona»; vuoto se l'apparato non lo dice. */
+export const sensorStateText = (sensor) => SENSOR_STATE_TEXT[sensor?.state] ?? '';
+
+/**
+ * I problemi della salute di un apparato letto, dal piu' grave: [{ level, rule, text, what }].
+ * what: la riga della sezione «Salute» a cui si riferiscono ('uptime', 'cpu', 'memory',
+ * 'sensor:3', 'poe', 'stp'). Il processore dal 85% (rosso dal 95), la memoria dal 90% (dal 97),
+ * i sensori (sensorLevel), il PoE guasto o quasi tutto usato, lo Spanning Tree che cambia spesso,
+ * un riavvio dalla lettura di prima o nell'ultima ora.
+ */
+export function healthProblems(report) {
+  const out = [];
+  if (!report?.ok) return out;
+  const health = report.health;
+  const add = (level, rule, text, what) => out.push({ level, rule, text, what });
+  if (report.rebooted) add('warn', 'health-reboot', `Si è riavviato dalla lettura di prima${report.uptime != null ? `: acceso da ${durationText(report.uptime)}` : ''}`, 'uptime');
+  else if (report.uptime != null && report.uptime < 3600) add('warn', 'health-reboot', `Acceso da ${durationText(report.uptime)}: si è riavviato da poco`, 'uptime');
+  if (health?.cpu != null && health.cpu >= 85) add(health.cpu >= 95 ? 'crit' : 'warn', 'health-cpu', `Processore al ${health.cpu}%`, 'cpu');
+  if (health?.memory != null && health.memory >= 90) add(health.memory >= 97 ? 'crit' : 'warn', 'health-memory', `Memoria al ${health.memory}%`, 'memory');
+  for (const [i, sensor] of (health?.sensors ?? []).entries()) {
+    const level = sensorLevel(sensor);
+    if (!level) continue;
+    const value = sensorValue(sensor);
+    const state = sensor.state && sensor.state !== 'ok' ? sensorStateText(sensor) : '';
+    const limit = sensor.kind === 'temperature' && sensor.high ? ` (soglia ${Math.round(sensor.high)} °C)` : '';
+    add(level, SENSOR_RULE[sensor.kind] ?? 'health-sensor', `${sensorTitle(sensor)}: ${[value, state].filter(Boolean).join(', ') || 'da controllare'}${limit}`, `sensor:${i}`);
+  }
+  const poe = health?.poe;
+  if (poe?.state === 'faulty') add('crit', 'health-poe', 'PoE guasto: l\'apparato non dà corrente alle porte', 'poe');
+  else if (poe?.budget > 0 && poe.used / poe.budget >= 0.9) {
+    add('warn', 'health-poe', `PoE quasi esaurito: ${wattsText(poe.used)} di ${wattsText(poe.budget)} (${Math.round((100 * poe.used) / poe.budget)}%)`, 'poe');
+  }
+  if (health?.newTopologyChanges >= 3) {
+    add('warn', 'health-stp', `Spanning Tree: la rete è cambiata ${health.newTopologyChanges} volte dalla lettura di prima`, 'stp');
+  }
+  return byLevel(out);
+}
+
+const DISK_HEALTH_TEXT = { ok: 'buona', warning: 'da controllare', critical: 'critica', failing: 'sta per guastarsi' };
+/** La salute SMART di un disco a parole: «buona», «critica». */
+export const diskHealthText = (disk) => DISK_HEALTH_TEXT[disk?.health] ?? '';
+
+/** Un disco caldo: gli HDD dai 55 °C (rosso dai 60), SSD e NVMe dai 70 (dagli 80). */
+export function diskHeat(disk) {
+  if (!disk?.celsius) return '';
+  const [warm, hot] = disk.kind === 'ssd' || disk.kind === 'nvme' ? [70, 80] : [55, 60];
+  return disk.celsius >= hot ? 'crit' : disk.celsius >= warm ? 'warn' : '';
+}
+
+/**
+ * I problemi di un disco, dal piu' grave: [{ level, rule, text }]. Lo stato che dice il NAS
+ * (guasto, da controllare), la salute SMART, i settori danneggiati (rossi se sono nuovi), la
+ * temperatura, la vita residua di un SSD (dal 20%, rossa dal 5), i tentativi di lettura nuovi.
+ */
+export function diskProblems(disk) {
+  const out = [];
+  if (!disk || disk.state === 'empty') return out;
+  const add = (level, rule, text) => out.push({ level, rule, text });
+  if (disk.state === 'failed') add('crit', 'disk-failed', 'guasto');
+  else if (disk.state === 'warning') add('warn', 'disk-warning', 'da controllare');
+  if (disk.health === 'critical' || disk.health === 'failing') add('crit', 'disk-smart', `salute SMART ${DISK_HEALTH_TEXT[disk.health]}`);
+  else if (disk.health === 'warning') add('warn', 'disk-smart', 'salute SMART da controllare');
+  if (disk.newBadSectors) {
+    add('crit', 'disk-sectors', `${whole(disk.newBadSectors)} ${disk.newBadSectors === 1 ? 'settore danneggiato nuovo' : 'settori danneggiati nuovi'}${disk.badSectors > disk.newBadSectors ? ` (${whole(disk.badSectors)} in tutto)` : ''}`);
+  } else if (disk.badSectors) {
+    add('warn', 'disk-sectors', `${whole(disk.badSectors)} ${disk.badSectors === 1 ? 'settore danneggiato' : 'settori danneggiati'}`);
+  }
+  const heat = diskHeat(disk);
+  if (heat) add(heat, 'disk-hot', `${heat === 'crit' ? 'troppo caldo' : 'caldo'} (${disk.celsius} °C)`);
+  if (disk.life != null && disk.life <= 20) add(disk.life <= 5 ? 'crit' : 'warn', 'disk-life', `vita residua ${disk.life}%`);
+  if (disk.newRetries) add('warn', 'disk-retries', `${whole(disk.newRetries)} ${disk.newRetries === 1 ? 'tentativo di lettura nuovo' : 'tentativi di lettura nuovi'}`);
+  return byLevel(out);
+}
+
+/**
+ * I problemi del disco oltre allo stato che dice il NAS (guasto, da controllare): dove lo stato
+ * si vede gia' (la spia, l'intestazione, il testo del NAS), si elencano solo questi.
+ */
+export function diskOtherProblems(problems) {
+  return problems.filter((one) => one.rule !== 'disk-failed' && one.rule !== 'disk-warning');
+}
+
+/** «a, b e c». */
+const andText = (items) => (items.length <= 1 ? items[0] ?? '' : `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`);
+
+/** Cosa ha controllato la salute, quando va tutto bene: «processore, memoria e 6 sensori nella norma». */
+export function healthChecked(health) {
+  if (!health) return '';
+  const said = [];
+  if (health.cpu != null) said.push('processore');
+  if (health.memory != null) said.push('memoria');
+  if (health.sensors.length) said.push(health.sensors.length === 1 ? '1 sensore' : `${health.sensors.length} sensori`);
+  if (health.poe) said.push('PoE');
+  if (health.topologyChanges != null) said.push('Spanning Tree');
+  return said.length ? `${andText(said)} nella norma` : '';
+}
+
+/** Lo Spanning Tree in breve: «12 cambi di topologia, l'ultimo 3 giorni fa (3 dalla lettura di prima)». */
+export function stpText(health) {
+  if (health?.topologyChanges == null) return '';
+  const n = health.topologyChanges;
+  const last = health.sinceTopologyChange != null && n > 0 ? `, l'ultimo ${durationText(health.sinceTopologyChange)} fa` : '';
+  const fresh = health.newTopologyChanges ? ` (${health.newTopologyChanges} dalla lettura di prima)` : '';
+  return `${n === 0 ? 'nessun cambio di topologia' : n === 1 ? '1 cambio di topologia' : `${whole(n)} cambi di topologia`}${last}${fresh}`;
+}
+
+/** La RAM si conta in potenze di 2: 8 GB sono 8 x 1024^3 byte. */
+function ramText(bytes) {
+  const gb = bytes / 2 ** 30;
+  if (gb >= 1) return `${String(gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10).replace('.', ',')} GB`;
+  return `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`;
+}
+
+/** La memoria in parole: «48% di 8 GB». */
+export function memoryText(health) {
+  if (health?.memory == null) return '';
+  return `${health.memory}%${health.memoryBytes ? ` di ${ramText(health.memoryBytes)}` : ''}`;
+}
+
+/** Il PoE in parole: «46 W di 370 W (12%)», «guasto». */
+export function poeText(poe) {
+  if (!poe) return '';
+  if (poe.state === 'faulty') return 'guasto';
+  return poe.budget > 0 ? `${wattsText(poe.used)} di ${wattsText(poe.budget)} (${Math.round((100 * poe.used) / poe.budget)}%)` : wattsText(poe.used);
+}
+
+const DISK_WORDS = { ok: 'funziona', warning: 'da controllare', failed: 'guasto', empty: 'vuoto' };
+const KIND_WORDS = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' };
+
+/**
+ * Tutto quello che la lettura dice di un apparato, in testo da incollare (un ticket, una mail,
+ * una nota): chi e', com'e' la salute, le porte una per una, i dischi e i volumi, l'UPS, e i
+ * problemi trovati in cima. live: le prese lette (liveJacks). Niente credenziali: dell'accesso
+ * si dice solo il protocollo.
+ */
+export function diagnosticsText(node, report, live = new Map(), at = new Date()) {
+  const lines = [];
+  const line = (label, value) => {
+    if (value) lines.push(`${label}: ${value}`);
+  };
+  const kind = KIND[node?.kind]?.label ?? '';
+  lines.push(`DuckNote · diagnostica di ${node?.name || kind || 'un apparato'}`);
+  line('Indirizzo', report.address || node?.host || '');
+  line('Letto', `${(report.seenAt ? new Date(report.seenAt) : at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} via ${sourceText(report)}${report.source === 'snmp' ? ` ${report.version}` : ''}`);
+  line('Nome', report.name);
+  line('Modello', [modelText(report.vendor, report.model), report.serial ? `seriale ${report.serial}` : '', report.firmware ? `firmware ${report.firmware}` : ''].filter(Boolean).join(' · '));
+  line('Posizione', report.location);
+  if (report.uptime != null) line('Acceso da', `${durationText(report.uptime)}${report.rebooted ? ' (si è riavviato dalla lettura di prima)' : ''}`);
+
+  const ports = [...live].sort(([a], [b]) => {
+    const [ka, na] = a.split(':');
+    const [kb, nb] = b.split(':');
+    return ka === kb ? Number(na) - Number(nb) : ka === 'rj45' ? -1 : 1;
+  });
+  const jack = (key, one) => `${key.startsWith('cage:') ? 'SFP' : 'Porta'} ${key.split(':')[1]}${one.iface.name || one.iface.descr ? ` (${one.iface.name || one.iface.descr})` : ''}`;
+  const disks = report.disks ?? [];
+  const problems = [
+    ...healthProblems(report).map((one) => ({ level: one.level, text: one.text })),
+    ...ports.flatMap(([key, one]) => one.problems.filter((p) => p.level !== 'info').map((p) => ({ level: p.level, text: `${jack(key, one)}: ${p.text}` }))),
+    ...disks.flatMap((disk) => diskProblems(disk).map((p) => ({ level: p.level, text: `Alloggiamento ${disk.slot || '?'}${disk.model ? ` (${disk.model})` : ''}: ${p.text}` }))),
+    ...(report.volumes ?? []).flatMap((volume) => {
+      const name = `Volume ${volume.name || '?'}`;
+      const used = volume.bytes > 0 ? (volume.bytes - volume.free) / volume.bytes : 0;
+      return [
+        volume.state === 'failed' || volume.state === 'warning' ? { level: volume.state === 'failed' ? 'crit' : 'warn', text: `${name}: ${volume.state === 'failed' ? 'guasto' : 'degradato'}` } : null,
+        used >= 0.9 ? { level: used >= 0.97 ? 'crit' : 'warn', text: `${name}: pieno al ${Math.floor(used * 100)}%` } : null,
+      ].filter(Boolean);
+    }),
+  ];
+  byLevel(problems);
+  lines.push('');
+  if (problems.length) {
+    lines.push(`Esito: ${problems.length === 1 ? '1 problema' : `${problems.length} problemi`}`);
+    for (const one of problems) lines.push(`${one.level === 'crit' ? '[!!]' : '[!]'} ${one.text}`);
+  } else {
+    lines.push('Esito: nessun problema');
+  }
+
+  const health = report.health;
+  if (health) {
+    lines.push('', 'Salute');
+    line('Processore', health.cpu != null ? `${health.cpu}%` : '');
+    line('Memoria', memoryText(health));
+    for (const sensor of health.sensors) line(sensorTitle(sensor), [sensorValue(sensor), sensor.state ? sensorStateText(sensor) : ''].filter(Boolean).join(', '));
+    line('PoE', poeText(health.poe));
+    line('Spanning Tree', stpText(health));
+  }
+
+  if (ports.length) {
+    const counts = portCounts(live);
+    const said = [[counts.up, 'accesa', 'accese'], [counts.down, 'spenta', 'spente'], [counts.disabled, 'disattivata', 'disattivate'], [counts.absent, 'senza modulo', 'senza modulo']]
+      .filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+    lines.push('', `Porte: ${said.join(' · ')}`);
+    for (const [key, one] of ports) lines.push(`${jack(key, one)}: ${one.text}${one.iface.alias ? ` · «${one.iface.alias}»` : ''}`);
+  }
+
+  if (disks.length || report.volumes?.length) {
+    lines.push('', 'Dischi');
+    for (const disk of disks) {
+      if (disk.state === 'empty') {
+        lines.push(`Alloggiamento ${disk.slot || '?'}: vuoto`);
+        continue;
+      }
+      lines.push(`Alloggiamento ${disk.slot || '?'}: ${[disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', KIND_WORDS[disk.kind] ?? '', disk.celsius ? `${disk.celsius} °C` : '', DISK_WORDS[disk.state],
+        disk.health ? `SMART ${diskHealthText(disk)}` : '',
+        disk.badSectors != null ? `${whole(disk.badSectors)} ${disk.badSectors === 1 ? 'settore danneggiato' : 'settori danneggiati'}` : '',
+        disk.retries != null ? `${whole(disk.retries)} ${disk.retries === 1 ? 'tentativo' : 'tentativi'} di lettura` : '',
+        disk.life != null ? `vita residua ${disk.life}%` : ''].filter(Boolean).join(' · ')}`);
+    }
+    for (const volume of report.volumes ?? []) {
+      const used = volume.bytes ? `${bytesText(Math.max(0, volume.bytes - volume.free))} usati di ${bytesText(volume.bytes)}` : '';
+      lines.push(`Volume ${volume.name || '?'}${volume.level ? ` (${volume.level})` : ''}: ${[used, DISK_WORDS[volume.state]].filter(Boolean).join(' · ')}`);
+    }
+  }
+
+  const ups = report.ups;
+  if (ups) {
+    lines.push('', 'UPS');
+    line('Batteria', [ups.charge != null ? `${ups.charge}%` : '', ups.minutes != null ? `${ups.minutes} min di autonomia` : '', ups.onBattery ? 'a batteria' : '', ups.replace ? 'da sostituire' : ''].filter(Boolean).join(' · '));
+    line('Carico', ups.load != null ? `${ups.load}%${ups.watts ? ` · ${ups.watts} W` : ''}` : '');
+    line('Allarmi', ups.alarms.join(', '));
+  }
+  return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
 }
 
 // ------------------------------------------------------------------ chi c'e' sulle porte

@@ -50,6 +50,39 @@ public sealed record SnmpInterface(
 
     /// <summary>Il duplex negoziato (EtherLike-MIB, API): "full", "half"; vuoto se non si sa.</summary>
     public string Duplex { get; init; } = string.Empty;
+
+    /// <summary>I pacchetti in entrata scartati dall'apparato (ifInDiscards: code piene, VLAN sbagliate); null se non li dice.</summary>
+    public ulong? InDiscards { get; init; }
+
+    /// <summary>I pacchetti in uscita scartati (ifOutDiscards: la porta non ce la fa, di solito congestione); null se non li dice.</summary>
+    public ulong? OutDiscards { get; init; }
+
+    /// <summary>Gli scarti in entrata nuovi nella finestra degli errori; null se non si sa.</summary>
+    public ulong? NewInDiscards { get; init; }
+
+    /// <summary>Gli scarti in uscita nuovi nella finestra degli errori; null se non si sa.</summary>
+    public ulong? NewOutDiscards { get; init; }
+
+    /// <summary>Quando la porta ha cambiato stato l'ultima volta, dall'avvio dell'agente (ifLastChange); null se non si sa.</summary>
+    public TimeSpan? LastChange { get; init; }
+
+    /// <summary>
+    /// Dalla lettura di prima la porta e' caduta e tornata com'era (o il contrario): lo stato e'
+    /// lo stesso, ma ifLastChange si e' spostato. Un cavo o un apparato che va e viene.
+    /// </summary>
+    public bool Flapped { get; init; }
+
+    /// <summary>Quante volte la porta e' caduta da quando l'apparato e' partito (RouterOS "link-downs"); null se non lo dice.</summary>
+    public long? LinkDowns { get; init; }
+
+    /// <summary>Il PoE della porta: "on" (da' corrente), "searching" (aspetta un apparato), "off", "fault", "test"; vuoto se non si sa.</summary>
+    public string Poe { get; init; } = string.Empty;
+
+    /// <summary>I watt che la porta da' in PoE, se l'apparato lo dice.</summary>
+    public double? PoeWatts { get; init; }
+
+    /// <summary>Lo stato Spanning Tree: "forwarding", "blocking", "listening", "learning", "disabled", "broken"; vuoto se non si sa.</summary>
+    public string Stp { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -147,12 +180,75 @@ public sealed record SnmpDisk(int Slot, string Name, string Model, string State,
 {
     /// <summary>Lo stato come lo scrive l'apparato ("Normal", "GOOD", "Crashed"), per la scheda.</summary>
     public string Detail { get; init; } = string.Empty;
+
+    /// <summary>La salute che il NAS stima dai dati SMART: "ok", "warning", "critical", "failing"; vuoto se non la dice.</summary>
+    public string Health { get; init; } = string.Empty;
+
+    /// <summary>I settori danneggiati (riallocati) che il disco ha contato; null se non lo dice.</summary>
+    public long? BadSectors { get; init; }
+
+    /// <summary>I settori danneggiati nuovi dalla lettura di prima: un disco che peggiora.</summary>
+    public long? NewBadSectors { get; init; }
+
+    /// <summary>Le volte che il NAS ha dovuto riprovare a parlare col disco (cavo, connettore, alimentazione); null se non lo dice.</summary>
+    public long? Retries { get; init; }
+
+    /// <summary>I nuovi tentativi dalla lettura di prima.</summary>
+    public long? NewRetries { get; init; }
+
+    /// <summary>La vita residua stimata di un SSD in %; null se non la dice.</summary>
+    public int? Life { get; init; }
+
+    /// <summary>A cosa serve il disco: "data", "spare" (di riserva), "cache"; vuoto se non si sa.</summary>
+    public string Role { get; init; } = string.Empty;
 }
 
 /// <summary>Un volume (o un gruppo RAID, uno storage pool): il nome, il livello se si sa ("RAID 5", "SHR"), lo stato, quanto e' grande e quanto e' libero.</summary>
 public sealed record SnmpVolume(string Name, string Level, string State, long Bytes, long FreeBytes)
 {
     public string Detail { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// Un sensore dell'apparato. Kind: "temperature", "fan", "power" (un alimentatore), "voltage",
+/// "current", "watts" (una potenza misurata), "system". Value nell'unita' di Unit ("°C", "rpm",
+/// "V", "A", "W"); null se il sensore dice solo lo stato. State: "ok", "warning", "critical",
+/// "failed", "absent"; vuoto se l'apparato non lo dice. High: la soglia che l'apparato dice per
+/// quel sensore, se la dice.
+/// </summary>
+public sealed record SnmpSensor(string Kind, string Name, double? Value, string Unit, string State)
+{
+    public double? High { get; init; }
+}
+
+/// <summary>Il PoE dell'apparato: quanti watt puo' dare in tutto, quanti ne sta dando, lo stato ("on", "off", "faulty").</summary>
+public sealed record SnmpPoe(double BudgetWatts, double UsedWatts, string State);
+
+/// <summary>
+/// La salute dell'apparato: processore e memoria in % (null se non li dice), i sensori
+/// (temperature, ventole, alimentatori), il PoE e lo Spanning Tree: quante volte e' cambiata la
+/// topologia, quante dalla lettura di prima, da quanto e' ferma.
+/// </summary>
+public sealed record SnmpHealth
+{
+    public int? Cpu { get; init; }
+
+    public int? Memory { get; init; }
+
+    /// <summary>La memoria in tutto, in byte; 0 se non si sa.</summary>
+    public long MemoryBytes { get; init; }
+
+    public IReadOnlyList<SnmpSensor> Sensors { get; init; } = [];
+
+    public SnmpPoe? Poe { get; init; }
+
+    public long? TopologyChanges { get; init; }
+
+    public long? NewTopologyChanges { get; init; }
+
+    public TimeSpan? SinceTopologyChange { get; init; }
+
+    public bool IsEmpty => Cpu is null && Memory is null && Sensors.Count == 0 && Poe is null && TopologyChanges is null;
 }
 
 /// <summary>Un MAC imparato dallo switch su una porta (tabella di inoltro, BRIDGE-MIB o Q-BRIDGE-MIB).</summary>
@@ -277,6 +373,12 @@ public sealed record SnmpReport(string Address)
     public IReadOnlyList<SnmpMacEntry> Macs { get; init; } = [];
 
     public IReadOnlyList<SnmpArpEntry> Arp { get; init; } = [];
+
+    /// <summary>La salute dell'apparato (processore, memoria, sensori, PoE, Spanning Tree); null se non dice niente.</summary>
+    public SnmpHealth? Health { get; init; }
+
+    /// <summary>L'apparato si e' riavviato dalla lettura di prima (il tempo acceso e' tornato indietro).</summary>
+    public bool Rebooted { get; init; }
 
     /// <summary>I dischi (i NAS: Synology, QNAP; gli altri da HOST-RESOURCES), in ordine di alloggiamento.</summary>
     public IReadOnlyList<SnmpDisk> Disks { get; init; } = [];

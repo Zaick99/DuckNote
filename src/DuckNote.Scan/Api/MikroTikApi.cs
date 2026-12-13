@@ -50,8 +50,9 @@ public static partial class MikroTikApi
         List<JsonElement> vlans = [.. (await AskAsync("interface/vlan").ConfigureAwait(false)).Json.Items()];
         List<JsonElement> bridgeVlans = [.. (await AskAsync("interface/bridge/vlan").ConfigureAwait(false)).Json.Items()];
         List<JsonElement> bridgePorts = [.. (await AskAsync("interface/bridge/port").ConfigureAwait(false)).Json.Items()];
+        JsonElement health = (await AskAsync("system/health").ConfigureAwait(false)).Json ?? default;
 
-        SnmpReport report = Build(reportAddress, who, resource, board, all, ethernet, neighbors, arp, hosts, vlans, bridgeVlans, bridgePorts, time.GetUtcNow());
+        SnmpReport report = Build(reportAddress, who, resource, board, all, ethernet, neighbors, arp, hosts, vlans, bridgeVlans, bridgePorts, time.GetUtcNow(), health);
         return report with { Requests = asker.Requests };
     }
 
@@ -69,7 +70,8 @@ public static partial class MikroTikApi
         IReadOnlyList<JsonElement> vlans,
         IReadOnlyList<JsonElement> bridgeVlans,
         IReadOnlyList<JsonElement> bridgePorts,
-        DateTimeOffset at)
+        DateTimeOffset at,
+        JsonElement health = default)
     {
         // gli indici: quello di RouterOS (".id" = "*1A" e' 26), o uno nuovo dopo l'ultimo
         Dictionary<string, int> indexByName = new(StringComparer.Ordinal);
@@ -112,7 +114,10 @@ public static partial class MikroTikApi
                 // spenta su RouterOS ("disabled"), e gli errori contati dall'interfaccia
                 Admin = one.Get("disabled") is null ? 0 : (one.Flag("disabled") ? 2 : 1),
                 InErrors = one.Get("rx-error") is null ? null : (ulong)Math.Max(0, one.Number("rx-error")),
-                OutErrors = one.Get("tx-error") is null ? null : (ulong)Math.Max(0, one.Number("tx-error"))
+                OutErrors = one.Get("tx-error") is null ? null : (ulong)Math.Max(0, one.Number("tx-error")),
+                InDiscards = one.Get("rx-drop") is null ? null : (ulong)Math.Max(0, one.Number("rx-drop")),
+                OutDiscards = one.Get("tx-drop") is null ? null : (ulong)Math.Max(0, one.Number("tx-drop")),
+                LinkDowns = one.Get("link-downs") is null ? null : Math.Max(0, one.Number("link-downs"))
             });
         }
 
@@ -279,8 +284,85 @@ public static partial class MikroTikApi
             Neighbors = seen,
             Macs = macs,
             Arp = table,
+            Health = HealthOf(resource, health),
             Source = ApiAccess.MikroTik
         };
+    }
+
+    /// <summary>
+    /// La salute di RouterOS: CPU e memoria da /system/resource, i sensori da /system/health
+    /// (RouterOS 7: un elenco di nome, valore e unita'; RouterOS 6: un oggetto coi valori).
+    /// </summary>
+    public static SnmpHealth? HealthOf(JsonElement resource, JsonElement health)
+    {
+        int? cpu = null;
+        int? memory = null;
+        long bytes = 0;
+        if (resource.ValueKind == JsonValueKind.Object)
+        {
+            cpu = resource.Get("cpu-load") is null ? null : (int)Math.Clamp(resource.Number("cpu-load"), 0, 100);
+            long total = resource.Number("total-memory");
+            if (total > 0 && resource.Get("free-memory") is not null)
+            {
+                bytes = total;
+                memory = (int)Math.Clamp(Math.Round(100.0 * (total - resource.Number("free-memory")) / total), 0, 100);
+            }
+        }
+
+        List<SnmpSensor> sensors = [];
+        void Add(string name, string type, JsonElement row, string field)
+        {
+            string text = row.Text(field);
+            string unit = type.ToUpperInvariant() switch
+            {
+                "C" or "°C" => "°C",
+                "RPM" => "rpm",
+                "V" => "V",
+                "A" => "A",
+                "W" => "W",
+                _ => name.Contains("temperature", StringComparison.OrdinalIgnoreCase) ? "°C"
+                    : name.Contains("speed", StringComparison.OrdinalIgnoreCase) ? "rpm"
+                    : name.Contains("voltage", StringComparison.OrdinalIgnoreCase) ? "V"
+                    : name.Contains("current", StringComparison.OrdinalIgnoreCase) ? "A"
+                    : name.Contains("power", StringComparison.OrdinalIgnoreCase) && !name.Contains("state", StringComparison.OrdinalIgnoreCase) ? "W"
+                    : string.Empty
+            };
+            string kind = unit switch { "°C" => "temperature", "rpm" => "fan", "V" => "voltage", "A" => "current", "W" => "watts", _ => string.Empty };
+            if (kind.Length > 0 && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value))
+            {
+                sensors.Add(new SnmpSensor(kind, name, Math.Round(value, 1), unit, string.Empty));
+            }
+            else if (unit.Length == 0 && (text.Equals("ok", StringComparison.OrdinalIgnoreCase) || text.Equals("fail", StringComparison.OrdinalIgnoreCase)))
+            {
+                // "psu1-state: ok", "fan-state: fail": lo stato di un alimentatore o di una ventola
+                string what = name.Contains("fan", StringComparison.OrdinalIgnoreCase) ? "fan" : name.Contains("psu", StringComparison.OrdinalIgnoreCase) ? "power" : "system";
+                sensors.Add(new SnmpSensor(what, name, null, string.Empty, text.Equals("ok", StringComparison.OrdinalIgnoreCase) ? "ok" : "failed"));
+            }
+        }
+
+        if (health.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement row in health.EnumerateArray())
+            {
+                if (row.Text("name") is { Length: > 0 } name)
+                {
+                    Add(name, row.Text("type"), row, "value");
+                }
+            }
+        }
+        else if (health.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty property in health.EnumerateObject())
+            {
+                if (!property.Name.StartsWith('.'))
+                {
+                    Add(property.Name, string.Empty, health, property.Name);
+                }
+            }
+        }
+
+        SnmpHealth found = new() { Cpu = cpu, Memory = memory, MemoryBytes = bytes, Sensors = [.. sensors.Take(SnmpTopology.MostSensors)] };
+        return found.IsEmpty ? null : found;
     }
 
     /// <summary>Che apparato e': i CRS e i CSS sono switch, i cAP e i wAP access point, il resto router.</summary>

@@ -153,7 +153,35 @@ public static class UniFiApi
         List<JsonElement>? classicClients = classicDevices is null ? null : await ClassicAsync(asker, console, classic + "stat/sta", cancellationToken).ConfigureAwait(false);
         List<JsonElement>? networks = classicDevices is null ? null : await ClassicAsync(asker, console, classic + "rest/networkconf", cancellationToken).ConfigureAwait(false);
 
-        IReadOnlyList<SnmpReport> reports = Build(list, details, clients, classicDevices ?? [], classicClients ?? [], networks ?? [], time.GetUtcNow());
+        // senza la lettura classica, CPU e memoria dalle statistiche dell'API ufficiale (quattro alla volta)
+        Dictionary<string, JsonElement> statistics = new(StringComparer.Ordinal);
+        if (classicDevices is null)
+        {
+            using SemaphoreSlim slots = new(Together, Together);
+            await Task.WhenAll(details.Keys.Select(StatisticsAsync)).ConfigureAwait(false);
+
+            async Task StatisticsAsync(string id)
+            {
+                await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    if (ApiHttp.Base(console, $"{prefix}integration/v1/sites/{siteId}/devices/{Uri.EscapeDataString(id)}/statistics/latest") is { } uri
+                        && await asker.GetAsync(uri, cancellationToken).ConfigureAwait(false) is (200, { ValueKind: JsonValueKind.Object } latest, _))
+                    {
+                        lock (statistics)
+                        {
+                            statistics[id] = latest;
+                        }
+                    }
+                }
+                finally
+                {
+                    slots.Release();
+                }
+            }
+        }
+
+        IReadOnlyList<SnmpReport> reports = Build(list, details, clients, classicDevices ?? [], classicClients ?? [], networks ?? [], time.GetUtcNow(), statistics);
         return new UniFiSnapshot(reports)
         {
             Site = siteElement.Text("name"),
@@ -222,6 +250,9 @@ public static class UniFiApi
         public List<SnmpMacEntry> Macs { get; } = [];
 
         public List<(int Index, string Name, double Ghz, string Text)> Radios { get; } = [];
+
+        /// <summary>Le statistiche dell'API ufficiale (CPU, memoria), quando la lettura classica non c'e'.</summary>
+        public JsonElement? Statistics { get; set; }
     }
 
     /// <summary>I rapporti, uno per apparato con un indirizzo: e' la parte che le prove guardano senza rete.</summary>
@@ -232,7 +263,8 @@ public static class UniFiApi
         IReadOnlyList<JsonElement> classicDevices,
         IReadOnlyList<JsonElement> classicClients,
         IReadOnlyList<JsonElement> networks,
-        DateTimeOffset at)
+        DateTimeOffset at,
+        IReadOnlyDictionary<string, JsonElement>? statistics = null)
     {
         Dictionary<string, JsonElement> classicByMac = new(StringComparer.Ordinal);
         foreach (JsonElement one in classicDevices)
@@ -270,6 +302,7 @@ public static class UniFiApi
                 detail.ValueKind == JsonValueKind.Object ? detail : null,
                 old);
             device.Catalog = SnmpDevices.Find("Ubiquiti", device.Model, old?.Text("model"), device.Name);
+            device.Statistics = statistics is not null && statistics.TryGetValue(id, out JsonElement latest) ? latest : null;
             device.Kind = KindOf(device, old?.Text("type") ?? string.Empty);
             devices.Add(device);
         }
@@ -542,7 +575,7 @@ public static class UniFiApi
         }
 
         List<JsonElement> apiPorts = [.. ((device.Detail?.Get("interfaces")) ?? default(JsonElement?))?.Items("ports") ?? []];
-        List<(int Index, bool Cage, long Speed, long Max, bool Up, string Poe, bool Powered)> rows = [];
+        List<(int Index, bool Cage, long Speed, long Max, bool Up, string Poe, bool Powered, bool PoeOn)> rows = [];
         foreach (JsonElement one in apiPorts)
         {
             int index = (int)one.Number("idx");
@@ -561,7 +594,8 @@ public static class UniFiApi
                 one.Number("maxSpeedMbps"),
                 string.Equals(one.Text("state"), "UP", StringComparison.OrdinalIgnoreCase),
                 poe is null ? string.Empty : standard.Length > 0 ? standard.Replace("802.3", string.Empty, StringComparison.OrdinalIgnoreCase).Trim() : "poe",
-                poe is { } p && p.Flag("enabled") && string.Equals(p.Text("state"), "UP", StringComparison.OrdinalIgnoreCase)));
+                poe is { } p && p.Flag("enabled") && string.Equals(p.Text("state"), "UP", StringComparison.OrdinalIgnoreCase),
+                poe is { } on && on.Flag("enabled")));
         }
 
         // senza l'API dettagliata, le porte della lettura classica
@@ -573,7 +607,7 @@ public static class UniFiApi
                 bool cage = media.Contains("SFP", StringComparison.Ordinal);
                 bool poe = one.Flag("port_poe");
                 rows.Add((index, cage, one.Number("speed"), 0, one.Flag("up"), poe ? "poe" : string.Empty,
-                    poe && one.Flag("poe_enable") && one.Real("poe_power") > 0));
+                    poe && one.Flag("poe_enable") && one.Real("poe_power") > 0, poe && one.Flag("poe_enable")));
             }
         }
 
@@ -582,7 +616,7 @@ public static class UniFiApi
         List<SnmpInterface> interfaces = [];
         int copper = 0;
         int sfp = 0;
-        foreach ((int index, bool cage, long speed, long max, bool up, string poe, bool powered) in rows)
+        foreach ((int index, bool cage, long speed, long max, bool up, string poe, bool powered, bool poeOn) in rows)
         {
             classicPorts.TryGetValue(index, out JsonElement old);
             bool hasOld = old.ValueKind == JsonValueKind.Object;
@@ -614,7 +648,13 @@ public static class UniFiApi
                 Admin = hasOld && old.Get("enable") is not null ? (old.Flag("enable") ? 1 : 2) : 0,
                 InErrors = hasOld && old.Get("rx_errors") is not null ? (ulong)Math.Max(0, old.Number("rx_errors")) : null,
                 OutErrors = hasOld && old.Get("tx_errors") is not null ? (ulong)Math.Max(0, old.Number("tx_errors")) : null,
-                Duplex = up && hasOld && old.Get("full_duplex") is not null ? (old.Flag("full_duplex") ? "full" : "half") : string.Empty
+                Duplex = up && hasOld && old.Get("full_duplex") is not null ? (old.Flag("full_duplex") ? "full" : "half") : string.Empty,
+                // gli scarti, il PoE della presa (acceso, in attesa di un apparato, spento) con i watt, lo Spanning Tree
+                InDiscards = hasOld && old.Get("rx_dropped") is not null ? (ulong)Math.Max(0, old.Number("rx_dropped")) : null,
+                OutDiscards = hasOld && old.Get("tx_dropped") is not null ? (ulong)Math.Max(0, old.Number("tx_dropped")) : null,
+                Poe = poe.Length == 0 ? string.Empty : !poeOn || (hasOld && old.Text("poe_mode") == "off") ? "off" : powered ? "on" : "searching",
+                PoeWatts = poe.Length > 0 && hasOld && old.Get("poe_power") is not null ? Math.Round(Math.Max(0, old.Real("poe_power")), 2) : null,
+                Stp = hasOld ? StpState(old.Text("stp_state")) : string.Empty
             });
         }
 
@@ -669,7 +709,87 @@ public static class UniFiApi
             Macs = device.Macs,
             Arp = arp,
             Names = known,
+            Health = HealthOf(device, interfaces),
             Source = ApiAccess.UniFi
         };
+    }
+
+    /// <summary>Lo stato Spanning Tree come lo scrive UniFi ("forwarding", "discarding" di RSTP...) come quello di BRIDGE-MIB.</summary>
+    private static string StpState(string text) => text.ToLowerInvariant() switch
+    {
+        "forwarding" => "forwarding",
+        "blocking" or "discarding" => "blocking",
+        "learning" => "learning",
+        "listening" => "listening",
+        "broken" => "broken",
+        "disabled" => "disabled",
+        _ => string.Empty
+    };
+
+    /// <summary>
+    /// La salute di un apparato UniFi: CPU e memoria (la lettura classica, o le statistiche dell'API
+    /// ufficiale), le temperature (o quella generale; il surriscaldamento lo dice l'apparato), il
+    /// budget PoE con i watt che le prese stanno dando.
+    /// </summary>
+    private static SnmpHealth? HealthOf(Device device, IReadOnlyList<SnmpInterface> interfaces)
+    {
+        static int? Percent(JsonElement element, string name) =>
+            element.Get(name) is null ? null : (int)Math.Clamp(Math.Round(element.Real(name)), 0, 100);
+
+        JsonElement? classic = device.Classic;
+        int? cpu = null;
+        int? memory = null;
+        long bytes = 0;
+        if (classic?.Get("system-stats") is { ValueKind: JsonValueKind.Object } stats)
+        {
+            cpu = Percent(stats, "cpu");
+            memory = Percent(stats, "mem");
+        }
+
+        if (classic?.Get("sys_stats") is { ValueKind: JsonValueKind.Object } system && system.Number("mem_total") > 0)
+        {
+            bytes = system.Number("mem_total");
+        }
+
+        if (device.Statistics is { } latest)
+        {
+            cpu ??= Percent(latest, "cpuUtilizationPct");
+            memory ??= Percent(latest, "memoryUtilizationPct");
+        }
+
+        List<SnmpSensor> sensors = [];
+        foreach (JsonElement one in classic?.Items("temperatures") ?? [])
+        {
+            double value = one.Real("value");
+            string name = one.Text("name") is { Length: > 0 } label ? label : one.Text("type");
+            if (value > 0 && name.Length > 0)
+            {
+                sensors.Add(new SnmpSensor("temperature", name, Math.Round(value, 1), "°C", string.Empty));
+            }
+        }
+
+        if (sensors.Count == 0 && classic is { } general && general.Real("general_temperature") > 0)
+        {
+            sensors.Add(new SnmpSensor("temperature", "Apparato", Math.Round(general.Real("general_temperature"), 1), "°C", string.Empty));
+        }
+
+        if (classic is { } hot && hot.Flag("overheating"))
+        {
+            // il surriscaldamento lo dice l'apparato: sulla temperatura piu' alta, o da solo
+            int hottest = sensors.Count == 0 ? -1 : sensors.IndexOf(sensors.MaxBy(one => one.Value ?? 0)!);
+            if (hottest < 0)
+            {
+                sensors.Add(new SnmpSensor("temperature", "Apparato", null, "°C", "critical"));
+            }
+            else
+            {
+                sensors[hottest] = sensors[hottest] with { State = "critical" };
+            }
+        }
+
+        double budget = classic?.Real("total_max_power") ?? 0;
+        SnmpPoe? poe = budget > 0 ? new SnmpPoe(budget, Math.Round(interfaces.Sum(one => one.PoeWatts ?? 0), 1), "on") : null;
+        SnmpHealth health = new() { Cpu = cpu, Memory = memory, MemoryBytes = bytes, Sensors = [.. sensors.Take(SnmpTopology.MostSensors)], Poe = poe };
+        return health.IsEmpty ? null : health;
     }
 }

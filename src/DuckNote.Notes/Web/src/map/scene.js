@@ -14,7 +14,7 @@ import {
 import { visibility } from './fold.js';
 import { warningsOf, markOf } from './warnings.js';
 import { under } from './layout.js';
-import { trafficOf, bytesText, liveJacks } from './snmp.js';
+import { trafficOf, bytesText, liveJacks, diskProblems, diskOtherProblems, levelOf } from './snmp.js';
 import { vendorOf, vendorMarkup, withoutVendor, logoSize, LOGO_GAP } from './vendors.js';
 import { kinds as kindIcons } from '../common/icons.js';
 import { cableRoutes } from './geometry.js';
@@ -189,19 +189,30 @@ export function powerOf(store, node) {
 const DISK_SAID = { ok: 'funziona', warning: 'da controllare', failed: 'guasto', empty: 'vuoto' };
 
 /**
- * Un alloggiamento del pannello di un NAS: il cassetto, coi graffi della maniglia se c'e' un
- * disco, e la spia (verde, gialla, rossa; spenta se non si sa). known: la lettura dice i dischi,
- * quindi uno che manca e' un alloggiamento vuoto (tratteggiato).
+ * Un alloggiamento del pannello di un NAS, come una presa: il cassetto, coi graffi della maniglia
+ * se c'e' un disco, e due spie. La prima e' lo stato che dice il NAS (verde, gialla, rossa; spenta
+ * se non si sa), la seconda i problemi (diskProblems: rossa per un guasto o settori danneggiati
+ * nuovi, gialla per uno da guardare; spenta se non ce ne sono). known: la lettura dice i dischi,
+ * quindi uno che manca e' un alloggiamento vuoto (tratteggiato). titles: il titolo SVG, per
+ * l'esportazione (sulla mappa c'e' il riquadro col mouse sopra, porttip.js).
  */
-function bayMarkup(bay, disk, known) {
+function bayMarkup(bay, disk, known, titles = false) {
   const state = disk ? disk.state : known ? 'empty' : '';
   const full = !known || (disk && disk.state !== 'empty');
+  const problems = disk ? diskProblems(disk) : [];
+  const level = levelOf(problems);
   const led = state === 'ok' ? 'var(--vt-ok)' : state === 'warning' ? 'var(--vt-warn)' : state === 'failed' ? 'var(--vt-crit)' : 'var(--vt-port-off)';
-  const parts = [`<rect x="0.6" y="0.6" width="${r1(bay.w - 1.2)}" height="${r1(bay.h - 1.2)}" rx="2.5" fill="${full ? 'var(--vt-chip)' : 'none'}" stroke="${state === 'failed' ? 'var(--vt-crit)' : 'var(--vt-port-off)'}" stroke-width="1.2"${full ? '' : ' stroke-dasharray="2.5 2"'}/>`];
+  const alert = level === 'crit' ? 'var(--vt-crit)' : level === 'warn' ? 'var(--vt-warn)' : 'var(--vt-port-off)';
+  const parts = [`<rect x="0.6" y="0.6" width="${r1(bay.w - 1.2)}" height="${r1(bay.h - 1.2)}" rx="2.5" fill="${full ? 'var(--vt-chip)' : 'none'}" stroke="${state === 'failed' || level === 'crit' ? 'var(--vt-crit)' : 'var(--vt-port-off)'}" stroke-width="1.2"${full ? '' : ' stroke-dasharray="2.5 2"'}/>`];
   if (full) for (let i = 0; i < 3; i++) parts.push(`<rect x="3.5" y="${r1(bay.h * 0.5 + i * 3)}" width="${r1(bay.w - 7)}" height="1" rx="0.5" fill="var(--vt-port-off)"/>`);
-  if (full) parts.push(`<circle cx="${r1(bay.w / 2)}" cy="5.5" r="1.9" fill="${led}"/>`);
-  const what = disk ? [disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', disk.celsius ? `${disk.celsius} °C` : '', disk.detail || DISK_SAID[disk.state]].filter(Boolean).join(' · ') : known ? 'vuoto' : 'disco';
-  return `<g class="dm-bay${state ? ` ${state}` : ''}" data-bay="${bay.n}" transform="translate(${r1(bay.x)} ${r1(bay.y)})"><title>${esc(`Alloggiamento ${bay.n}: ${what}`)}</title>${parts.join('')}</g>`;
+  if (full) {
+    parts.push(`<circle class="dm-bay-led" cx="${r1(bay.w / 2 - 3)}" cy="5.5" r="1.7" fill="${led}"/>`);
+    parts.push(`<circle class="dm-bay-alert" cx="${r1(bay.w / 2 + 3)}" cy="5.5" r="1.7" fill="${alert}"/>`);
+  }
+  const what = disk ? [disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', disk.celsius ? `${disk.celsius} °C` : '', disk.detail || DISK_SAID[disk.state], ...diskOtherProblems(problems).map((one) => one.text)].filter(Boolean).join(' · ') : known ? 'vuoto' : 'disco';
+  const classes = ['dm-bay', state, level ? `issue-${level}` : ''].filter(Boolean).join(' ');
+  return `<g class="${classes}" data-bay="${bay.n}" transform="translate(${r1(bay.x)} ${r1(bay.y)})">${titles ? `<title>${esc(`Alloggiamento ${bay.n}: ${what}`)}</title>` : ''}`
+    + `<rect width="${r1(bay.w)}" height="${r1(bay.h)}" fill="transparent"/>${parts.join('')}</g>`;
 }
 
 /** I dischi e i volumi di un NAS (o di un server) con gli alloggiamenti, dalla sua lettura; null se non c'e'. */
@@ -463,6 +474,7 @@ export function usedPorts(entries, stateOf = () => 'none', tones = new Map()) {
         // per il riquadro della porta col mouse sopra
         label,
         other: other.name || KIND[other.kind]?.label || '',
+        otherKind: other.kind,
         otherPort: end === 'a' ? entry.link.pb : entry.link.pa,
         speed: entry.link.speed,
         vlans: { untagged: ids.length === 1 && !vlans.all ? ids[0] : null, tagged: ids.length > 1 ? ids : [], all: vlans.all },
@@ -497,7 +509,9 @@ function topBar(w, r) {
  * Una presa: RJ45 (apertura, contatti, LED) o gabbia SFP, nella sua cella, come in Vantage. live:
  * lo stato letto via SNMP (snmp.js liveJacks), se c'e'. Il primo LED e' il collegamento: verde
  * acceso; rosso spento con un cavo sulla mappa; grigio spento senza cavo, disattivato o senza
- * modulo. Il secondo dice i guai: rosso con errori nuovi, giallo in half duplex. Una porta
+ * modulo. Il secondo dice i guai (snmp.js portProblems): rosso con errori nuovi, PoE in errore,
+ * Spanning Tree rotto o un cavo su una porta spenta; giallo in half duplex, lenta, con tanti
+ * pacchetti scartati o caduta e tornata dalla lettura di prima. Una porta
  * disattivata da chi gestisce l'apparato e' sbiadita e barrata. Senza lettura il LED viene dallo
  * stato (ping) dei due apparati del cavo.
  */
@@ -509,7 +523,7 @@ function jackMarkup(jack, used, flags, titles = false, live = null) {
   const linkLed = state
     ? (state === 'up' ? 'var(--vt-ok)' : down ? 'var(--vt-crit)' : 'var(--vt-port-off)')
     : used?.link === 'up' ? 'var(--vt-ok)' : used?.link === 'down' ? 'var(--vt-crit)' : 'var(--vt-port-off)';
-  const alertLed = live?.errors ? 'var(--vt-crit)' : live?.half ? 'var(--vt-warn)' : 'var(--vt-port-off)';
+  const alertLed = live?.alert === 'crit' ? 'var(--vt-crit)' : live?.alert === 'warn' ? 'var(--vt-warn)' : 'var(--vt-port-off)';
   const parts = [];
   if (flags.numbers) {
     parts.push(`<text x="${r1(jack.w / 2)}" y="${r1(jack.numberY + 8.5)}" text-anchor="middle" font-size="9" fill="var(--vt-muted)">${jack.n}</text>`);
@@ -549,7 +563,7 @@ function jackMarkup(jack, used, flags, titles = false, live = null) {
   const title = used
     ? `${head}: ${live?.text ? `${used.about} · ${live.text}` : used.title}`
     : `${head}: ${live?.text ? `libera sulla mappa · ${live.text}` : 'libera'}`;
-  const classes = ['dm-jack', used ? 'used' : '', down ? 'down' : '', state ? `st-${state}` : '', live?.errors ? 'errors' : '', live?.half ? 'half' : ''].filter(Boolean).join(' ');
+  const classes = ['dm-jack', used ? 'used' : '', down ? 'down' : '', state ? `st-${state}` : '', live?.errors ? 'errors' : '', live?.half ? 'half' : '', live?.level ? `issue-${live.level}` : ''].filter(Boolean).join(' ');
   return `<g class="${classes}" data-port="${jack.n}" data-kind="${jack.kind}" transform="translate(${r1(jack.x)} ${r1(jack.y)})">${titles ? `<title>${esc(title)}</title>` : ''}`
     + `<rect width="${r1(jack.w)}" height="${r1(jack.h)}" fill="transparent"/>${parts.join('')}</g>`;
 }
@@ -640,7 +654,7 @@ export function cardMarkup(node, state, host, ports, { titles = false, warn = nu
     if (box.panel.bays.length) {
       const known = !!storage?.disks?.length;
       const disks = new Map((storage?.disks ?? []).map((disk) => [disk.slot, disk]));
-      out.push(`<g class="dm-bays" transform="translate(${box.ox} ${box.oy})">${box.panel.bays.map((bay) => bayMarkup(bay, disks.get(bay.n) ?? null, known)).join('')}</g>`);
+      out.push(`<g class="dm-bays" transform="translate(${box.ox} ${box.oy})">${box.panel.bays.map((bay) => bayMarkup(bay, disks.get(bay.n) ?? null, known, titles)).join('')}</g>`);
     }
     if (box.panel.battery) out.push(`<g transform="translate(${box.ox} ${box.oy})">${batteryMarkup(box.panel.battery, power)}</g>`);
   }
@@ -1286,9 +1300,9 @@ export class Scene {
     const sig = JSON.stringify([node.kind, node.name, node.model, node.host, node.place, node.ports, node.sfp, node.bays, state, host?.rtt ?? '', host?.os ?? '', vendor?.id ?? '',
       node.platform, node.os, node.down, node.up, node.isp, node.va, node.runtime, node.exposed, node.expose, node.url, node.notes, warn,
       ports ? [...ports].map(([key, p]) => `${key}:${p.untagged}:${p.tagged}:${p.link}:${p.caption}:${p.title}`) : null,
-      storage ? [storage.disks.map((d) => `${d.slot}:${d.state}:${d.model}:${d.bytes}:${d.celsius}:${d.detail}`), storage.volumes.map((v) => v.free)] : null,
+      storage ? [storage.disks.map((d) => `${d.slot}:${d.state}:${d.model}:${d.bytes}:${d.celsius}:${d.detail}:${d.health}:${d.badSectors}:${d.newBadSectors}:${d.life}:${d.newRetries}`), storage.volumes.map((v) => v.free)] : null,
       power ? [power.charge, power.minutes, power.load, power.source, power.battery, power.replace, power.onBattery] : null,
-      live.size ? [...live].map(([key, one]) => `${key}:${one.state}:${one.errors ?? ''}:${one.half}:${one.text}`) : null]);
+      live.size ? [...live].map(([key, one]) => `${key}:${one.state}:${one.errors ?? ''}:${one.half}:${one.level}:${one.alert}:${one.text}`) : null]);
     if (g.dataset.sig === sig) return;
     g.dataset.sig = sig;
     g.firstChild.innerHTML = cardMarkup(node, state, host, ports, { warn, storage, power, vendor, live });

@@ -294,6 +294,7 @@ public static class MapFeed
             ["access"] = report.Access,
             ["window"] = Math.Round(report.RateSeconds),
             ["errorWindow"] = Math.Round(report.ErrorSeconds),
+            ["rebooted"] = report.Rebooted,
             ["vendor"] = report.Vendor,
             ["model"] = report.Model,
             ["serial"] = report.Serial,
@@ -362,8 +363,42 @@ public static class MapFeed
                 ["outErrors"] = one.OutErrors,
                 ["newInErrors"] = one.NewInErrors,
                 ["newOutErrors"] = one.NewOutErrors,
-                ["duplex"] = one.Duplex
+                ["duplex"] = one.Duplex,
+                // gli scarti (code piene), se e' caduta e tornata dalla lettura di prima, il PoE, lo Spanning Tree
+                ["inDiscards"] = one.InDiscards,
+                ["outDiscards"] = one.OutDiscards,
+                ["newInDiscards"] = one.NewInDiscards,
+                ["newOutDiscards"] = one.NewOutDiscards,
+                ["flapped"] = one.Flapped,
+                ["poe"] = one.Poe,
+                ["poeWatts"] = one.PoeWatts,
+                ["stp"] = one.Stp
             }).ToList(),
+            // la salute: CPU e memoria in %, i sensori, il budget PoE, i cambi di topologia dello Spanning Tree
+            ["health"] = report.Health is { } health ? new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["cpu"] = health.Cpu,
+                ["memory"] = health.Memory,
+                ["memoryBytes"] = health.MemoryBytes,
+                ["sensors"] = health.Sensors.Select(sensor => new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["kind"] = sensor.Kind,
+                    ["name"] = sensor.Name,
+                    ["value"] = sensor.Value,
+                    ["unit"] = sensor.Unit,
+                    ["state"] = sensor.State,
+                    ["high"] = sensor.High
+                }).ToList(),
+                ["poe"] = health.Poe is { } poe ? new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    ["budget"] = poe.BudgetWatts,
+                    ["used"] = poe.UsedWatts,
+                    ["state"] = poe.State
+                } : null,
+                ["topologyChanges"] = health.TopologyChanges,
+                ["newTopologyChanges"] = health.NewTopologyChanges,
+                ["sinceTopologyChange"] = health.SinceTopologyChange is { } change ? (long)change.TotalSeconds : null
+            } : null,
             ["neighbors"] = report.Neighbors.Select(one => new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 ["ifIndex"] = one.IfIndex,
@@ -384,7 +419,7 @@ public static class MapFeed
             ["arp"] = arp,
             // i nomi dei client che l'apparato conosce (la console UniFi): danno un nome agli host trovati sulle porte
             ["names"] = report.Names.Take(MostVendors).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-            ["disks"] = report.Disks.Select(disk => new Dictionary<string, object>(StringComparer.Ordinal)
+            ["disks"] = report.Disks.Select(disk => new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["slot"] = disk.Slot,
                 ["name"] = disk.Name,
@@ -393,7 +428,15 @@ public static class MapFeed
                 ["detail"] = disk.Detail,
                 ["kind"] = disk.Kind,
                 ["bytes"] = disk.Bytes,
-                ["celsius"] = disk.Celsius
+                ["celsius"] = disk.Celsius,
+                // i dati SMART che il NAS riassume: la salute, i settori danneggiati, i tentativi, la vita residua, il ruolo
+                ["health"] = disk.Health,
+                ["badSectors"] = disk.BadSectors,
+                ["newBadSectors"] = disk.NewBadSectors,
+                ["retries"] = disk.Retries,
+                ["newRetries"] = disk.NewRetries,
+                ["life"] = disk.Life,
+                ["role"] = disk.Role
             }).ToList(),
             ["volumes"] = report.Volumes.Select(volume => new Dictionary<string, object>(StringComparer.Ordinal)
             {

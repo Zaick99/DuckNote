@@ -394,7 +394,7 @@ printers carry the logo of their maker before the model — 61 of them, from
 Cisco, Ubiquiti, MikroTik, HP, Aruba and Fortinet to Synology, QNAP, APC and
 Eaton — recognised from the model, from the SNMP or API reading or from the
 maker of the network card. A NAS draws its bays, one drawer each, with the
-disks in them (`Dischi 3/4`); a UPS draws its battery, filled as much as it is
+disks in them and two LEDs on each, like the jacks (`Dischi 3/4`); a UPS draws its battery, filled as much as it is
 charged and edged in yellow while it runs on it, and says how long it lasts. Typing an
 address the scan already knows fills the empty fields of the card at once —
 MAC, make and model, kind, name, system.
@@ -476,11 +476,13 @@ counts them.
 **Switches say what is plugged where (SNMP).** In the card of a switch, a
 router, a firewall, an access point, a server, a NAS, a virtualizer, a UPS or a
 printer, the switch of **Lettura** has DuckNote read the device every two
-minutes while the map is on screen: what it is (maker, model, serial, firmware, place), its
+minutes while the map is on screen: what it is (maker, model, serial, firmware, place) and
+how it is doing (processor, memory, sensors, PoE, Spanning Tree), its
 interfaces and their counters, its physical ports, the LLDP and CDP
 neighbours, the MAC addresses learnt on each port, its ARP table and its
-VLANs; the disks and volumes of a NAS (Synology, QNAP, and TrueNAS or any
-Linux through HOST-RESOURCES), the battery, load and alarms of a UPS. SNMP v1,
+VLANs; the disks of a NAS with their SMART data and its volumes (Synology,
+QNAP, and TrueNAS or any Linux through HOST-RESOURCES), the battery, load and
+alarms of a UPS. SNMP v1,
 v2c or SNMPv3 — MD5, SHA and SHA-2 signatures, DES and AES encryption, found by
 themselves with **Automatica** — and only towards local addresses: the
 community and the passwords never leave the network. From the
@@ -531,8 +533,9 @@ devices, the clients on each port with their names and the networks with
 their VLANs. A MikroTik read through REST gives the same as SNMP, MNDP
 neighbours included.
 
-**One click explores the network.** **Esplora la rete da qui**, in the
-**Lettura** section of a card, reads the device and then, one after the other, its
+**One click explores the network.** In the **Lettura** section of a card,
+**Leggi ora** reads the device at once, and its arrow opens **Esplora la rete
+da qui**: it reads the device and then, one after the other, its
 LLDP, CDP and MNDP neighbours that are network devices with a local address,
 each with its own access (four at a time; at most 64 devices and five
 minutes); from a UniFi console read through its API, all its devices come at
@@ -554,19 +557,6 @@ the device below it; yellow above 70% of the port speed, red above 90%. The
 tooltip says which port, over how long and how full it is, and the card of the
 device lists its busiest ports.
 
-**Every port says how it is.** On a device read via SNMP or through its API
-the jacks light as the ports are: the link LED green when a port is up, red
-when it is down while the map has a cable on it; a port shut down in the
-device's configuration (**disattivata**) is faded and crossed out. A second
-LED turns red when a port is counting new errors and orange in half duplex.
-Resting on a port says since when it is up or down (`Accesa da 3 giorni`), its
-speed and duplex and its errors (`12 errori negli ultimi 2 minuti`); **Porte**,
-in the card, counts the ports up, down and disabled and lists those to look
-at, and the card warns about errors, half duplex and cables drawn on ports
-that are down or disabled. Only new errors count — the counters are compared
-with the reading before — so what a switch has counted since it started
-raises no alarm.
-
 <div align="center">
 
 <picture>
@@ -578,6 +568,52 @@ raises no alarm.
 
 </div>
 
+**Every port says how it is.** On a device read via SNMP or through its API
+the jacks light as the ports are: the link LED green when a port is up, red
+when it is down while the map has a cable on it; a port shut down in the
+device's configuration (**disattivata**) is faded and crossed out. A second
+LED turns red or orange when the port has a problem: new errors, PoE faulty,
+Spanning Tree broken, half duplex, a link slower than it should be, packets
+discarded, a link that went down and came back. Resting on a port says since
+when it is up or down (`Accesa da 3 giorni`), its speed and duplex, its PoE
+(`PoE: dà corrente (6,4 W)`), its errors (`12 errori negli ultimi 2 minuti`)
+and its problems, or `Nessun problema`. **Porte**, in the card, counts the
+ports up, down and disabled, gives its verdict — `Nessun problema sulle
+porte` or `3 porte con problemi` — and lists the problems, the worst first; a
+port that Spanning Tree blocks is only noted as a backup path. Only new errors
+count — the counters are compared with the reading before — so what a switch
+has counted since it started raises no alarm.
+
+**How a device is doing.** **Salute**, in the card of a device that is read,
+opens with a verdict — `Nessun problema`, with what was checked, or the
+problems, the worst first —, then the processor and the memory with a line of
+the last readings, the sensors the device reports (temperatures, fans, power
+supplies, voltages and power draw, in Italian: `Temperatura CPU`, `Ventola
+2`), the PoE budget, the Spanning Tree and since when the device is on. It
+comes from SNMP — HOST-RESOURCES, UCD-SNMP, ENTITY-SENSOR, CISCO-ENVMON,
+POWER-ETHERNET, BRIDGE-MIB and the MIBs of MikroTik, Synology and QNAP — or
+from the UniFi and MikroTik APIs. **Copia diagnostica** puts all of it on the
+clipboard as text — health, ports, disks, UPS and every problem — without any
+credential, ready for a ticket.
+
+**The disks of a NAS show like ports.** Each bay has the LED of the state the
+NAS reports and one for its problems; resting on it says the model, the
+temperature, the SMART health, the bad sectors and how many are new, the read
+retries and the life left in an SSD. **Dischi**, in the card, gives a verdict
+like **Porte** (`2 dischi con problemi`) and lists the problems; under each
+disk, its SMART line.
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/map-health-dark.png">
+  <img src="assets/readme/map-health-light.png" alt="The office map with the core switch selected: its card scrolled to Salute, with 1 problema da guardare — Alimentatore PS2: critico —, the processor at 47% and the memory at 62% of 8 GB, each with its bar and a line of the last readings, the temperatures of the CPU and of the inlet, two fans, two power supplies, the power draw, PoE 14 W di 240 W, the Spanning Tree and Acceso da 41 giorni, then Copia diagnostica and Porte; on the map, the pointer on the second bay of the NAS, edged in red, and its tooltip: Alloggiamento 2, WD Red Plus, 8 TB, 41 °C, Salute SMART da controllare, Settori danneggiati 24 (3 nuovi), Tentativi di lettura 2 and its two problems" width="900">
+</picture>
+
+*The health of a switch read via SNMP, and a NAS disk with new bad sectors.*
+
+</div>
+
 **Warnings point at what deserves a look.** A yellow or red sign on a card,
 with the count when there are more, and in the card the reason and what to do:
 Telnet, FTP, rsh or VNC open; risky services exposed to the Internet (red); a
@@ -586,8 +622,12 @@ public address in http, a management page only in http; a certificate expired
 network devices, 10 or 100 Mbit/s to a computer, a server or a NAS; two devices
 with the same address; a MAC that now answers at another address (**Usa …**
 writes the new one); cameras and smart devices in the same network as servers
-and computers; a failed disk or one to check, a degraded volume or one over
-90% full; a UPS on battery, with a low battery or one to replace, overloaded,
+and computers; a processor or a memory under strain, a device too hot, a fan
+or a power supply failing, PoE faulty or near its budget, a Spanning Tree that
+keeps changing, a restart; ports with PoE faulty, broken by Spanning Tree,
+slow, discarding packets or going down and up; a failed disk or one to check,
+its SMART health, bad sectors (red when they grow), a hot disk, a worn SSD or
+new read retries, a degraded volume or one over 90% full; a UPS on battery, with a low battery or one to replace, overloaded,
 with a failed self-test or an alarm. The count at the bottom opens the list,
 red first; **Ignora** silences one warning of one device, and it is written in
 the map.
