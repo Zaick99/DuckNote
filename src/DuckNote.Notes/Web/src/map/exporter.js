@@ -12,6 +12,7 @@ import {
 import { badgeMarkup, vpnOf } from './vpn.js';
 import { vendorOf } from './vendors.js';
 import { warningsOf, markOf } from './warnings.js';
+import { liveJacks } from './snmp.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -94,7 +95,10 @@ export function mapSvg(map, store, { title = true } = {}) {
   const warned = mapWarnings(map, store);
   for (const node of map.nodes) {
     const state = store.stateOf(node);
-    out.push(`<g transform="translate(${node.x} ${node.y})">${cardMarkup(node, state, store.hostOf(node), ports.get(node.id) ?? null, { titles: true, warn: markOf(warned.get(node.id)), storage: storageOf(store, node), power: powerOf(store, node), vendor: vendorOf(node, store.hostOf(node), store.snmpOf?.(node)) })}</g>`);
+    // le prese lette via SNMP come sulla mappa: accese, spente, disattivate, con errori
+    const report = node.snmp ? store.snmpOf?.(node) : null;
+    const live = report?.ok ? liveJacks(report, node, ports.get(node.id) ?? null) : null;
+    out.push(`<g transform="translate(${node.x} ${node.y})">${cardMarkup(node, state, store.hostOf(node), ports.get(node.id) ?? null, { titles: true, warn: markOf(warned.get(node.id)), storage: storageOf(store, node), power: powerOf(store, node), vendor: vendorOf(node, store.hostOf(node), store.snmpOf?.(node)), live })}</g>`);
   }
   out.push('</svg>');
   return { svg: resolveColours(out.join('')), width, height };

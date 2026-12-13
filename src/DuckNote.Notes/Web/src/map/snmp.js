@@ -50,18 +50,36 @@ export function normalizeReport(raw) {
   const text = (value, max = 200) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max).trim() : '');
   const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
   const caps = (value) => [...new Set((Array.isArray(value) ? value : []).filter((one) => CAPABILITIES.has(one)))];
-  const interfaces = (Array.isArray(o.interfaces) ? o.interfaces : []).slice(0, 2048).map((one) => ({
-    index: num(one?.index) ?? 0,
-    name: text(one?.name, 80),
-    descr: text(one?.descr, 120),
-    alias: text(one?.alias, 120),
-    type: num(one?.type) ?? 0,
-    speed: Math.max(0, num(one?.speed) ?? 0),
-    mac: macKey(one?.mac),
-    up: one?.up === true,
-    inBps: num(one?.inBps),
-    outBps: num(one?.outBps),
-  })).filter((one) => one.index > 0);
+  // un numero che si conta (errori, secondi): intero e non negativo, o null se non c'e'
+  const count = (value) => {
+    const n = num(value);
+    return n != null && n >= 0 ? Math.round(n) : null;
+  };
+  const interfaces = (Array.isArray(o.interfaces) ? o.interfaces : []).slice(0, 2048).map((one) => {
+    const up = one?.up === true;
+    return {
+      index: num(one?.index) ?? 0,
+      name: text(one?.name, 80),
+      descr: text(one?.descr, 120),
+      alias: text(one?.alias, 120),
+      type: num(one?.type) ?? 0,
+      speed: Math.max(0, num(one?.speed) ?? 0),
+      mac: macKey(one?.mac),
+      up,
+      inBps: num(one?.inBps),
+      outBps: num(one?.outBps),
+      // lo stato della porta (IF-MIB): ifOperStatus com'e' (1 su, 2 giu', 3 in prova, 5 dormiente,
+      // 6 manca il modulo, 7 giu' sotto); admin 2 e' spenta da chi gestisce l'apparato
+      status: Number.isInteger(one?.status) && one.status >= 1 && one.status <= 7 ? one.status : up ? 1 : 2,
+      admin: [1, 2, 3].includes(one?.admin) ? one.admin : 0,
+      since: count(one?.since),
+      inErrors: count(one?.inErrors),
+      outErrors: count(one?.outErrors),
+      newInErrors: count(one?.newInErrors),
+      newOutErrors: count(one?.newOutErrors),
+      duplex: one?.duplex === 'full' || one?.duplex === 'half' ? one.duplex : '',
+    };
+  }).filter((one) => one.index > 0);
   const neighbors = (Array.isArray(o.neighbors) ? o.neighbors : []).slice(0, 1024).map((one) => ({
     ifIndex: num(one?.ifIndex) ?? 0,
     port: text(one?.port, 80),
@@ -190,6 +208,8 @@ export function normalizeReport(raw) {
     source: SOURCES.has(o.source) ? o.source : 'snmp',
     access: text(o.access, 60),
     window: Math.max(0, num(o.window) ?? 0),
+    // su quanti secondi sono contati gli errori nuovi delle porte (0: nessun conto)
+    errorWindow: Math.max(0, num(o.errorWindow) ?? 0),
     vendor: text(o.vendor, 60),
     model: text(o.model, 80),
     serial: text(o.serial, 60),
@@ -323,6 +343,129 @@ export function speedOf(iface) {
 }
 
 const SPEED_MBPS = { '10M': 10, '100M': 100, '1G': 1000, '2.5G': 2500, '5G': 5000, '10G': 10000, '25G': 25000, '40G': 40000, '100G': 100000 };
+
+// ------------------------------------------------------------------ stato delle porte
+
+/** Lo stato di una porta detto a parole: accesa, spenta, disattivata... */
+export const PORT_STATES = {
+  up: 'accesa',
+  down: 'spenta',
+  disabled: 'disattivata',
+  absent: 'senza modulo',
+  testing: 'in prova',
+};
+
+/**
+ * Lo stato di una porta letta: state e' 'up' (c'e' il collegamento), 'down' (nessun
+ * collegamento), 'disabled' (spenta da chi gestisce l'apparato, non un cavo staccato), 'absent'
+ * (una gabbia SFP senza modulo), 'testing' (in prova), '' se la lettura non lo dice. errors: gli
+ * errori nuovi nella finestra della lettura (null se non si sa); half: collegata in half duplex.
+ */
+export function portState(iface) {
+  if (!iface) return null;
+  const state = iface.admin === 2 ? 'disabled'
+    : iface.status === 1 ? 'up'
+      : iface.status === 6 ? 'absent'
+        : iface.status === 3 ? 'testing'
+          : [2, 5, 7].includes(iface.status) ? 'down' : '';
+  const errors = iface.newInErrors == null && iface.newOutErrors == null ? null : (iface.newInErrors ?? 0) + (iface.newOutErrors ?? 0);
+  return { state, errors, half: state === 'up' && iface.duplex === 'half' };
+}
+
+/** Quanto tempo, in parole: «40 secondi», «1 minuto», «5 ore», «12 giorni». */
+export function durationText(seconds) {
+  const s = Math.max(0, Math.round(seconds ?? 0));
+  const [n, one, many] = s < 90 ? [s, 'secondo', 'secondi']
+    : s < 5400 ? [Math.round(s / 60), 'minuto', 'minuti']
+      : s < 129600 ? [Math.round(s / 3600), 'ora', 'ore']
+        : [Math.round(s / 86400), 'giorno', 'giorni'];
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Un numero intero con i punti delle migliaia: «1.234.567». */
+const whole = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+/** «12 errori negli ultimi 2 minuti», «1 errore negli ultimi 5 secondi». */
+export function errorsText(count, window) {
+  const span = window >= 90 ? durationText(window) : `${Math.round(window) || 5} secondi`;
+  return `${whole(count)} ${count === 1 ? 'errore' : 'errori'} ${/^1 /.test(span) ? 'nell\'ultimo' : 'negli ultimi'} ${span.replace(/^1 /, '')}`;
+}
+
+/** La velocita' di una porta per esteso: «1 Gbit/s», «100 Mbit/s», «2,5 Gbit/s». */
+export function mbpsText(mbps) {
+  if (!mbps) return '';
+  return mbps >= 1000 ? `${String(mbps / 1000).replace('.', ',')} Gbit/s` : `${mbps} Mbit/s`;
+}
+
+/**
+ * La porta letta in una riga, per il titolo della presa e il riquadro col mouse sopra:
+ * «accesa da 3 giorni · 1 Gbit/s full duplex · 12 errori negli ultimi 2 minuti».
+ */
+export function portText(iface, window = 0) {
+  const live = portState(iface);
+  if (!live?.state) return '';
+  const parts = [`${PORT_STATES[live.state]}${iface.since != null && live.state !== 'absent' ? ` da ${durationText(iface.since)}` : ''}`];
+  if (live.state === 'up') {
+    const speed = mbpsText(iface.speed);
+    const duplex = iface.duplex ? `${iface.duplex} duplex` : '';
+    if (speed || duplex) parts.push([speed, duplex].filter(Boolean).join(' '));
+  }
+  if (live.errors) parts.push(errorsText(live.errors, window));
+  return parts.join(' · ');
+}
+
+const liveCache = new WeakMap();
+
+/**
+ * Lo stato letto di ogni presa della scheda: Map('rj45:5' -> { iface, state, errors, half,
+ * text }). Le prese vengono dal pannello della lettura (le porte vere); quelle con un cavo che
+ * dice la sua porta (used: le porte usate della scheda, da usedPorts) anche senza pannello. Solo
+ * le prese che la scheda disegna.
+ */
+export function liveJacks(report, node, used = null) {
+  if (!report?.ok || !node) return new Map();
+  const key = `${node.ports}:${node.sfp}:${used ? [...used].map(([at, one]) => `${at}=${one.label ?? ''}`).join(',') : ''}`;
+  let byNode = liveCache.get(report);
+  if (!byNode) liveCache.set(report, byNode = new Map());
+  const cached = byNode.get(node.id);
+  if (cached?.key === key) return cached.value;
+  const value = new Map();
+  const put = (at, iface) => {
+    const live = portState(iface);
+    if (live?.state) value.set(at, { iface, ...live, text: portText(iface, report.errorWindow) });
+  };
+  if (report.portsFrom) {
+    const byIndex = new Map(report.interfaces.map((one) => [one.index, one]));
+    for (const port of report.ports) {
+      const kind = port.kind === 'sfp' ? 'cage' : 'rj45';
+      if (port.number > ((kind === 'cage' ? node.sfp : node.ports) ?? 0)) continue;
+      const iface = byIndex.get(port.index);
+      if (iface) put(`${kind}:${port.number}`, iface);
+    }
+  }
+  for (const [at, one] of used ?? []) {
+    if (value.has(at) || !one.label) continue;
+    const iface = interfaceFor(report, one.label);
+    if (iface) put(at, iface);
+  }
+  byNode.set(node.id, { key, value });
+  return value;
+}
+
+/**
+ * Quante porte del pannello sono accese, spente, disattivate e con errori o in half duplex:
+ * { up, down, disabled, absent, errors, half, total }.
+ */
+export function portCounts(live) {
+  const counts = { up: 0, down: 0, disabled: 0, absent: 0, testing: 0, errors: 0, half: 0, total: 0 };
+  for (const one of live.values()) {
+    counts.total++;
+    if (one.state in counts) counts[one.state]++;
+    if (one.errors) counts.errors++;
+    if (one.half) counts.half++;
+  }
+  return counts;
+}
 
 // ------------------------------------------------------------------ chi c'e' sulle porte
 

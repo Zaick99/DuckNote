@@ -30,8 +30,8 @@ public class ApiReadTests
             Json("""{ "model": "CRS326-24G-2S+", "serial-number": "HEX0123456" }"""),
             Items("""
                 [
-                  { ".id": "*1", "name": "ether1", "default-name": "ether1", "type": "ether", "mac-address": "DC:2C:6E:00:00:01", "running": "true", "disabled": "false", "rx-byte": "1000", "tx-byte": "2000" },
-                  { ".id": "*2", "name": "ether2", "default-name": "ether2", "type": "ether", "mac-address": "DC:2C:6E:00:00:02", "running": "false", "disabled": "false", "comment": "Stampante" },
+                  { ".id": "*1", "name": "ether1", "default-name": "ether1", "type": "ether", "mac-address": "DC:2C:6E:00:00:01", "running": "true", "disabled": "false", "rx-byte": "1000", "tx-byte": "2000", "rx-error": "3", "tx-error": "0" },
+                  { ".id": "*2", "name": "ether2", "default-name": "ether2", "type": "ether", "mac-address": "DC:2C:6E:00:00:02", "running": "false", "disabled": "true", "comment": "Stampante" },
                   { ".id": "*19", "name": "uplink", "default-name": "sfp-sfpplus1", "type": "ether", "mac-address": "DC:2C:6E:00:00:19", "running": "true", "disabled": "false" },
                   { ".id": "*1A", "name": "bridge", "type": "bridge", "mac-address": "DC:2C:6E:00:00:01", "running": "true", "disabled": "false" },
                   { ".id": "*1B", "name": "vlan10", "type": "vlan", "running": "true", "disabled": "false" }
@@ -82,6 +82,11 @@ public class ApiReadTests
         Assert.Equal(2000UL, ether1.OutOctets);
         Assert.False(report.Interfaces.Single(one => one.Name == "ether2").IsUp);
         Assert.Equal(10_000L, report.Interfaces.Single(one => one.Name == "uplink").SpeedMbps);
+
+        // spenta su RouterOS: disattivata, non un cavo staccato; gli errori contati dall'interfaccia
+        Assert.Equal((1, 3UL, 0UL), (ether1.Admin, ether1.InErrors!.Value, ether1.OutErrors!.Value));
+        Assert.True(report.Interfaces.Single(one => one.Name == "ether2").IsDisabled);
+        Assert.Null(report.Interfaces.Single(one => one.Name == "ether2").InErrors);
 
         SnmpNeighbor neighbour = Assert.Single(report.Neighbors);
         Assert.Equal((1, "ether1", "lldp", "sw-piano1", "dc:2c:6e:00:10:01", "192.168.88.2", "ether24"),
@@ -182,7 +187,9 @@ public class ApiReadTests
         IReadOnlyList<JsonElement> classicDevices = Items("""
             [
               { "mac": "f4:e2:c6:00:00:01", "type": "usw", "serial": "F4E2C6000001", "uptime": 86400,
-                "port_table": [ { "port_idx": 1, "name": "AP Sala", "rx_bytes": 1000, "tx_bytes": 2000, "rx_bytes-r": 125, "tx_bytes-r": 250 } ] },
+                "port_table": [ { "port_idx": 1, "name": "AP Sala", "rx_bytes": 1000, "tx_bytes": 2000, "rx_bytes-r": 125, "tx_bytes-r": 250,
+                                 "enable": true, "full_duplex": true, "rx_errors": 4, "tx_errors": 1 },
+                               { "port_idx": 3, "enable": false, "full_duplex": false, "rx_errors": 0, "tx_errors": 0 } ] },
               { "mac": "f4:e2:c6:00:00:02", "type": "uap", "uplink": { "uplink_mac": "f4:e2:c6:00:00:01", "port_idx": 1, "uplink_remote_port": 1, "type": "wire" } }
             ]
             """);
@@ -218,6 +225,13 @@ public class ApiReadTests
         Assert.Equal(1000.0, first.InBps);
         Assert.Equal(2000.0, first.OutBps);
         Assert.False(sw.Interfaces.Single(one => one.Index == 3).IsUp);
+
+        // dalla lettura classica: la porta spenta nella console, gli errori, il duplex solo se collegata
+        Assert.Equal((1, "full", 4UL, 1UL), (first.Admin, first.Duplex, first.InErrors!.Value, first.OutErrors!.Value));
+        SnmpInterface off = sw.Interfaces.Single(one => one.Index == 3);
+        Assert.Equal((2, ""), (off.Admin, off.Duplex));
+        Assert.True(off.IsDisabled);
+        Assert.Equal((0, (ulong?)null), (sw.Interfaces.Single(one => one.Index == 2).Admin, sw.Interfaces.Single(one => one.Index == 2).InErrors));
 
         // l'uplink classico: i due capi si vedono a vicenda, come con LLDP
         SnmpNeighbor down = Assert.Single(sw.Neighbors);

@@ -323,6 +323,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-tip .dm-tip-port { font: 400 11px var(--font-mono); color: var(--vt-muted); }
 .dm-port-tip .ok { color: var(--vt-ok-text); }
 .dm-port-tip .crit { color: var(--vt-crit-text); }
+.dm-port-tip .warn { color: var(--vt-warn-text); }
 .dm-port-tip .muted, .dm-port-tip .dm-tip-line.muted { color: var(--vt-muted); }
 .lod-tiny .dm-node-info, .lod-tiny .dm-node-ip, .lod-far .dm-jack text { display: none; }
 
@@ -569,6 +570,16 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-cell.on.k-wifi, .dm-port-cell.on.k-vpn { border-color: var(--t-Purple-border); background: var(--t-Purple-soft); }
 .dm-port-cell.on:hover { border-color: var(--c-Accent); }
 .dm-port-cell.sfp { border-style: dashed; }
+/* la porta letta via SNMP: un puntino nell'angolo (verde accesa, grigio spenta, rosso con errori,
+   giallo in half duplex); disattivata sbiadita e barrata */
+.dm-port-cell[class*=" st-"] { position: relative; }
+.dm-port-cell[class*=" st-"]::after { content: ''; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--c-LabelQuaternary); }
+.dm-port-cell.st-up::after { background: var(--c-Green); }
+.dm-port-cell.half::after { background: var(--c-Orange); }
+.dm-port-cell.errors::after { background: var(--c-Red); }
+.dm-port-cell.st-disabled { opacity: 0.5; text-decoration: line-through; }
+.dm-port-cell.st-disabled::after { display: none; }
+.dm-port-cell.st-down.on::after { background: var(--c-Red); }
 /* le piattaforme di virtualizzazione e i sistemi operativi: il colore principale del logo
    (nel tema scuro una tinta che si legge sul nero); Apple, Linux e LXC prendono l'inchiostro */
 .dm-app {
@@ -1036,6 +1047,21 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-snmp-state .dm-tool:disabled { opacity: 0.4; }
 .dm-snmp.blank .dm-snmp-text { padding-top: 0; }
 .dm-snmp-offers, .dm-snmp-top { display: flex; flex-direction: column; gap: 6px; }
+/* le porte lette via SNMP sotto al pannello: quante accese, spente, disattivate e quelle da guardare */
+.dm-port-states { display: flex; flex-direction: column; gap: 4px; }
+.dm-port-states:empty { display: none; }
+.dm-port-summary { color: var(--c-LabelSecondary); font-size: 12px; }
+.dm-port-summary b { color: var(--c-Label); font-weight: 700; }
+.dm-port-sum::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--c-LabelQuaternary); vertical-align: 1px; }
+.dm-port-sum.st-up::before { background: var(--c-Green); }
+.dm-port-sum.st-disabled::before { background: none; border: 1px dashed var(--c-LabelTertiary); width: 5px; height: 5px; }
+.dm-port-sep { color: var(--c-LabelTertiary); }
+.dm-port-issue { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 1px; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+.dm-port-issue.crit { background: var(--c-RedSoft); color: var(--c-Label); }
+.dm-port-issue.warn { background: var(--c-OrangeSoft); color: var(--c-Label); }
+.dm-port-issue-name { flex: none; min-width: 112px; font-weight: 600; }
+.dm-port-issue-port { margin-left: 6px; color: var(--c-LabelTertiary); font: 400 11px var(--font-mono, ui-monospace, monospace); }
+.dm-port-issue-text { flex: 1 1 140px; min-width: 0; }
 .dm-snmp-offers:empty, .dm-snmp-top:empty { display: none; }
 .dm-snmp-head { display: flex; align-items: center; gap: 8px; margin-top: 2px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .dm-snmp-head .dm-link-button { margin-left: auto; text-transform: none; letter-spacing: 0; }

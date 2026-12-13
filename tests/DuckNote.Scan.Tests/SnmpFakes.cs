@@ -44,6 +44,22 @@ internal static class SnmpFakes
             agent.Text($"1.3.6.1.2.1.31.1.1.1.18.{index}", index == 1 ? "Telefono reception" : string.Empty);
         }
 
+        // lo stato delle porte: la 3 spenta da chi gestisce lo switch; da quando ognuna e' cosi'
+        // (0: da prima che l'agente partisse); gli errori (sulla 2 crescono, 2 al secondo); il duplex
+        // (EtherLike-MIB: la 2 in half duplex, la 3 non lo sa, la VLAN non e' nella tabella)
+        foreach ((int index, int admin, uint change, uint duplex) in new[] { (1, 1, 100_000u, 3u), (2, 1, 0u, 2u), (3, 2, 50_000u, 1u), (4, 1, 123_000u, 3u), (100, 1, 0u, 0u) })
+        {
+            agent.Int($"1.3.6.1.2.1.2.2.1.7.{index}", admin);
+            agent.Set($"1.3.6.1.2.1.2.2.1.9.{index}", () => new SnmpValue(SnmpValue.TimeTicks, Ber.Unsigned(change)));
+            if (duplex > 0)
+            {
+                agent.Int($"1.3.6.1.2.1.10.7.2.1.19.{index}", duplex);
+            }
+
+            agent.Counter32($"1.3.6.1.2.1.2.2.1.14.{index}", () => index switch { 1 => 7, 2 => (uint)(clock.Seconds * 2), _ => 0 });
+            agent.Counter32($"1.3.6.1.2.1.2.2.1.20.{index}", () => index == 2 ? 1u : 0u);
+        }
+
         // LLDP: le porte locali hanno numeri suoi (101-104), i nomi dicono quali interfacce sono
         foreach ((int number, string id, string desc) in new[] { (101, "Gi1/0/1", "GigabitEthernet1/0/1"), (102, "Gi1/0/2", "GigabitEthernet1/0/2"), (104, "Te1/1/1", "TenGigabitEthernet1/1/1") })
         {

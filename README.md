@@ -554,6 +554,19 @@ the device below it; yellow above 70% of the port speed, red above 90%. The
 tooltip says which port, over how long and how full it is, and the card of the
 device lists its busiest ports.
 
+**Every port says how it is.** On a device read via SNMP or through its API
+the jacks light as the ports are: the link LED green when a port is up, red
+when it is down while the map has a cable on it; a port shut down in the
+device's configuration (**disattivata**) is faded and crossed out. A second
+LED turns red when a port is counting new errors and orange in half duplex.
+Resting on a port says since when it is up or down (`Accesa da 3 giorni`), its
+speed and duplex and its errors (`12 errori negli ultimi 2 minuti`); **Porte**,
+in the card, counts the ports up, down and disabled and lists those to look
+at, and the card warns about errors, half duplex and cables drawn on ports
+that are down or disabled. Only new errors count — the counters are compared
+with the reading before — so what a switch has counted since it started
+raises no alarm.
+
 <div align="center">
 
 <picture>

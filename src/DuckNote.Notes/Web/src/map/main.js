@@ -179,6 +179,12 @@ const inspector = new Inspector(store, {
     const report = node ? store.snmpOf(node) : null;
     return report?.ok ? { top: busiest(report), uplink: uplinkOf(store.map, node, report, snmpContext())?.index ?? null } : null;
   },
+  // le prese lette via SNMP (accese, spente, disattivate, con errori), per la sezione «Porte»
+  portStates: (id) => {
+    const node = store.node(id);
+    const live = node ? scene.liveOf(node) : null;
+    return live?.size ? { live, window: store.snmpOf(node)?.errorWindow ?? 0 } : null;
+  },
   snmpRead: (id) => {
     const node = store.node(id);
     if (node?.snmp && node.host) askSnmp(node, true);

@@ -2,6 +2,57 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.36] - 2026-12-13
+
+**The map says how each port really is: up, down or disabled and since when,
+speed and duplex, and the errors it is counting — read via SNMP or through the
+UniFi and MikroTik APIs, on the jacks, when resting on a port, in the card and
+among the warnings.**
+
+### Added
+
+- **The jacks light as the ports are.** On a device read via SNMP or through
+  its API, the link LED of each jack is green when the port is up and red when
+  it is down while the map has a cable on it; a free port that is down stays
+  off. A port shut down in the device's configuration (**disattivata**) is
+  faded, with a dashed border and a bar across it. A second LED, on the other
+  side of the jack, turns red when the port is counting new errors and orange
+  when it runs in half duplex. Devices that are not read keep the LEDs of the
+  ping, as before.
+- **Resting on a port says how it is:** the state and since when (`Accesa da 3
+  giorni`, `Disattivata da 40 secondi (spenta da chi gestisce l'apparato)`),
+  speed and duplex (`1 Gbit/s · full duplex`, half in orange) and the errors —
+  `12 errori negli ultimi 2 minuti` in red, or `Nessun errore nuovo (5.000 in
+  tutto)`. A port that is up with no cable on the map says so (`Collegata, ma
+  sulla mappa non c'è il cavo`); an empty SFP cage says `Nessun modulo nella
+  gabbia`.
+- **Porte, in the card, counts the ports** up, down, disabled and without a
+  module (`4 accese · 4 spente · 1 disattivata · 1 senza modulo`), puts a dot
+  of their colour on each cell of the panel and lists the ports to look at:
+  errors, half duplex, a cable drawn on a port that is down or disabled.
+- **Four new warnings on the card:** errors on a port (red from 100 in one
+  reading or one a second, yellow below), half duplex, a cable on a port that
+  is down and a cable on a port that is disabled, each with its hint — a
+  damaged cable, connector or SFP module for incoming errors, a duplex
+  mismatch for outgoing ones, both sides on automatic for half duplex.
+- **Exported pictures carry the state of the jacks,** PNG and SVG alike, and
+  the title of each jack says how its port is.
+
+### Changed
+
+- **The SNMP reading asks each interface for more:** its administrative state
+  (`ifAdminStatus`), when it last changed (`ifLastChange`, against the
+  device's uptime), its error counters (`ifInErrors`, `ifOutErrors`) and its
+  duplex (`dot3StatsDuplexStatus`, EtherLike-MIB). Errors count only when they
+  are new: the counters are compared with the reading before (within five
+  minutes) or read again five seconds later, together with the traffic, and a
+  counter that went back — the device restarted — gives no number rather than
+  a wrong one. The millions of errors a switch has counted since it started
+  raise no alarm.
+- **The UniFi and MikroTik APIs say the same where they can:** which ports are
+  disabled and their errors, counted from the reading before; UniFi also the
+  duplex.
+
 ## [0.0.35] - 2026-12-12
 
 **DuckNote closes on Windows without an error, and opens again at the size it

@@ -293,6 +293,7 @@ public static class MapFeed
             ["source"] = report.Source,
             ["access"] = report.Access,
             ["window"] = Math.Round(report.RateSeconds),
+            ["errorWindow"] = Math.Round(report.ErrorSeconds),
             ["vendor"] = report.Vendor,
             ["model"] = report.Model,
             ["serial"] = report.Serial,
@@ -351,7 +352,17 @@ public static class MapFeed
                 ["mac"] = one.Mac,
                 ["up"] = one.IsUp,
                 ["inBps"] = one.InBps is { } inBps ? Math.Round(inBps) : null,
-                ["outBps"] = one.OutBps is { } outBps ? Math.Round(outBps) : null
+                ["outBps"] = one.OutBps is { } outBps ? Math.Round(outBps) : null,
+                // lo stato della porta: ifOperStatus com'e' (1 su, 2 giu', 6 manca il modulo...), accesa o
+                // spenta da chi gestisce l'apparato, da quanti secondi e' cosi', gli errori, il duplex
+                ["status"] = one.Status,
+                ["admin"] = one.Admin,
+                ["since"] = one.Since is { } since ? (long)since.TotalSeconds : null,
+                ["inErrors"] = one.InErrors,
+                ["outErrors"] = one.OutErrors,
+                ["newInErrors"] = one.NewInErrors,
+                ["newOutErrors"] = one.NewOutErrors,
+                ["duplex"] = one.Duplex
             }).ToList(),
             ["neighbors"] = report.Neighbors.Select(one => new Dictionary<string, object>(StringComparer.Ordinal)
             {

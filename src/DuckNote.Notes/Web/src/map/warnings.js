@@ -4,8 +4,9 @@
 // ricalcolano a ogni disegno e nessuno li scrive. Uno che non interessa si ignora dalla scheda
 // (in modifica): resta scritto nell'apparato (node.mute) e non conta piu'.
 
-import { KIND, isIpv4, inCidr, parseCidr, hostKey } from './model.js';
+import { KIND, isIpv4, inCidr, parseCidr, hostKey, physical, portOf, zeroBased } from './model.js';
 import { forest } from './layout.js';
+import { liveJacks, errorsText } from './snmp.js';
 
 /** I servizi che mandano le password in chiaro, trovati aperti dalla scansione. */
 const INSECURE = [
@@ -261,13 +262,15 @@ export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown'
     }
   }
 
-  // ---------------------------------------------------------------- letture SNMP: dischi e UPS
+  // ---------------------------------------------------------------- letture SNMP: dischi, UPS, porte
+  const zeros = zeroBased(map);
   for (const node of map.nodes) {
     if (!node.snmp || !node.host) continue;
     const report = reportOf(node);
     if (!report?.ok) continue;
     storageWarnings(node, report, add);
     if (node.kind === 'ups' && report.ups) upsWarnings(report.ups, (warning) => add(node, warning));
+    portWarnings(map, node, report, { byId, zero: zeros.get(node.id) }, (warning) => add(node, warning));
   }
 
   for (const list of out.values()) list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
@@ -318,6 +321,75 @@ function storageWarnings(node, report, add) {
         hint: 'Libera spazio o aggiungi dischi: un volume pieno ferma le copie di sicurezza e i servizi che ci scrivono.',
       });
     }
+  }
+}
+
+/** Il nome di una presa: «porta 5», «SFP 1». */
+const jackName = (key) => {
+  const [kind, n] = key.split(':');
+  return kind === 'cage' ? `SFP ${n}` : `porta ${n}`;
+};
+
+/** Le prese in breve per un titolo: «5, 7 e SFP 1». */
+const jacksText = (keys) => listText(keys.map((key) => (key.startsWith('cage:') ? jackName(key) : key.split(':')[1])));
+
+/**
+ * Le porte di un apparato letto (snmp.js liveJacks): errori nuovi nella finestra della lettura,
+ * half duplex, un cavo della mappa su una porta spenta o disattivata. Contano le prese del
+ * pannello e quelle dei cavi che dicono la loro porta.
+ */
+function portWarnings(map, node, report, { byId, zero }, add) {
+  const cables = new Map();
+  for (const link of map.links) {
+    if (!physical(link)) continue;
+    const label = link.a === node.id ? link.pa : link.b === node.id ? link.pb : null;
+    const port = label ? portOf(node, label, zero) : null;
+    if (port) cables.set(`${port.kind}:${port.n}`, { label, other: byId.get(link.a === node.id ? link.b : link.a) });
+  }
+  const live = liveJacks(report, node, cables);
+  if (!live.size) return;
+  const window = report.errorWindow || 0;
+
+  const failing = [...live].filter(([, one]) => one.errors);
+  if (failing.length) {
+    const total = failing.reduce((sum, [, one]) => sum + one.errors, 0);
+    const perSecond = window > 0 ? total / window : 0;
+    add({
+      rule: 'port-errors',
+      level: perSecond >= 1 || total >= 100 ? 'red' : 'yellow',
+      title: failing.length === 1
+        ? `${errorsText(failing[0][1].errors, window)} sulla ${jackName(failing[0][0])}`
+        : `Errori su ${failing.length} porte: ${jacksText(failing.map(([key]) => key))}`,
+      hint: 'Gli errori in entrata (CRC, pacchetti rotti) di solito sono un cavo o un connettore rovinato, una presa sporca o un modulo SFP che non va: cambia il cavo e guarda se smettono. In uscita, spesso è un duplex diverso fra i due capi.',
+    });
+  }
+  const half = [...live].filter(([, one]) => one.half).map(([key]) => key);
+  if (half.length) {
+    add({
+      rule: 'port-half',
+      level: 'yellow',
+      title: half.length === 1 ? `${jackName(half[0]).replace(/^p/, 'P')} in half duplex` : `${half.length} porte in half duplex: ${jacksText(half)}`,
+      hint: 'In half duplex il collegamento rallenta e perde pacchetti: di solito un lato è impostato a mano e l\'altro in automatico, o il cavo ha una coppia rotta. Metti tutti e due i lati in automatico.',
+    });
+  }
+  const otherName = (key) => {
+    const other = cables.get(key)?.other;
+    return other?.name || KIND[other?.kind]?.label || 'un apparato';
+  };
+  for (const [state, rule, said, hint] of [
+    ['down', 'port-down', 'spenta', 'Il cavo è staccato, l\'apparato dall\'altra parte è spento, o sulla mappa il cavo è sulla porta sbagliata.'],
+    ['disabled', 'port-disabled', 'disattivata', 'La porta è spenta nella configurazione dell\'apparato: riaccendila, o togli il cavo dalla mappa se non serve più.'],
+  ]) {
+    const keys = [...live].filter(([key, one]) => one.state === state && cables.has(key)).map(([key]) => key);
+    if (!keys.length) continue;
+    add({
+      rule,
+      level: 'yellow',
+      title: keys.length === 1
+        ? `${jackName(keys[0]).replace(/^p/, 'P')} ${said}, ma sulla mappa c'è il cavo per «${otherName(keys[0])}»`
+        : `${keys.length} porte ${state === 'down' ? 'spente' : 'disattivate'} con un cavo sulla mappa: ${jacksText(keys)}`,
+      hint,
+    });
   }
 }
 

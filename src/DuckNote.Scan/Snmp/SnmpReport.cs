@@ -26,6 +26,30 @@ public sealed record SnmpInterface(
 
     /// <summary>I bit al secondo usciti dall'interfaccia (dall'apparato verso l'altro capo).</summary>
     public double? OutBps { get; init; }
+
+    /// <summary>ifAdminStatus: 1 accesa, 2 spenta da chi gestisce l'apparato (disattivata), 3 in prova; 0 se non si sa.</summary>
+    public int Admin { get; init; }
+
+    /// <summary>La porta e' spenta da chi gestisce l'apparato (ifAdminStatus down): non e' un cavo staccato.</summary>
+    public bool IsDisabled => Admin == 2;
+
+    /// <summary>Da quanto la porta e' nello stato che ha (sysUpTime meno ifLastChange); null se non si sa.</summary>
+    public TimeSpan? Since { get; init; }
+
+    /// <summary>Gli errori in entrata contati dall'apparato da quando i contatori sono partiti (ifInErrors); null se non li dice.</summary>
+    public ulong? InErrors { get; init; }
+
+    /// <summary>Gli errori in uscita contati dall'apparato (ifOutErrors); null se non li dice.</summary>
+    public ulong? OutErrors { get; init; }
+
+    /// <summary>Gli errori in entrata nuovi fra le due letture dei contatori (la finestra del traffico); null se non si sa.</summary>
+    public ulong? NewInErrors { get; init; }
+
+    /// <summary>Gli errori in uscita nuovi fra le due letture dei contatori; null se non si sa.</summary>
+    public ulong? NewOutErrors { get; init; }
+
+    /// <summary>Il duplex negoziato (EtherLike-MIB, API): "full", "half"; vuoto se non si sa.</summary>
+    public string Duplex { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -202,6 +226,9 @@ public sealed record SnmpReport(string Address)
 
     /// <summary>Su quanti secondi sono calcolati i bit al secondo (0: nessun calcolo).</summary>
     public double RateSeconds { get; init; }
+
+    /// <summary>Su quanti secondi sono contati gli errori nuovi delle porte (0: nessun conto).</summary>
+    public double ErrorSeconds { get; init; }
 
     /// <summary>La versione che l'agente parla: <see cref="SnmpPdu.Version3"/>, <see cref="SnmpPdu.Version2c"/> o <see cref="SnmpPdu.Version1"/>.</summary>
     public int Version { get; init; } = SnmpPdu.Version2c;

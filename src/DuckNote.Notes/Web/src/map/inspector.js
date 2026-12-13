@@ -16,7 +16,7 @@ import { segments } from '../common/segments.js';
 import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
 import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
-import { SNMP_KINDS, trafficText, modelText, bytesText } from './snmp.js';
+import { SNMP_KINDS, trafficText, modelText, bytesText, portCounts, errorsText, PORT_STATES } from './snmp.js';
 import { vendorFound, vendorSvg } from './vendors.js';
 
 const TONE_NAMES = { Blue: 'Blu', Teal: 'Verde acqua', Green: 'Verde', Yellow: 'Giallo', Purple: 'Viola', Pink: 'Rosa', Red: 'Rosso', Gray: 'Grigio' };
@@ -1263,12 +1263,14 @@ export class Inspector {
     const sfp = this.input(id, 'sfp', { type: 'number', min: 0, max: 16, step: 1, mono: true });
     const sfpPicks = h('div', { class: 'dm-picks' });
     const panel = h('div', { class: 'dm-ports' });
+    const states = h('div', { class: 'dm-port-states' });
     const top = h('div', { class: 'dm-snmp-top' });
     const free = h('span', { class: 'dm-sect-aside' });
     const section = this.section('Porte', free,
       this.field('Rame', h('div', { class: 'dm-port-count' }, ports, portPicks)),
       this.field('SFP', h('div', { class: 'dm-port-count' }, sfp, sfpPicks)),
       panel,
+      states,
       top);
     this.ups.push(() => {
       const node = get();
@@ -1286,6 +1288,7 @@ export class Inspector {
       } else {
         free.textContent = '';
       }
+      this.portStates(states, node);
       // le porte con piu' traffico, dalla lettura: si rifanno solo se cambiano
       const traffic = node.snmp ? this.actions.traffic?.(id) ?? null : null;
       const busiest = traffic?.top ?? [];
@@ -1397,6 +1400,64 @@ export class Inspector {
   }
 
   /** Il pannello frontale: una casella per porta, piena se un cavo la usa. */
+  /**
+   * Le porte lette via SNMP sotto al pannello: quante accese, spente, disattivate, e quelle da
+   * guardare (errori nuovi, half duplex, un cavo della mappa su una porta spenta o disattivata).
+   */
+  portStates(el, node) {
+    const read = node.snmp ? this.actions.portStates?.(node.id) ?? null : null;
+    const live = read?.live ?? new Map();
+    const cables = this.cablesOf(node);
+    const issues = [];
+    for (const [key, one] of live) {
+      const [kind, n] = key.split(':');
+      const name = `${kind === 'cage' ? 'SFP' : 'Porta'} ${n}`;
+      const port = one.iface.name || one.iface.descr;
+      const cable = cables.get(key);
+      if (one.errors) issues.push({ key, level: 'crit', name, port, text: errorsText(one.errors, read.window) });
+      if (one.half) issues.push({ key, level: 'warn', name, port, text: 'in half duplex' });
+      if (cable && (one.state === 'down' || one.state === 'disabled')) {
+        issues.push({ key, level: one.state === 'down' ? 'crit' : 'warn', name, port, text: `${PORT_STATES[one.state]}, ma c'è il cavo per «${cable}»` });
+      }
+    }
+    const counts = portCounts(live);
+    const sig = JSON.stringify([[...live].map(([key, one]) => `${key}:${one.state}:${one.errors}:${one.half}`), issues.map((one) => `${one.key}:${one.text}`)]);
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    if (!live.size) {
+      fill(el);
+      return;
+    }
+    const said = [
+      ['up', counts.up, counts.up === 1 ? 'accesa' : 'accese'],
+      ['down', counts.down, counts.down === 1 ? 'spenta' : 'spente'],
+      ['disabled', counts.disabled, counts.disabled === 1 ? 'disattivata' : 'disattivate'],
+      ['absent', counts.absent, 'senza modulo'],
+      ['testing', counts.testing, 'in prova'],
+    ].filter(([, n]) => n > 0);
+    fill(el,
+      h('div', { class: 'dm-port-summary', title: 'Com\'è ogni porta del pannello, dalla lettura: accesa (c\'è il collegamento), spenta (nessun collegamento), disattivata (spenta da chi gestisce l\'apparato)' },
+        ...said.flatMap(([state, n, text], i) => [i ? h('span', { class: 'dm-port-sep' }, ' · ') : null, h('span', { class: `dm-port-sum st-${state}` }, h('b', {}, String(n)), ` ${text}`)])),
+      ...issues.map((one) => h('div', { class: `dm-port-issue ${one.level}`, dataset: { port: one.key } },
+        h('span', { class: 'dm-port-issue-name' }, one.name, one.port ? h('span', { class: 'dm-port-issue-port' }, one.port) : null),
+        h('span', { class: 'dm-port-issue-text' }, one.text))));
+  }
+
+  /** I cavi della mappa sulle prese di un apparato: Map('rj45:5' -> nome di chi c'e' dall'altra parte). */
+  cablesOf(node) {
+    const zero = zeroBased(this.store.map).get(node.id);
+    const nodes = new Map(this.store.map.nodes.map((n) => [n.id, n]));
+    const out = new Map();
+    for (const link of this.store.map.links) {
+      if (!physical(link)) continue;
+      const mine = link.a === node.id ? link.pa : link.b === node.id ? link.pb : null;
+      const port = mine == null ? null : portOf(node, mine, zero);
+      const other = nodes.get(link.a === node.id ? link.b : link.a);
+      if (port) out.set(`${port.kind}:${port.n}`, other?.name || KIND[other?.kind]?.label || 'un apparato');
+    }
+    return out;
+  }
+
   panel(node) {
     const zero = zeroBased(this.store.map).get(node.id);
     const used = new Map();
@@ -1407,15 +1468,19 @@ export class Inspector {
       if (port) used.set(`${port.kind}:${port.n}`, link);
     }
     const nodes = new Map(this.store.map.nodes.map((n) => [n.id, n]));
+    // com'e' ogni porta, se l'apparato si legge via SNMP: il puntino della cella
+    const live = node.snmp ? this.actions.portStates?.(node.id)?.live ?? null : null;
     const cells = [];
     const cell = (kind, n) => {
       const link = used.get(`${kind}:${n}`);
       const other = link ? nodes.get(link.a === node.id ? link.b : link.a) : null;
       const name = kind === 'cage' ? `SFP ${n}` : `Porta ${n}`;
+      const one = live?.get(`${kind}:${n}`);
+      const read = one ? ` st-${one.state}${one.errors ? ' errors' : ''}${one.half ? ' half' : ''}` : '';
       cells.push(h('button', {
-        class: `dm-port-cell${kind === 'cage' ? ' sfp' : ''}${link ? ` on k-${link.kind}` : ''}`,
+        class: `dm-port-cell${kind === 'cage' ? ' sfp' : ''}${link ? ` on k-${link.kind}` : ''}${read}`,
         type: 'button',
-        title: link ? `${name}: ${other?.name ?? ''}${link.vlan ? ` · VLAN ${link.vlan}` : ''}${link.speed ? ` · ${link.speed}` : ''}` : `${name}: libera`,
+        title: `${link ? `${name}: ${other?.name ?? ''}${link.vlan ? ` · VLAN ${link.vlan}` : ''}${link.speed ? ` · ${link.speed}` : ''}` : `${name}: libera`}${one?.text ? ` · ${one.text}` : ''}`,
         onclick: () => {
           if (link) this.store.select([link.id]);
         },

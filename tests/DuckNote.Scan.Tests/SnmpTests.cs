@@ -253,6 +253,19 @@ public class SnmpTests
         Assert.Equal(20_000_000, report.Interfaces[3].OutBps!.Value, 0);
         Assert.Equal(0, report.Interfaces[2].InBps);
 
+        // lo stato delle porte: accesa o spenta da chi gestisce lo switch, da quando, il duplex
+        Assert.Equal([1, 1, 2, 1, 1], report.Interfaces.Select(one => one.Admin));
+        Assert.True(report.Interfaces[2].IsDisabled);
+        Assert.False(first.IsDisabled);
+        Assert.Equal(TimeSpan.FromMilliseconds(234_560), first.Since);
+        Assert.Equal(report.Uptime, report.Interfaces[1].Since);
+        Assert.Equal(["full", "half", "", "full", ""], report.Interfaces.Select(one => one.Duplex));
+
+        // gli errori: quelli vecchi (7 sulla 1) non crescono; sulla 2, 10 nuovi nei 5 secondi del traffico
+        Assert.Equal((7UL, 0UL, 0UL, 0UL), (first.InErrors!.Value, first.NewInErrors!.Value, first.OutErrors!.Value, first.NewOutErrors!.Value));
+        Assert.Equal((10UL, 0UL), (report.Interfaces[1].NewInErrors!.Value, report.Interfaces[1].NewOutErrors!.Value));
+        Assert.Equal(5, report.ErrorSeconds, 3);
+
         // LLDP: la porta locale si trova per nome (i numeri LLDP non sono gli ifIndex)
         SnmpNeighbor floor = Assert.Single(report.Neighbors, one => one.Name == "sw-floor1");
         Assert.Equal(("lldp", 4, "Te1/1/1", "Te1/0/48", "192.168.1.2", "00:aa:bb:cc:dd:01"), (floor.Protocol, floor.IfIndex, floor.LocalPort, floor.Port, floor.Address, floor.Mac));
@@ -295,6 +308,58 @@ public class SnmpTests
         Assert.Equal(120, after.RateSeconds, 3);
         Assert.Equal(1_000_000, after.Interfaces[0].InBps!.Value, 0);
         Assert.Equal(20_000_000, after.Interfaces[3].OutBps!.Value, 0);
+
+        // gli errori nuovi nella stessa finestra: due minuti
+        Assert.Equal(240UL, after.Interfaces[1].NewInErrors);
+        Assert.Equal(120, after.ErrorSeconds, 3);
+    }
+
+    [Theory]
+    [InlineData(10UL, 15UL, 5UL)]
+    [InlineData(10UL, 10UL, 0UL)]
+    [InlineData(15UL, 10UL, null)]
+    [InlineData(null, 10UL, null)]
+    [InlineData(10UL, null, null)]
+    public void New_errors_count_only_when_the_counter_grows(ulong? before, ulong? after, ulong? expected) =>
+        Assert.Equal(expected, SnmpTopology.Grown(before, after));
+
+    [Fact]
+    public void A_port_state_lasts_from_its_last_change()
+    {
+        TimeSpan up = TimeSpan.FromSeconds(1000);
+
+        Assert.Equal(TimeSpan.FromSeconds(400), SnmpTopology.SinceOf(up, 60_000));
+        // zero: da prima che l'agente partisse, quindi almeno da tutto il tempo acceso
+        Assert.Equal(up, SnmpTopology.SinceOf(up, 0));
+        // dopo il tempo acceso: sysUpTime ha fatto il giro dei 497 giorni, non si sa
+        Assert.Null(SnmpTopology.SinceOf(up, 200_000));
+        Assert.Null(SnmpTopology.SinceOf(null, 100));
+        Assert.Null(SnmpTopology.SinceOf(up, null));
+    }
+
+    [Fact]
+    public void Api_readings_count_new_errors_from_the_reading_before()
+    {
+        DateTimeOffset at = new(2026, 12, 13, 9, 0, 0, TimeSpan.Zero);
+        TimeSpan reuse = TimeSpan.FromMinutes(5);
+        SnmpInterface port = new(1, "Port 1", "RJ45", string.Empty, 6, 1000, string.Empty, 1, 0, 0, true) { InErrors = 10, OutErrors = 2 };
+        SnmpReport before = new("192.168.1.2") { TakenAt = at, Uptime = TimeSpan.FromHours(1), Interfaces = [port] };
+        SnmpReport now = before with { TakenAt = at.AddMinutes(2), Uptime = TimeSpan.FromMinutes(62), Interfaces = [port with { InErrors = 25 }] };
+
+        SnmpReport counted = SnmpTopology.WithNewErrors(now, before, reuse);
+        Assert.Equal((15UL, 0UL), (counted.Interfaces[0].NewInErrors!.Value, counted.Interfaces[0].NewOutErrors!.Value));
+        Assert.Equal(120, counted.ErrorSeconds, 3);
+
+        // troppo vecchia, apparato riavviato, un altro indirizzo: niente conto
+        Assert.Null(SnmpTopology.WithNewErrors(now with { TakenAt = at.AddMinutes(10) }, before, reuse).Interfaces[0].NewInErrors);
+        Assert.Null(SnmpTopology.WithNewErrors(now with { Uptime = TimeSpan.FromMinutes(1) }, before, reuse).Interfaces[0].NewInErrors);
+        Assert.Null(SnmpTopology.WithNewErrors(now, before with { Address = "192.168.1.3" }, reuse).Interfaces[0].NewInErrors);
+        Assert.Equal(0, SnmpTopology.WithNewErrors(now, null, reuse).ErrorSeconds);
+
+        // contatori azzerati: quello tornato indietro non ha un numero
+        SnmpReport cleared = SnmpTopology.WithNewErrors(now with { Interfaces = [port with { InErrors = 3 }] }, before, reuse);
+        Assert.Null(cleared.Interfaces[0].NewInErrors);
+        Assert.Equal(0UL, cleared.Interfaces[0].NewOutErrors);
     }
 
     [Fact]
