@@ -1342,7 +1342,8 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
   const asides = await page.$$eval('.dm-inspector .dm-sect-aside', (els) => els.map((el) => el.textContent));
   assert(asides.includes('8 libere su 11'), JSON.stringify(asides));
   const taken = await page.$$eval('.dm-inspector .dm-port-cell.on', (els) => els.map((el) => el.title).sort());
-  assert(JSON.stringify(taken) === JSON.stringify(['Porta 4: USW-24-PoE · VLAN 1,10,20 · 1G', 'Porta 6: AP · VLAN 30', 'SFP 2: Archivio · VLAN 10 · 10G']), JSON.stringify(taken));
+  // con lo stato letto via SNMP: accese, con la velocita' vera
+  assert(JSON.stringify(taken) === JSON.stringify(['Porta 4: USW-24-PoE · VLAN 1,10,20 · 1G · accesa · 1 Gbit/s', 'Porta 6: AP · VLAN 30 · accesa · 1 Gbit/s', 'SFP 2: Archivio · VLAN 10 · 10G · accesa · 10 Gbit/s']), JSON.stringify(taken));
   // il traffico sul cavo del NAS si legge dalla SFP+ LAN (eth10), anche se il cavo dice sfp2
   assert((await page.textContent('.dm-link-labels[data-id="' + toNas.id + '"] .dm-link-traffic')).trim() === '↓ 20 ↑ 400 Mbit/s', 'traffico sul cavo del NAS');
   assert((await offers()).length === 0, 'restano proposte dopo Applica tutte');
@@ -1356,6 +1357,149 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
   await page.keyboard.press(`${mod}+z`);
   const back = await map();
   assert(back.nodes.find((n) => n.id === 'nudm').ports === 48 && back.links.length === 1 && (back.vlans ?? []).length === 0 && !back.links[0].vlan, 'un Annulla non toglie tutto');
+});
+
+await check('SNMP: porte accese, spente, disattivate, con errori e in half duplex (prese, riquadro, sezione Porte, avvisi, esportazione)', async () => {
+  // uno switch letto con 8 porte e 2 SFP; sulla mappa: il PC sulla 1 (errori), il portatile sulla 2
+  // (spenta), la stampante sulla 3 (disattivata), l'AP sulla 4 (half duplex), il router sulla SFP 1
+  // (errori vecchi, nessuno nuovo). La 5 e' accesa senza cavo e con tanti errori, la SFP 2 non ha
+  // il modulo. Il router si legge senza pannello: le sue prese si trovano dai nomi sui cavi.
+  await reset({ v: 1, current: 'mports', maps: [{ id: 'mports', name: 'Porte', nodes: [
+    { id: 'nsws', kind: 'switch', name: 'Switch', host: '10.4.0.2', snmp: true, ports: 8, sfp: 2, x: 0, y: 0 },
+    { id: 'nrt4', kind: 'router', name: 'Router', host: '10.4.0.1', snmp: true, ports: 5, x: 0, y: -250 },
+    { id: 'npc4', kind: 'pc', name: 'PC', host: '10.4.0.11', x: -330, y: 250 },
+    { id: 'nlap4', kind: 'laptop', name: 'Portatile', host: '10.4.0.12', x: -110, y: 250 },
+    { id: 'nprn4', kind: 'printer', name: 'Stampante', host: '10.4.0.13', x: 110, y: 250 },
+    { id: 'nap4', kind: 'ap', name: 'AP', host: '10.4.0.14', x: 330, y: 250 },
+    { id: 'nnas4', kind: 'nas', name: 'NAS', host: '10.4.0.20', x: 330, y: -250 },
+  ], links: [
+    { id: 'l41', a: 'nsws', b: 'npc4', kind: 'eth', pa: 'Gi1/0/1' },
+    { id: 'l42', a: 'nsws', b: 'nlap4', kind: 'eth', pa: 'Gi1/0/2' },
+    { id: 'l43', a: 'nsws', b: 'nprn4', kind: 'eth', pa: 'Gi1/0/3' },
+    { id: 'l44', a: 'nsws', b: 'nap4', kind: 'eth', pa: 'Gi1/0/4' },
+    { id: 'l45', a: 'nsws', b: 'nrt4', kind: 'eth', pa: 'Te1/0/1', pb: 'ether1' },
+    { id: 'l46', a: 'nrt4', b: 'nnas4', kind: 'eth', pa: 'ether2' },
+  ], zones: [], view: { x: 100, y: 330, k: 1 } }] });
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+
+  const gi = (n, extra = {}) => ({ index: n, name: `Gi1/0/${n}`, descr: `GigabitEthernet1/0/${n}`, type: 6, speed: 1000, up: false, status: 2, admin: 1, ...extra });
+  const switchReport = (fifth) => ({
+    ok: true, address: '10.4.0.2', name: 'SW-PIANO1', version: 'v2c', window: 120, errorWindow: 120,
+    vendor: 'Cisco', model: 'C9200L-8P', kind: 'switch', capabilities: ['bridge'],
+    portsFrom: 'interfaces',
+    ports: [
+      ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ index: n, kind: 'rj45', number: n, label: `Gi1/0/${n}` })),
+      { index: 9, kind: 'sfp', number: 1, label: 'Te1/0/1' },
+      { index: 10, kind: 'sfp', number: 2, label: 'Te1/0/2' },
+    ],
+    interfaces: [
+      gi(1, { up: true, status: 1, since: 3 * 86400, duplex: 'full', inErrors: 40, outErrors: 0, newInErrors: 12, newOutErrors: 0 }),
+      gi(2, { since: 1800 }),
+      gi(3, { admin: 2, since: 40 }),
+      gi(4, { up: true, status: 1, speed: 100, since: 600, duplex: 'half', inErrors: 0, outErrors: 0, newInErrors: 0, newOutErrors: 0 }),
+      gi(5, { up: true, status: 1, since: 7200, duplex: 'full', inErrors: 240, outErrors: 0, newInErrors: fifth, newOutErrors: 0 }),
+      gi(6), gi(7), gi(8, { status: 7 }),
+      { index: 9, name: 'Te1/0/1', descr: 'TenGigabitEthernet1/0/1', type: 6, speed: 10000, up: true, status: 1, admin: 1, since: 12 * 86400, duplex: 'full', inErrors: 5000, outErrors: 0, newInErrors: 0, newOutErrors: 0 },
+      { index: 10, name: 'Te1/0/2', descr: 'TenGigabitEthernet1/0/2', type: 6, speed: 0, up: false, status: 6, admin: 1, since: 0 },
+      { index: 100, name: 'Vl1', descr: 'Vlan1', type: 53, speed: 1000, up: true, status: 1, admin: 1 },
+    ],
+  });
+  const routerReport = {
+    ok: true, address: '10.4.0.1', name: 'gw', version: 'v2c', window: 120, errorWindow: 120,
+    vendor: 'MikroTik', kind: 'router', capabilities: ['router'],
+    interfaces: [1, 2, 3, 4, 5].map((n) => ({ index: n, name: `ether${n}`, descr: `ether${n}`, type: 6, speed: 1000, up: n === 1, status: n === 1 ? 1 : 2, admin: 1, duplex: n === 1 ? 'full' : '' })),
+  };
+  await page.evaluate(([a, b]) => { dm.snmp('10.4.0.2', a); dm.snmp('10.4.0.1', b); }, [switchReport(240), routerReport]);
+  await frame();
+
+  // le prese: accese, spente (rossa solo col cavo), disattivate, con errori o in half duplex
+  const jacks = async (id) => Object.fromEntries(await page.$$eval(`[data-id="${id}"] .dm-jack`, (els) => els.map((el) => [`${el.dataset.kind}:${el.dataset.port}`, [...el.classList].filter((c) => c !== 'dm-jack').join(' ')])));
+  const wanted = {
+    'rj45:1': 'used st-up errors', 'rj45:2': 'used down st-down', 'rj45:3': 'used st-disabled', 'rj45:4': 'used st-up half',
+    'rj45:5': 'st-up errors', 'rj45:6': 'st-down', 'rj45:7': 'st-down', 'rj45:8': 'st-down', 'cage:1': 'used st-up', 'cage:2': 'st-absent',
+  };
+  const got = await jacks('nsws');
+  assert(JSON.stringify(got) === JSON.stringify(Object.fromEntries(Object.keys(got).map((key) => [key, wanted[key]]))) && Object.keys(got).length === 10, JSON.stringify(got));
+  const fills = (port, kind = 'rj45') => page.$eval(`[data-id="nsws"] .dm-jack[data-kind="${kind}"][data-port="${port}"]`, (el) => [el.querySelector('.dm-jack-led').getAttribute('fill'), el.querySelector('.dm-jack-alert').getAttribute('fill')].join(' '));
+  assert(await fills(1) === 'var(--vt-ok) var(--vt-crit)', `porta 1: ${await fills(1)}`);
+  assert(await fills(2) === 'var(--vt-crit) var(--vt-port-off)', `porta 2: ${await fills(2)}`);
+  assert(await fills(4) === 'var(--vt-ok) var(--vt-warn)', `porta 4: ${await fills(4)}`);
+  assert(await fills(6) === 'var(--vt-port-off) var(--vt-port-off)', `porta 6: ${await fills(6)}`);
+  assert(await fills(1, 'cage') === 'var(--vt-ok) var(--vt-port-off)', `SFP 1: ${await fills(1, 'cage')}`);
+  assert(await page.isVisible('[data-id="nsws"] .dm-jack[data-port="3"] .dm-jack-bar'), 'la porta disattivata non e barrata');
+  // il router senza pannello: le prese coi cavi, dai nomi (ether1, ether2); le altre non si sanno
+  const router = await jacks('nrt4');
+  assert(JSON.stringify(router) === JSON.stringify({ 'rj45:1': 'used st-up', 'rj45:2': 'used down st-down', 'rj45:3': '', 'rj45:4': '', 'rj45:5': '' }), JSON.stringify(router));
+
+  // il riquadro col mouse sopra: com'e' la porta, da quando, velocita' e duplex, gli errori
+  const tip = async (port, kind = 'rj45', id = 'nsws') => {
+    await page.mouse.move(5, 5);
+    await page.hover(`[data-id="${id}"] .dm-jack[data-kind="${kind}"][data-port="${port}"]`);
+    await page.waitForSelector('.dm-port-tip:not([hidden])');
+    return page.$$eval('.dm-port-tip > span', (els) => els.map((el) => el.textContent));
+  };
+  const lines = async (...args) => (await tip(...args)).join(' | ');
+  assert(await lines(1) === 'Porta 1 · Gi1/0/1 · accesa | Collegata a PC | Nessuna VLAN non taggata | Accesa da 3 giorni | 1 Gbit/s · full duplex | 12 errori negli ultimi 2 minuti', await lines(1));
+  assert(await page.isVisible('.dm-port-tip .dm-tip-head .ok') && await page.isVisible('.dm-port-tip .dm-tip-line.crit'), 'colori del riquadro');
+  assert(await lines(2) === 'Porta 2 · Gi1/0/2 · spenta | Collegata a Portatile | Nessuna VLAN non taggata | Spenta da 30 minuti', await lines(2));
+  assert(await page.isVisible('.dm-port-tip .dm-tip-head .crit'), 'la porta spenta col cavo non e rossa');
+  assert(await lines(3) === 'Porta 3 · Gi1/0/3 · disattivata | Collegata a Stampante | Nessuna VLAN non taggata | Disattivata da 40 secondi (spenta da chi gestisce l\'apparato)', await lines(3));
+  assert(await lines(4) === 'Porta 4 · Gi1/0/4 · accesa | Collegata a AP | Nessuna VLAN non taggata | Accesa da 10 minuti | 100 Mbit/s · half duplex', await lines(4));
+  assert(await page.isVisible('.dm-port-tip .warn'), 'half duplex non e in arancione');
+  assert(await lines(5) === 'Porta 5 · Gi1/0/5 · accesa | Collegata, ma sulla mappa non c\'è il cavo | Accesa da 2 ore | 1 Gbit/s · full duplex | 240 errori negli ultimi 2 minuti', await lines(5));
+  assert(await lines(6) === 'Porta 6 · Gi1/0/6 · spenta | Libera | Spenta', await lines(6));
+  assert(await lines(1, 'cage') === 'SFP 1 · Te1/0/1 · accesa | Collegata a Router · ether1 | Nessuna VLAN non taggata | Accesa da 12 giorni | 10 Gbit/s · full duplex | Nessun errore nuovo (5.000 in tutto)', await lines(1, 'cage'));
+  assert(await lines(2, 'cage') === 'SFP 2 · Te1/0/2 · senza modulo | Libera | Nessun modulo nella gabbia', await lines(2, 'cage'));
+  assert(await lines(2, 'rj45', 'nrt4') === 'Porta 2 · ether2 · spenta | Collegata a NAS | Nessuna VLAN non taggata | Spenta', await lines(2, 'rj45', 'nrt4'));
+  await page.mouse.move(5, 5);
+
+  // gli avvisi sulla scheda: errori (rossi: tanti), half duplex, cavi su porte spente o disattivate
+  const warns = () => page.$$eval('.dm-inspector .dm-alert[data-rule^="port-"]', (els) => els.map((el) => `${el.classList.contains('red') ? 'R' : 'Y'} ${el.dataset.rule}: ${el.querySelector('.dm-alert-title').textContent}`));
+  await clickNode('nrt4');
+  assert((await warns()).join() === 'Y port-down: Porta 2 spenta, ma sulla mappa c\'è il cavo per «NAS»', (await warns()).join());
+  await clickNode('nsws');
+  const sw = await warns();
+  assert(sw.join('\n') === [
+    'R port-errors: Errori su 2 porte: 1 e 5',
+    'Y port-half: Porta 4 in half duplex',
+    'Y port-down: Porta 2 spenta, ma sulla mappa c\'è il cavo per «Portatile»',
+    'Y port-disabled: Porta 3 disattivata, ma sulla mappa c\'è il cavo per «Stampante»',
+  ].join('\n'), sw.join('\n'));
+  assert((await page.textContent('.dm-inspector .dm-alert[data-rule="port-errors"] .dm-alert-hint')).includes('cavo o un connettore rovinato'), 'il consiglio sugli errori');
+
+  // la sezione Porte: quante accese, spente, disattivate; le porte che non vanno; il puntino di ogni cella
+  const summary = (await page.textContent('.dm-inspector .dm-port-summary')).trim();
+  assert(summary === '4 accese · 4 spente · 1 disattivata · 1 senza modulo', summary);
+  const issues = () => page.$$eval('.dm-inspector .dm-port-issue', (els) => els.map((el) => `${el.classList.contains('crit') ? 'R' : 'Y'} ${el.dataset.port} ${el.querySelector('.dm-port-issue-name').textContent}: ${el.querySelector('.dm-port-issue-text').textContent}`));
+  assert((await issues()).join('\n') === [
+    'R rj45:1 Porta 1Gi1/0/1: 12 errori negli ultimi 2 minuti',
+    'R rj45:2 Porta 2Gi1/0/2: spenta, ma c\'è il cavo per «Portatile»',
+    'Y rj45:3 Porta 3Gi1/0/3: disattivata, ma c\'è il cavo per «Stampante»',
+    'Y rj45:4 Porta 4Gi1/0/4: in half duplex',
+    'R rj45:5 Porta 5Gi1/0/5: 240 errori negli ultimi 2 minuti',
+  ].join('\n'), (await issues()).join('\n'));
+  const cells = await page.$$eval('.dm-inspector .dm-port-cell', (els) => els.map((el) => `${el.textContent}${[...el.classList].filter((c) => c.startsWith('st-') || c === 'errors' || c === 'half').map((c) => `.${c}`).join('')}`));
+  assert(cells.join(' ') === '1.st-up.errors 2.st-down 3.st-disabled 4.st-up.half 5.st-up.errors 6.st-down 7.st-down 8.st-down S1.st-up S2.st-absent', cells.join(' '));
+  const titles = await page.$$eval('.dm-inspector .dm-port-cell', (els) => els.map((el) => el.title));
+  assert(titles[0] === 'Porta 1: PC · accesa da 3 giorni · 1 Gbit/s full duplex · 12 errori negli ultimi 2 minuti', titles[0]);
+  assert(titles[4] === 'Porta 5: libera · accesa da 2 ore · 1 Gbit/s full duplex · 240 errori negli ultimi 2 minuti', titles[4]);
+  assert(titles[9] === 'SFP 2: libera · senza modulo', titles[9]);
+
+  // la lettura dopo: sulla 5 niente errori nuovi; tutto si aggiorna, l'avviso diventa giallo
+  await page.evaluate((r) => dm.snmp('10.4.0.2', r), switchReport(0));
+  await frame();
+  assert((await jacks('nsws'))['rj45:5'] === 'st-up', JSON.stringify(await jacks('nsws')));
+  assert((await issues()).length === 4 && !(await issues()).some((one) => one.includes('rj45:5')), (await issues()).join('\n'));
+  assert((await warns())[0] === 'Y port-errors: 12 errori negli ultimi 2 minuti sulla porta 1', (await warns())[0]);
+
+  // l'esportazione SVG porta lo stato delle prese, coi colori veri
+  await page.keyboard.press('Escape');
+  await messages();
+  await page.click('button:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Disegno SVG")');
+  const svg = (await messages()).find((x) => x.t === 'export' && x.format === 'svg')?.text ?? '';
+  assert(svg.includes('class="dm-jack used st-up errors"') && svg.includes('class="dm-jack used st-disabled"') && svg.includes('class="dm-jack st-absent"') && svg.includes('dm-jack-bar'), 'stato delle prese nell esportazione');
+  assert(svg.includes('<title>Porta 1: Gi1/0/1 → PC · accesa da 3 giorni · 1 Gbit/s full duplex · 12 errori negli ultimi 2 minuti</title>') && !svg.includes('var(--'), 'titoli o colori nell esportazione');
 });
 
 await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, host sulle porte, un passo di Annulla', async () => {

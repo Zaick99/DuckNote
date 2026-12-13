@@ -23,9 +23,20 @@ public class MapSnmpTests
             RateSeconds = 4.98,
             Interfaces =
             [
-                new SnmpInterface(1, "Gi1/0/1", "GigabitEthernet1/0/1", "Reception", 6, 1000, "00:11:22:00:00:01", 1, 10, 20, true) { InBps = 1_000_000.4 },
-                new SnmpInterface(3, "Gi1/0/3", "GigabitEthernet1/0/3", string.Empty, 6, 1000, string.Empty, 2, null, null, true)
+                new SnmpInterface(1, "Gi1/0/1", "GigabitEthernet1/0/1", "Reception", 6, 1000, "00:11:22:00:00:01", 1, 10, 20, true)
+                {
+                    InBps = 1_000_000.4,
+                    Admin = 1,
+                    Since = TimeSpan.FromSeconds(90.6),
+                    InErrors = 5_000_000_000,
+                    OutErrors = 0,
+                    NewInErrors = 12,
+                    NewOutErrors = 0,
+                    Duplex = "half"
+                },
+                new SnmpInterface(3, "Gi1/0/3", "GigabitEthernet1/0/3", string.Empty, 6, 1000, string.Empty, 2, null, null, true) { Admin = 2 }
             ],
+            ErrorSeconds = 119.6,
             Neighbors = [new SnmpNeighbor(1, "Gi1/0/1", "lldp", "nas", "00:aa:bb:cc:dd:02", "192.168.1.20", "eth0", "Debian")],
             Macs = [new SnmpMacEntry("00:aa:bb:cc:dd:02", 1, 1), new SnmpMacEntry("00:aa:bb:cc:dd:02", 1, 20), new SnmpMacEntry("00:aa:bb:cc:dd:10", 4, 1)],
             Arp = [new SnmpArpEntry("192.168.1.20", "00:aa:bb:cc:dd:02", 100)]
@@ -46,6 +57,15 @@ public class MapSnmpTests
         Assert.Equal(1_000_000, first.GetProperty("inBps").GetDouble());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("outBps").ValueKind);
         Assert.False(feed.GetProperty("interfaces")[1].GetProperty("up").GetBoolean());
+
+        // lo stato della porta: com'e', se e' spenta da chi gestisce l'apparato, da quando, gli errori, il duplex
+        Assert.Equal((1, 1, 90L, "half"), (first.GetProperty("status").GetInt32(), first.GetProperty("admin").GetInt32(), first.GetProperty("since").GetInt64(), first.GetProperty("duplex").GetString()));
+        Assert.Equal((5_000_000_000UL, 0UL, 12UL, 0UL),
+            (first.GetProperty("inErrors").GetUInt64(), first.GetProperty("outErrors").GetUInt64(), first.GetProperty("newInErrors").GetUInt64(), first.GetProperty("newOutErrors").GetUInt64()));
+        Assert.Equal(120, feed.GetProperty("errorWindow").GetDouble());
+        JsonElement off = feed.GetProperty("interfaces")[1];
+        Assert.Equal((2, 2, ""), (off.GetProperty("status").GetInt32(), off.GetProperty("admin").GetInt32(), off.GetProperty("duplex").GetString()));
+        Assert.True(new[] { "since", "inErrors", "outErrors", "newInErrors", "newOutErrors" }.All(name => off.GetProperty(name).ValueKind == JsonValueKind.Null));
 
         JsonElement neighbour = feed.GetProperty("neighbors")[0];
         Assert.Equal(("nas", "eth0", "Gi1/0/1", "192.168.1.20"), (neighbour.GetProperty("name").GetString(), neighbour.GetProperty("remotePort").GetString(), neighbour.GetProperty("port").GetString(), neighbour.GetProperty("address").GetString()));

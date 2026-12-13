@@ -27,6 +27,7 @@ public sealed class SnmpReader
     private static readonly TimeSpan ConsoleFailedFresh = TimeSpan.FromSeconds(10);
 
     private readonly ConcurrentDictionary<string, SnmpReport> _last = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, SnmpReport> _lastApi = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (SnmpCredentials Asked, SnmpCredentials Working)> _working = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _running = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (Task<UniFiSnapshot> Read, DateTimeOffset At)> _consoles = new(StringComparer.Ordinal);
@@ -173,6 +174,7 @@ public sealed class SnmpReader
     public void Forget()
     {
         _last.Clear();
+        _lastApi.Clear();
         _working.Clear();
         _consoles.Clear();
     }
@@ -268,7 +270,7 @@ public sealed class SnmpReader
                 using HttpClient http = _http(check);
                 SnmpReport read = await MikroTikApi.ReadAsync(http, connect, api.User, api.Password, address.ToString(), check, _options.Time, deadline.Token).ConfigureAwait(false);
                 Remember(api, written, check);
-                return read;
+                return Counted(key, read);
             }
 
             UniFiSnapshot snapshot = await ConsoleAsync(api, written, connect, deadline.Token).ConfigureAwait(false);
@@ -278,13 +280,35 @@ public sealed class SnmpReader
             }
 
             return Pick(snapshot, address, mac, target) is { } found
-                ? found
+                ? Counted(key, found)
                 : new SnmpReport(address.ToString()) { Error = SnmpReport.ApiDevice, TakenAt = now, Source = ApiAccess.UniFi };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return new SnmpReport(address.ToString()) { Error = SnmpReport.TooSlow, TakenAt = now, Source = api.Kind };
         }
+    }
+
+    /// <summary>
+    /// Una lettura via API con gli errori nuovi delle porte, contati dalla lettura di prima dello
+    /// stesso apparato. La stessa lettura della console (ancora fresca) resta quella gia' contata.
+    /// </summary>
+    private SnmpReport Counted(string key, SnmpReport report)
+    {
+        if (!report.Ok)
+        {
+            return report;
+        }
+
+        _lastApi.TryGetValue(key, out SnmpReport? previous);
+        if (previous is not null && previous.TakenAt == report.TakenAt && previous.Address == report.Address)
+        {
+            return previous;
+        }
+
+        SnmpReport counted = SnmpTopology.WithNewErrors(report, previous, _options.Reuse);
+        _lastApi[key] = counted;
+        return counted;
     }
 
     /// <summary>L'apparato della console: col MAC che la mappa conosce, o con l'indirizzo; la console stessa se e' fra gli apparati.</summary>

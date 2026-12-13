@@ -107,7 +107,13 @@ public static partial class MikroTikApi
                 running ? 1 : 2,
                 (ulong)Math.Max(0, one.Number("rx-byte")),
                 (ulong)Math.Max(0, one.Number("tx-byte")),
-                true));
+                true)
+            {
+                // spenta su RouterOS ("disabled"), e gli errori contati dall'interfaccia
+                Admin = one.Get("disabled") is null ? 0 : (one.Flag("disabled") ? 2 : 1),
+                InErrors = one.Get("rx-error") is null ? null : (ulong)Math.Max(0, one.Number("rx-error")),
+                OutErrors = one.Get("tx-error") is null ? null : (ulong)Math.Max(0, one.Number("tx-error"))
+            });
         }
 
         // le prese del pannello: le ethernet col loro nome di fabbrica (ether1, sfp-sfpplus1, combo1, qsfp28-1-1)

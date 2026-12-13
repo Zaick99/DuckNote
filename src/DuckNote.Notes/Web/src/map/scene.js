@@ -14,7 +14,7 @@ import {
 import { visibility } from './fold.js';
 import { warningsOf, markOf } from './warnings.js';
 import { under } from './layout.js';
-import { trafficOf, bytesText } from './snmp.js';
+import { trafficOf, bytesText, liveJacks } from './snmp.js';
 import { vendorOf, vendorMarkup, withoutVendor, logoSize, LOGO_GAP } from './vendors.js';
 import { kinds as kindIcons } from '../common/icons.js';
 import { cableRoutes } from './geometry.js';
@@ -466,6 +466,8 @@ export function usedPorts(entries, stateOf = () => 'none', tones = new Map()) {
         otherPort: end === 'a' ? entry.link.pb : entry.link.pa,
         speed: entry.link.speed,
         vlans: { untagged: ids.length === 1 && !vlans.all ? ids[0] : null, tagged: ids.length > 1 ? ids : [], all: vlans.all },
+        // il cavo in una riga; title aggiunge lo stato dei due capi (quando la porta non e' letta via SNMP)
+        about: `${label} → ${other.name || 'apparato'}${entry.link.speed ? ` · ${entry.link.speed}` : ''}${entry.link.vlan ? ` · VLAN ${entry.link.vlan}` : ''}`,
         title: `${label} → ${other.name || 'apparato'}${entry.link.speed ? ` · ${entry.link.speed}` : ''}${entry.link.vlan ? ` · VLAN ${entry.link.vlan}` : ''}${link === 'up' ? ' · UP' : link === 'down' ? ' · DOWN' : ''}`,
       });
     }
@@ -491,10 +493,23 @@ function topBar(w, r) {
   return `M1.5 ${y + r - 1.5} Q1.5 ${y} ${r} ${y} H${w - r} Q${w - 1.5} ${y} ${w - 1.5} ${y + r - 1.5}`;
 }
 
-/** Una presa: RJ45 (apertura, contatti, LED) o gabbia SFP, nella sua cella, come in Vantage. */
-function jackMarkup(jack, used, flags, titles = false) {
-  const stroke = used ? (used.untagged ? toneVar(used.untagged) : 'var(--vt-muted)') : 'var(--vt-port-off)';
-  const linkLed = used?.link === 'up' ? 'var(--vt-ok)' : used?.link === 'down' ? 'var(--vt-crit)' : 'var(--vt-port-off)';
+/**
+ * Una presa: RJ45 (apertura, contatti, LED) o gabbia SFP, nella sua cella, come in Vantage. live:
+ * lo stato letto via SNMP (snmp.js liveJacks), se c'e'. Il primo LED e' il collegamento: verde
+ * acceso; rosso spento con un cavo sulla mappa; grigio spento senza cavo, disattivato o senza
+ * modulo. Il secondo dice i guai: rosso con errori nuovi, giallo in half duplex. Una porta
+ * disattivata da chi gestisce l'apparato e' sbiadita e barrata. Senza lettura il LED viene dallo
+ * stato (ping) dei due apparati del cavo.
+ */
+function jackMarkup(jack, used, flags, titles = false, live = null) {
+  const state = live?.state ?? '';
+  const disabled = state === 'disabled';
+  const stroke = disabled ? 'var(--vt-port-off)' : used ? (used.untagged ? toneVar(used.untagged) : 'var(--vt-muted)') : state === 'up' ? 'var(--vt-muted)' : 'var(--vt-port-off)';
+  const down = state ? state === 'down' && !!used : used?.link === 'down';
+  const linkLed = state
+    ? (state === 'up' ? 'var(--vt-ok)' : down ? 'var(--vt-crit)' : 'var(--vt-port-off)')
+    : used?.link === 'up' ? 'var(--vt-ok)' : used?.link === 'down' ? 'var(--vt-crit)' : 'var(--vt-port-off)';
+  const alertLed = live?.errors ? 'var(--vt-crit)' : live?.half ? 'var(--vt-warn)' : 'var(--vt-port-off)';
   const parts = [];
   if (flags.numbers) {
     parts.push(`<text x="${r1(jack.w / 2)}" y="${r1(jack.numberY + 8.5)}" text-anchor="middle" font-size="9" fill="var(--vt-muted)">${jack.n}</text>`);
@@ -505,14 +520,19 @@ function jackMarkup(jack, used, flags, titles = false) {
   const turn = jack.flip ? ` transform="rotate(180 ${vw / 2} ${vh / 2})"` : '';
   let inner;
   if (jack.kind === 'cage') {
-    inner = `<rect x="4" y="5" width="${vw - 8}" height="8" fill="${OPENING}"/><rect x="4" y="2.5" width="${vw - 8}" height="1.2" fill="var(--vt-port-off)"/><circle cx="${vw - 3.5}" cy="${vh - 3}" r="1.3" fill="${linkLed}"/>`;
+    inner = `<rect x="4" y="5" width="${vw - 8}" height="8" fill="${OPENING}"/><rect x="4" y="2.5" width="${vw - 8}" height="1.2" fill="var(--vt-port-off)"/>`
+      + `<circle class="dm-jack-led" cx="${vw - 3.5}" cy="${vh - 3}" r="1.3" fill="${linkLed}"/><circle class="dm-jack-alert" cx="3.5" cy="${vh - 3}" r="1.3" fill="${alertLed}"/>`;
   } else {
     const pins = Array.from({ length: 8 }, (_, i) => `<rect x="${r1(6.6 + i * 1.65)}" y="4.6" width="0.9" height="3" fill="${GOLD}"/>`).join('');
-    inner = `<path d="M5 4 H21 V14 H17 V18 H9 V14 H5 Z" fill="${OPENING}"/>${pins}<rect x="2" y="17" width="3.5" height="2.2" rx=".5" fill="${linkLed}"/><rect x="20.5" y="17" width="3.5" height="2.2" rx=".5" fill="var(--vt-port-off)"/>`;
+    inner = `<path d="M5 4 H21 V14 H17 V18 H9 V14 H5 Z" fill="${OPENING}"/>${pins}`
+      + `<rect class="dm-jack-led" x="2" y="17" width="3.5" height="2.2" rx=".5" fill="${linkLed}"/><rect class="dm-jack-alert" x="20.5" y="17" width="3.5" height="2.2" rx=".5" fill="${alertLed}"/>`;
   }
-  parts.push(`<g transform="translate(${r1(jack.jackX)} ${r1(jack.jackY)}) scale(${r1(sx * 1000) / 1000} ${r1(sy * 1000) / 1000})">`
-    + `<rect x="0.75" y="0.75" width="${vw - 1.5}" height="${vh - 1.5}" rx="2" fill="var(--vt-chip)" stroke="${stroke}" stroke-width="1.5"/>`
-    + `<g${turn}>${inner}</g></g>`);
+  // disattivata: sbiadita, col bordo tratteggiato e una barra sopra
+  parts.push(`<g transform="translate(${r1(jack.jackX)} ${r1(jack.jackY)}) scale(${r1(sx * 1000) / 1000} ${r1(sy * 1000) / 1000})"${disabled ? ' opacity="0.55"' : ''}>`
+    + `<rect x="0.75" y="0.75" width="${vw - 1.5}" height="${vh - 1.5}" rx="2" fill="var(--vt-chip)" stroke="${stroke}" stroke-width="1.5"${disabled ? ' stroke-dasharray="2.5 2"' : ''}/>`
+    + `<g${turn}>${inner}</g>`
+    + (disabled ? `<path class="dm-jack-bar" d="M3 ${vh - 3} L${vw - 3} 3" stroke="var(--vt-muted)" stroke-width="1.6" stroke-linecap="round"/>` : '')
+    + '</g>');
   if (used) {
     const bars = [...(used.untagged ? [{ tone: used.untagged, h: 7 }] : []), ...used.tagged.map((tone) => ({ tone, h: 4 }))];
     const total = bars.length * 4 + Math.max(0, bars.length - 1);
@@ -525,8 +545,12 @@ function jackMarkup(jack, used, flags, titles = false) {
       parts.push(`<text x="${r1(jack.w / 2)}" y="${r1(jack.captionY + 8.5)}" text-anchor="middle" font-size="8.5" fill="var(--vt-muted)">${esc(fit(used.caption, CAPTION_FONT, jack.w))}</text>`);
     }
   }
-  const title = used ? `${jack.kind === 'cage' ? 'SFP' : 'Porta'} ${jack.n}: ${used.title}` : `${jack.kind === 'cage' ? 'SFP' : 'Porta'} ${jack.n}: libera`;
-  return `<g class="dm-jack${used ? ` used${used.link === 'down' ? ' down' : ''}` : ''}" data-port="${jack.n}" data-kind="${jack.kind}" transform="translate(${r1(jack.x)} ${r1(jack.y)})">${titles ? `<title>${esc(title)}</title>` : ''}`
+  const head = `${jack.kind === 'cage' ? 'SFP' : 'Porta'} ${jack.n}`;
+  const title = used
+    ? `${head}: ${live?.text ? `${used.about} · ${live.text}` : used.title}`
+    : `${head}: ${live?.text ? `libera sulla mappa · ${live.text}` : 'libera'}`;
+  const classes = ['dm-jack', used ? 'used' : '', down ? 'down' : '', state ? `st-${state}` : '', live?.errors ? 'errors' : '', live?.half ? 'half' : ''].filter(Boolean).join(' ');
+  return `<g class="${classes}" data-port="${jack.n}" data-kind="${jack.kind}" transform="translate(${r1(jack.x)} ${r1(jack.y)})">${titles ? `<title>${esc(title)}</title>` : ''}`
     + `<rect width="${r1(jack.w)}" height="${r1(jack.h)}" fill="transparent"/>${parts.join('')}</g>`;
 }
 
@@ -535,7 +559,7 @@ function jackMarkup(jack, used, flags, titles = false) {
  * icona, modello, indirizzo, riga dei valori, pannello frontale) o la nuvola per Internet. I
  * colori sono variabili CSS: l'esportazione li sostituisce coi colori veri.
  */
-export function cardMarkup(node, state, host, ports, { titles = false, warn = null, storage = null, power = null, vendor = null } = {}) {
+export function cardMarkup(node, state, host, ports, { titles = false, warn = null, storage = null, power = null, vendor = null, live = null } = {}) {
   const size = sizeOf(node);
   const { w, h } = size;
   const down = state === 'down';
@@ -612,7 +636,7 @@ export function cardMarkup(node, state, host, ports, { titles = false, warn = nu
   }
   if (box) {
     out.push(`<rect class="dm-panel" x="${box.x + 0.5}" y="${box.y + 0.5}" width="${box.w - 1}" height="${box.h - 1}" rx="6" fill="var(--vt-inset)" stroke="var(--vt-line)" stroke-width="1"/>`);
-    out.push(`<g class="dm-jacks" transform="translate(${box.ox} ${box.oy})">${box.panel.jacks.map((jack) => jackMarkup(jack, ports?.get(jack.key), box.panel.flags, titles)).join('')}</g>`);
+    out.push(`<g class="dm-jacks" transform="translate(${box.ox} ${box.oy})">${box.panel.jacks.map((jack) => jackMarkup(jack, ports?.get(jack.key), box.panel.flags, titles, live?.get(jack.key) ?? null)).join('')}</g>`);
     if (box.panel.bays.length) {
       const known = !!storage?.disks?.length;
       const disks = new Map((storage?.disks ?? []).map((disk) => [disk.slot, disk]));
@@ -1257,15 +1281,29 @@ export class Scene {
     const storage = storageOf(this.store, node);
     const power = powerOf(this.store, node);
     const vendor = vendorOf(node, host, this.store.snmpOf?.(node));
+    // le prese lette via SNMP: accese, spente, disattivate, con errori
+    const live = this.liveOf(node);
     const sig = JSON.stringify([node.kind, node.name, node.model, node.host, node.place, node.ports, node.sfp, node.bays, state, host?.rtt ?? '', host?.os ?? '', vendor?.id ?? '',
       node.platform, node.os, node.down, node.up, node.isp, node.va, node.runtime, node.exposed, node.expose, node.url, node.notes, warn,
       ports ? [...ports].map(([key, p]) => `${key}:${p.untagged}:${p.tagged}:${p.link}:${p.caption}:${p.title}`) : null,
       storage ? [storage.disks.map((d) => `${d.slot}:${d.state}:${d.model}:${d.bytes}:${d.celsius}:${d.detail}`), storage.volumes.map((v) => v.free)] : null,
-      power ? [power.charge, power.minutes, power.load, power.source, power.battery, power.replace, power.onBattery] : null]);
+      power ? [power.charge, power.minutes, power.load, power.source, power.battery, power.replace, power.onBattery] : null,
+      live.size ? [...live].map(([key, one]) => `${key}:${one.state}:${one.errors ?? ''}:${one.half}:${one.text}`) : null]);
     if (g.dataset.sig === sig) return;
     g.dataset.sig = sig;
-    g.firstChild.innerHTML = cardMarkup(node, state, host, ports, { warn, storage, power, vendor });
+    g.firstChild.innerHTML = cardMarkup(node, state, host, ports, { warn, storage, power, vendor, live });
     g.lastChild.innerHTML = handlesMarkup(node);
+  }
+
+  /**
+   * Le prese di un apparato lette via SNMP (snmp.js liveJacks): Map('rj45:5' -> { iface, state,
+   * errors, half, text }); vuota senza lettura. I cavi della mappa dicono la porta anche senza
+   * il pannello della lettura.
+   */
+  liveOf(node) {
+    const report = node?.snmp ? this.store.snmpOf?.(node) : null;
+    if (!report?.ok) return new Map();
+    return liveJacks(report, node, this.layout?.ports?.get(node.id) ?? null);
   }
 
   /** Un apparato appena arrivato si posa con un piccolo rimbalzo. */

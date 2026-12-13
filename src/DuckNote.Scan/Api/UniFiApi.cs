@@ -609,7 +609,12 @@ public static class UniFiApi
                 true)
             {
                 InBps = hasOld && old.Get("rx_bytes-r") is not null ? Math.Max(0, old.Real("rx_bytes-r")) * 8 : null,
-                OutBps = hasOld && old.Get("tx_bytes-r") is not null ? Math.Max(0, old.Real("tx_bytes-r")) * 8 : null
+                OutBps = hasOld && old.Get("tx_bytes-r") is not null ? Math.Max(0, old.Real("tx_bytes-r")) * 8 : null,
+                // dalla lettura classica: la porta spenta nella console, gli errori, il duplex (se e' collegata)
+                Admin = hasOld && old.Get("enable") is not null ? (old.Flag("enable") ? 1 : 2) : 0,
+                InErrors = hasOld && old.Get("rx_errors") is not null ? (ulong)Math.Max(0, old.Number("rx_errors")) : null,
+                OutErrors = hasOld && old.Get("tx_errors") is not null ? (ulong)Math.Max(0, old.Number("tx_errors")) : null,
+                Duplex = up && hasOld && old.Get("full_duplex") is not null ? (old.Flag("full_duplex") ? "full" : "half") : string.Empty
             });
         }
 
