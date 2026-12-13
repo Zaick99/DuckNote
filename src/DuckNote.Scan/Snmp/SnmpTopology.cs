@@ -72,8 +72,10 @@ public static partial class SnmpTopology
     private static readonly uint[] IfOperStatus = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.8");
     private static readonly uint[] IfLastChange = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.9");
     private static readonly uint[] IfInOctets = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.10");
+    private static readonly uint[] IfInDiscards = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.13");
     private static readonly uint[] IfInErrors = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.14");
     private static readonly uint[] IfOutOctets = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.16");
+    private static readonly uint[] IfOutDiscards = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.19");
     private static readonly uint[] IfOutErrors = SnmpPdu.Oid("1.3.6.1.2.1.2.2.1.20");
 
     // EtherLike-MIB: il duplex negoziato di ogni porta ethernet (dot3StatsIndex e' l'ifIndex)
@@ -124,16 +126,23 @@ public static partial class SnmpTopology
     /// <summary>Le finestre piu' corte di cosi' danno numeri ballerini: niente traffico.</summary>
     private static readonly TimeSpan ShortestWindow = TimeSpan.FromSeconds(1);
 
-    /// <summary>Un campione dei contatori: i byte entrati e usciti e, nella stessa finestra, gli errori.</summary>
-    private sealed record Counters(Dictionary<int, ulong> In, Dictionary<int, ulong> Out, bool Wide, Dictionary<int, ulong> InErrors, Dictionary<int, ulong> OutErrors)
+    /// <summary>Un campione dei contatori: i byte entrati e usciti e, nella stessa finestra, gli errori e gli scarti.</summary>
+    private sealed record Counters(
+        Dictionary<int, ulong> In, Dictionary<int, ulong> Out, bool Wide,
+        Dictionary<int, ulong> InErrors, Dictionary<int, ulong> OutErrors,
+        Dictionary<int, ulong> InDiscards, Dictionary<int, ulong> OutDiscards)
     {
-        public static readonly Counters None = new([], [], false, [], []);
+        public static readonly Counters None = new([], [], false, [], [], [], []);
 
         public bool Any => In.Count > 0 || Out.Count > 0;
     }
 
-    /// <summary>Quello che serve di una lettura per il conto di dopo: byte ed errori di un'interfaccia.</summary>
-    private readonly record struct Baseline(ulong? In, ulong? Out, bool Wide, ulong? InErrors, ulong? OutErrors);
+    /// <summary>Quello che serve di una lettura per il conto di dopo: byte, errori e scarti di un'interfaccia.</summary>
+    private readonly record struct Baseline(ulong? In, ulong? Out, bool Wide, ulong? InErrors, ulong? OutErrors, ulong? InDiscards, ulong? OutDiscards)
+    {
+        public static Baseline Of(SnmpInterface one) =>
+            new(one.InOctets, one.OutOctets, one.Wide, one.InErrors, one.OutErrors, one.InDiscards, one.OutDiscards);
+    }
 
     /// <summary>
     /// Legge l'apparato. previous: la lettura di prima dello stesso apparato (per il traffico
@@ -175,6 +184,10 @@ public static partial class SnmpTopology
         SnmpValue? ticks = Find(system, SysUpTime);
         TimeSpan? uptime = ticks is { IsMissing: false } t ? TimeSpan.FromMilliseconds(t.AsUnsigned() * 10.0) : null;
 
+        // la lettura di prima dello stesso apparato, se non si e' riavviato nel frattempo
+        bool rebooted = previous?.Uptime is { } before && uptime is { } after && after < before;
+        SnmpReport? same = previous is { Ok: true } && previous.Address == address ? previous : null;
+
         // il primo campione dei contatori subito: le tabelle che seguono riempiono l'attesa del secondo
         Counters first = await CountersAsync(session, options.MostInterfaces, cancellationToken).ConfigureAwait(false);
         long firstStamp = time.GetTimestamp();
@@ -202,6 +215,13 @@ public static partial class SnmpTopology
         (List<SnmpDisk> disks, List<SnmpVolume> volumes, int bays) = inventory.Kind == "nas" || enterprise is 6574 or 24681
             ? await StorageAsync(session, enterprise, inventory.Vendor, inventory.Model, cancellationToken).ConfigureAwait(false)
             : ([], [], 0);
+        disks = WithDiskGrowth(disks, same?.Disks ?? []);
+
+        // la salute: CPU, memoria, sensori, PoE, Spanning Tree. Synology e QNAP si presentano spesso
+        // con l'OID di net-snmp: conta la marca che l'inventario ha riconosciuto
+        int brand = inventory.Vendor switch { "Synology" => 6574, "QNAP" => 24681, _ => enterprise };
+        HealthReading health = await HealthAsync(
+            session, brand, inventory.Kind, bridge, ports, interfaces, rebooted ? null : same?.Health, cancellationToken).ConfigureAwait(false);
 
         // il traffico: dalla lettura di prima se e' recente (e lo stesso apparato non si e' riavviato), o da un secondo campione
         Counters final = first;
@@ -211,13 +231,11 @@ public static partial class SnmpTopology
         TimeSpan since = previous is { Ok: true, CountersStamp: not 0 } && previous.Address == address
             ? time.GetElapsedTime(previous.CountersStamp, firstStamp)
             : TimeSpan.MaxValue;
-        bool rebooted = previous?.Uptime is { } before && uptime is { } after && after < before;
-
         if (first.Any && !rebooted && since >= ShortestWindow && since <= options.Reuse && (first.Wide || since <= options.NarrowReuse))
         {
             foreach (SnmpInterface one in previous!.Interfaces)
             {
-                baseline[one.Index] = new Baseline(one.InOctets, one.OutOctets, one.Wide, one.InErrors, one.OutErrors);
+                baseline[one.Index] = Baseline.Of(one);
             }
 
             seconds = since.TotalSeconds;
@@ -235,13 +253,17 @@ public static partial class SnmpTopology
             finalStamp = time.GetTimestamp();
             foreach (SnmpInterface one in interfaces)
             {
-                baseline[one.Index] = new Baseline(one.InOctets, one.OutOctets, one.Wide, one.InErrors, one.OutErrors);
+                baseline[one.Index] = Baseline.Of(one);
             }
 
             seconds = time.GetElapsedTime(firstStamp, finalStamp).TotalSeconds;
         }
 
-        // gli errori nuovi si contano nella stessa finestra del traffico
+        // gli errori nuovi si contano nella stessa finestra del traffico; le porte cadute e tornate
+        // dalla lettura di prima (se e' lo stesso apparato e non si e' riavviato)
+        Dictionary<int, SnmpInterface> earlier = same is not null && !rebooted
+            ? same.Interfaces.DistinctBy(one => one.Index).ToDictionary(one => one.Index)
+            : [];
         List<SnmpInterface> measured = [];
         foreach (SnmpInterface one in interfaces)
         {
@@ -249,6 +271,8 @@ public static partial class SnmpTopology
             ulong? outNow = final.Out.TryGetValue(one.Index, out ulong o) ? o : null;
             ulong? inErrors = final.InErrors.TryGetValue(one.Index, out ulong ie) ? ie : null;
             ulong? outErrors = final.OutErrors.TryGetValue(one.Index, out ulong oe) ? oe : null;
+            ulong? inDiscards = final.InDiscards.TryGetValue(one.Index, out ulong id) ? id : null;
+            ulong? outDiscards = final.OutDiscards.TryGetValue(one.Index, out ulong od) ? od : null;
             bool had = baseline.TryGetValue(one.Index, out Baseline then);
             bool known = had && then.Wide == final.Wide;
             measured.Add(one with
@@ -261,7 +285,14 @@ public static partial class SnmpTopology
                 InErrors = inErrors,
                 OutErrors = outErrors,
                 NewInErrors = had ? Grown(then.InErrors, inErrors) : null,
-                NewOutErrors = had ? Grown(then.OutErrors, outErrors) : null
+                NewOutErrors = had ? Grown(then.OutErrors, outErrors) : null,
+                InDiscards = inDiscards,
+                OutDiscards = outDiscards,
+                NewInDiscards = had ? Grown(then.InDiscards, inDiscards) : null,
+                NewOutDiscards = had ? Grown(then.OutDiscards, outDiscards) : null,
+                Flapped = Flapped(one, earlier),
+                Poe = health.Poe.GetValueOrDefault(one.Index, one.Poe),
+                Stp = health.Stp.GetValueOrDefault(one.Index, one.Stp)
             });
         }
 
@@ -295,6 +326,8 @@ public static partial class SnmpTopology
             Disks = disks,
             Volumes = volumes,
             Bays = bays,
+            Health = health.Health,
+            Rebooted = same is not null && rebooted,
             Requests = session.Requests + extraRequests
         };
     }
@@ -337,6 +370,15 @@ public static partial class SnmpTopology
         before is { } from && after is { } to && to >= from ? to - from : null;
 
     /// <summary>
+    /// La porta e' caduta e tornata (o si e' accesa e rispenta) dalla lettura di prima: lo stesso
+    /// stato di allora, ma un cambio piu' recente. Senza la lettura di prima non si sa.
+    /// </summary>
+    private static bool Flapped(SnmpInterface now, Dictionary<int, SnmpInterface> before) =>
+        before.TryGetValue(now.Index, out SnmpInterface? then)
+        && then.LastChange is { } was && now.LastChange is { } changed
+        && changed > was && now.Status == then.Status;
+
+    /// <summary>
     /// Da quanto una porta e' nello stato che ha: sysUpTime meno ifLastChange. Zero vuol dire da
     /// prima che l'agente partisse: almeno da tutto il tempo acceso. Un cambio "dopo" il tempo
     /// acceso (sysUpTime ha fatto il giro dei 497 giorni) non si sa.
@@ -365,11 +407,9 @@ public static partial class SnmpTopology
             return report;
         }
 
-        TimeSpan since = report.TakenAt - previous.TakenAt;
-        bool rebooted = previous.Uptime is { } before && report.Uptime is { } after && after < before;
-        if (since < ShortestWindow || since > reuse || rebooted)
+        if (previous.Uptime is { } before && report.Uptime is { } after && after < before)
         {
-            return report;
+            return report with { Rebooted = true };
         }
 
         Dictionary<int, SnmpInterface> then = [];
@@ -378,7 +418,11 @@ public static partial class SnmpTopology
             then.TryAdd(one.Index, one);
         }
 
+        // gli errori e gli scarti nuovi solo in una finestra corta; le porte cadute e tornate da quando si e' letto prima
+        TimeSpan since = report.TakenAt - previous.TakenAt;
+        bool window = since >= ShortestWindow && since <= reuse;
         bool any = false;
+        bool changed = false;
         List<SnmpInterface> counted = [];
         foreach (SnmpInterface one in report.Interfaces)
         {
@@ -388,12 +432,31 @@ public static partial class SnmpTopology
                 continue;
             }
 
-            SnmpInterface now = one with { NewInErrors = Grown(old.InErrors, one.InErrors), NewOutErrors = Grown(old.OutErrors, one.OutErrors) };
-            any |= now.NewInErrors is not null || now.NewOutErrors is not null;
+            SnmpInterface now = one;
+            if (window)
+            {
+                now = now with
+                {
+                    NewInErrors = Grown(old.InErrors, one.InErrors),
+                    NewOutErrors = Grown(old.OutErrors, one.OutErrors),
+                    NewInDiscards = Grown(old.InDiscards, one.InDiscards),
+                    NewOutDiscards = Grown(old.OutDiscards, one.OutDiscards)
+                };
+                any |= now.NewInErrors is not null || now.NewOutErrors is not null;
+            }
+
+            if (!one.Flapped && ((one.LinkDowns is { } downs && old.LinkDowns is { } was && downs > was) || Flapped(one, then)))
+            {
+                now = now with { Flapped = true };
+            }
+
+            changed |= !ReferenceEquals(now, one);
             counted.Add(now);
         }
 
-        return any ? report with { Interfaces = counted, ErrorSeconds = since.TotalSeconds } : report;
+        return !changed ? report
+            : any ? report with { Interfaces = counted, ErrorSeconds = since.TotalSeconds }
+            : report with { Interfaces = counted };
     }
 
     // ------------------------------------------------------------------ interfacce
@@ -419,10 +482,12 @@ public static partial class SnmpTopology
             (inOctets, outOctets, wide) = (narrowIn, Unsigned(await ColumnAsync(session, IfOutOctets, most, cancellationToken).ConfigureAwait(false)), false);
         }
 
-        // gli errori nello stesso campione dei byte: si contano nella stessa finestra del traffico
+        // gli errori e gli scarti nello stesso campione dei byte: si contano nella stessa finestra del traffico
         Dictionary<int, ulong> inErrors = Unsigned(await ColumnAsync(session, IfInErrors, most, cancellationToken).ConfigureAwait(false));
         Dictionary<int, ulong> outErrors = inErrors.Count > 0 ? Unsigned(await ColumnAsync(session, IfOutErrors, most, cancellationToken).ConfigureAwait(false)) : [];
-        return new Counters(inOctets, outOctets, wide, inErrors, outErrors);
+        Dictionary<int, ulong> inDiscards = Unsigned(await ColumnAsync(session, IfInDiscards, most, cancellationToken).ConfigureAwait(false));
+        Dictionary<int, ulong> outDiscards = inDiscards.Count > 0 ? Unsigned(await ColumnAsync(session, IfOutDiscards, most, cancellationToken).ConfigureAwait(false)) : [];
+        return new Counters(inOctets, outOctets, wide, inErrors, outErrors, inDiscards, outDiscards);
     }
 
     private static async Task<List<SnmpInterface>> InterfacesAsync(SnmpSession session, Counters counters, TimeSpan? uptime, int most, CancellationToken cancellationToken)
@@ -470,6 +535,7 @@ public static partial class SnmpTopology
             {
                 Admin = admin.TryGetValue(index, out SnmpValue ad) && ad.AsLong() is >= 1 and <= 3 ? (int)ad.AsLong() : 0,
                 Since = SinceOf(uptime, changes.TryGetValue(index, out SnmpValue lc) ? lc.AsUnsigned() : null),
+                LastChange = changes.TryGetValue(index, out SnmpValue at) ? TimeSpan.FromMilliseconds(at.AsUnsigned() * 10.0) : null,
                 InErrors = counters.InErrors.TryGetValue(index, out ulong ie) ? ie : null,
                 OutErrors = counters.OutErrors.TryGetValue(index, out ulong oe) ? oe : null,
                 Duplex = duplex.TryGetValue(index, out SnmpValue dx) ? dx.AsLong() switch { 2 => "half", 3 => "full", _ => string.Empty } : string.Empty

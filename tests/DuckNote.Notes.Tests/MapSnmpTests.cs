@@ -77,6 +77,68 @@ public class MapSnmpTests
     }
 
     [Fact]
+    public void The_page_gets_health_port_diagnostics_and_the_smart_data_of_the_disks()
+    {
+        SnmpReport report = new("192.168.1.2")
+        {
+            Rebooted = true,
+            Interfaces =
+            [
+                new SnmpInterface(1, "Gi1/0/1", "GigabitEthernet1/0/1", string.Empty, 6, 1000, string.Empty, 1, 10, 20, true)
+                {
+                    InDiscards = 40,
+                    OutDiscards = 2,
+                    NewInDiscards = 30,
+                    NewOutDiscards = 0,
+                    Flapped = true,
+                    Poe = "fault",
+                    PoeWatts = 0,
+                    Stp = "blocking"
+                }
+            ],
+            Health = new SnmpHealth
+            {
+                Cpu = 91,
+                Memory = 40,
+                MemoryBytes = 1_073_741_824,
+                Sensors = [new SnmpSensor("temperature", "Inlet", 52, "°C", "warning") { High = 55 }, new SnmpSensor("fan", "Fan 2", null, string.Empty, "failed")],
+                Poe = new SnmpPoe(370, 351.5, "on"),
+                TopologyChanges = 15,
+                NewTopologyChanges = 3,
+                SinceTopologyChange = TimeSpan.FromSeconds(42.8)
+            },
+            Disks = [new SnmpDisk(2, "Disk 2", "ST4000VN008", "ok", "hdd", 4_000_000_000_000, 58) { Health = "failing", BadSectors = 12, NewBadSectors = 4, Retries = 3, NewRetries = 0, Role = "data" }]
+        };
+
+        using JsonDocument json = JsonDocument.Parse(JsonSerializer.Serialize(MapFeed.Snmp("sw", report)));
+        JsonElement feed = json.RootElement;
+
+        Assert.True(feed.GetProperty("rebooted").GetBoolean());
+        JsonElement port = feed.GetProperty("interfaces")[0];
+        Assert.Equal((40UL, 30UL, 0UL), (port.GetProperty("inDiscards").GetUInt64(), port.GetProperty("newInDiscards").GetUInt64(), port.GetProperty("newOutDiscards").GetUInt64()));
+        Assert.Equal((true, "fault", 0.0, "blocking"), (port.GetProperty("flapped").GetBoolean(), port.GetProperty("poe").GetString(), port.GetProperty("poeWatts").GetDouble(), port.GetProperty("stp").GetString()));
+
+        JsonElement health = feed.GetProperty("health");
+        Assert.Equal((91, 40, 1_073_741_824L), (health.GetProperty("cpu").GetInt32(), health.GetProperty("memory").GetInt32(), health.GetProperty("memoryBytes").GetInt64()));
+        JsonElement inlet = health.GetProperty("sensors")[0];
+        Assert.Equal(("temperature", "Inlet", 52.0, "°C", "warning", 55.0),
+            (inlet.GetProperty("kind").GetString(), inlet.GetProperty("name").GetString(), inlet.GetProperty("value").GetDouble(), inlet.GetProperty("unit").GetString(), inlet.GetProperty("state").GetString(), inlet.GetProperty("high").GetDouble()));
+        Assert.Equal(JsonValueKind.Null, health.GetProperty("sensors")[1].GetProperty("value").ValueKind);
+        Assert.Equal((370.0, 351.5, "on"), (health.GetProperty("poe").GetProperty("budget").GetDouble(), health.GetProperty("poe").GetProperty("used").GetDouble(), health.GetProperty("poe").GetProperty("state").GetString()));
+        Assert.Equal((15L, 3L, 42L), (health.GetProperty("topologyChanges").GetInt64(), health.GetProperty("newTopologyChanges").GetInt64(), health.GetProperty("sinceTopologyChange").GetInt64()));
+
+        JsonElement disk = feed.GetProperty("disks")[0];
+        Assert.Equal(("failing", 12L, 4L, 3L, 0L, "data"),
+            (disk.GetProperty("health").GetString(), disk.GetProperty("badSectors").GetInt64(), disk.GetProperty("newBadSectors").GetInt64(), disk.GetProperty("retries").GetInt64(), disk.GetProperty("newRetries").GetInt64(), disk.GetProperty("role").GetString()));
+        Assert.Equal(JsonValueKind.Null, disk.GetProperty("life").ValueKind);
+
+        // senza salute: null, non un oggetto vuoto
+        using JsonDocument bare = JsonDocument.Parse(JsonSerializer.Serialize(MapFeed.Snmp("sw", new SnmpReport("192.168.1.3"))));
+        Assert.Equal(JsonValueKind.Null, bare.RootElement.GetProperty("health").ValueKind);
+        Assert.False(bare.RootElement.GetProperty("rebooted").GetBoolean());
+    }
+
+    [Fact]
     public void The_page_gets_model_serial_ports_vlans_and_the_ups()
     {
         SnmpReport report = new("192.168.1.1")

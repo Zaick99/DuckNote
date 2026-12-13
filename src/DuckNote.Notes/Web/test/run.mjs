@@ -77,6 +77,26 @@ const drag = async (from, to, { steps = 12, shift = false } = {}) => {
   if (shift) await page.keyboard.up('Shift');
 };
 
+// «Leggi ora ▾»: la freccia apre il menu con «Leggi ora» ed «Esplora la rete da qui»
+const exploreItem = '.dm-menu .dm-menu-row:has-text("Esplora la rete da qui")';
+const readMenu = async () => {
+  await page.click('.dm-inspector .dm-split-more');
+  await page.waitForSelector(exploreItem);
+};
+const exploreHere = async () => {
+  await readMenu();
+  await page.click(exploreItem);
+};
+// 'on' o 'off', col suggerimento della voce se c'e' ('off: in corso')
+const exploreState = async () => {
+  await readMenu();
+  const state = await page.$eval(exploreItem, (el) => {
+    const hint = el.querySelector('.dm-menu-hint')?.textContent ?? '';
+    return `${el.disabled ? 'off' : 'on'}${hint ? `: ${hint}` : ''}`;
+  });
+  await page.keyboard.press('Escape');
+  return state;
+};
 const two = {
   v: 1,
   current: 'mtest',
@@ -1415,8 +1435,8 @@ await check('SNMP: porte accese, spente, disattivate, con errori e in half duple
   // le prese: accese, spente (rossa solo col cavo), disattivate, con errori o in half duplex
   const jacks = async (id) => Object.fromEntries(await page.$$eval(`[data-id="${id}"] .dm-jack`, (els) => els.map((el) => [`${el.dataset.kind}:${el.dataset.port}`, [...el.classList].filter((c) => c !== 'dm-jack').join(' ')])));
   const wanted = {
-    'rj45:1': 'used st-up errors', 'rj45:2': 'used down st-down', 'rj45:3': 'used st-disabled', 'rj45:4': 'used st-up half',
-    'rj45:5': 'st-up errors', 'rj45:6': 'st-down', 'rj45:7': 'st-down', 'rj45:8': 'st-down', 'cage:1': 'used st-up', 'cage:2': 'st-absent',
+    'rj45:1': 'used st-up errors issue-crit', 'rj45:2': 'used down st-down issue-crit', 'rj45:3': 'used st-disabled issue-warn', 'rj45:4': 'used st-up half issue-warn',
+    'rj45:5': 'st-up errors issue-crit', 'rj45:6': 'st-down', 'rj45:7': 'st-down', 'rj45:8': 'st-down', 'cage:1': 'used st-up', 'cage:2': 'st-absent',
   };
   const got = await jacks('nsws');
   assert(JSON.stringify(got) === JSON.stringify(Object.fromEntries(Object.keys(got).map((key) => [key, wanted[key]]))) && Object.keys(got).length === 10, JSON.stringify(got));
@@ -1429,7 +1449,7 @@ await check('SNMP: porte accese, spente, disattivate, con errori e in half duple
   assert(await page.isVisible('[data-id="nsws"] .dm-jack[data-port="3"] .dm-jack-bar'), 'la porta disattivata non e barrata');
   // il router senza pannello: le prese coi cavi, dai nomi (ether1, ether2); le altre non si sanno
   const router = await jacks('nrt4');
-  assert(JSON.stringify(router) === JSON.stringify({ 'rj45:1': 'used st-up', 'rj45:2': 'used down st-down', 'rj45:3': '', 'rj45:4': '', 'rj45:5': '' }), JSON.stringify(router));
+  assert(JSON.stringify(router) === JSON.stringify({ 'rj45:1': 'used st-up', 'rj45:2': 'used down st-down issue-crit', 'rj45:3': '', 'rj45:4': '', 'rj45:5': '' }), JSON.stringify(router));
 
   // il riquadro col mouse sopra: com'e' la porta, da quando, velocita' e duplex, gli errori
   const tip = async (port, kind = 'rj45', id = 'nsws') => {
@@ -1447,8 +1467,9 @@ await check('SNMP: porte accese, spente, disattivate, con errori e in half duple
   assert(await lines(4) === 'Porta 4 · Gi1/0/4 · accesa | Collegata a AP | Nessuna VLAN non taggata | Accesa da 10 minuti | 100 Mbit/s · half duplex', await lines(4));
   assert(await page.isVisible('.dm-port-tip .warn'), 'half duplex non e in arancione');
   assert(await lines(5) === 'Porta 5 · Gi1/0/5 · accesa | Collegata, ma sulla mappa non c\'è il cavo | Accesa da 2 ore | 1 Gbit/s · full duplex | 240 errori negli ultimi 2 minuti', await lines(5));
-  assert(await lines(6) === 'Porta 6 · Gi1/0/6 · spenta | Libera | Spenta', await lines(6));
-  assert(await lines(1, 'cage') === 'SFP 1 · Te1/0/1 · accesa | Collegata a Router · ether1 | Nessuna VLAN non taggata | Accesa da 12 giorni | 10 Gbit/s · full duplex | Nessun errore nuovo (5.000 in tutto)', await lines(1, 'cage'));
+  assert(await lines(6) === 'Porta 6 · Gi1/0/6 · spenta | Libera | Spenta | Nessun problema', await lines(6));
+  assert(await lines(1, 'cage') === 'SFP 1 · Te1/0/1 · accesa | Collegata a Router · ether1 | Nessuna VLAN non taggata | Accesa da 12 giorni | 10 Gbit/s · full duplex | Nessun errore nuovo (5.000 in tutto) | Nessun problema', await lines(1, 'cage'));
+  assert(await page.isVisible('.dm-port-tip [data-verdict="ok"].ok'), 'nessun problema, in verde');
   assert(await lines(2, 'cage') === 'SFP 2 · Te1/0/2 · senza modulo | Libera | Nessun modulo nella gabbia', await lines(2, 'cage'));
   assert(await lines(2, 'rj45', 'nrt4') === 'Porta 2 · ether2 · spenta | Collegata a NAS | Nessuna VLAN non taggata | Spenta', await lines(2, 'rj45', 'nrt4'));
   await page.mouse.move(5, 5);
@@ -1471,12 +1492,15 @@ await check('SNMP: porte accese, spente, disattivate, con errori e in half duple
   const summary = (await page.textContent('.dm-inspector .dm-port-summary')).trim();
   assert(summary === '4 accese · 4 spente · 1 disattivata · 1 senza modulo', summary);
   const issues = () => page.$$eval('.dm-inspector .dm-port-issue', (els) => els.map((el) => `${el.classList.contains('crit') ? 'R' : 'Y'} ${el.dataset.port} ${el.querySelector('.dm-port-issue-name').textContent}: ${el.querySelector('.dm-port-issue-text').textContent}`));
+  // l'esito, sempre detto; le porte da guardare dalla piu' grave
+  const verdict = () => page.$eval('.dm-inspector [data-verdict="ports"]', (el) => `${el.className}: ${el.textContent}`);
+  assert(await verdict() === 'dm-verdict crit: 5 porte con problemi', await verdict());
   assert((await issues()).join('\n') === [
     'R rj45:1 Porta 1Gi1/0/1: 12 errori negli ultimi 2 minuti',
     'R rj45:2 Porta 2Gi1/0/2: spenta, ma c\'è il cavo per «Portatile»',
+    'R rj45:5 Porta 5Gi1/0/5: 240 errori negli ultimi 2 minuti',
     'Y rj45:3 Porta 3Gi1/0/3: disattivata, ma c\'è il cavo per «Stampante»',
     'Y rj45:4 Porta 4Gi1/0/4: in half duplex',
-    'R rj45:5 Porta 5Gi1/0/5: 240 errori negli ultimi 2 minuti',
   ].join('\n'), (await issues()).join('\n'));
   const cells = await page.$$eval('.dm-inspector .dm-port-cell', (els) => els.map((el) => `${el.textContent}${[...el.classList].filter((c) => c.startsWith('st-') || c === 'errors' || c === 'half').map((c) => `.${c}`).join('')}`));
   assert(cells.join(' ') === '1.st-up.errors 2.st-down 3.st-disabled 4.st-up.half 5.st-up.errors 6.st-down 7.st-down 8.st-down S1.st-up S2.st-absent', cells.join(' '));
@@ -1490,6 +1514,7 @@ await check('SNMP: porte accese, spente, disattivate, con errori e in half duple
   await frame();
   assert((await jacks('nsws'))['rj45:5'] === 'st-up', JSON.stringify(await jacks('nsws')));
   assert((await issues()).length === 4 && !(await issues()).some((one) => one.includes('rj45:5')), (await issues()).join('\n'));
+  assert(await verdict() === 'dm-verdict crit: 4 porte con problemi', await verdict());
   assert((await warns())[0] === 'Y port-errors: 12 errori negli ultimi 2 minuti sulla porta 1', (await warns())[0]);
 
   // l'esportazione SVG porta lo stato delle prese, coi colori veri
@@ -1498,8 +1523,202 @@ await check('SNMP: porte accese, spente, disattivate, con errori e in half duple
   await page.click('button:has-text("Esporta")');
   await page.click('.dm-menu-row:has-text("Disegno SVG")');
   const svg = (await messages()).find((x) => x.t === 'export' && x.format === 'svg')?.text ?? '';
-  assert(svg.includes('class="dm-jack used st-up errors"') && svg.includes('class="dm-jack used st-disabled"') && svg.includes('class="dm-jack st-absent"') && svg.includes('dm-jack-bar'), 'stato delle prese nell esportazione');
+  assert(svg.includes('class="dm-jack used st-up errors issue-crit"') && svg.includes('class="dm-jack used st-disabled issue-warn"') && svg.includes('class="dm-jack st-absent"') && svg.includes('dm-jack-bar'), 'stato delle prese nell esportazione');
   assert(svg.includes('<title>Porta 1: Gi1/0/1 → PC · accesa da 3 giorni · 1 Gbit/s full duplex · 12 errori negli ultimi 2 minuti</title>') && !svg.includes('var(--'), 'titoli o colori nell esportazione');
+});
+
+await check('Salute: processore e memoria con le ultime letture, sensori, PoE, Spanning Tree, riavvio, avvisi e «Copia diagnostica»', async () => {
+  await reset({ v: 1, current: 'mhealth', maps: [{ id: 'mhealth', name: 'Salute', nodes: [
+    { id: 'ncore6', kind: 'switch', name: 'core-sw', host: '10.6.0.2', snmp: true, ports: 8, x: 0, y: 0 },
+  ], links: [], zones: [], view: { x: 300, y: 260, k: 1 } }] });
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  // appunti finti: «Copia diagnostica» ci scrive il testo
+  await page.evaluate(() => {
+    window.copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied.push(text); } } });
+  });
+  const sensors = [
+    { kind: 'temperature', name: 'CPU', value: 71, unit: '°C', state: 'ok' },
+    { kind: 'temperature', name: 'Inlet', value: 82, unit: '°C', high: 85 },
+    { kind: 'fan', name: 'Fan 1', value: 4200, unit: 'rpm', state: 'ok' },
+    { kind: 'fan', name: 'Fan 2', value: 0, unit: 'rpm', state: 'failed' },
+    { kind: 'power', name: 'PS1', state: 'ok' },
+    { kind: 'power', name: 'PS2', state: 'critical' },
+    { kind: 'voltage', name: '12V', value: 12.1, unit: 'V' },
+    { kind: 'watts', name: 'power-consumption', value: 78.5, unit: 'W' },
+  ];
+  const reading = (cpu, memory, extra = {}) => ({
+    ok: true, address: '10.6.0.2', name: 'core-sw', version: 'v2c', window: 120, errorWindow: 120,
+    vendor: 'Cisco', model: 'C9300-24P', kind: 'switch', capabilities: ['bridge'], interfaces: [], uptime: 40 * 86400,
+    health: { cpu, memory, memoryBytes: 8589934592, sensors, poe: { budget: 370, used: 350, state: 'on' }, topologyChanges: 12, newTopologyChanges: 4, sinceTopologyChange: 600 },
+    ...extra,
+  });
+  // tre letture: la linea delle ultime letture si disegna dalla terza
+  for (const [cpu, memory, extra] of [[40, 60], [55, 61], [91, 62, { uptime: 1800, rebooted: true }]]) {
+    await page.evaluate((r) => dm.snmp('10.6.0.2', r), reading(cpu, memory, extra));
+  }
+  await frame();
+  await clickNode('ncore6');
+  const sect = '.dm-inspector .dm-health';
+  assert(await page.isVisible(sect), 'manca la sezione Salute');
+  const titles = await page.$$eval('.dm-inspector .dm-sect', (els) => els.filter((el) => !el.hidden).map((el) => el.querySelector('.dm-sect-head > span').textContent));
+  assert(titles.indexOf('Salute') === titles.indexOf('Apparato') + 1, JSON.stringify(titles));
+  const aside = await page.$eval(`${sect} .dm-sect-aside`, (el) => `${el.className}: ${el.textContent}`);
+  assert(aside === 'dm-sect-aside red: 7 problemi', aside);
+  const verdict = await page.$eval(`${sect} [data-verdict="health"]`, (el) => `${el.className}: ${el.textContent}`);
+  assert(verdict === 'dm-verdict crit: 7 problemi da guardare', verdict);
+  const issues = await page.$$eval(`${sect} .dm-port-issue`, (els) => els.map((el) => `${el.className.replace('dm-port-issue ', '')}|${el.dataset.what}|${el.textContent}`));
+  assert(JSON.stringify(issues) === JSON.stringify([
+    'crit|sensor:3|Ventola 2: 0 giri/min, non funziona',
+    'crit|sensor:5|Alimentatore PS2: critico',
+    'warn|uptime|Si è riavviato dalla lettura di prima: acceso da 30 minuti',
+    'warn|cpu|Processore al 91%',
+    'warn|sensor:1|Temperatura inlet: 82 °C (soglia 85 °C)',
+    'warn|poe|PoE quasi esaurito: 350 W di 370 W (95%)',
+    'warn|stp|Spanning Tree: la rete è cambiata 4 volte dalla lettura di prima',
+  ]), JSON.stringify(issues));
+  // processore e memoria: la barra, il valore e la linea delle ultime tre letture
+  const meters = await page.$$eval(`${sect} .dm-meter`, (els) => els.map((el) => `${el.className}|${el.querySelector('.dm-meter-label').textContent}|${el.querySelector('.dm-meter-value').textContent}|${el.querySelector('.dm-meter-bar > span').style.width}|${el.querySelector('polyline')?.getAttribute('points').split(' ').length ?? 0}`));
+  assert(JSON.stringify(meters) === JSON.stringify(['dm-meter warn|Processore|91%|91%|3', 'dm-meter|Memoria8 GB|62%|62%|3']), JSON.stringify(meters));
+  const spark = await page.getAttribute(`${sect} .dm-meter[data-what="cpu"] .dm-spark`, 'aria-label');
+  assert(spark === 'Processore: da 40% a 91% nelle ultime 3 letture', spark);
+  // i sensori per tipo, coi guai colorati
+  const list = await page.$$eval(`${sect} .dm-sensor`, (els) => els.map((el) => `${el.className.replace('dm-sensor', '').trim() || '-'}|${el.dataset.kind}|${el.querySelector('.dm-sensor-name').textContent}|${el.querySelector('.dm-sensor-value').textContent}`));
+  assert(JSON.stringify(list) === JSON.stringify([
+    '-|temperature|Temperatura CPU|71 °C',
+    'warn|temperature|Temperatura inlet|82 °C',
+    '-|fan|Ventola 1|4.200 giri/min',
+    'crit|fan|Ventola 2|0 giri/min',
+    '-|power|Alimentatore PS1|Funziona',
+    'crit|power|Alimentatore PS2|Critico',
+    '-|watts|Consumo apparato|78,5 W',
+    '-|voltage|Tensione 12V|12,1 V',
+  ]), JSON.stringify(list));
+  const facts = await page.$$eval(`${sect} .dm-fact`, (els) => els.map((el) => `${el.className}|${el.querySelector('.dm-fact-label').textContent}|${el.querySelector('.dm-fact-value').textContent}`));
+  assert(JSON.stringify(facts) === JSON.stringify([
+    'dm-fact warn|PoE|350 W di 370 W (95%)',
+    'dm-fact warn|Spanning Tree|12 cambi di topologia, l\'ultimo 10 minuti fa (4 dalla lettura di prima)',
+    'dm-fact warn|Acceso da|30 minuti, riavviato dalla lettura di prima',
+  ]), JSON.stringify(facts));
+  // gli avvisi sulla scheda della mappa
+  const mark = await page.textContent('[data-id="ncore6"] .dm-node-warn.red title');
+  for (const said of ['Ventola 2: 0 giri/min, non funziona', 'Alimentatore PS2: critico', 'Processore al 91%', 'PoE quasi esaurito', 'Spanning Tree: la rete è cambiata 4 volte', 'Si è riavviato']) assert(mark.includes(said), `${said} | ${mark}`);
+
+  // «Copia diagnostica»: il testo negli appunti, e la riga di stato lo dice
+  await page.click(`${sect} [data-tool="diagnostics"]`);
+  await page.waitForFunction(() => window.copied.length === 1);
+  const copied = await page.evaluate(() => window.copied[0]);
+  for (const said of ['DuckNote · diagnostica di core-sw', 'Indirizzo: 10.6.0.2', 'Modello: Cisco C9300-24P', 'Esito: 7 problemi', '[!!] Ventola 2: 0 giri/min, non funziona', '[!] Processore al 91%', 'Memoria: 62% di 8 GB', 'Spanning Tree: 12 cambi di topologia']) assert(copied.includes(said), `manca «${said}»: ${copied}`);
+  assert((await page.textContent('.dm-statusline')).includes('Diagnostica di core-sw copiata negli appunti'), await page.textContent('.dm-statusline'));
+
+  // tutto a posto: l'esito lo dice con quello che si e' guardato, niente avvisi; la ventola ferma
+  // senza stato si dice ma non e' un guaio
+  const calm = sensors.map((one) => (one.name === 'Fan 2' ? { kind: 'fan', name: 'Fan 2', value: 0, unit: 'rpm' } : one.name === 'PS2' ? { ...one, state: 'ok' } : one.name === 'Inlet' ? { ...one, value: 31 } : one));
+  await page.evaluate((r) => dm.snmp('10.6.0.2', r), reading(20, 40, { health: { cpu: 20, memory: 40, memoryBytes: 8589934592, sensors: calm, poe: { budget: 370, used: 46, state: 'on' }, topologyChanges: 12, newTopologyChanges: 0, sinceTopologyChange: 86400 } }));
+  await frame();
+  const fine = await page.$eval(`${sect} [data-verdict="health"]`, (el) => `${el.className}: ${el.querySelector('.dm-verdict-text').textContent} · ${el.querySelector('.dm-verdict-sub').textContent}`);
+  assert(fine === 'dm-verdict ok: Nessun problema · processore, memoria, 8 sensori, PoE e Spanning Tree nella norma', fine);
+  const calmAside = await page.$eval(`${sect} .dm-sect-aside`, (el) => `${el.className}: ${el.textContent}`);
+  assert(calmAside === 'dm-sect-aside green: tutto bene', calmAside);
+  assert(await page.textContent(`${sect} .dm-sensor[data-what="sensor:3"] .dm-sensor-value`) === 'ferma', 'ventola ferma senza stato');
+  assert(await page.$$eval(`${sect} .dm-port-issue`, (els) => els.length) === 0 && !(await page.$('[data-id="ncore6"] .dm-node-warn')), 'avvisi con tutto a posto');
+  const cpuSpark = await page.getAttribute(`${sect} .dm-meter[data-what="cpu"] .dm-spark`, 'aria-label');
+  assert(cpuSpark === 'Processore: da 20% a 91% nelle ultime 4 letture', cpuSpark);
+
+  // in sola vista la salute si vede uguale
+  await page.evaluate(() => dm.mode('view'));
+  await clickNode('ncore6');
+  assert(await page.isVisible(`${sect} [data-verdict="health"]`) && await page.isVisible(`${sect} [data-tool="diagnostics"]`), 'Salute in sola vista');
+  await page.evaluate(() => dm.mode('edit'));
+});
+
+await check('Porte: PoE in errore, Spanning Tree, scarti, porte che cadono e lente (esito, riquadro, avvisi)', async () => {
+  // AP sulla 1 col PoE, telecamera sulla 2 (PoE in errore), un altro switch sulla 3 (porta di
+  // riserva dello Spanning Tree) e sulla 6 (Spanning Tree rotto), il NAS sulla 4 a 100 Mbit/s,
+  // il PC sulla 5 (cavo da 1G a 100 Mbit/s, caduta e tornata), il server sulla 7 (scarti), la
+  // stampante sulla 8 a 10 Mbit/s
+  await reset({ v: 1, current: 'mprob', maps: [{ id: 'mprob', name: 'Problemi', nodes: [
+    { id: 'nsw8', kind: 'switch', name: 'Switch', host: '10.6.1.2', snmp: true, ports: 8, x: 0, y: 0 },
+    { id: 'nap8', kind: 'ap', name: 'AP', x: -420, y: 260 },
+    { id: 'ncam8', kind: 'camera', name: 'Telecamera', x: -300, y: 260 },
+    { id: 'nsw8b', kind: 'switch', name: 'Switch 2', x: -180, y: 260 },
+    { id: 'nnas8', kind: 'nas', name: 'NAS', x: -60, y: 260 },
+    { id: 'npc8', kind: 'pc', name: 'PC', x: 60, y: 260 },
+    { id: 'nsw8c', kind: 'switch', name: 'Switch 3', x: 180, y: 260 },
+    { id: 'nsrv8', kind: 'server', name: 'Server', x: 300, y: 260 },
+    { id: 'nprn8', kind: 'printer', name: 'Stampante', x: 420, y: 260 },
+  ], links: [
+    { id: 'l81', a: 'nsw8', b: 'nap8', kind: 'eth', pa: 'Gi1/0/1' },
+    { id: 'l82', a: 'nsw8', b: 'ncam8', kind: 'eth', pa: 'Gi1/0/2' },
+    { id: 'l83', a: 'nsw8', b: 'nsw8b', kind: 'eth', pa: 'Gi1/0/3' },
+    { id: 'l84', a: 'nsw8', b: 'nnas8', kind: 'eth', pa: 'Gi1/0/4' },
+    { id: 'l85', a: 'nsw8', b: 'npc8', kind: 'eth', pa: 'Gi1/0/5', speed: '1G' },
+    { id: 'l86', a: 'nsw8', b: 'nsw8c', kind: 'eth', pa: 'Gi1/0/6' },
+    { id: 'l87', a: 'nsw8', b: 'nsrv8', kind: 'eth', pa: 'Gi1/0/7' },
+    { id: 'l88', a: 'nsw8', b: 'nprn8', kind: 'eth', pa: 'Gi1/0/8' },
+  ], zones: [], view: { x: 520, y: 220, k: 0.8 } }] });
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  const gi = (n, extra = {}) => ({ index: n, name: `Gi1/0/${n}`, descr: `GigabitEthernet1/0/${n}`, type: 6, speed: 1000, up: true, status: 1, admin: 1, since: 86400, duplex: 'full', inErrors: 0, outErrors: 0, newInErrors: 0, newOutErrors: 0, ...extra });
+  await page.evaluate((r) => dm.snmp('10.6.1.2', r), {
+    ok: true, address: '10.6.1.2', name: 'SW-PROBLEMI', version: 'v2c', window: 120, errorWindow: 120,
+    vendor: 'Cisco', model: 'C9200L-8P', kind: 'switch', capabilities: ['bridge'], portsFrom: 'interfaces',
+    ports: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ index: n, kind: 'rj45', number: n, label: `Gi1/0/${n}` })),
+    interfaces: [
+      gi(1, { poe: 'on', poeWatts: 6.4 }),
+      gi(2, { poe: 'fault' }),
+      gi(3, { stp: 'blocking' }),
+      gi(4, { speed: 100 }),
+      gi(5, { speed: 100, flapped: true, since: 300 }),
+      gi(6, { stp: 'broken' }),
+      gi(7, { inDiscards: 5000, newInDiscards: 300, outDiscards: 0, newOutDiscards: 0 }),
+      gi(8, { speed: 10 }),
+    ],
+  });
+  await frame();
+
+  // le prese: la seconda spia dice il problema (la 3 e' solo da sapere)
+  const classes = Object.fromEntries(await page.$$eval('[data-id="nsw8"] .dm-jack', (els) => els.map((el) => [el.dataset.port, [...el.classList].filter((c) => c.startsWith('issue-')).join(' ') || '-'])));
+  assert(JSON.stringify(classes) === JSON.stringify({ 1: '-', 2: 'issue-crit', 3: '-', 4: 'issue-warn', 5: 'issue-warn', 6: 'issue-crit', 7: 'issue-warn', 8: 'issue-warn' }), JSON.stringify(classes));
+
+  // il riquadro della porta (prima di aprire la scheda, che copre lo switch): PoE, problemi, «Nessun problema»
+  const tip = async (port) => {
+    await page.mouse.move(5, 5);
+    await page.hover(`[data-id="nsw8"] .dm-jack[data-kind="rj45"][data-port="${port}"]`);
+    await page.waitForSelector('.dm-port-tip:not([hidden])');
+    return (await page.$$eval('.dm-port-tip > span', (els) => els.map((el) => el.textContent))).join(' | ');
+  };
+  const one = await tip(1);
+  assert(one.includes('PoE: dà corrente (6,4 W)') && one.endsWith('Nessun problema'), one);
+  const two = await tip(2);
+  assert(two.includes('| PoE in errore: chi è collegato chiede troppa corrente') && !two.includes('Nessun problema'), two);
+  const three = await tip(3);
+  assert(three.includes('| Bloccata dallo Spanning Tree: è un percorso di riserva |') && three.endsWith('Nessun problema'), three);
+  const five = await tip(5);
+  assert(five.includes('| Va a 100 Mbit/s, ma il cavo è da 1G') && five.includes('| È caduta e tornata su dalla lettura di prima'), five);
+  const eight = await tip(8);
+  assert(eight.includes('10 Mbit/s') && await page.isVisible('.dm-port-tip .warn'), eight);
+  await page.mouse.move(5, 5);
+
+  // la sezione Porte: l'esito e i problemi dal piu' grave
+  await clickNode('nsw8');
+  const verdict = await page.$eval('.dm-inspector [data-verdict="ports"]', (el) => `${el.className}: ${el.querySelector('.dm-verdict-text').textContent}`);
+  assert(verdict === 'dm-verdict crit: 6 porte con problemi', verdict);
+  const issues = await page.$$eval('.dm-inspector .dm-port-issue[data-port]', (els) => els.map((el) => `${el.className.replace('dm-port-issue ', '')}|${el.dataset.port}|${el.querySelector('.dm-port-issue-text').textContent}`));
+  assert(JSON.stringify(issues) === JSON.stringify([
+    'crit|rj45:2|PoE in errore: chi è collegato chiede troppa corrente, o il cavo è in corto',
+    'crit|rj45:6|Spanning Tree: porta rotta (un anello, o una configurazione che non torna)',
+    'warn|rj45:4|va a 100 Mbit/s verso «NAS», che regge almeno 1 Gbit/s',
+    'warn|rj45:5|va a 100 Mbit/s, ma il cavo è da 1G',
+    'warn|rj45:5|è caduta e tornata su dalla lettura di prima',
+    'warn|rj45:7|300 pacchetti scartati negli ultimi 2 minuti',
+    'warn|rj45:8|collegata a 10 Mbit/s',
+    'info|rj45:3|bloccata dallo Spanning Tree: è un percorso di riserva',
+  ]), JSON.stringify(issues));
+
+  // gli avvisi della scheda: PoE e Spanning Tree rossi, il resto giallo
+  const mark = await page.textContent('[data-id="nsw8"] .dm-node-warn.red title');
+  for (const said of ['PoE in errore sulla porta 2', 'Spanning Tree: porta 6 rotta', '3 porte più lente del previsto', '300 pacchetti scartati negli ultimi 2 minuti sulla porta 7', 'Porta 5 caduta e tornata dalla lettura di prima']) assert(mark.toLowerCase().includes(said.toLowerCase()), `${said} | ${mark}`);
+  assert(!mark.includes('bloccata'), `la porta di riserva non e un avviso: ${mark}`);
 });
 
 await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, host sulle porte, un passo di Annulla', async () => {
@@ -1510,8 +1729,12 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
   ], links: [], zones: [], view: { x: 300, y: 200, k: 0.6 } }] });
   for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
   await clickNode('nudm');
-  assert(await page.isVisible('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'manca il pulsante Esplora');
-  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  assert(await page.isVisible('.dm-inspector .dm-split-more'), 'manca la freccia di Leggi ora');
+  await readMenu();
+  const items = await page.$$eval('.dm-menu .dm-menu-row', (els) => els.map((el) => `${el.textContent}${el.disabled ? ' (spenta)' : ''}`));
+  // la lettura chiesta all'apertura non e' ancora tornata: «Leggi ora» aspetta, esplorare si puo'
+  assert(JSON.stringify(items) === '["Leggi ora (spenta)","Esplora la rete da qui"]', JSON.stringify(items));
+  await page.click(exploreItem);
   const asked = (await messages()).filter((x) => x.t === 'snmp-explore');
   assert(JSON.stringify(asked) === '[{"t":"snmp-explore","host":"10.3.0.1","model":"Ubiquiti UDM-SE"}]', JSON.stringify(asked));
 
@@ -1572,7 +1795,8 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
   await frame();
   const running = (await page.textContent('.dm-inspector .dm-snmp-explore-text')).trim();
   assert(running === 'Esplorazione in corso: 1 apparato letto · 1 in coda…', running);
-  assert(!(await page.isVisible('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")')), 'il pulsante resta mentre esplora');
+  const busy = await exploreState();
+  assert(busy === 'off: in corso', `si riparte mentre esplora: ${busy}`);
   assert((await page.textContent('.dm-statusline')).includes('Esplorazione SNMP: 1 letto…'), await page.textContent('.dm-statusline'));
   await step(usw, 2, 2, 0);
   await page.evaluate(() => dm.snmpExplore({ state: 'running', seed: '10.3.0.1', address: '10.3.0.40', done: 2, waiting: 1, silent: 1, name: '', vendors: {} }));
@@ -1657,7 +1881,7 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
 
   // un'altra esplorazione, una settimana dopo: un apparato nuovo sulla porta 10 va dietro allo
   // switch non gestito di prima (non ne nasce un altro), il resto non si ripropone
-  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  await exploreHere();
   usw.macs[10] = [...usw.macs[10], mac(0x53)];
   udm.macs[5] = [...udm.macs[5], mac(0x53)];
   udm.arp['10.3.0.53'] = mac(0x53);
@@ -1690,7 +1914,8 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
   // in sola vista l'esplorazione non c'e'
   await page.evaluate(() => dm.mode('view'));
   await clickNode('nudm');
-  assert(!(await page.isVisible('.dm-inspector .dm-snmp-explore')), 'Esplora in sola vista');
+  assert(!(await page.isVisible('.dm-inspector .dm-snmp-explore')) && !(await page.isVisible('.dm-inspector .dm-split-more')), 'Esplora in sola vista');
+  assert(await page.isVisible('.dm-inspector .dm-split-main'), 'Leggi ora in sola vista');
   await page.evaluate(() => dm.mode('edit'));
 });
 
@@ -1702,7 +1927,7 @@ await check('Esplora: due switch Cisco dietro uno switch che non si presenta (LL
     { id: 'nold3', kind: 'pc', name: 'Vecchio 3', x: 900, y: 0 },
   ], links: [], zones: [], view: { x: 300, y: 200, k: 0.7 } }] });
   await clickNode('ncore');
-  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  await exploreHere();
   const mac = (n) => `00:11:22:bb:00:${n.toString(16).padStart(2, '0')}`;
   const core = {
     ok: true, address: '10.5.0.1', name: 'core', vendor: 'Cisco', model: 'C9300-24T', serial: 'FOC1', capabilities: ['bridge', 'router'], kind: 'switch',
@@ -1758,20 +1983,21 @@ await check('Esplora: una per volta, l app occupata o una UDM che non risponde',
     { id: 'nr2', kind: 'switch', name: 'S2', host: '10.4.0.2', snmp: true, x: 400, y: 0 },
   ], links: [], zones: [], view: { x: 300, y: 200, k: 0.8 } }] });
   await clickNode('nr1');
-  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  await exploreHere();
   // un altro apparato non parte finche' questa non finisce
   await clickNode('nr2');
-  assert(await page.isDisabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'due esplorazioni insieme');
+  const other = await exploreState();
+  assert(other === 'off: già in corso altrove', `due esplorazioni insieme: ${other}`);
   // l'apparato non risponde: lo dice, e niente riepilogo
   await page.evaluate(() => dm.snmpExplore({ state: 'done', seed: '10.4.0.1', address: '10.4.0.1', read: [], silent: 1, cut: false }));
   assert(!(await page.isVisible('.dm-explore-pop')), 'riepilogo senza letture');
   assert((await page.textContent('.dm-statusline')).includes('R1 non ha risposto via SNMP'), await page.textContent('.dm-statusline'));
-  assert(await page.isEnabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'finita, non si riparte');
+  assert(await exploreState() === 'on', 'finita, non si riparte');
   // l'app ne ha gia' una in corso (un'altra finestra): lo dice
-  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")');
+  await exploreHere();
   await page.evaluate(() => dm.snmpExplore({ state: 'busy', seed: '10.4.0.2', read: [], silent: 0, cut: false }));
   assert((await page.textContent('.dm-statusline')).includes('già un\'esplorazione in corso'), await page.textContent('.dm-statusline'));
-  assert(await page.isEnabled('.dm-inspector .dm-snmp-explore button:has-text("Esplora la rete da qui")'), 'occupata, non si riparte');
+  assert(await exploreState() === 'on', 'occupata, non si riparte');
 });
 
 await check('Accesso della scheda (solo il nome), le proposte dalle letture, Rinomina e Collega da SNMP in un passo di Annulla', async () => {
@@ -2106,9 +2332,28 @@ await check('NAS: gli alloggiamenti sulla scheda, i dischi e i volumi letti, la 
     dm.snmp('10.8.0.6', { ...r, address: '10.8.0.6', disks: r.disks.slice(0, 1), volumes: [], bays: 2 });
   }, report);
   await frame();
-  assert(await bays() === '1:ok 2:failed 3:warning 4:empty', await bays());
-  const tip = await page.textContent('[data-id="nnas"] .dm-bay[data-bay="2"] title');
-  assert(tip === 'Alloggiamento 2: WD Red Plus · 4 TB · 41 °C · Crashed', tip);
+  assert(await bays() === '1:ok 2:failed issue-crit 3:warning issue-warn 4:empty', await bays());
+  // due spie per cassetto come per le porte: lo stato che dice il NAS e i problemi
+  const leds = await page.$$eval('[data-id="nnas"] .dm-bay', (els) => els.map((el) => `${el.querySelector('.dm-bay-led')?.getAttribute('fill') ?? '-'} ${el.querySelector('.dm-bay-alert')?.getAttribute('fill') ?? '-'}`).join(' | '));
+  assert(leds === 'var(--vt-ok) var(--vt-port-off) | var(--vt-crit) var(--vt-crit) | var(--vt-warn) var(--vt-warn) | - -', leds);
+  // sopra un cassetto, il riquadro come per le porte (niente titolo SVG sulla mappa)
+  assert(!(await page.$('[data-id="nnas"] .dm-bay title')), 'titolo SVG sui cassetti');
+  const bayTip = async (n) => {
+    await page.mouse.move(5, 5);
+    await page.hover(`[data-id="nnas"] .dm-bay[data-bay="${n}"]`);
+    await page.waitForSelector('.dm-port-tip:not([hidden])');
+    return (await page.$$eval('.dm-port-tip > span', (els) => els.map((el) => el.textContent))).join(' | ');
+  };
+  const tip2 = await bayTip(2);
+  assert(tip2 === 'Alloggiamento 2 · guasto | WD Red Plus | 4 TB · HDD | Temperatura 41 °C | Il NAS dice: Crashed', tip2);
+  assert(await page.isVisible('.dm-port-tip .dm-tip-head .crit'), 'il disco guasto non e rosso');
+  const tip1 = await bayTip(1);
+  assert(tip1 === 'Alloggiamento 1 · funziona | WD Red Plus | 4 TB · HDD | Temperatura 35 °C | Nessun problema', tip1);
+  assert(await page.isVisible('.dm-port-tip [data-verdict="ok"].ok'), 'nessun problema, in verde');
+  const tip4 = await bayTip(4);
+  assert(tip4 === 'Alloggiamento 4 · vuoto | Nessun disco nell\'alloggiamento', tip4);
+  await page.mouse.move(5, 5);
+  await page.waitForSelector('.dm-port-tip', { state: 'hidden' });
   const info = (await page.textContent('[data-id="nnas"] .dm-node-info')).replace(/\s+/g, ' ');
   assert(info.startsWith('Dischi 3/4 · Libero 3 TB'), info);
   // gli avvisi: il disco guasto (rosso), quello da controllare e il volume degradato (gialli)
@@ -2122,10 +2367,19 @@ await check('NAS: gli alloggiamenti sulla scheda, i dischi e i volumi letti, la 
   const rows = await page.$$eval('.dm-inspector .dm-disk', (els) => els.map((el) => `${el.className.replace('dm-disk ', '')}|${el.querySelector('.dm-disk-slot').textContent}|${el.querySelector('.dm-disk-name').textContent}|${el.querySelector('.dm-disk-detail')?.textContent ?? ''}`));
   assert(JSON.stringify(rows) === JSON.stringify([
     'ok|1|WD Red Plus|4 TB · HDD · 35 °C · Normal',
-    'failed|2|WD Red Plus|4 TB · HDD · 41 °C · Crashed',
-    'warning|3|IronWolf|8 TB · SSD · 39 °C · Da controllare',
+    'failed issue-crit|2|WD Red Plus|4 TB · HDD · 41 °C · Crashed',
+    'warning issue-warn|3|IronWolf|8 TB · SSD · 39 °C · Da controllare',
     'dm-volume warning|||volume1 · SHR|9 TB usati di 12 TB · Degraded',
   ].map((row) => row.replace('|||', '||'))), JSON.stringify(rows));
+  // l'esito come per le porte: quanti dischi hanno problemi, e quali, dal piu' grave
+  const verdict = await page.$eval('.dm-inspector [data-verdict="disks"]', (el) => `${el.className}: ${el.querySelector('.dm-verdict-text').textContent}`);
+  assert(verdict === 'dm-verdict crit: 2 dischi con problemi', verdict);
+  const diskIssues = await page.$$eval('.dm-inspector .dm-disk-states .dm-port-issue', (els) => els.map((el) => `${el.className.replace('dm-port-issue ', '')}|${el.querySelector('.dm-port-issue-name').firstChild.textContent}|${el.querySelector('.dm-port-issue-port')?.textContent ?? ''}|${el.querySelector('.dm-port-issue-text').textContent}`));
+  assert(JSON.stringify(diskIssues) === JSON.stringify([
+    'crit|Alloggiamento 2|WD Red Plus|guasto',
+    'warn|Alloggiamento 3|IronWolf|da controllare',
+    'warn|volume1|SHR|degradato',
+  ]), JSON.stringify(diskIssues));
   const bar = await page.$eval('.dm-inspector .dm-volume-bar', (el) => [el.getAttribute('aria-label'), el.firstChild.style.width]);
   assert(JSON.stringify(bar) === JSON.stringify(['75% usato', '75%']), JSON.stringify(bar));
   // la proposta non c'e': gli alloggiamenti tornano
@@ -2157,6 +2411,92 @@ await check('NAS: gli alloggiamenti sulla scheda, i dischi e i volumi letti, la 
   await page.click('.dm-menu-row:has-text("Disegno SVG")');
   const svg = (await messages()).find((x) => x.t === 'export' && x.format === 'svg')?.text ?? '';
   assert((svg.match(/class="dm-bay /g) ?? []).length === 4 && svg.includes('Alloggiamento 2: WD Red Plus') && !svg.includes('var(--'), 'cassetti nell esportazione');
+});
+
+await check('NAS: dischi come le porte (salute SMART, settori danneggiati, caldo, vita residua, tentativi): spie, riquadro, esito e avvisi', async () => {
+  await reset({ v: 1, current: 'msmart', maps: [{ id: 'msmart', name: 'NAS', nodes: [
+    { id: 'nnas9', kind: 'nas', name: 'Archivio', host: '10.8.1.5', snmp: true, bays: 4, ports: 2, x: 0, y: 0 },
+  ], links: [], zones: [], view: { x: 300, y: 300, k: 1 } }] });
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  const disks = (newBad) => [
+    { slot: 1, name: 'Disk 1', model: 'WD Red Plus', state: 'ok', kind: 'hdd', bytes: 4e12, celsius: 36, detail: 'Normal', health: 'ok', badSectors: 0, retries: 0, role: 'data' },
+    { slot: 2, name: 'Disk 2', model: 'IronWolf Pro', state: 'ok', kind: 'hdd', bytes: 4e12, celsius: 58, detail: 'Normal', health: 'warning', badSectors: 12, newBadSectors: newBad, retries: 4, newRetries: newBad ? 1 : 0, role: 'data' },
+    { slot: 3, name: 'Disk 3', model: 'Samsung 870 EVO', state: 'ok', kind: 'ssd', bytes: 1e12, celsius: 40, detail: 'Normal', life: 4, role: 'cache' },
+    { slot: 4, name: 'Disk 4', model: 'WD Red Plus', state: 'ok', kind: 'hdd', bytes: 4e12, celsius: 38, detail: 'Normal', health: 'ok', badSectors: 0, role: 'spare' },
+  ];
+  const reading = (newBad) => ({
+    ok: true, address: '10.8.1.5', name: 'archivio', version: 'v2c', window: 300, vendor: 'Synology', model: 'DS923+', kind: 'nas',
+    interfaces: [], neighbors: [], macs: {}, arp: {}, bays: 4, disks: disks(newBad), uptime: 9 * 86400,
+    volumes: [{ name: 'volume1', level: 'SHR', state: 'ok', bytes: 12e12, free: 6e12, detail: 'Normal' }],
+  });
+  await page.evaluate((r) => dm.snmp('10.8.1.5', r), reading(2));
+  await frame();
+
+  // i cassetti: la spia dello stato (verde: il NAS dice che funziona) e quella dei problemi
+  const bays = await page.$$eval('[data-id="nnas9"] .dm-bay', (els) => els.map((el) => `${el.dataset.bay}:${el.getAttribute('class').replace('dm-bay', '').trim()}:${el.querySelector('.dm-bay-alert').getAttribute('fill')}`).join(' '));
+  assert(bays === '1:ok:var(--vt-port-off) 2:ok issue-crit:var(--vt-crit) 3:ok issue-crit:var(--vt-crit) 4:ok:var(--vt-port-off)', bays);
+  const bayTip = async (n) => {
+    await page.mouse.move(5, 5);
+    await page.hover(`[data-id="nnas9"] .dm-bay[data-bay="${n}"]`);
+    await page.waitForSelector('.dm-port-tip:not([hidden])');
+    return (await page.$$eval('.dm-port-tip > span', (els) => els.map((el) => el.textContent))).join(' | ');
+  };
+  const two = await bayTip(2);
+  assert(two === 'Alloggiamento 2 · funziona | IronWolf Pro | 4 TB · HDD | Temperatura 58 °C | Salute SMART: da controllare | Settori danneggiati: 12 (2 nuovi) | Tentativi di lettura: 4 (1 nuovo) | 4 problemi: 2 settori danneggiati nuovi (12 in tutto), salute SMART da controllare, caldo (58 °C), 1 tentativo di lettura nuovo', two);
+  assert(await page.isVisible('.dm-port-tip .dm-tip-line.wrap.crit'), 'i settori nuovi non sono rossi');
+  const three = await bayTip(3);
+  assert(three === 'Alloggiamento 3 · funziona | Samsung 870 EVO | 1 TB · SSD · cache | Temperatura 40 °C | Vita residua: 4% | Un problema: vita residua 4%', three);
+  const four = await bayTip(4);
+  assert(four === 'Alloggiamento 4 · funziona | WD Red Plus | 4 TB · HDD · di riserva | Temperatura 38 °C | Salute SMART: buona | Settori danneggiati: 0 | Nessun problema', four);
+  await page.mouse.move(5, 5);
+
+  // gli avvisi: un disco per regola si dice con l'alloggiamento
+  const mark = await page.textContent('[data-id="nnas9"] .dm-node-warn.red title');
+  for (const said of ['Alloggiamento 2: 2 settori danneggiati nuovi (12 in tutto)', 'Alloggiamento 2: salute SMART da controllare', 'Alloggiamento 2: caldo (58 °C)', 'Alloggiamento 3: vita residua 4%', 'Alloggiamento 2: 1 tentativo di lettura nuovo']) assert(mark.includes(said), `${said} | ${mark}`);
+
+  // la scheda: la riga SMART sotto il disco, l'esito e i problemi dal piu' grave
+  await clickNode('nnas9');
+  const smart = await page.$$eval('.dm-inspector .dm-disk[data-slot]', (els) => els.map((el) => `${el.dataset.slot}|${el.querySelector('.dm-disk-smart')?.textContent ?? '-'}|${el.querySelector('.dm-disk-alert').className}`));
+  assert(JSON.stringify(smart) === JSON.stringify([
+    '1|SMART buona · nessun settore danneggiato|dm-disk-alert',
+    '2|SMART da controllare · 12 settori danneggiati|dm-disk-alert crit',
+    '3|vita residua 4% · cache|dm-disk-alert crit',
+    '4|SMART buona · nessun settore danneggiato · di riserva|dm-disk-alert',
+  ]), JSON.stringify(smart));
+  const verdict = await page.$eval('.dm-inspector [data-verdict="disks"]', (el) => `${el.className}: ${el.querySelector('.dm-verdict-text').textContent}`);
+  assert(verdict === 'dm-verdict crit: 2 dischi con problemi', verdict);
+  const issues = await page.$$eval('.dm-inspector .dm-disk-states .dm-port-issue', (els) => els.map((el) => `${el.className.replace('dm-port-issue ', '')}|${el.dataset.slot}|${el.querySelector('.dm-port-issue-text').textContent}`));
+  assert(JSON.stringify(issues) === JSON.stringify([
+    'crit|2|2 settori danneggiati nuovi (12 in tutto)',
+    'crit|3|vita residua 4%',
+    'warn|2|salute SMART da controllare',
+    'warn|2|caldo (58 °C)',
+    'warn|2|1 tentativo di lettura nuovo',
+  ]), JSON.stringify(issues));
+  const aside = await page.$eval('.dm-inspector .dm-sect:has(.dm-disks) .dm-sect-aside', (el) => el.className);
+  assert(aside.includes('red'), aside);
+
+  // la lettura dopo: i settori sono gli stessi (gialli), niente tentativi nuovi
+  await page.evaluate((r) => dm.snmp('10.8.1.5', r), reading(0));
+  await frame();
+  const later = await page.$$eval('.dm-inspector .dm-disk-states .dm-port-issue', (els) => els.map((el) => `${el.className.replace('dm-port-issue ', '')}|${el.dataset.slot}|${el.querySelector('.dm-port-issue-text').textContent}`));
+  assert(JSON.stringify(later) === JSON.stringify([
+    'crit|3|vita residua 4%',
+    'warn|2|salute SMART da controllare',
+    'warn|2|12 settori danneggiati',
+    'warn|2|caldo (58 °C)',
+  ]), JSON.stringify(later));
+  // la salute dice solo da quanto e' acceso; la diagnostica copiata dice anche i dischi
+  const health = await page.$eval('.dm-inspector .dm-health [data-verdict="health"]', (el) => el.textContent);
+  assert(health === 'Nessun problemaacceso da 9 giorni', health);
+  await page.evaluate(() => {
+    window.copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied.push(text); } } });
+  });
+  await page.click('.dm-inspector .dm-health [data-tool="diagnostics"]');
+  await page.waitForFunction(() => window.copied.length === 1);
+  const copied = await page.evaluate(() => window.copied[0]);
+  for (const said of ['Esito: 4 problemi', '[!!] Alloggiamento 3 (Samsung 870 EVO): vita residua 4%', '[!] Alloggiamento 2 (IronWolf Pro): 12 settori danneggiati', '\nDischi\n', 'Alloggiamento 2: IronWolf Pro · 4 TB · HDD · 58 °C · funziona · SMART da controllare · 12 settori danneggiati · 4 tentativi di lettura', 'Alloggiamento 1: WD Red Plus · 4 TB · HDD · 36 °C · funziona · SMART buona · 0 settori danneggiati · 0 tentativi di lettura', 'Volume volume1 (SHR): 6 TB usati di 12 TB · funziona']) assert(copied.includes(said), `manca «${said}»: ${copied}`);
 });
 
 await check('UPS: la batteria sulla scheda, la sezione Batteria e gli avvisi quando va a batteria', async () => {

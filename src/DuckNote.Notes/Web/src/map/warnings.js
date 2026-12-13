@@ -6,7 +6,7 @@
 
 import { KIND, isIpv4, inCidr, parseCidr, hostKey, physical, portOf, zeroBased } from './model.js';
 import { forest } from './layout.js';
-import { liveJacks, errorsText } from './snmp.js';
+import { liveJacks, errorsText, healthProblems, diskProblems } from './snmp.js';
 
 /** I servizi che mandano le password in chiaro, trovati aperti dalla scansione. */
 const INSECURE = [
@@ -271,6 +271,7 @@ export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown'
     storageWarnings(node, report, add);
     if (node.kind === 'ups' && report.ups) upsWarnings(report.ups, (warning) => add(node, warning));
     portWarnings(map, node, report, { byId, zero: zeros.get(node.id) }, (warning) => add(node, warning));
+    healthWarnings(report, (warning) => add(node, warning));
   }
 
   for (const list of out.values()) list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
@@ -278,6 +279,20 @@ export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown'
 }
 
 const slotsText = (disks) => listText(disks.map((disk) => String(disk.slot || '?')));
+
+/** Le regole dei dati SMART dei dischi: la regola, il titolo per piu' dischi, il suggerimento. */
+const DISK_RULES = [
+  ['disk-smart', (n) => `Salute SMART da guardare su ${n} dischi`,
+    'Il NAS stima dai dati SMART che il disco sta male: copia subito quello che conta e tieni pronto un disco di ricambio.'],
+  ['disk-sectors', (n) => `Settori danneggiati su ${n} dischi`,
+    'Il disco ha dovuto spostare dei settori rovinati. Pochi e fermi si tengono d\'occhio; se crescono da una lettura all\'altra il disco si sta guastando: sostituiscilo.'],
+  ['disk-hot', (n) => `${n} dischi troppo caldi`,
+    'I dischi caldi si guastano prima: controlla le ventole del NAS, la polvere e la temperatura del locale.'],
+  ['disk-life', (n) => `${n} SSD quasi consumati`,
+    'L\'SSD ha usato quasi tutte le scritture che può fare: sostituiscilo prima che passi in sola lettura.'],
+  ['disk-retries', (n) => `Tentativi di lettura su ${n} dischi`,
+    'Il NAS ha dovuto riprovare a parlare col disco: spesso è il connettore, il cassetto o l\'alimentazione, non il disco. Rimettilo bene nel cassetto e guarda se smette.'],
+];
 
 /** I dischi guasti o da guardare e i volumi degradati o pieni di un NAS (o di un server) letto. */
 function storageWarnings(node, report, add) {
@@ -298,6 +313,19 @@ function storageWarnings(node, report, add) {
       level: 'yellow',
       title: shaky.length === 1 ? `Disco da controllare nell'alloggiamento ${slotsText(shaky)}` : `${shaky.length} dischi da controllare (alloggiamenti ${slotsText(shaky)})`,
       hint: 'Il NAS vede errori o settori riallocati: guarda lo stato SMART e tieni pronto un disco di ricambio.',
+    });
+  }
+  // i dati SMART: un avviso per regola, coi dischi che la toccano
+  for (const [rule, many, hint] of DISK_RULES) {
+    const hit = disks.map((disk) => ({ disk, problem: diskProblems(disk).find((one) => one.rule === rule) })).filter((one) => one.problem);
+    if (!hit.length) continue;
+    add(node, {
+      rule,
+      level: hit.some((one) => one.problem.level === 'crit') ? 'red' : 'yellow',
+      title: hit.length === 1
+        ? `Alloggiamento ${hit[0].disk.slot || '?'}: ${hit[0].problem.text}`
+        : `${many(hit.length)} (alloggiamenti ${slotsText(hit.map((one) => one.disk))})`,
+      hint,
     });
   }
   for (const volume of report.volumes ?? []) {
@@ -333,10 +361,30 @@ const jackName = (key) => {
 /** Le prese in breve per un titolo: «5, 7 e SFP 1». */
 const jacksText = (keys) => listText(keys.map((key) => (key.startsWith('cage:') ? jackName(key) : key.split(':')[1])));
 
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * Gli altri problemi delle porte (snmp.js portProblems): la regola, il livello, il titolo per una
+ * porta (il nome della presa e il testo del problema) e per piu' porte, il suggerimento.
+ */
+const PORT_RULES = [
+  ['port-poe', 'red', (jack) => `PoE in errore sulla ${jack}`, (n) => `PoE in errore su ${n} porte`,
+    'La porta non dà corrente: l\'apparato collegato chiede più di quanto può dare, o il cavo è in corto. Prova un altro cavo o un\'altra porta; se capita a tante porte, il budget PoE è finito.'],
+  ['port-stp', 'red', (jack) => `Spanning Tree: ${jack} rotta`, (n) => `Spanning Tree: ${n} porte rotte`,
+    'Lo Spanning Tree ha messo la porta in errore: di solito un anello (due cavi fra gli stessi switch senza LAG) o una porta d\'accesso che riceve BPDU. Controlla i cavi e la configurazione della porta.'],
+  ['port-slow', 'yellow', (jack, text) => `${capital(jack)}: ${text}`, (n) => `${n} porte più lente del previsto`,
+    'Una porta che va meno del previsto di solito ha un cavo rovinato (una coppia rotta la ferma a 100 Mbit/s) o un connettore fatto male: cambia il cavo, o guarda le impostazioni di velocità dei due lati.'],
+  ['port-discards', 'yellow', (jack, text) => `${capital(text)} sulla ${jack}`, (n) => `Pacchetti scartati su ${n} porte`,
+    'Le code della porta si riempiono: il collegamento è al limite (guarda il traffico) o due porte vanno a velocità diverse. Se capita sempre sull\'uplink, serve un collegamento più veloce o un LAG.'],
+  ['port-flap', 'yellow', (jack) => `${capital(jack)} caduta e tornata dalla lettura di prima`, (n) => `${n} porte cadute e tornate`,
+    'Un collegamento che cade e torna di solito è un cavo o un connettore che fa contatto a tratti, un apparato che si riavvia o il risparmio energetico (EEE) che non va d\'accordo: guarda il cavo e i log dell\'apparato.'],
+];
+
 /**
  * Le porte di un apparato letto (snmp.js liveJacks): errori nuovi nella finestra della lettura,
- * half duplex, un cavo della mappa su una porta spenta o disattivata. Contano le prese del
- * pannello e quelle dei cavi che dicono la loro porta.
+ * half duplex, un cavo della mappa su una porta spenta o disattivata, PoE in errore, Spanning Tree
+ * rotto, porte lente, pacchetti scartati, porte cadute e tornate. Contano le prese del pannello e
+ * quelle dei cavi che dicono la loro porta.
  */
 function portWarnings(map, node, report, { byId, zero }, add) {
   const cables = new Map();
@@ -344,7 +392,7 @@ function portWarnings(map, node, report, { byId, zero }, add) {
     if (!physical(link)) continue;
     const label = link.a === node.id ? link.pa : link.b === node.id ? link.pb : null;
     const port = label ? portOf(node, label, zero) : null;
-    if (port) cables.set(`${port.kind}:${port.n}`, { label, other: byId.get(link.a === node.id ? link.b : link.a) });
+    if (port) cables.set(`${port.kind}:${port.n}`, { label, other: byId.get(link.a === node.id ? link.b : link.a), speed: link.speed });
   }
   const live = liveJacks(report, node, cables);
   if (!live.size) return;
@@ -370,6 +418,16 @@ function portWarnings(map, node, report, { byId, zero }, add) {
       level: 'yellow',
       title: half.length === 1 ? `${jackName(half[0]).replace(/^p/, 'P')} in half duplex` : `${half.length} porte in half duplex: ${jacksText(half)}`,
       hint: 'In half duplex il collegamento rallenta e perde pacchetti: di solito un lato è impostato a mano e l\'altro in automatico, o il cavo ha una coppia rotta. Metti tutti e due i lati in automatico.',
+    });
+  }
+  for (const [rule, level, one, many, hint] of PORT_RULES) {
+    const hit = [...live].map(([key, entry]) => [key, entry.problems.find((problem) => problem.rule === rule && problem.level !== 'info')]).filter(([, problem]) => problem);
+    if (!hit.length) continue;
+    add({
+      rule,
+      level,
+      title: hit.length === 1 ? one(jackName(hit[0][0]), hit[0][1].text) : `${many(hit.length)}: ${jacksText(hit.map(([key]) => key))}`,
+      hint,
     });
   }
   const otherName = (key) => {
@@ -444,6 +502,39 @@ function upsWarnings(ups, add) {
       level: 'yellow',
       title: alarms.length === 1 ? alarms[0] : `${alarms.length} allarmi: ${listText(alarms)}`,
       hint: 'Lo dice l\'UPS: guarda il suo pannello o la sua pagina di gestione.',
+    });
+  }
+}
+
+/** I suggerimenti degli avvisi della salute (snmp.js healthProblems), per regola. */
+const HEALTH_HINTS = {
+  'health-cpu': 'Il processore è sotto sforzo: guarda cosa lo occupa (tanto traffico verso l\'apparato stesso, un anello, troppe regole o servizi). Se resta così, l\'apparato risponde lento e perde pacchetti.',
+  'health-memory': 'Con la memoria quasi piena l\'apparato rallenta o si riavvia da solo: guarda i servizi che ne usano tanta, e se c\'è un firmware più nuovo.',
+  'health-temperature': 'Fa troppo caldo: controlla che le prese d\'aria siano libere, che le ventole girino e che il locale sia fresco. Col caldo l\'apparato rallenta e invecchia prima.',
+  'health-fan': 'Una ventola ferma o guasta fa scaldare l\'apparato: puliscila o sostituiscila presto.',
+  'health-power': 'Un alimentatore guasto o senza corrente: se l\'apparato ne ha due va sull\'altro, ma non ha più riserva. Controlla il cavo e la presa, poi sostituiscilo.',
+  'health-sensor': 'Lo dice l\'apparato: guarda la sua pagina di gestione.',
+  'health-poe': 'Le porte PoE alimentano telefoni, telecamere e access point: senza budget l\'ultimo collegato non si accende, o lo switch spegne le porte meno importanti.',
+  'health-stp': 'La topologia cambia spesso: una porta che cade e torna, un anello, o un apparato che manda BPDU. A ogni cambio le tabelle MAC si svuotano e per qualche secondo la rete va a scatti.',
+  'health-reboot': 'Se nessuno l\'ha riavviato, guarda l\'alimentazione (c\'è un UPS?), la temperatura e i log: un apparato che si riavvia da solo sta male.',
+};
+
+/**
+ * La salute di un apparato letto (snmp.js healthProblems): un avviso per regola; piu' sensori
+ * sulla stessa regola (due temperature alte) in un avviso solo, col livello del peggiore.
+ */
+function healthWarnings(report, add) {
+  const byRule = new Map();
+  for (const problem of healthProblems(report)) {
+    if (!byRule.has(problem.rule)) byRule.set(problem.rule, []);
+    byRule.get(problem.rule).push(problem);
+  }
+  for (const [rule, list] of byRule) {
+    add({
+      rule,
+      level: list.some((one) => one.level === 'crit') ? 'red' : 'yellow',
+      title: list.length === 1 ? list[0].text : list.map((one) => one.text).join(' · '),
+      hint: HEALTH_HINTS[rule] ?? HEALTH_HINTS['health-sensor'],
     });
   }
 }

@@ -18,6 +18,13 @@ public static partial class SnmpTopology
     private static readonly uint[] SynologyDiskStatus = SnmpPdu.Oid("1.3.6.1.4.1.6574.2.1.1.5");
     private static readonly uint[] SynologyDiskTemperature = SnmpPdu.Oid("1.3.6.1.4.1.6574.2.1.1.6");
 
+    // SYNOLOGY-DISK-MIB, DSM 6.2 e successivi: ruolo, tentativi, settori danneggiati, vita residua, salute
+    private static readonly uint[] SynologyDiskRole = SnmpPdu.Oid("1.3.6.1.4.1.6574.2.1.1.7");
+    private static readonly uint[] SynologyDiskRetry = SnmpPdu.Oid("1.3.6.1.4.1.6574.2.1.1.8");
+    private static readonly uint[] SynologyDiskBadSector = SnmpPdu.Oid("1.3.6.1.4.1.6574.2.1.1.9");
+    private static readonly uint[] SynologyDiskLife = SnmpPdu.Oid("1.3.6.1.4.1.6574.2.1.1.11");
+    private static readonly uint[] SynologyDiskHealth = SnmpPdu.Oid("1.3.6.1.4.1.6574.2.1.1.13");
+
     // SYNOLOGY-RAID-MIB: raidName, raidStatus, raidFreeSize, raidTotalSize
     private static readonly uint[] SynologyRaidName = SnmpPdu.Oid("1.3.6.1.4.1.6574.3.1.1.2");
     private static readonly uint[] SynologyRaidStatus = SnmpPdu.Oid("1.3.6.1.4.1.6574.3.1.1.3");
@@ -144,6 +151,14 @@ public static partial class SnmpTopology
         Dictionary<int, SnmpValue> states = await ColumnAsync(session, SynologyDiskStatus, MostDisks, cancellationToken).ConfigureAwait(false);
         Dictionary<int, SnmpValue> temperatures = await ColumnAsync(session, SynologyDiskTemperature, MostDisks, cancellationToken).ConfigureAwait(false);
 
+        // i dati SMART che DSM riassume: chi non ha la salute e i settori (DSM vecchio) non ha nemmeno il resto
+        Dictionary<int, SnmpValue> health = await ColumnAsync(session, SynologyDiskHealth, MostDisks, cancellationToken).ConfigureAwait(false);
+        Dictionary<int, SnmpValue> bad = await ColumnAsync(session, SynologyDiskBadSector, MostDisks, cancellationToken).ConfigureAwait(false);
+        bool smart = health.Count > 0 || bad.Count > 0;
+        Dictionary<int, SnmpValue> retries = smart ? await ColumnAsync(session, SynologyDiskRetry, MostDisks, cancellationToken).ConfigureAwait(false) : [];
+        Dictionary<int, SnmpValue> life = smart ? await ColumnAsync(session, SynologyDiskLife, MostDisks, cancellationToken).ConfigureAwait(false) : [];
+        Dictionary<int, SnmpValue> roles = smart ? await ColumnAsync(session, SynologyDiskRole, MostDisks, cancellationToken).ConfigureAwait(false) : [];
+
         List<SnmpDisk> disks = [];
         HashSet<int> slots = [];
         int order = 0;
@@ -165,7 +180,17 @@ public static partial class SnmpTopology
                 5 => ("failed", "Guasto"),
                 _ => ("warning", "Sconosciuto")
             };
-            disks.Add(new SnmpDisk(slot, name, modelText, state, DiskKind(type, modelText), 0, temperatures.TryGetValue(index, out SnmpValue c) ? (int)Math.Clamp(c.AsLong(), 0, 150) : 0) { Detail = detail });
+            string kind = DiskKind(type, modelText);
+            disks.Add(new SnmpDisk(slot, name, modelText, state, kind, 0, temperatures.TryGetValue(index, out SnmpValue c) ? (int)Math.Clamp(c.AsLong(), 0, 150) : 0)
+            {
+                Detail = detail,
+                Health = health.TryGetValue(index, out SnmpValue h) ? h.AsLong() switch { 1 => "ok", 2 => "warning", 3 => "critical", 4 => "failing", _ => string.Empty } : string.Empty,
+                BadSectors = bad.TryGetValue(index, out SnmpValue b) && b.AsLong() >= 0 ? b.AsLong() : null,
+                Retries = retries.TryGetValue(index, out SnmpValue r) && r.AsLong() >= 0 ? r.AsLong() : null,
+                // la vita residua ha senso sugli SSD: un disco a piatti scrive 0 o -1
+                Life = kind != "hdd" && life.TryGetValue(index, out SnmpValue l) && l.AsLong() is >= 0 and <= 100 ? (int)l.AsLong() : null,
+                Role = roles.TryGetValue(index, out SnmpValue role) ? DiskRole(role.AsText()) : string.Empty
+            });
         }
 
         return [.. disks.OrderBy(one => one.Slot)];
@@ -262,7 +287,11 @@ public static partial class SnmpTopology
                 : extended ? (int)Math.Clamp(t.AsLong(), 0, 150)
                 : FirstNumber(t.AsText());
             int slot = FirstNumber(label) is > 0 and var number ? number : order;
-            disks.Add(new SnmpDisk(slot, label, modelText, state, DiskKind(string.Empty, modelText), bytes, Math.Clamp(celsius, 0, 150)) { Detail = detail });
+            disks.Add(new SnmpDisk(slot, label, modelText, state, DiskKind(string.Empty, modelText), bytes, Math.Clamp(celsius, 0, 150))
+            {
+                Detail = detail,
+                Health = SmartHealth(health)
+            });
         }
 
         return ([.. disks.OrderBy(one => one.Slot)], descr.Count);
@@ -384,6 +413,41 @@ public static partial class SnmpTopology
 
         return volumes;
     }
+
+    /// <summary>
+    /// I settori danneggiati e i tentativi nuovi dalla lettura di prima, disco per disco (lo stesso
+    /// alloggiamento con lo stesso modello): un disco che peggiora. I contatori SMART restano anche
+    /// dopo un riavvio; un disco cambiato non si confronta.
+    /// </summary>
+    private static List<SnmpDisk> WithDiskGrowth(List<SnmpDisk> disks, IReadOnlyList<SnmpDisk> before)
+    {
+        if (before.Count == 0)
+        {
+            return disks;
+        }
+
+        static long? More(long? was, long? now) => was is { } a && now is { } b && b >= a ? b - a : null;
+        return
+        [
+            .. disks.Select(one => before.FirstOrDefault(then => then.Slot == one.Slot && then.Model == one.Model) is { } then
+                ? one with { NewBadSectors = More(then.BadSectors, one.BadSectors), NewRetries = More(then.Retries, one.Retries) }
+                : one)
+        ];
+    }
+
+    /// <summary>Il ruolo di un disco Synology: "data", "hotspare", "ssd_cache", "none"... in "data", "spare", "cache" o niente.</summary>
+    private static string DiskRole(string text) =>
+        text.Contains("spare", StringComparison.OrdinalIgnoreCase) ? "spare"
+        : text.Contains("cache", StringComparison.OrdinalIgnoreCase) ? "cache"
+        : text.Equals("data", StringComparison.OrdinalIgnoreCase) ? "data"
+        : string.Empty;
+
+    /// <summary>La salute SMART di QNAP ("GOOD", "Warning", "Abnormal", "--"): "ok", "warning", "critical"; vuoto se non la dice.</summary>
+    private static string SmartHealth(string text) =>
+        text.Contains("good", StringComparison.OrdinalIgnoreCase) || text.Contains("normal", StringComparison.OrdinalIgnoreCase) && !text.Contains("abnormal", StringComparison.OrdinalIgnoreCase) ? "ok"
+        : text.Contains("abnormal", StringComparison.OrdinalIgnoreCase) || text.Contains("bad", StringComparison.OrdinalIgnoreCase) || text.Contains("fail", StringComparison.OrdinalIgnoreCase) ? "critical"
+        : text.Contains("warn", StringComparison.OrdinalIgnoreCase) ? "warning"
+        : string.Empty;
 
     private static string DiskKind(string type, string model)
     {

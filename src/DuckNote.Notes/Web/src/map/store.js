@@ -8,6 +8,8 @@ import {
   uid, centerOf, membersOf, boundsOf, hostKey, kindFromScan, nameFromScan, inCidr, isIpv4,
 } from './model.js';
 
+import { SNMP_TRAIL } from './snmp.js';
+
 const HISTORY = 100;
 const MERGE_MS = 1200;
 
@@ -490,7 +492,14 @@ export class Store {
         interfaces: report.interfaces.map((one) => (rates.has(one.index) ? { ...one, inBps: rates.get(one.index).inBps, outBps: rates.get(one.index).outBps } : one)),
       };
     }
-    this.snmp.set(key, { ...report, seenAt: Date.now() });
+    // la storia breve di processore e memoria (le ultime letture), per le linee della sezione
+    // «Salute»: resta finche' la pagina e' aperta; una lettura andata male non la cancella
+    const now = Date.now();
+    const kept = before?.address === report?.address ? before?.trail ?? [] : [];
+    const health = report?.ok ? report.health : null;
+    const trail = !report?.ok ? kept
+      : health && (health.cpu != null || health.memory != null) ? [...kept.slice(1 - SNMP_TRAIL), { at: now, cpu: health.cpu, memory: health.memory }] : [];
+    this.snmp.set(key, { ...report, seenAt: now, trail });
     this.snmpBusy.delete(key);
     this.snmpRevision++;
     this.emit('snmp');

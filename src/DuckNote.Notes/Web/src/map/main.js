@@ -17,7 +17,7 @@ import { PortTip } from './porttip.js';
 import { arrange, under } from './layout.js';
 import { Folds } from './fold.js';
 import { countOf } from './warnings.js';
-import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf, macKey, snmpNames } from './snmp.js';
+import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf, macKey, snmpNames, diagnosticsText } from './snmp.js';
 import { explorePlan, pickPlan, summarize, placeExplored } from './explore.js';
 import { mapPng, mapSvg, mapDrawio, mapJson, withoutHidden, devicesTable, linksTable, fileName } from './exporter.js';
 import { pressable, stop, pageAway, pageArrive } from '../common/motion.js';
@@ -178,6 +178,15 @@ const inspector = new Inspector(store, {
     const node = store.node(id);
     const report = node ? store.snmpOf(node) : null;
     return report?.ok ? { top: busiest(report), uplink: uplinkOf(store.map, node, report, snmpContext())?.index ?? null } : null;
+  },
+  // «Copia diagnostica» della sezione «Salute»: quello che la lettura dice, in testo negli appunti
+  copyDiagnostics: (id) => {
+    const node = store.node(id);
+    const report = node ? store.snmpOf(node) : null;
+    if (!report?.ok) return;
+    copyPlain(diagnosticsText(node, report, scene.liveOf(node))).then((ok) => {
+      hint(ok ? `Diagnostica di ${node.name || 'questo apparato'} copiata negli appunti` : 'Non sono riuscito a copiare negli appunti', ok ? 'ok' : 'crit');
+    });
   },
   // le prese lette via SNMP (accese, spente, disattivate, con errori), per la sezione «Porte»
   portStates: (id) => {
@@ -1064,6 +1073,34 @@ function pasteFragment(fragment) {
   const dx = onScreen ? 24 * pasteCount : snap(view.x - box.x - box.w / 2);
   const dy = onScreen ? 24 * pasteCount : snap(view.y - box.y - box.h / 2);
   store.paste(fragment, dx, dy);
+}
+
+/**
+ * Un testo negli appunti: con l'API degli appunti se la pagina puo', se no col comando «copia»
+ * del documento (il testo lo mette un ascoltatore di una volta, prima di quello della mappa).
+ */
+async function copyPlain(textValue) {
+  try {
+    await navigator.clipboard.writeText(textValue);
+    return true;
+  } catch {
+    // la WebView non lo permette: si passa dal comando copia
+  }
+  let done = false;
+  const once = (event) => {
+    event.clipboardData?.setData('text/plain', textValue);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    done = !!event.clipboardData;
+  };
+  document.addEventListener('copy', once, true);
+  try {
+    document.execCommand('copy');
+  } catch {
+    done = false;
+  }
+  document.removeEventListener('copy', once, true);
+  return done;
 }
 
 document.addEventListener('copy', (event) => {

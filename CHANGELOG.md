@@ -2,6 +2,92 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.37] - 2026-12-13
+
+**A device read via SNMP or through its API says how it is doing — processor,
+memory, temperatures, fans, power supplies, PoE and Spanning Tree, in a new
+Salute section —, the ports name their problems and give a verdict, the disks
+of a NAS show like ports, and Leggi ora and Esplora la rete da qui are one
+button.**
+
+### Added
+
+- **Salute, in the card of a device that is read.** Right after **Apparato**:
+  a verdict — `Nessun problema` with what was checked (`processore, memoria, 7
+  sensori, PoE e Spanning Tree nella norma`), or `2 problemi da guardare` with
+  the problems, the worst first —; the processor and the memory, each with its
+  bar and a line of the last 30 readings; the sensors the device reports —
+  temperatures, fans, power supplies, voltages, currents, power draw — each
+  with its value and state; the PoE budget (`14 W di 240 W (6%)`), the Spanning
+  Tree (`7 cambi di topologia, l'ultimo 3 giorni fa`) and since when the device
+  is on. The processor is yellow from 85% (red from 95), the memory from 90%
+  (97); a temperature from the device's own threshold, or from 75 °C — 90 for a
+  CPU, an ASIC or a PHY — when it gives none; fans and power supplies by the
+  state the device reports, while a fan that stopped by itself with nothing
+  wrong is only said (`ferma`); PoE when it is faulty or 90% of its budget is
+  used; Spanning Tree when the topology changed three times or more since the
+  reading before; a restart since the reading before or in the last hour.
+- **Copia diagnostica** puts on the clipboard, as text, what the reading says
+  of the device — name, address, model and uptime, the verdict with every
+  problem (`[!!]` red, `[!]` yellow), the health, each port with its state, the
+  disks and volumes, the UPS — ready to paste in a ticket or a message. No
+  community, user or password goes in it.
+- **The ports give a verdict.** **Porte**, in the card, says `Nessun problema
+  sulle porte` — errors, discards, duplex, speeds and cables checked — or `3
+  porte con problemi`, and lists them, the worst first. Besides errors, half
+  duplex and cables on ports that are down or disabled, it now finds: PoE
+  faulty on a port (red); a port broken by Spanning Tree (red), while a port
+  it blocks is only noted as a backup path; a port at 10 Mbit/s, one slower
+  than the speed written on its cable, or one at 100 Mbit/s towards a computer,
+  a server, a NAS or a virtualizer; packets discarded, one a second or more
+  over the reading; a port that went down and came back since the reading
+  before. The second LED of each jack lights for these too, and resting on a
+  port shows its PoE (`PoE: dà corrente (6,4 W)`) and its problems, or
+  `Nessun problema`.
+- **The disks of a NAS show like ports.** Each bay has two LEDs, the state the
+  NAS reports and its problems, red or orange. Resting on a bay says the model,
+  size and kind, the temperature, the SMART health, the bad sectors and how many
+  are new, the read retries, the life left in an SSD and what the NAS says,
+  then its problems or `Nessun problema`. **Dischi**, in the card, gives a
+  verdict like **Porte** (`2 dischi con problemi`) and lists them; under each
+  disk, its SMART line (`SMART buona · nessun settore danneggiato`).
+- **New warnings on the card:** the processor or the memory under strain, a
+  temperature too high, a fan or a power supply failing, PoE faulty or near its
+  budget, a Spanning Tree that keeps changing, a restart; PoE faulty or
+  Spanning Tree broken on a port, slow ports, discards, ports that went down
+  and up; for the disks, their SMART health, bad sectors (red when they grow),
+  hot disks (an HDD from 55 °C, red from 60; an SSD from 70, red from 80), SSDs
+  almost worn out (20% left, red at 5%) and new read retries — each with its
+  hint.
+
+### Changed
+
+- **Leggi ora and Esplora la rete da qui are one button.** In **Lettura**,
+  **Leggi ora** reads the device at once; its arrow opens a menu with **Leggi
+  ora** and **Esplora la rete da qui**, which waits while an exploration is
+  running, here or from another device. The line below still says how the
+  exploration goes, with **Rivedi** when it is done.
+- **The SNMP reading asks for the health of the device:** the processor and
+  the memory from HOST-RESOURCES and UCD-SNMP — the memory without the cache
+  of Linux — or from the MIBs of Cisco, Fortinet, HP/Aruba and QNAP; the
+  sensors from ENTITY-SENSOR (optical modules left out), CISCO-ENVMON,
+  MIKROTIK-MIB, Synology and QNAP; the PoE budget and the state of each PoE
+  port (POWER-ETHERNET-MIB); the Spanning Tree changes and the state of each
+  port (BRIDGE-MIB); the discards of each interface (`ifInDiscards`,
+  `ifOutDiscards`) and, from `ifLastChange`, the ports that went down and up.
+  Synology disks add their SMART health, bad sectors, read retries, life left
+  and role (DSM 6.2 and later), QNAP disks their SMART health; new bad sectors
+  and retries are counted from the reading before, disk by disk.
+- **UniFi and MikroTik say the same through their APIs:** UniFi the processor,
+  the memory, the temperatures, the PoE budget, the PoE of each port with its
+  watts, the discards and the Spanning Tree state; MikroTik the processor, the
+  memory, the discards and the sensors of `/system/health`.
+- **Sensors speak Italian:** the RouterOS names and the plain ones of other
+  makers become `Temperatura CPU`, `Ventola 2`, `Alimentatore 1`, `Consumo
+  apparato`.
+- **A bay is an alloggiamento everywhere,** in the tooltip, the card, the
+  warnings and the diagnostics.
+
 ## [0.0.36] - 2026-12-13
 
 **The map says how each port really is: up, down or disabled and since when,
