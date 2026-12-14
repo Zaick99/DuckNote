@@ -10,7 +10,7 @@
 import { GRID, KIND, isIpv4, kindFromScan, nameFromScan, sizeOf } from './model.js';
 import {
   SNMP_KINDS, macKey, nodeIndex, shortName, systemName, placeOf, vlanName, interfaceFor, cableLabel, speedOf,
-  vlanText, panelFrom, modelText, kindFromCapabilities, wireless, proposalsFor,
+  vlanText, panelFrom, modelText, kindFromCapabilities, wireless, proposalsFor, wanName, wanState,
 } from './snmp.js';
 import { arrange, byRank, forest, layoutUnder } from './layout.js';
 
@@ -574,7 +574,7 @@ export function explorePlan(map, reports, context = {}) {
       if (offer.kind === 'link' || offer.kind === 'vlans') continue;
       for (const one of offer.apply.patches) patch(one.id, one.patch);
     }
-    // ha risposto: da qui in poi si legge da solo, ogni due minuti
+    // ha risposto: da qui in poi si legge da solo, ogni 10 minuti
     if (!device.node.snmp && SNMP_KINDS.has(patches.get(device.node.id)?.kind ?? device.node.kind)) patch(device.node.id, { snmp: true });
   }
   plan.patches = [...patches].map(([id, change]) => ({ id, group: 'fill', patch: change }));
@@ -654,6 +654,143 @@ export function explorePlan(map, reports, context = {}) {
       return { ref, group: entry.group, needs: entry.needs, anchor: anchor.get(ref) ?? entry.needs ?? (seedId || null), data: entry.data, where: entry.where ?? '' };
     });
   return plan;
+}
+
+// ------------------------------------------------------------------ quello che sa
+
+/**
+ * Quello che sanno le letture (di un apparato, o di tutta un'esplorazione), per dirlo prima di
+ * proporre cosa aggiungere: gli apparati di rete (letti, o visti come vicini LLDP, CDP o dalla
+ * console), i client (dalle tabelle MAC e ARP e dai nomi della console, tolti gli apparati), le
+ * reti (VLAN) e le linee Internet; e quanti ce ne sono gia' sulla mappa. seed: la lettura
+ * dell'apparato da cui si guarda (non conta fra gli apparati). Torna { devices: { total, mapped,
+ * names }, clients: { total, mapped, wifi, named, addressed }, vlans: [{ id, name }], wans }.
+ */
+export function knowledgeOf(map, reports, { hostOf = () => null, seed = null } = {}) {
+  const all = (reports ?? []).filter((report) => report?.ok);
+  const index = nodeIndex(map, hostOf, all);
+  const onMap = (ip, macs, name) => !!(found(index.byIp, ip) || macs.some((mac) => found(index.byMac, mac)) || (name && found(index.byName, shortName(name))));
+
+  // gli apparati: uno per indirizzo, MAC o nome (lo stesso visto da due vicini e' uno)
+  const devices = [];
+  const at = { ip: new Map(), mac: new Map(), name: new Map() };
+  const device = (ip, macs, name, self = false) => {
+    const short = shortName(name);
+    let one = (ip && at.ip.get(ip)) || macs.map((mac) => at.mac.get(mac)).find(Boolean) || (short && at.name.get(short)) || null;
+    if (!one) {
+      one = { name: '', ip: '', macs: new Set(), self };
+      devices.push(one);
+    }
+    one.self ||= self;
+    one.name ||= name;
+    one.ip ||= ip;
+    if (ip) at.ip.set(ip, one);
+    for (const mac of macs) {
+      at.mac.set(mac, one);
+      one.macs.add(mac);
+    }
+    if (short) at.name.set(short, one);
+    return one;
+  };
+  const arpAll = new Map();
+  for (const report of all) for (const [ip, mac] of report.arp) if (!arpAll.has(ip)) arpAll.set(ip, mac);
+  for (const report of all) {
+    const macs = [...new Set([...report.interfaces.map((one) => macKey(one.mac)), arpAll.get(report.address)].filter(Boolean))];
+    device(report.address, macs, report.name, report === seed);
+  }
+  for (const report of all) {
+    for (const neighbor of report.neighbors) {
+      if (!isNetwork(neighbor.capabilities)) continue;
+      device(neighbor.address, neighbor.mac ? [neighbor.mac] : [], neighbor.name);
+    }
+  }
+  const others = devices.filter((one) => !one.self);
+
+  // i client: ogni MAC che non e' di un apparato, col suo indirizzo, il nome e se e' in Wi-Fi
+  const clients = new Map();
+  const client = (mac) => {
+    if (!mac || at.mac.has(mac)) return null;
+    let one = clients.get(mac);
+    if (!one) clients.set(mac, (one = { ip: '', name: '', wifi: false }));
+    return one;
+  };
+  for (const report of all) {
+    const byIndex = new Map(report.interfaces.map((one) => [one.index, one]));
+    for (const [port, list] of report.macs) {
+      const radio = wireless(byIndex.get(port));
+      for (const mac of list) {
+        const one = client(mac);
+        if (one && radio) one.wifi = true;
+      }
+    }
+  }
+  for (const report of all) {
+    for (const [ip, mac] of report.arp) {
+      if (at.ip.has(ip)) continue;
+      const one = client(mac);
+      if (one) one.ip ||= ip;
+    }
+    for (const [mac, name] of report.names ?? []) {
+      const one = clients.get(mac) ?? null;
+      if (one) one.name ||= name;
+    }
+  }
+  let mapped = 0;
+  let wifi = 0;
+  let named = 0;
+  let addressed = 0;
+  for (const [mac, one] of clients) {
+    if (onMap(one.ip, [mac], one.name)) mapped++;
+    if (one.wifi) wifi++;
+    if (one.name) named++;
+    if (one.ip) addressed++;
+  }
+
+  // le reti: le VLAN di tutti, col nome che qualcuno dice
+  const vlans = new Map();
+  for (const report of all) {
+    for (const vlan of report.vlans) {
+      const had = vlans.get(vlan.id);
+      if (!had || (!had.name && vlan.name)) vlans.set(vlan.id, { id: vlan.id, name: vlan.name });
+    }
+  }
+  const gateway = (seed?.ok && seed.wans?.length ? seed : null) ?? all.find((report) => report.wans?.length) ?? null;
+  return {
+    devices: { total: others.length, mapped: others.filter((one) => onMap(one.ip, [...one.macs], one.name)).length, names: others.map((one) => one.name || one.ip).filter(Boolean) },
+    clients: { total: clients.size, mapped, wifi, named, addressed },
+    vlans: [...vlans.values()].sort((a, b) => a.id - b.id),
+    wans: gateway?.wans ?? [],
+  };
+}
+
+/**
+ * Quello che sanno, in righe da mostrare: [{ id, title, count, detail }] (apparati, client, reti
+ * e, con wans, le linee Internet). Vuoto se non sanno niente.
+ */
+export function knowledgeLines(known, { wans = false } = {}) {
+  if (!known) return [];
+  const out = [];
+  const sample = (items, most) => `${items.slice(0, most).join(', ')}${items.length > most ? ` e ${items.length - most === 1 ? 'un altro' : `altri ${items.length - most}`}` : ''}`;
+  const { devices, clients, vlans } = known;
+  if (devices.total) {
+    const there = devices.mapped === devices.total ? 'tutti già sulla mappa' : devices.mapped ? `${devices.mapped} già sulla mappa` : 'nessuno sulla mappa';
+    out.push({ id: 'devices', title: 'Apparati di rete', count: devices.total, detail: [sample(devices.names, 3), there].filter(Boolean).join(' · ') });
+  }
+  if (clients.total) {
+    const said = [
+      clients.wifi ? `${clients.wifi} in Wi-Fi` : '',
+      clients.named ? `${clients.named} con il nome` : '',
+      clients.mapped === clients.total ? 'tutti sulla mappa' : clients.mapped ? `${clients.mapped} sulla mappa` : 'nessuno sulla mappa',
+    ].filter(Boolean);
+    out.push({ id: 'clients', title: 'Client', count: clients.total, detail: said.join(' · ') });
+  }
+  if (vlans.length) {
+    out.push({ id: 'vlans', title: 'Reti (VLAN)', count: vlans.length, detail: sample(vlans.map((one) => (one.name ? `${one.id} ${one.name}` : String(one.id))), 4) });
+  }
+  if (wans && known.wans.length) {
+    out.push({ id: 'wans', title: 'Linee Internet', count: known.wans.length, detail: known.wans.map((one) => `${wanName(one)} ${wanState(one).label.toLowerCase()}`).join(', ') });
+  }
+  return out;
 }
 
 /** Solo i gruppi scelti (un Set di id di GROUPS). */

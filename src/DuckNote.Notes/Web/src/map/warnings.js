@@ -6,7 +6,7 @@
 
 import { KIND, isIpv4, inCidr, parseCidr, hostKey, physical, portOf, zeroBased } from './model.js';
 import { forest } from './layout.js';
-import { liveJacks, errorsText, healthProblems, diskProblems } from './snmp.js';
+import { liveJacks, errorsText, healthProblems, diskProblems, diskPlace, wanProblems } from './snmp.js';
 
 /** I servizi che mandano le password in chiaro, trovati aperti dalla scansione. */
 const INSECURE = [
@@ -272,13 +272,17 @@ export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown'
     if (node.kind === 'ups' && report.ups) upsWarnings(report.ups, (warning) => add(node, warning));
     portWarnings(map, node, report, { byId, zero: zeros.get(node.id) }, (warning) => add(node, warning));
     healthWarnings(report, (warning) => add(node, warning));
+    wanWarnings(report, (warning) => add(node, warning));
   }
 
   for (const list of out.values()) list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
   return out;
 }
 
-const slotsText = (disks) => listText(disks.map((disk) => String(disk.slot || '?')));
+/** Gli alloggiamenti di piu' dischi in breve: «2, 3 e M.2 1» (le cache interne col loro nome). */
+const slotsText = (disks) => listText(disks.map((disk) => (/^M\.2/.test(diskPlace(disk)) ? diskPlace(disk) : String(disk.slot || '?'))));
+/** Dov'e' un disco a meta' frase: «nell'alloggiamento 2», «nella cache M.2 1». */
+const inPlace = (disk) => (/^M\.2/.test(diskPlace(disk)) ? `nella cache ${diskPlace(disk)}` : `nell'alloggiamento ${disk.slot || '?'}`);
 
 /** Le regole dei dati SMART dei dischi: la regola, il titolo per piu' dischi, il suggerimento. */
 const DISK_RULES = [
@@ -302,16 +306,17 @@ function storageWarnings(node, report, add) {
     add(node, {
       rule: 'disk-failed',
       level: 'red',
-      title: failed.length === 1 ? `Disco guasto nell'alloggiamento ${slotsText(failed)}` : `${failed.length} dischi guasti (alloggiamenti ${slotsText(failed)})`,
+      title: failed.length === 1 ? `Disco guasto ${inPlace(failed[0])}` : `${failed.length} dischi guasti (alloggiamenti ${slotsText(failed)})`,
       hint: 'Sostituiscilo appena puoi: con un altro guasto i dati del volume si perdono. Intanto controlla di avere una copia di quello che conta.',
     });
   }
-  const shaky = disks.filter((disk) => disk.state === 'warning');
+  // «da controllare» solo per i dischi di cui non si sa il perche': i motivi (SMART, settori...) hanno il loro avviso
+  const shaky = disks.filter((disk) => disk.state === 'warning' && diskProblems(disk).every((one) => one.rule === 'disk-warning'));
   if (shaky.length) {
     add(node, {
       rule: 'disk-warning',
       level: 'yellow',
-      title: shaky.length === 1 ? `Disco da controllare nell'alloggiamento ${slotsText(shaky)}` : `${shaky.length} dischi da controllare (alloggiamenti ${slotsText(shaky)})`,
+      title: shaky.length === 1 ? `Disco da controllare ${inPlace(shaky[0])}` : `${shaky.length} dischi da controllare (alloggiamenti ${slotsText(shaky)})`,
       hint: 'Il NAS vede errori o settori riallocati: guarda lo stato SMART e tieni pronto un disco di ricambio.',
     });
   }
@@ -323,7 +328,7 @@ function storageWarnings(node, report, add) {
       rule,
       level: hit.some((one) => one.problem.level === 'crit') ? 'red' : 'yellow',
       title: hit.length === 1
-        ? `Alloggiamento ${hit[0].disk.slot || '?'}: ${hit[0].problem.text}`
+        ? `${diskPlace(hit[0].disk)}: ${hit[0].problem.text}`
         : `${many(hit.length)} (alloggiamenti ${slotsText(hit.map((one) => one.disk))})`,
       hint,
     });
@@ -535,6 +540,30 @@ function healthWarnings(report, add) {
       level: list.some((one) => one.level === 'crit') ? 'red' : 'yellow',
       title: list.length === 1 ? list[0].text : list.map((one) => one.text).join(' · '),
       hint: HEALTH_HINTS[rule] ?? HEALTH_HINTS['health-sensor'],
+    });
+  }
+}
+
+/** I suggerimenti degli avvisi delle linee Internet (snmp.js wanProblems), per regola. */
+const WAN_HINTS = {
+  'wan-down': 'La linea non ha collegamento: controlla che il modem (o l\'ONT della fibra) sia acceso e il cavo fino alla porta WAN. Se il modem è a posto, il guasto è dell\'operatore.',
+  'wan-backup': 'La linea di scorta non ha collegamento: se cade quella principale, la rete resta senza Internet. Controlla il suo modem e il cavo.',
+  'wan-poor': 'La console vede la linea perdere pacchetti o rispondere lenta. Riavvia il modem, controlla il cavo e, in fibra, la spia del segnale; se continua, chiama l\'operatore con questi dati (li mette negli appunti «Copia diagnostica»).',
+};
+
+/** Le linee Internet di un router letto (snmp.js wanProblems): un avviso per regola; due linee scarse in uno. */
+function wanWarnings(report, add) {
+  const byRule = new Map();
+  for (const problem of wanProblems(report)) {
+    if (!byRule.has(problem.rule)) byRule.set(problem.rule, []);
+    byRule.get(problem.rule).push(problem);
+  }
+  for (const [rule, list] of byRule) {
+    add({
+      rule,
+      level: list.some((one) => one.level === 'crit') ? 'red' : 'yellow',
+      title: list.map((one) => one.short).join(' · '),
+      hint: WAN_HINTS[rule],
     });
   }
 }

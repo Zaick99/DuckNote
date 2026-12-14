@@ -41,27 +41,34 @@ export class Popups {
     open.onClose?.();
   }
 
-  /** Mette il popup vicino all'ancora (sotto, allineato a sinistra) o al punto dato. */
-  place(el, where) {
+  /**
+   * Mette il popup vicino all'ancora (sotto, allineato a sinistra) o al punto dato. band: la fascia
+   * { top, bottom } in cui deve stare (sotto la barra degli strumenti): alto al massimo quanto lei,
+   * e dal punto dato non si ribalta in su, scende quanto basta.
+   */
+  place(el, where, band = null) {
     this.root.append(el);
     el.hidden = false;
-    const box = el.getBoundingClientRect();
     const margin = 8;
+    const top = Math.max(margin, band?.top ?? margin);
+    const bottom = Math.min(innerHeight - margin, band?.bottom ?? innerHeight - margin);
+    if (band) el.style.maxHeight = `${Math.max(160, bottom - top)}px`;
+    const box = el.getBoundingClientRect();
     let x;
     let y;
     if (where instanceof Element) {
       const r = where.getBoundingClientRect();
       x = where.dataset.menuAlign === 'right' ? r.right - box.width : r.left;
       y = r.bottom + 6;
-      if (y + box.height > innerHeight - margin) y = r.top - box.height - 6;
+      if (y + box.height > bottom) y = r.top - box.height - 6;
     } else {
       x = where.x;
       y = where.y;
-      if (y + box.height > innerHeight - margin) y = where.y - box.height;
+      if (!band && y + box.height > bottom) y = where.y - box.height;
       if (x + box.width > innerWidth - margin) x = where.x - box.width;
     }
     el.style.left = `${Math.max(margin, Math.min(x, innerWidth - box.width - margin))}px`;
-    el.style.top = `${Math.max(margin, Math.min(y, innerHeight - box.height - margin))}px`;
+    el.style.top = `${Math.max(top, Math.min(y, bottom - box.height))}px`;
     el.style.transformOrigin = where instanceof Element ? 'top left' : `${where.x - x}px ${where.y - y}px`;
     show(el, { scale: 0.96, dy: 6, ms: 200 });
   }
@@ -71,7 +78,7 @@ export class Popups {
     const anchor = where instanceof Element ? where : null;
     anchor?.classList.add('open');
     this.current = { el, anchor, ...extra };
-    this.place(el, where);
+    this.place(el, where, extra.band ?? null);
   }
 
   /**

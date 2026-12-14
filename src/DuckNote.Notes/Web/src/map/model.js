@@ -272,7 +272,7 @@ export function normalizeNode(raw, fresh = (id, prefix) => (typeof id === 'strin
     owner: typeof o.owner === 'string' && ID.test(o.owner) ? o.owner : '',
     // gli avvisi ignorati dalla scheda (warnings.js): restano scritti, non contano piu'
     mute: Array.isArray(o.mute) ? [...new Set(o.mute.filter((rule) => WARNING_RULES.includes(rule)))] : [],
-    // letto via SNMP (snmp.js): interfacce, vicini, tabella MAC e traffico, ogni due minuti
+    // letto via SNMP (snmp.js): interfacce, vicini, tabella MAC e traffico, ogni 10 minuti
     snmp: o.snmp === true,
     // con quale accesso delle Impostazioni (SNMP v1/v2c/v3, API UniFi o MikroTik): solo il nome,
     // le credenziali restano nell'app. Vuoto: quello che vale per l'indirizzo, o il predefinito

@@ -172,6 +172,7 @@ public static class MapFeed
                 : "API UniFi: a questo indirizzo non c'è una console UniFi che risponde (serve UniFi Network 9 o successivo).",
             SnmpReport.ApiCertificate => $"API {api}: il certificato non è più quello della prima volta. Se l'hai rinnovato tu, «Dimentica il certificato» nell'accesso, nelle Impostazioni.",
             SnmpReport.ApiDevice => "La console UniFi non ha un apparato con questo indirizzo: controlla l'indirizzo della console nell'accesso.",
+            SnmpReport.ApiDriveKey => "L'UNAS risponde, ma non accetta questa chiave: è di un'altra console. Creane una sull'UNAS (in UniFi OS, Integrations) e mettila in un accesso API UniFi con l'indirizzo dell'UNAS.",
             SnmpReport.ApiSite => "Il sito scritto nell'accesso non c'è sulla console UniFi.",
             SnmpReport.NotLocal => $"SNMP solo verso la rete locale: «{host}» non è un indirizzo privato.",
             SnmpReport.TooSlow => "La lettura SNMP ci ha messo troppo ed è stata interrotta.",
@@ -184,6 +185,17 @@ public static class MapFeed
             SnmpReport.V3Time => "SNMPv3: l'orologio dell'apparato non si riesce ad allineare.",
             SnmpReport.V3Access => "SNMPv3: l'utente c'è ma non ha il permesso di leggere (la vista sull'apparato non lo include).",
             _ => "Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community (o l'utente v3) nel suo accesso o nelle Impostazioni."
+        };
+    }
+
+    /// <summary>Un consiglio su una lettura riuscita, gia' scritto per chi legge (vuoto se non ce n'e').</summary>
+    public static string HintText(SnmpReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Hint switch
+        {
+            SnmpReport.HintDriveKey => "I dischi di un UNAS li dice solo l'UNAS: crea una chiave sull'UNAS (in UniFi OS, Integrations) e scegli qui un accesso API UniFi con quella chiave.",
+            _ => string.Empty
         };
     }
 
@@ -232,9 +244,11 @@ public static class MapFeed
             parts.Add(report.Ports.Count == 1 ? "1 porta" : string.Create(culture, $"{report.Ports.Count} porte"));
         }
 
-        if (report.Disks.Count > 0)
+        // gli alloggiamenti vuoti (l'UNAS li dice) non sono dischi
+        int disks = report.Disks.Count(one => one.State != "empty");
+        if (disks > 0)
         {
-            parts.Add(report.Disks.Count == 1 ? "1 disco" : string.Create(culture, $"{report.Disks.Count} dischi"));
+            parts.Add(disks == 1 ? "1 disco" : string.Create(culture, $"{disks} dischi"));
         }
 
         if (report.Source == DuckNote.Scan.Api.ApiAccess.UniFi && test.Devices > 0)
@@ -447,9 +461,38 @@ public static class MapFeed
                 ["bytes"] = volume.Bytes,
                 ["free"] = volume.FreeBytes
             }).ToList(),
-            ["bays"] = report.Bays
+            ["bays"] = report.Bays,
+            // le linee Internet del gateway (API UniFi): disponibilita', latenza, controlli in allarme, avvisi della console
+            ["wans"] = report.Wans.Select(wan => new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["name"] = wan.Name,
+                ["port"] = wan.Port,
+                ["up"] = wan.Up,
+                ["active"] = wan.Active,
+                ["availability"] = wan.Availability,
+                ["period"] = wan.PeriodSeconds,
+                ["down"] = wan.DownSeconds,
+                ["latency"] = wan.LatencyMs,
+                ["drops"] = wan.Drops,
+                ["alerting"] = wan.Alerting.Select(WanCheck).ToList(),
+                ["checks"] = wan.Checks.Select(WanCheck).ToList(),
+                ["status"] = wan.Status,
+                ["isp"] = wan.Isp,
+                ["packetLoss"] = wan.PacketLoss,
+                ["highLatency"] = wan.HighLatency,
+                ["outages"] = wan.Outages
+            }).ToList(),
+            ["hint"] = HintText(report)
         };
     }
+
+    private static Dictionary<string, object?> WanCheck(SnmpWanCheck check) => new(StringComparer.Ordinal)
+    {
+        ["target"] = check.Target,
+        ["type"] = check.Type,
+        ["availability"] = check.Availability,
+        ["latency"] = check.LatencyMs
+    };
 
     /// <summary>
     /// Un passo dell'esplorazione SNMP per la pagina (dm.snmpExplore): da dove si e' partiti (come

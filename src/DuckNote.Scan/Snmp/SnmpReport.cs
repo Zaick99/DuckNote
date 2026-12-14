@@ -251,6 +251,56 @@ public sealed record SnmpHealth
     public bool IsEmpty => Cpu is null && Memory is null && Sensors.Count == 0 && Poe is null && TopologyChanges is null;
 }
 
+/// <summary>
+/// Un controllo della linea che il gateway fa da se' (UniFi: un ping o una domanda DNS verso un
+/// indirizzo di Internet): verso cosa, di che tipo, la disponibilita' in % e la latenza media in
+/// millisecondi (null se non le dice).
+/// </summary>
+public sealed record SnmpWanCheck(string Target, string Type, double? Availability, int? LatencyMs);
+
+/// <summary>
+/// Una linea Internet del gateway (UniFi: WAN, WAN2): la porta (0 se non si sa), se e' su, se porta
+/// Internet adesso, la disponibilita' in % sul periodo, da quanto e' giu', la latenza media, le
+/// cadute, i controlli in allarme e tutti i controlli, lo stato che ne da' la console ("ok",
+/// "warning", "error"), il fornitore e gli avvisi recenti della console (perdita di pacchetti,
+/// latenza alta, linea caduta).
+/// </summary>
+public sealed record SnmpWan(string Name, int Port)
+{
+    public bool? Up { get; init; }
+
+    /// <summary>La linea che porta Internet adesso (le altre sono di riserva).</summary>
+    public bool Active { get; init; }
+
+    public double? Availability { get; init; }
+
+    /// <summary>Su quanti secondi e' calcolata la disponibilita' (UniFi: di solito un giorno).</summary>
+    public long PeriodSeconds { get; init; }
+
+    /// <summary>Da quanti secondi la linea e' giu' (quando la console lo dice).</summary>
+    public long? DownSeconds { get; init; }
+
+    public int? LatencyMs { get; init; }
+
+    /// <summary>Le volte che Internet e' caduto nel periodo della console.</summary>
+    public long? Drops { get; init; }
+
+    public IReadOnlyList<SnmpWanCheck> Alerting { get; init; } = [];
+
+    public IReadOnlyList<SnmpWanCheck> Checks { get; init; } = [];
+
+    public string Status { get; init; } = string.Empty;
+
+    public string Isp { get; init; } = string.Empty;
+
+    /// <summary>Gli avvisi recenti della console: perdita di pacchetti, latenza alta, linea caduta.</summary>
+    public int PacketLoss { get; init; }
+
+    public int HighLatency { get; init; }
+
+    public int Outages { get; init; }
+}
+
 /// <summary>Un MAC imparato dallo switch su una porta (tabella di inoltro, BRIDGE-MIB o Q-BRIDGE-MIB).</summary>
 public sealed record SnmpMacEntry(string Mac, int IfIndex, int Vlan);
 
@@ -310,6 +360,12 @@ public sealed record SnmpReport(string Address)
 
     /// <summary>API: il sito scritto nell'accesso non c'e' sulla console.</summary>
     public const string ApiSite = "apisite";
+
+    /// <summary>API UniFi: l'UNAS risponde ma non accetta la chiave (e' di un'altra console).</summary>
+    public const string ApiDriveKey = "apidrivekey";
+
+    /// <summary>Consiglio: i dischi di questo UNAS si leggono con una chiave creata sull'UNAS.</summary>
+    public const string HintDriveKey = "drivekey";
 
     public string? Error { get; init; }
 
@@ -388,6 +444,12 @@ public sealed record SnmpReport(string Address)
 
     /// <summary>Quanti alloggiamenti ha il NAS (dal modello o dalle righe della tabella dei dischi); 0 se non si sa.</summary>
     public int Bays { get; init; }
+
+    /// <summary>Le linee Internet del gateway (API UniFi), com'e' la connessione su ognuna; vuoto per gli altri apparati.</summary>
+    public IReadOnlyList<SnmpWan> Wans { get; init; } = [];
+
+    /// <summary>Un consiglio su una lettura riuscita (<see cref="HintDriveKey"/>): cosa si leggerebbe in piu' e come.</summary>
+    public string Hint { get; init; } = string.Empty;
 
     /// <summary>I nomi dei client che l'apparato conosce, per MAC (l'API UniFi li sa tutti): danno un nome agli host trovati sulle porte.</summary>
     public IReadOnlyDictionary<string, string> Names { get; init; } = new Dictionary<string, string>();

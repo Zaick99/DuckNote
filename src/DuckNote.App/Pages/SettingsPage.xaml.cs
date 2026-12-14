@@ -79,6 +79,9 @@ public partial class SettingsPage : UserControl, IDuckPage
         Vault.OnShown();
     }
 
+    /// <summary>Porta in primo piano la scheda Accessi («Gestisci accessi…» dalla mappa).</summary>
+    public void ShowAccesses() => SecAccess.IsChecked = true;
+
     public void OnShown()
     {
         _loading = true;
@@ -405,6 +408,7 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
 
         List<AccessProfile> others = [.. S.AccessProfiles.Where(one => !ReferenceEquals(one, profile))];
+        string before = profile?.Name.Trim() ?? string.Empty;
         if (Views.AccessDialog.Ask(Window.GetWindow(this), profile, others, _ws.Snmp) is not { } choice || _ws.IsLocked)
         {
             return;
@@ -427,6 +431,13 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
 
         _ws.AccessEdited();
+
+        // rinominato: gli apparati delle mappe che lo usavano seguono il nome nuovo
+        if (!choice.Removed && before.Length > 0 && !string.Equals(before, choice.Profile.Name.Trim(), StringComparison.Ordinal))
+        {
+            _ws.RenameAccess(before, choice.Profile.Name.Trim());
+        }
+
         ShowAccess();
     }
 

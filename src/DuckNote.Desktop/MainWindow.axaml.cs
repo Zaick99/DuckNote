@@ -331,6 +331,12 @@ public sealed partial class MainWindow : Window
             Navigate("map");
             _map.Reveal(host);
         };
+        // «Gestisci accessi…» dalla scheda di un apparato: Impostazioni › Accessi
+        _map.AccessesWanted += () =>
+        {
+            Navigate("settings");
+            _settings.ShowAccesses();
+        };
         _network.ReminderWanted += Compose;
         _network.MapWanted += host =>
         {

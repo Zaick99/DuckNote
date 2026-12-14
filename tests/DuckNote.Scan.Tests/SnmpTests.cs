@@ -379,9 +379,9 @@ public class SnmpTests
         Assert.Single(waits);
         Assert.Equal(5, rebooted.RateSeconds, 3);
 
-        // troppo vecchia: piu' di cinque minuti
+        // troppo vecchia: piu' di dodici minuti (la mappa rilegge ogni dieci)
         waits.Clear();
-        clock.Advance(TimeSpan.FromMinutes(10));
+        clock.Advance(TimeSpan.FromMinutes(15));
         agent.Uptime += 60_000;
         SnmpReport late = await SnmpTopology.ReadAsync(new SnmpSession(agent, "public"), "192.168.1.1", rebooted, options);
         Assert.Single(waits);

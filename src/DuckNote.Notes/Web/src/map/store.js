@@ -534,6 +534,29 @@ export class Store {
   }
 
   /**
+   * Un accesso rinominato nelle Impostazioni: gli apparati di tutte le mappe della nota che lo
+   * usavano prendono il nome nuovo (un passo di Annulla per ogni mappa toccata). Quanti ne cambia.
+   */
+  renameAccess(from, to) {
+    const old = String(from ?? '').trim().toLowerCase();
+    const next = String(to ?? '').trim().slice(0, 60);
+    if (this.readonly || !old || !next || old.startsWith('@') || next.startsWith('@')) return 0;
+    let count = 0;
+    for (const map of this.doc.maps) {
+      const using = map.nodes.filter((node) => String(node.access ?? '').trim().toLowerCase() === old && node.access !== next);
+      if (!using.length) continue;
+      const history = this.history(map);
+      history.cut();
+      history.push(photoOf(map), 'access-rename');
+      history.cut();
+      for (const node of using) node.access = next;
+      count += using.length;
+    }
+    if (count) this.emit('map');
+    return count;
+  }
+
+  /**
    * L'accesso scelto sulla scheda di un apparato: uno delle Impostazioni, se c'e' ancora, o uno di
    * quelli gia' pronti (@v1, @v2c, @v3: l'SNMP predefinito con quella versione, builtIn).
    */

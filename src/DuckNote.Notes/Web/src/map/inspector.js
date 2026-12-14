@@ -17,8 +17,9 @@ import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
 import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
 import {
-  SNMP_KINDS, trafficText, modelText, bytesText, portCounts, levelOf, healthProblems, healthChecked, diskProblems, diskOtherProblems, diskHealthText, diskHeat,
+  SNMP_KINDS, trafficText, modelText, bytesText, portCounts, levelOf, healthProblems, healthChecked, diskProblems, diskOtherProblems, diskHealthText, diskHeat, diskPlace,
   sensorLevel, sensorTitle, sensorValue, sensorStateText, memoryText, poeText, stpText, durationText as longDuration,
+  wanName, wanJack, wanState, wanProblems, percentText, periodText, whole,
 } from './snmp.js';
 import { vendorFound, vendorSvg } from './vendors.js';
 
@@ -160,7 +161,8 @@ function accessNote(access, missing, pending, defaults) {
   if (pending === 'api') return ['Nessun accesso API nelle Impostazioni: creane uno qui (la chiave resta nell\'app).', true];
   if (missing) return ['Nelle Impostazioni › Accessi non c\'è più (o la cassaforte è chiusa): si legge come con Automatico.', true];
   if (!access) return [`L'accesso delle Impostazioni che copre questo indirizzo; se nessuno, l'SNMP predefinito (${versionText(defaults.version)}).`, false];
-  if (!access.builtIn) return [access.label || readVia(access), false];
+  // il riassunto delle Impostazioni solo se dice di piu' del protocollo («SNMPv3 · SHA/AES-128», «API UniFi · 192.168.10.1»)
+  if (!access.builtIn) return [String(access.label ?? '').includes(' · ') ? access.label : '', false];
   if (access.version !== '3') return [`La community delle Impostazioni › Accessi, SNMP predefinito, in SNMP v${access.version}.`, false];
   return defaults.v3
     ? ['L\'utente v3 delle Impostazioni › Accessi, SNMP predefinito.', false]
@@ -226,6 +228,8 @@ function upsView(power) {
 }
 
 const DISK_STATE = { ok: 'Funziona', warning: 'Da controllare', failed: 'Guasto', empty: 'Vuoto' };
+/** Un volume: «In lavoro» quando si ricostruisce, si verifica o si espande (il NAS dice cosa). */
+const VOLUME_STATE = { ok: 'Funziona', warning: 'Degradato', busy: 'In lavoro', failed: 'Guasto' };
 const DISK_KIND = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' };
 const DISK_ROLE = { spare: 'di riserva', cache: 'cache' };
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -249,8 +253,10 @@ function diskRow(disk) {
   ].filter(Boolean).join(' · ');
   const issues = problems.map((one) => one.text).join(', ');
   const others = diskOtherProblems(problems).map((one) => one.text).join(', ');
-  return h('div', { class: `dm-disk ${disk.state}${level ? ` issue-${level}` : ''}`, dataset: { slot: disk.slot }, title: `Alloggiamento ${disk.slot || '?'}: ${empty ? 'vuoto' : [detail, smart, others].filter(Boolean).join(' · ')}` },
-    h('span', { class: 'dm-disk-slot' }, disk.slot ? String(disk.slot) : '–'),
+  const place = diskPlace(disk);
+  const cache = !place.startsWith('Alloggiamento');
+  return h('div', { class: `dm-disk ${disk.state}${level ? ` issue-${level}` : ''}${cache ? ' cache' : ''}`, dataset: { slot: disk.slot }, title: `${place}: ${empty ? 'vuoto' : [detail, smart, others].filter(Boolean).join(' · ')}` },
+    h('span', { class: 'dm-disk-slot' }, cache ? 'M.2' : disk.slot ? String(disk.slot) : '–'),
     h('span', { class: 'dm-disk-text' },
       h('span', { class: 'dm-disk-name' }, empty ? 'Vuoto' : disk.model || disk.name || 'Disco'),
       empty ? null : h('span', { class: `dm-disk-detail${diskHeat(disk) ? ` hot-${diskHeat(disk)}` : ''}` }, detail),
@@ -285,7 +291,7 @@ const SENSOR_ORDER = { temperature: 0, fan: 1, power: 2, system: 3, watts: 4, vo
 
 /** Un volume (o un gruppo RAID): nome e livello, quanto e' pieno (con la barra), lo stato. */
 function volumeRow(volume) {
-  const said = DISK_STATE[volume.state] ?? DISK_STATE.ok;
+  const said = VOLUME_STATE[volume.state] ?? VOLUME_STATE.ok;
   const used = volume.bytes > 0 ? Math.min(1, Math.max(0, (volume.bytes - volume.free) / volume.bytes)) : 0;
   const size = volume.bytes ? `${bytesText(Math.max(0, volume.bytes - volume.free))} usati di ${bytesText(volume.bytes)}` : '';
   const state = volume.detail && !same(volume.detail, said) ? volume.detail : volume.state === 'ok' ? '' : said;
@@ -299,6 +305,48 @@ function volumeRow(volume) {
 }
 
 /** Chi dice i nomi: «SNMP», o l'API se l'hanno detti tutti lei («l'API UniFi»). */
+/**
+ * I problemi delle porte o dei dischi, uno per riga per porta o disco: la riga ha il colore del
+ * piu' grave e i problemi uno sotto l'altro (dal piu' grave); le righe dalla piu' grave, a parita'
+ * nell'ordine del pannello. issues: [{ key, level, name, what, text }] nell'ordine del pannello.
+ */
+/**
+ * Un testo con ogni numero attaccato alla parola che segue («3 cadute», «210 ms», «41 giorni»):
+ * nella scheda stretta si va a capo fra le parole, mai fra il numero e la sua unita'. Il testo
+ * resta quello (gli spazi sono spazi): uno span che non va a capo, solo per la coppia.
+ */
+const TOGETHER = /\d[\d.,]*%? \S+/g;
+function together(value) {
+  if (typeof value !== 'string') return [value];
+  const out = [];
+  let at = 0;
+  for (const match of value.matchAll(TOGETHER)) {
+    if (match.index > at) out.push(value.slice(at, match.index));
+    out.push(h('span', { class: 'dm-nobr' }, match[0]));
+    at = match.index + match[0].length;
+  }
+  if (at < value.length) out.push(value.slice(at));
+  return out;
+}
+
+const ISSUE_RANK = { crit: 0, warn: 1, info: 2 };
+function issueRows(issues, data) {
+  const groups = new Map();
+  for (const one of issues) {
+    const group = groups.get(one.key) ?? groups.set(one.key, { ...one, lines: [] }).get(one.key);
+    group.lines.push(one);
+  }
+  const rows = [...groups.values()];
+  for (const row of rows) {
+    row.lines.sort((a, b) => ISSUE_RANK[a.level] - ISSUE_RANK[b.level]);
+    row.level = row.lines[0].level;
+  }
+  rows.sort((a, b) => ISSUE_RANK[a.level] - ISSUE_RANK[b.level]);
+  return rows.map((row) => h('div', { class: `dm-port-issue ${row.level}`, dataset: data(row) },
+    h('span', { class: 'dm-port-issue-name' }, row.name, row.what ? h('span', { class: 'dm-port-issue-port' }, row.what) : null),
+    h('span', { class: 'dm-port-issue-text' }, ...row.lines.map((line) => h('span', { class: `dm-issue-line ${line.level}` }, ...together(line.text))))));
+}
+
 function readSource(names) {
   const from = [...new Set(names.map((one) => one.from))];
   return from.length === 1 && from[0].startsWith('API') ? `l'${from[0]}` : 'SNMP';
@@ -309,24 +357,26 @@ function readSource(names) {
  * corso, letta (quando, come, con quale accesso; sotto cosa ha trovato) o perche' no.
  */
 function snmpLine(node, view) {
-  if (!node.host) return { title: 'Serve l\'indirizzo dell\'apparato.', detail: '' };
+  if (!node.host) return { title: 'Manca l\'indirizzo', detail: 'Scrivilo in Generale › Rete: DuckNote legge l\'apparato da lì.' };
   if (!node.snmp) {
-    return { title: 'Spenta.', detail: 'Accesa, DuckNote legge modello, porte, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto qui sopra.' };
+    return { title: 'Spenta', detail: 'Accendila per leggere modello, porte, vicini (LLDP e CDP), client, VLAN e traffico ogni 10 minuti, con l\'accesso scelto qui sopra.' };
   }
   const report = view?.report ?? null;
-  if (!report) return { title: view?.busy ? 'Lettura in corso…' : 'In attesa della prima lettura.', detail: '' };
-  if (!report.ok) return { title: view?.busy ? 'Lettura in corso…' : report.error || 'Nessuna risposta SNMP.', detail: '' };
+  if (!report) return { title: view?.busy ? 'Lettura in corso…' : 'In attesa della prima lettura', detail: '' };
+  if (!report.ok) return view?.busy ? { title: 'Lettura in corso…', detail: '' } : { title: 'La lettura non è riuscita', detail: report.error || 'Nessuna risposta SNMP.' };
   const when = new Date(report.seenAt ?? Date.now()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   const macs = [...report.macs.values()].reduce((sum, list) => sum + list.length, 0);
-  const parts = [
-    report.name || report.address,
-    modelText(report.vendor, report.model),
-    report.ports?.length ? `${report.ports.length} ${report.ports.length === 1 ? 'porta' : 'porte'}` : '',
-    report.disks?.length ? `${report.disks.length} ${report.disks.length === 1 ? 'disco' : 'dischi'}` : '',
-    `${report.interfaces.length} ${report.interfaces.length === 1 ? 'interfaccia' : 'interfacce'}`,
-    `${report.neighbors.length} ${report.neighbors.length === 1 ? 'vicino' : 'vicini'}`,
-    `${macs} MAC`,
-  ];
+  // quello che ha trovato: solo quello che c'e' (le interfacce se non dice le porte)
+  const counts = [
+    [report.ports?.length ?? 0, 'porta', 'porte'],
+    [report.ports?.length ? 0 : report.interfaces.length, 'interfaccia', 'interfacce'],
+    [(report.disks ?? []).filter((disk) => disk.state !== 'empty').length, 'disco', 'dischi'],
+    [report.wans?.length ?? 0, 'linea Internet', 'linee Internet'],
+    [report.neighbors.length, 'vicino', 'vicini'],
+    [macs, 'MAC', 'MAC'],
+    [report.vlans?.length ?? 0, 'VLAN', 'VLAN'],
+  ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  const parts = [report.name || report.address, modelText(report.vendor, report.model), ...counts];
   return {
     title: `Letta alle ${when}${readHow(report)}${report.access ? ` con «${report.access}»` : ''}${view?.busy ? ' · di nuovo in corso…' : ''}`,
     detail: parts.filter(Boolean).join(' · '),
@@ -335,6 +385,57 @@ function snmpLine(node, view) {
 
 /** Da dove arriva la marca riconosciuta, detto sotto il modello. */
 const VENDOR_FROM = { model: 'dal modello', snmp: 'dalla lettura SNMP', api: 'dalla lettura API', mac: "dall'indirizzo MAC" };
+
+/** Il segno accanto al titolo di ogni gruppo della scheda: [disegno, griglia] (16 se non detta). */
+const SECTION_ICONS = {
+  Proposte: [uiIcons.spark],
+  Rete: [uiIcons.network],
+  Apparato: [uiIcons.chip],
+  Linea: [uiIcons.pulse],
+  Note: [uiIcons.note],
+  Porte: [uiIcons.jack],
+  Collegamenti: [uiIcons.link],
+  Dischi: [kindIcons.nas, 24],
+  Alimentazione: [uiIcons.battery],
+  Lettura: [uiIcons.repeat],
+  Salute: [uiIcons.pulse],
+  Internet: [kindIcons.internet, 24],
+  Scoperta: [uiIcons.explore],
+  Avvisi: [uiIcons.warn],
+  Collegamento: [uiIcons.link],
+  Capi: [uiIcons.swap],
+  VLAN: [uiIcons.network],
+  Percorso: [uiIcons.layout],
+  Aspetto: [uiIcons.pen],
+  Apparati: [uiIcons.library],
+  Allinea: [uiIcons.alignLeft],
+  Distribuisci: [uiIcons.spreadH],
+};
+
+/** Le icone di quello che sa un apparato letto (sezione Scoperta, riepilogo dell'esplorazione). */
+const KNOW_ICONS = { devices: [kindIcons.switch, 24], clients: [kindIcons.pc, 24], vlans: [uiIcons.group, 16], wans: [kindIcons.internet, 24] };
+
+/** Una riga di quello che sa un apparato (explore.js knowledgeLines): l'icona, il titolo col numero, il dettaglio. */
+export function knowRow(line) {
+  const [glyph, grid] = KNOW_ICONS[line.id] ?? [uiIcons.network, 16];
+  return h('div', { class: 'dm-know-row', dataset: { know: line.id } },
+    h('span', { class: 'dm-know-icon' }, icon(glyph, grid === 24 ? 15 : 13, grid)),
+    h('span', { class: 'dm-know-text' },
+      h('span', { class: 'dm-know-title' }, line.title, h('span', { class: 'dm-know-count' }, String(line.count))),
+      h('span', { class: 'dm-know-detail' }, ...String(line.detail ?? '').split(' · ').flatMap((part, i) => [i ? ' · ' : null, h('span', { class: 'dm-know-part' }, part)]))));
+}
+
+/**
+ * Le linguette della scheda di un apparato, nell'ordine. Quella dell'hardware si chiama come quello
+ * che contiene (Dischi per NAS e server, Batteria per un UPS), quella delle porte «Cavi» per Internet.
+ */
+const NODE_TABS = [
+  { id: 'general', label: 'Generale' },
+  { id: 'ports', label: 'Porte' },
+  { id: 'hardware', label: 'Dischi' },
+  { id: 'read', label: 'Lettura' },
+  { id: 'alerts', label: 'Avvisi' },
+];
 
 /** La larghezza della scheda: quella di sempre, e quanto si puo' stringere o allargare tirandone il bordo. */
 const WIDTH = { normal: 320, least: 300, most: 640 };
@@ -380,7 +481,15 @@ export class Inspector {
     this.key = null;
     this.visible = false;
     this.ups = [];
+    // la linguetta scelta nella scheda di un apparato: resta passando da un apparato all'altro
+    this.tab = 'general';
+    this.tabs = null;
+    // in alto il nome e le linguette (fermi), in mezzo quello che scorre, in fondo i comandi:
+    // fuori dallo scorrimento, sempre staccati dal bordo
+    this.top = h('div', { class: 'dm-insp-top', hidden: true });
     this.body = h('div', { class: 'dm-insp-body' });
+    this.scroller = h('div', { class: 'dm-insp-scroll' }, this.body);
+    this.foot = h('div', { class: 'dm-insp-foot', hidden: true });
     // il bordo sinistro si tira per allargare la scheda (anche con le frecce, quando ha il focus)
     this.grip = h('div', {
       class: 'dm-insp-grip',
@@ -391,7 +500,9 @@ export class Inspector {
       'aria-valuemin': String(WIDTH.least),
       title: 'Trascina per allargare o stringere la scheda; doppio clic per la larghezza normale',
     });
-    this.el = h('aside', { class: 'dm-inspector', hidden: true, 'aria-label': 'Scheda' }, this.grip, h('div', { class: 'dm-insp-scroll' }, this.body));
+    this.el = h('aside', { class: 'dm-inspector', hidden: true, 'aria-label': 'Scheda' }, this.grip, this.top, this.scroller, this.foot);
+    // l'ombra sotto le linguette quando si e' scesi, e sopra i comandi quando c'e' altro sotto
+    this.scroller.addEventListener('scroll', () => this.edges(), { passive: true });
     this.resize(savedWidth(), false);
     this.grip.addEventListener('pointerdown', (event) => this.drag(event));
     this.grip.addEventListener('dblclick', () => this.resize(WIDTH.normal));
@@ -404,7 +515,20 @@ export class Inspector {
       this.resize(Math.min(this.widest(), to));
     });
     // le porte si dispongono secondo lo spazio: quando la scheda si allarga o compare la barra
-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.layoutPorts()).observe(this.body);
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => {
+        this.layoutPorts();
+        this.placeInk();
+        this.edges();
+      }).observe(this.body);
+    }
+  }
+
+  /** Le ombre ai bordi di quello che scorre: sotto le linguette se si e' scesi, sopra i comandi se c'e' altro sotto. */
+  edges() {
+    const el = this.scroller;
+    this.top.classList.toggle('lifted', el.scrollTop > 2);
+    this.foot.classList.toggle('lifted', el.scrollTop + el.clientHeight < el.scrollHeight - 2);
   }
 
   /** Quanto si puo' allargare la scheda: al piu' 640 px e il 60% della mappa, mai meno della normale. */
@@ -471,8 +595,12 @@ export class Inspector {
     }
     const key = ids.join(',') + (this.store.readonly ? '#ro' : '');
     if (key !== this.key || what === 'doc' || (what === 'map' && ids.some((id) => !this.store.find(id)))) {
+      const other = key !== this.key;
       this.key = key;
       this.build(ids);
+      // un'altra scelta si legge dall'inizio
+      if (other) this.scroller.scrollTop = 0;
+      this.edges();
       // anche se stava ancora sparendo: la scheda torna (la nuova animazione ferma la vecchia)
       if (!this.visible) {
         this.visible = true;
@@ -483,28 +611,43 @@ export class Inspector {
     for (const up of this.ups) up();
   }
 
-  /** Il cursore nel campo dato (doppio clic sulla mappa, F2). */
+  /** Il cursore nel campo dato (doppio clic sulla mappa, F2): se e' in un'altra linguetta, prima quella. */
   focus(field) {
-    const input = this.body.querySelector(`[data-field="${field}"]`);
-    if (input) {
-      input.focus();
-      input.select?.();
-    }
+    const input = this.el.querySelector(`[data-field="${field}"]`);
+    if (!input) return;
+    const panel = input.closest('.dm-tab-panel');
+    if (panel?.hidden) this.showTab(panel.dataset.tab);
+    input.focus();
+    input.select?.();
   }
 
+  /**
+   * Rifa' la scheda di quello che e' scelto. Una vista e' un elenco di parti, o { top, body, foot }
+   * (l'apparato: il nome e le linguette restano fermi in alto). I comandi in fondo (dm-insp-actions)
+   * vanno sempre nel piede, fuori dallo scorrimento.
+   */
   build(ids) {
     this.ups = [];
+    this.tabs = null;
     const types = ids.map((id) => this.store.typeOf(id));
-    let parts;
-    if (ids.length === 1 && types[0] === 'node') parts = this.nodeView(ids[0]);
-    else if (ids.length === 1 && types[0] === 'link') parts = this.linkView(ids[0]);
-    else if (ids.length === 1 && types[0] === 'zone') parts = this.zoneView(ids[0]);
-    else parts = this.manyView(ids);
+    let view;
+    if (ids.length === 1 && types[0] === 'node') view = this.nodeView(ids[0]);
+    else if (ids.length === 1 && types[0] === 'link') view = this.linkView(ids[0]);
+    else if (ids.length === 1 && types[0] === 'zone') view = this.zoneView(ids[0]);
+    else view = this.manyView(ids);
+    const parts = Array.isArray(view) ? { top: [], body: view } : view;
+    const body = [parts.body].flat(2).filter(Boolean);
+    const foot = parts.foot ? [parts.foot].flat().filter(Boolean) : body.filter((el) => el.classList?.contains('dm-insp-actions'));
     const focused = document.activeElement;
-    fill(this.body, ...parts.flat().filter(Boolean));
+    fill(this.top, ...[parts.top ?? []].flat(2).filter(Boolean));
+    fill(this.body, ...body.filter((el) => !foot.includes(el)));
+    fill(this.foot, ...foot);
+    this.top.hidden = this.top.childElementCount === 0;
+    this.foot.hidden = this.foot.childElementCount === 0;
+    this.el.classList.toggle('tabbed', !!this.tabs);
     if (focused && !document.contains(focused)) this.actions.focusMap();
     for (const up of this.ups) up();
-    if (this.store.readonly) for (const el of this.body.querySelectorAll('input, textarea, select, button.edit')) el.disabled = true;
+    if (this.store.readonly) for (const el of this.el.querySelectorAll('input, textarea, select, button.edit')) el.disabled = true;
   }
 
   // ------------------------------------------------------------------ campi
@@ -539,9 +682,18 @@ export class Inspector {
     return h('div', { class: 'dm-fpair' }, ...rows);
   }
 
-  /** Un gruppo della scheda: il titolo (con quello che va a destra, aside) e le sue righe. */
+  /**
+   * Un gruppo della scheda: il titolo col suo segno (SECTION_ICONS), un filo che lo separa da quello
+   * che va a destra (aside: un conteggio, un interruttore, un comando) e le sue righe.
+   */
   section(title, aside, ...rows) {
-    return h('section', { class: 'dm-sect' }, h('div', { class: 'dm-sect-head' }, h('span', {}, title), aside ?? null), ...rows);
+    const mark = SECTION_ICONS[title];
+    return h('section', { class: 'dm-sect', dataset: { sect: title } },
+      h('div', { class: 'dm-sect-head' },
+        h('span', { class: 'dm-sect-title' }, mark ? h('span', { class: 'dm-sect-mark', 'aria-hidden': 'true' }, icon(mark[0], 12, mark[1] ?? 16)) : null, title),
+        h('span', { class: 'dm-sect-rule', 'aria-hidden': 'true' }),
+        aside ?? null),
+      ...rows);
   }
 
   input(id, field, { placeholder = '', mono = false, big = false, settle = false, type = 'text', max = 160, min, step, after = null } = {}) {
@@ -718,23 +870,178 @@ export class Inspector {
     const head = this.head(h('div', { class: 'dm-insp-name' }, name, h('div', { class: 'dm-insp-kindline' }, kindButton, state)), null, tile);
     head.classList.add('dm-node-head');
 
-    return [
-      head,
-      this.quickBar(id),
-      this.alertsSection(id),
-      this.offersSection(id),
-      this.networkSection(id),
-      this.readSection(id),
-      this.deviceSection(id),
-      this.healthSection(id),
-      this.lineSection(id),
-      this.powerSection(id),
-      this.portSection(id),
-      this.storageSection(id),
-      this.linksSection(id),
-      notes,
-      actions,
-    ];
+    // i gruppi, divisi per linguetta: Generale (proposte, rete, apparato, linea, note), Porte (e
+    // cavi), Dischi o Batteria, Lettura (com'e' andata, Internet, salute), Avvisi
+    const tabs = this.tabBar(id, {
+      general: [this.offersSection(id), this.networkSection(id), this.deviceSection(id), this.lineSection(id), notes],
+      ports: [this.portSection(id), this.linksSection(id)],
+      hardware: [this.storageSection(id), this.powerSection(id)],
+      read: [this.readSection(id), this.wanSection(id), this.discoverySection(id), this.healthSection(id)],
+      alerts: [this.alertsSection(id)],
+    });
+    return { top: [head, this.quickBar(id), tabs.bar], body: tabs.panels, foot: actions };
+  }
+
+  /**
+   * Le linguette della scheda di un apparato (NODE_TABS): la riga ferma in alto e un pannello per
+   * linguetta coi suoi gruppi. Si vedono solo quelle con qualcosa da mostrare (Avvisi sempre);
+   * quella scelta resta passando da un apparato all'altro. Frecce, Home e Fine passano dall'una
+   * all'altra; una linea sotto segue quella scelta.
+   */
+  tabBar(id, groups) {
+    const buttons = new Map();
+    const panels = new Map();
+    const ink = h('span', { class: 'dm-tabs-ink', 'aria-hidden': 'true' });
+    const bar = h('div', { class: 'dm-tabs', role: 'tablist', 'aria-label': 'Parti della scheda' });
+    for (const tab of NODE_TABS) {
+      const button = h('button', {
+        class: 'dm-tab',
+        type: 'button',
+        role: 'tab',
+        id: `dm-tab-${tab.id}`,
+        'aria-controls': `dm-panel-${tab.id}`,
+        'aria-selected': 'false',
+        tabindex: '-1',
+        dataset: { tab: tab.id },
+        onclick: () => this.showTab(tab.id, true),
+      }, h('span', { class: 'dm-tab-label' }, tab.label), h('span', { class: 'dm-tab-mark', 'aria-hidden': 'true' }));
+      buttons.set(tab.id, button);
+      bar.append(button);
+      panels.set(tab.id, h('div', {
+        class: 'dm-tab-panel',
+        role: 'tabpanel',
+        id: `dm-panel-${tab.id}`,
+        'aria-labelledby': `dm-tab-${tab.id}`,
+        hidden: true,
+        dataset: { tab: tab.id },
+      }, ...groups[tab.id]));
+    }
+    bar.append(ink);
+    bar.addEventListener('scroll', () => this.tabEdges(), { passive: true });
+    bar.addEventListener('keydown', (event) => {
+      const shown = NODE_TABS.map((tab) => tab.id).filter((key) => !buttons.get(key).hidden);
+      const at = shown.indexOf(this.tabs?.shown);
+      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: shown.length - 1 }[event.key];
+      if (to === undefined || !shown.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const key = shown[(to + shown.length) % shown.length];
+      this.showTab(key, true);
+      buttons.get(key).focus();
+    });
+    this.tabs = { bar, ink, buttons, panels, shown: null, placed: false };
+    this.ups.push(() => this.tabsUp(id));
+    return { bar, panels: [...panels.values()] };
+  }
+
+  /**
+   * Dopo ogni aggiornamento: quali linguette si vedono (in vista, i gruppi vuoti non contano), i
+   * nomi che dipendono dall'apparato, il numero degli avvisi (rosso o giallo) e un pallino sulle
+   * linguette con un problema da guardare (una porta, un disco, la batteria, la linea, la lettura).
+   */
+  tabsUp(id) {
+    const tabs = this.tabs;
+    if (!tabs) return;
+    const node = this.store.find(id);
+    const viewing = !!this.el.closest('.viewing');
+    const shows = (section) => !section.hidden && !(viewing && section.classList.contains('blank'));
+    for (const [key, panel] of tabs.panels) {
+      tabs.buttons.get(key).hidden = key !== 'alerts' && ![...panel.children].some(shows);
+    }
+    tabs.buttons.get('hardware').firstChild.textContent = node?.kind === 'ups' ? 'Batteria' : 'Dischi';
+    tabs.buttons.get('ports').firstChild.textContent = node?.kind === 'internet' ? 'Cavi' : 'Porte';
+
+    // gli avvisi: quanti, del colore del piu' grave
+    const live = (node ? this.actions.warnings?.(id) ?? [] : []).filter((one) => !one.muted);
+    const count = tabs.buttons.get('alerts').lastChild;
+    count.textContent = live.length ? String(live.length) : '';
+    count.className = `dm-tab-mark count${live.some((one) => one.level === 'red') ? ' red' : live.length ? ' yellow' : ''}`;
+    tabs.buttons.get('alerts').title = live.length ? `${live.length === 1 ? '1 avviso' : `${live.length} avvisi`} sull'apparato` : 'Nessun avviso';
+    // un pallino dove la linguetta mostra un problema
+    for (const key of ['ports', 'hardware', 'read']) {
+      const seen = [...tabs.panels.get(key).children].filter(shows);
+      const crit = seen.some((one) => one.querySelector('.dm-verdict.crit, .dm-sect-aside.red'));
+      const warn = !crit && seen.some((one) => one.querySelector('.dm-verdict.warn, .dm-sect-aside.yellow, .dm-snmp-state.bad'));
+      tabs.buttons.get(key).lastChild.className = `dm-tab-mark dot${crit ? ' red' : warn ? ' yellow' : ''}`;
+    }
+
+    // resta quella che si sta guardando; se non c'e' piu', quella scelta l'ultima volta, o la prima
+    const visible = (key) => !!key && tabs.buttons.get(key)?.hidden === false;
+    const want = visible(tabs.shown) ? tabs.shown : visible(this.tab) ? this.tab : NODE_TABS.find((tab) => visible(tab.id))?.id ?? 'alerts';
+    if (want !== tabs.shown) this.showTab(want);
+    else this.placeInk();
+  }
+
+  /**
+   * Mostra una linguetta. user: l'ha scelta chi usa la scheda (resta per gli apparati dopo, la
+   * scheda torna in cima e il pannello entra con un'animazione breve).
+   */
+  showTab(key, user = false) {
+    const tabs = this.tabs;
+    if (!tabs?.panels.has(key)) return;
+    if (user) this.tab = key;
+    const changed = tabs.shown !== key;
+    tabs.shown = key;
+    for (const [one, button] of tabs.buttons) {
+      const on = one === key;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-selected', String(on));
+      button.tabIndex = on ? 0 : -1;
+      tabs.panels.get(one).hidden = !on;
+    }
+    if (changed && user) {
+      this.scroller.scrollTop = 0;
+      const panel = tabs.panels.get(key);
+      panel.classList.remove('entering');
+      void panel.offsetWidth;
+      panel.classList.add('entering');
+      // la linguetta scelta tutta in vista, se la riga scorre (scheda stretta)
+      const button = tabs.buttons.get(key);
+      const bar = tabs.bar;
+      if (button.offsetLeft < bar.scrollLeft) bar.scrollLeft = button.offsetLeft - 8;
+      else if (button.offsetLeft + button.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = button.offsetLeft + button.offsetWidth - bar.clientWidth + 8;
+    }
+    this.layoutPorts();
+    this.placeInk();
+    this.edges();
+  }
+
+  /**
+   * Le linguette nella larghezza della scheda: se non ci stanno (cinque linguette, scheda stretta)
+   * si stringono; se non basta, la riga scorre e sfuma dal lato dove ce ne sono altre.
+   */
+  fitTabs() {
+    const bar = this.tabs?.bar;
+    if (!bar?.clientWidth) return;
+    bar.classList.remove('tight');
+    if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
+    this.tabEdges();
+  }
+
+  /** La sfumatura ai lati della riga delle linguette, dove ce ne sono altre fuori vista. */
+  tabEdges() {
+    const bar = this.tabs?.bar;
+    if (!bar) return;
+    const more = bar.scrollWidth - bar.clientWidth;
+    bar.classList.toggle('more-left', more > 1 && bar.scrollLeft > 1);
+    bar.classList.toggle('more-right', more > 1 && bar.scrollLeft < more - 1);
+  }
+
+  /** La linea sotto la linguetta scelta: la prima volta ci va subito, poi ci scivola. */
+  placeInk() {
+    this.fitTabs();
+    const tabs = this.tabs;
+    const button = tabs?.buttons.get(tabs.shown);
+    if (!button?.offsetWidth) return;
+    const { ink } = tabs;
+    if (!tabs.placed) ink.style.transition = 'none';
+    ink.style.width = `${button.offsetWidth}px`;
+    ink.style.transform = `translateX(${button.offsetLeft}px)`;
+    if (!tabs.placed) {
+      void ink.offsetWidth;
+      ink.style.transition = '';
+      tabs.placed = true;
+    }
   }
 
   /** Lo stato dell'indirizzo, accanto al tipo: risponde o no, in quanto, e l'IP se l'indirizzo e' un nome. */
@@ -796,18 +1103,27 @@ export class Inspector {
     return h('button', { class: 'dm-quick-button dm-press keep', type: 'button', title, onclick }, icon(path, 13, box), h('span', {}, label));
   }
 
-  /** Gli avvisi (warnings.js): il motivo e cosa fare; in modifica si ignorano, uno per uno. */
+  /**
+   * Gli avvisi (warnings.js), nella loro linguetta: il motivo e cosa fare; in modifica si ignorano,
+   * uno per uno. Senza avvisi, cosa comparirebbe qui.
+   */
   alertsSection(id) {
     const get = () => this.store.find(id);
     const list = h('div', { class: 'dm-alerts' });
     const count = h('span', { class: 'dm-alerts-count' });
-    const section = this.section('Avvisi', count, list);
+    const empty = h('div', { class: 'dm-alerts-empty', role: 'status' },
+      h('span', { class: 'dm-alerts-empty-mark', 'aria-hidden': 'true' }, icon(uiIcons.check, 15)),
+      h('span', { class: 'dm-alerts-empty-text' },
+        h('strong', {}, 'Nessun avviso'),
+        h('span', {}, 'Qui DuckNote segnala quello che non va: l\'apparato non risponde, una porta ha errori, un disco o la batteria danno problemi, la linea Internet è scarsa, la lettura non riesce.')));
+    const section = this.section('Avvisi', count, list, empty);
     section.classList.add('dm-alerts-sect');
     this.ups.push(() => {
       const readonly = this.store.readonly;
       const all = (get() ? this.actions.warnings?.(id) ?? [] : []).filter((one) => !one.muted || !readonly);
       const live = all.filter((one) => !one.muted);
-      section.hidden = all.length === 0;
+      empty.hidden = all.length > 0;
+      list.hidden = all.length === 0;
       section.classList.toggle('red', live.some((one) => one.level === 'red'));
       count.textContent = live.length ? String(live.length) : '';
       // si rifa' solo se cambia qualcosa: un clic su «Ignora» non perde il fuoco per niente
@@ -918,7 +1234,7 @@ export class Inspector {
       type: 'button',
       role: 'switch',
       'aria-label': 'Leggi l\'apparato',
-      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni due minuti, con l\'accesso scelto qui sotto',
+      title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni 10 minuti, con l\'accesso scelto qui sotto',
       onclick: () => {
         const on = !get()?.snmp;
         this.store.update(id, { snmp: on });
@@ -960,7 +1276,17 @@ export class Inspector {
       this.refresh();
     });
     const note = h('span', {});
-    const accessRow = this.field('Accesso', box, note);
+    // accanto al menu: modificare l'accesso scelto, crearne uno, gestirli tutti (le credenziali si
+    // scrivono nelle finestre dell'app: alla pagina arriva solo il nome)
+    const accessTools = h('button', {
+      class: 'dm-tool small dm-press edit dm-access-tools',
+      type: 'button',
+      title: 'Modifica l\'accesso scelto, creane uno nuovo o gestiscili tutti',
+      'aria-label': 'Accessi',
+      'aria-haspopup': 'menu',
+      onclick: () => this.accessTools(accessTools, id),
+    }, icon(uiIcons.gear, 14));
+    const accessRow = this.line('Accesso', h('div', { class: 'dm-access-pick' }, box, accessTools), note);
     accessRow.classList.add('dm-access-row');
 
     // com'e' andata l'ultima lettura, e leggere adesso
@@ -985,7 +1311,11 @@ export class Inspector {
       onclick: () => this.readMenu(readMore, id),
     }, icon(uiIcons.down, 11));
     const readGroup = h('div', { class: 'dm-split', role: 'group', 'aria-label': 'Lettura' }, readNow, readMore);
-    const stateRow = h('div', { class: 'dm-snmp-state' }, text, readGroup);
+    const stateMark = h('span', { class: 'dm-snmp-mark', 'aria-hidden': 'true' });
+    const stateRow = h('div', { class: 'dm-snmp-state' }, h('div', { class: 'dm-snmp-line' }, stateMark, text), readGroup);
+    // un consiglio della lettura per leggere di piu' (un UNAS letto dalla console: la chiave va creata sull'UNAS)
+    const hintText = h('span', {});
+    const hintRow = h('div', { class: 'dm-read-hint', hidden: true }, icon(uiIcons.info, 13), hintText);
 
     // l'esplorazione a cascata da qui (explore.js): come va, e «Rivedi» quando e' finita
     const exploreText = h('span', { class: 'dm-snmp-explore-text', role: 'status' });
@@ -999,7 +1329,7 @@ export class Inspector {
     const exploreLine = h('div', { class: 'dm-snmp-explore-line' }, h('span', { class: 'dm-explore-spin', 'aria-hidden': 'true' }), exploreText, exploreSee);
     const exploreRow = h('div', { class: 'dm-snmp-explore' }, exploreLine);
 
-    const section = this.section('Lettura', h('span', { class: 'dm-sect-tools' }, via, toggle), protoRow, accessRow, stateRow, exploreRow);
+    const section = this.section('Lettura', h('span', { class: 'dm-sect-tools' }, via, toggle), protoRow, accessRow, stateRow, hintRow, exploreRow);
     section.classList.add('dm-snmp');
     this.ups.push(() => {
       const node = get();
@@ -1026,7 +1356,14 @@ export class Inspector {
       readGroup.hidden = !node.snmp || !node.host;
       readNow.disabled = !!view?.busy;
       readNow.title = `Leggi adesso via ${readVia(chosen)}`;
-      stateRow.classList.toggle('bad', !!report && !report.ok && !view?.busy);
+      const bad = !!report && !report.ok && !view?.busy;
+      stateRow.classList.toggle('bad', bad);
+      stateRow.classList.toggle('good', !!report?.ok);
+      stateRow.classList.toggle('busy', !!view?.busy);
+      stateRow.classList.toggle('off', !node.snmp || !node.host);
+      fill(stateMark, icon(bad ? uiIcons.warn : report?.ok ? uiIcons.check : node.snmp && node.host ? uiIcons.repeat : uiIcons.power, 13));
+      hintText.textContent = report?.ok ? report.hint ?? '' : '';
+      hintRow.hidden = !hintText.textContent;
       const line = snmpLine(node, view);
       textTitle.textContent = line.title;
       textDetail.textContent = line.detail;
@@ -1076,6 +1413,45 @@ export class Inspector {
         action: () => this.actions.snmpExplore?.(id),
       },
     ], { width: 250 });
+  }
+
+  /**
+   * Il menu accanto ad «Accesso»: modificare quello scelto (la finestra dell'app: indirizzo,
+   * chiave, community o utente), crearne uno nuovo del protocollo scelto, gestirli tutti in
+   * Impostazioni › Accessi (anche la community e l'utente v3 predefiniti).
+   */
+  accessTools(anchor, id) {
+    const node = this.store.find(id);
+    if (!node || this.store.readonly) return;
+    const chosen = this.store.accessOf(node);
+    const custom = chosen && !chosen.builtIn ? chosen : null;
+    const proto = protoOf(node, chosen);
+    const brand = vendorFound(node, this.store.hostOf(node), this.store.snmpOf?.(node))?.vendor.id;
+    const api = custom && custom.kind !== 'snmp' ? custom.kind : brand === 'mikrotik' ? 'mikrotik' : 'unifi';
+    const fresh = proto === 'api'
+      ? { kind: api, version: '', label: `Nuovo accesso API ${api === 'mikrotik' ? 'MikroTik' : 'UniFi'}…` }
+      : { kind: 'snmp', version: { v1: '1', v3: '3' }[proto] ?? '2c', label: proto === 'v3' ? 'Nuovo accesso SNMPv3…' : proto === 'v1' ? 'Nuovo accesso SNMP v1…' : 'Nuovo accesso SNMP v2c…' };
+    this.actions.popups.menu(anchor, [
+      custom ? {
+        label: `Modifica «${custom.name}»…`,
+        icon: uiIcons.pen,
+        title: custom.kind === 'snmp' ? 'Cambia versione, community o utente v3 e gli indirizzi su cui vale' : 'Cambia indirizzo, chiave o utente: le credenziali restano nell\'app',
+        action: () => this.actions.editAccess?.(id, custom.name),
+      } : null,
+      {
+        label: fresh.label,
+        icon: uiIcons.add,
+        title: 'Un accesso nuovo nelle Impostazioni, subito scelto per questo apparato',
+        action: () => this.actions.newAccess?.(id, fresh.kind, fresh.version),
+      },
+      'sep',
+      {
+        label: 'Gestisci accessi…',
+        icon: uiIcons.gear,
+        title: 'Impostazioni › Accessi: tutti gli accessi, la community e l\'utente v3 predefiniti',
+        action: () => this.actions.manageAccess?.(),
+      },
+    ], { width: 260 });
   }
 
   /**
@@ -1344,7 +1720,7 @@ export class Inspector {
       sensors.hidden = !list.length;
 
       // PoE, Spanning Tree, da quanto e' acceso
-      const fact = (what, label, value) => (value ? h('div', { class: ['dm-fact', by.get(what)].filter(Boolean).join(' '), dataset: { what } }, h('span', { class: 'dm-fact-label' }, label), h('span', { class: 'dm-fact-value' }, value)) : null);
+      const fact = (what, label, value) => (value ? h('div', { class: ['dm-fact', by.get(what)].filter(Boolean).join(' '), dataset: { what } }, h('span', { class: 'dm-fact-label' }, label), h('span', { class: 'dm-fact-value' }, ...together(value))) : null);
       const up = report.uptime != null ? `${longDuration(report.uptime)}${report.rebooted ? ', riavviato dalla lettura di prima' : ''}` : '';
       fill(facts,
         fact('poe', 'PoE', poeText(health?.poe)),
@@ -1352,6 +1728,131 @@ export class Inspector {
         fact('uptime', 'Acceso da', up));
     });
     return section;
+  }
+
+  /**
+   * Internet: le linee (WAN) di un router letto. Per ognuna com'e' (Buona, Scarsa, Pessima, Giù, Di
+   * scorta), la presa e l'operatore, la disponibilita' e la latenza del periodo della console, i
+   * controlli (gli indirizzi che la console interroga) e gli avvisi recenti. Una linea che la
+   * console da' scarsa («Poor Internet Connection» su UniFi) si vede qui, sulla sua porta e negli
+   * Avvisi.
+   */
+  wanSection(id) {
+    const get = () => this.store.find(id);
+    const aside = h('span', { class: 'dm-sect-aside' });
+    const list = h('div', { class: 'dm-wans' });
+    const section = this.section('Internet', aside, list);
+    section.classList.add('dm-wan-sect');
+    this.ups.push(() => {
+      const node = get();
+      const report = node?.snmp ? this.actions.reading?.(id)?.report ?? null : null;
+      const wans = report?.ok ? report.wans ?? [] : [];
+      section.hidden = wans.length === 0;
+      if (section.hidden) {
+        delete section.dataset.sig;
+        return;
+      }
+      const sig = JSON.stringify([wans, (report.ports ?? []).map((one) => [one.index, one.kind, one.number])]);
+      if (section.dataset.sig === sig) return;
+      section.dataset.sig = sig;
+      const problems = wanProblems(report);
+      const level = levelOf(problems);
+      aside.textContent = problems.length
+        ? problems.length === 1 && wans.length === 1 ? 'da guardare' : `${problems.length} su ${wans.length} da guardare`
+        : wans.length === 1 ? 'tutto bene' : `${wans.length} linee, tutto bene`;
+      aside.classList.toggle('red', level === 'crit');
+      aside.classList.toggle('yellow', level === 'warn');
+      aside.classList.toggle('green', !problems.length);
+      fill(list, ...wans.map((wan, i) => this.wanBlock(report, wan, i)));
+    });
+    return section;
+  }
+
+  /**
+   * Scoperta: quello che sa l'apparato letto (gli apparati di rete, i client, le reti), dalla sua
+   * lettura o dall'esplorazione partita da qui; in modifica, «Esplora e aggiungi alla mappa…» per
+   * vedere tutto quello che sa e scegliere cosa manca alla mappa («Rivedi…» quando e' finita).
+   */
+  discoverySection(id) {
+    const aside = h('span', { class: 'dm-sect-aside' });
+    const list = h('div', { class: 'dm-know' });
+    const label = h('span', {});
+    const go = h('button', {
+      class: 'dm-button small primary dm-press dm-know-go',
+      type: 'button',
+      'aria-haspopup': 'dialog',
+      onclick: () => {
+        const explore = this.actions.explore?.(id) ?? null;
+        if (explore?.state === 'done') this.actions.exploreReview?.(go);
+        else this.actions.snmpExplore?.(id);
+      },
+    }, icon(uiIcons.explore, 13), label);
+    const section = this.section('Scoperta', aside, list, go);
+    section.classList.add('dm-know-sect');
+    this.ups.push(() => {
+      const view = this.actions.knowledge?.(id) ?? null;
+      section.hidden = !view?.lines.length;
+      if (section.hidden) {
+        delete list.dataset.sig;
+        return;
+      }
+      aside.textContent = view.from === 'explore' ? 'dall\'esplorazione' : 'dalla lettura';
+      aside.title = view.from === 'explore'
+        ? 'Da tutti gli apparati letti dall\'esplorazione partita da qui'
+        : 'Da questa lettura; l\'esplorazione aggiunge quello che sanno gli altri apparati';
+      const sig = JSON.stringify(view.lines);
+      if (list.dataset.sig !== sig) {
+        list.dataset.sig = sig;
+        fill(list, ...view.lines.map(knowRow));
+      }
+      // in modifica: esplorare da qui (una esplorazione per volta), o rivedere quella finita
+      const explore = this.store.readonly ? null : this.actions.explore?.(id) ?? null;
+      go.hidden = !explore || explore.state === 'other';
+      go.disabled = explore?.state === 'running';
+      label.textContent = explore?.state === 'done' ? 'Rivedi cosa aggiungere…' : explore?.state === 'running' ? 'Esplorazione in corso…' : 'Esplora e aggiungi alla mappa…';
+      go.title = explore?.state === 'done'
+        ? 'Quello che l\'esplorazione ha trovato, e cosa manca alla mappa'
+        : 'Legge questo apparato e quelli che conosce (una console UniFi li dice tutti insieme): si vede tutto quello che sanno e si sceglie cosa aggiungere';
+    });
+    return section;
+  }
+
+  /** Una linea Internet: il nome, la presa e l'operatore, com'e', e le sue misure (colorate quando non vanno). */
+  wanBlock(report, wan, i) {
+    const state = wanState(wan);
+    const jack = wanJack(report, wan);
+    const when = periodText(wan.period);
+    const facts = [];
+    const fact = (label, value, level = '', title = '') => facts.push(h('div', { class: ['dm-fact', level].filter(Boolean).join(' '), title: title || null },
+      h('span', { class: 'dm-fact-label' }, label), h('span', { class: 'dm-fact-value' }, ...together(value))));
+    if (wan.up === false && wan.down) fact('Giù da', longDuration(wan.down), wan.active ? 'crit' : 'warn');
+    if (wan.up !== false && wan.availability != null) {
+      const avail = wan.availability < 95 ? 'crit' : wan.availability < 99 ? 'warn' : '';
+      const extra = [wan.down ? `ferma ${longDuration(wan.down)}` : '', wan.drops ? `${whole(wan.drops)} ${wan.drops === 1 ? 'caduta' : 'cadute'}` : ''].filter(Boolean).join(', ');
+      fact('Disponibile', `${percentText(wan.availability)}${when ? ` ${when}` : ''}${extra ? ` · ${extra}` : ''}`, avail, 'La parte del tempo in cui la linea ha portato Internet, secondo la console');
+    }
+    if (wan.up !== false && wan.latency != null) {
+      fact('Latenza', `${whole(wan.latency)} ms di media`, wan.latency >= 300 ? 'crit' : wan.latency >= 100 ? 'warn' : '', 'Il tempo medio di risposta degli indirizzi che la console controlla');
+    }
+    const alerting = new Set(wan.alerting.map((one) => one.target));
+    for (const check of wan.checks.length ? wan.checks : wan.alerting) {
+      const said = [check.availability != null ? percentText(check.availability) : '', check.latency != null ? `${whole(check.latency)} ms` : ''].filter(Boolean).join(' · ');
+      const bad = alerting.has(check.target);
+      fact('Controllo', `${check.target}${said ? ` · ${said}` : ''}${bad ? ' · risponde male' : ''}`, bad ? 'warn' : '', 'Un indirizzo che la console interroga per sapere se Internet va');
+    }
+    const recent = [[wan.packetLoss, 'perdita di pacchetti', 'perdite di pacchetti'], [wan.highLatency, 'latenza alta', 'latenze alte'], [wan.outages, 'interruzione', 'interruzioni']]
+      .filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+    if (recent.length) fact('Ultime 24 ore', recent.join(', '), 'warn', 'Gli avvisi della console sulla linea');
+    // la console la da' scarsa (o giu') senza dire perche': si dice comunque
+    const told = wan.status === 'error' ? 'La console dice che Internet non va.' : wan.status === 'warning' ? 'La console dà la connessione scarsa.' : '';
+    const where = [jack ? jack.name.charAt(0).toUpperCase() + jack.name.slice(1) : '', wan.isp].filter(Boolean).join(' · ');
+    return h('div', { class: `dm-wan ${state.state}${wan.active ? ' active' : ''}`, dataset: { what: `wan:${i}`, port: jack?.key ?? '' } },
+      h('div', { class: 'dm-wan-head' },
+        h('span', { class: 'dm-wan-dot', 'aria-hidden': 'true' }),
+        h('span', { class: 'dm-wan-name' }, wanName(wan), where ? h('span', { class: 'dm-wan-where' }, where) : null),
+        h('span', { class: 'dm-wan-state' }, state.label)),
+      told ? h('div', { class: `dm-wan-told ${wan.status === 'error' ? 'crit' : 'warn'}` }, icon(uiIcons.warn, 11), h('span', {}, told)) : null,
+      facts.length ? h('div', { class: 'dm-wan-facts' }, ...facts) : null);
   }
 
   /** «Copia diagnostica»: il testo di diagnosticsText negli appunti (main.js lo copia e lo dice). */
@@ -1544,18 +2045,20 @@ export class Inspector {
     }
     const issues = [];
     for (const disk of storage.disks) {
-      for (const problem of diskProblems(disk)) {
-        issues.push({ level: problem.level, name: `Alloggiamento ${disk.slot || '?'}`, what: disk.model || disk.name || '', text: problem.text, slot: disk.slot });
+      // «da controllare» (lo stato che dice il NAS) solo se non c'e' un motivo piu' preciso
+      const all = diskProblems(disk);
+      const said = all.length > 1 ? all.filter((one) => one.rule !== 'disk-warning') : all;
+      for (const problem of said) {
+        issues.push({ key: `disk:${disk.slot}`, level: problem.level, name: diskPlace(disk), what: disk.model || disk.name || '', text: problem.text, slot: disk.slot });
       }
     }
-    for (const volume of storage.volumes) {
+    for (const [i, volume] of storage.volumes.entries()) {
       const used = volume.bytes > 0 ? (volume.bytes - volume.free) / volume.bytes : 0;
       const name = volume.name || 'Volume';
-      if (volume.state === 'failed' || volume.state === 'warning') issues.push({ level: volume.state === 'failed' ? 'crit' : 'warn', name, what: volume.level, text: volume.state === 'failed' ? 'guasto' : 'degradato' });
-      if (used >= 0.9) issues.push({ level: used >= 0.97 ? 'crit' : 'warn', name, what: volume.level, text: `pieno al ${Math.floor(used * 100)}%` });
+      const key = `volume:${i}`;
+      if (volume.state === 'failed' || volume.state === 'warning') issues.push({ key, level: volume.state === 'failed' ? 'crit' : 'warn', name, what: volume.level, text: volume.state === 'failed' ? 'guasto' : 'degradato' });
+      if (used >= 0.9) issues.push({ key, level: used >= 0.97 ? 'crit' : 'warn', name, what: volume.level, text: `pieno al ${Math.floor(used * 100)}%` });
     }
-    const rank = { crit: 0, warn: 1 };
-    issues.sort((a, b) => rank[a.level] - rank[b.level]);
     const present = storage.disks.filter((disk) => disk.state !== 'empty');
     const level = issues.some((one) => one.level === 'crit') ? 'crit' : issues.length ? 'warn' : 'ok';
     const smart = present.some((disk) => disk.health || disk.badSectors != null);
@@ -1568,9 +2071,7 @@ export class Inspector {
         icon(level === 'ok' ? uiIcons.check : uiIcons.warn, 13),
         h('span', { class: 'dm-verdict-text' }, verdict),
         sub ? h('span', { class: 'dm-verdict-sub' }, sub) : null) : null,
-      ...issues.map((one) => h('div', { class: `dm-port-issue ${one.level}`, dataset: one.slot != null ? { slot: one.slot } : {} },
-        h('span', { class: 'dm-port-issue-name' }, one.name, one.what ? h('span', { class: 'dm-port-issue-port' }, one.what) : null),
-        h('span', { class: 'dm-port-issue-text' }, one.text))));
+      ...issueRows(issues, (row) => (row.slot != null ? { slot: row.slot } : {})));
   }
 
   /**
@@ -1641,11 +2142,8 @@ export class Inspector {
       const [kind, n] = key.split(':');
       const name = `${kind === 'cage' ? 'SFP' : 'Porta'} ${n}`;
       const port = one.iface.name || one.iface.descr;
-      for (const problem of one.problems) issues.push({ key, level: problem.level, name, port, text: problem.text });
+      for (const problem of one.problems) issues.push({ key, level: problem.level, name, what: port, text: problem.text });
     }
-    // dal piu' grave; a parita', nell'ordine del pannello
-    const rank = { crit: 0, warn: 1, info: 2 };
-    issues.sort((a, b) => rank[a.level] - rank[b.level]);
     const counts = portCounts(live);
     const counted = (read?.window ?? 0) > 0;
     const sig = JSON.stringify([[...live].map(([key, one]) => `${key}:${one.state}:${one.level}`), issues.map((one) => `${one.key}:${one.level}:${one.text}`), counted]);
@@ -1676,9 +2174,7 @@ export class Inspector {
         icon(level === 'ok' ? uiIcons.check : uiIcons.warn, 13),
         h('span', { class: 'dm-verdict-text' }, verdict),
         verdictSub ? h('span', { class: 'dm-verdict-sub' }, verdictSub) : null),
-      ...issues.map((one) => h('div', { class: `dm-port-issue ${one.level}`, dataset: { port: one.key } },
-        h('span', { class: 'dm-port-issue-name' }, one.name, one.port ? h('span', { class: 'dm-port-issue-port' }, one.port) : null),
-        h('span', { class: 'dm-port-issue-text' }, one.text))));
+      ...issueRows(issues, (row) => ({ port: row.key })));
   }
 
   /** Il pannello frontale: una casella per porta, piena se un cavo la usa; il puntino dice com'e' la porta letta. */

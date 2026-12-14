@@ -42,6 +42,9 @@ public sealed class SettingsPage : UserControl, IDuckPage
         ("system", "Sistema", "Versione e sistema, cosa c'è nella nota, dove stanno i dati, la verifica dell'eseguibile.")
     ];
 
+    /// <summary>La scheda degli accessi (dopo Aspetto, Nota, Scansione, Raccolta).</summary>
+    private const int AccessTab = 4;
+
     /// <summary>La scheda della cassaforte (dopo Aspetto, Nota, Scansione, Raccolta, Accessi).</summary>
     private const int VaultTab = 5;
 
@@ -391,6 +394,9 @@ public sealed class SettingsPage : UserControl, IDuckPage
         _tabs[VaultTab].IsChecked = true;
         _vault.Offer();
     }
+
+    /// <summary>Porta in primo piano la scheda Accessi («Gestisci accessi…» dalla mappa).</summary>
+    public void ShowAccesses() => _tabs[AccessTab].IsChecked = true;
 
     public void OnShown()
     {
@@ -981,6 +987,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
         }
 
         List<AccessProfile> others = [.. S.AccessProfiles.Where(one => !ReferenceEquals(one, profile))];
+        string before = profile?.Name.Trim() ?? string.Empty;
         if (await AccessDialog.Ask(TopLevel.GetTopLevel(this) as Window, profile, others, _ws.Snmp) is not { } choice || _ws.IsLocked)
         {
             return;
@@ -1003,6 +1010,13 @@ public sealed class SettingsPage : UserControl, IDuckPage
         }
 
         _ws.AccessEdited();
+
+        // rinominato: gli apparati delle mappe che lo usavano seguono il nome nuovo
+        if (!choice.Removed && before.Length > 0 && !string.Equals(before, choice.Profile.Name.Trim(), StringComparison.Ordinal))
+        {
+            _ws.RenameAccess(before, choice.Profile.Name.Trim());
+        }
+
         ShowAccess();
     }
 

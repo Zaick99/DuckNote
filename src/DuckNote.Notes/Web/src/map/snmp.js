@@ -9,8 +9,8 @@ import { KINDS, KIND, SPEEDS, BAY_KINDS, MOST_BAYS, isIpv4, physical, portNumber
 /** Gli apparati che si leggono via SNMP: la rete, i server, le stampanti; non i PC o le VM. */
 export const SNMP_KINDS = new Set(['firewall', 'router', 'switch', 'ap', 'server', 'nas', 'hypervisor', 'ups', 'printer', 'other']);
 
-/** Ogni quanto si rilegge un apparato mentre la mappa si vede. */
-export const SNMP_EVERY = 120_000;
+/** Ogni quanto si rilegge un apparato mentre la mappa si vede: ogni 10 minuti («Leggi ora» subito). */
+export const SNMP_EVERY = 600_000;
 
 /** Dopo quanto una lettura chiesta e mai tornata si da' per persa (si puo' richiedere). */
 export const SNMP_LOST = 100_000;
@@ -51,6 +51,9 @@ const PORT_POE = new Set(['on', 'searching', 'off', 'fault', 'test']);
 const PORT_STP = new Set(['forwarding', 'blocking', 'listening', 'learning', 'disabled', 'broken']);
 const DISK_HEALTH = new Set(['ok', 'warning', 'critical', 'failing']);
 const DISK_ROLES = new Set(['data', 'spare', 'cache']);
+/** Lo stato di un volume (busy: si ricostruisce, si verifica, si espande) e quello di Internet che dice la console UniFi. */
+const VOLUME_STATES = new Set(['ok', 'warning', 'busy', 'failed']);
+const WAN_STATES = new Set(['ok', 'warning', 'error', 'unknown']);
 /** I sensori della salute: cosa misurano, lo stato che dice l'apparato, l'unita'. */
 const SENSOR_KINDS = new Set(['temperature', 'fan', 'power', 'voltage', 'current', 'watts', 'system']);
 const SENSOR_STATES = new Set(['ok', 'warning', 'critical', 'failed']);
@@ -228,10 +231,40 @@ export function normalizeReport(raw) {
   const volumes = (Array.isArray(o.volumes) ? o.volumes : []).slice(0, 32).map((one) => ({
     name: text(one?.name, 60),
     level: text(one?.level, 30),
-    state: DISK_STATES.has(one?.state) ? one.state : 'ok',
+    state: VOLUME_STATES.has(one?.state) ? one.state : 'ok',
     detail: text(one?.detail, 60),
     bytes: bytes(one?.bytes),
     free: bytes(one?.free),
+  }));
+  // le linee Internet di un router (la console UniFi): accesa, quella in uso, la disponibilita' e la
+  // latenza nel periodo, i controlli che non vanno, le cadute e gli avvisi recenti della console
+  const share = (value) => {
+    const n = num(value);
+    return n != null && n >= 0 && n <= 100 ? Math.round(n * 100) / 100 : null;
+  };
+  const checks = (list) => (Array.isArray(list) ? list : []).slice(0, 8).map((one) => ({
+    target: text(one?.target, 80),
+    type: text(one?.type, 20),
+    availability: share(one?.availability),
+    latency: known(one?.latency, 0, 100_000),
+  })).filter((one) => one.target);
+  const wans = (Array.isArray(o.wans) ? o.wans : []).slice(0, 4).map((one) => ({
+    name: text(one?.name, 20) || 'WAN',
+    port: Math.max(0, Math.min(512, Math.round(num(one?.port) ?? 0))),
+    up: typeof one?.up === 'boolean' ? one.up : null,
+    active: one?.active === true,
+    availability: share(one?.availability),
+    period: count(one?.period) ?? 0,
+    down: count(one?.down),
+    latency: known(one?.latency, 0, 100_000),
+    drops: count(one?.drops),
+    alerting: checks(one?.alerting),
+    checks: checks(one?.checks),
+    status: WAN_STATES.has(one?.status) ? one.status : '',
+    isp: text(one?.isp, 80),
+    packetLoss: count(one?.packetLoss) ?? 0,
+    highLatency: count(one?.highLatency) ?? 0,
+    outages: count(one?.outages) ?? 0,
   }));
   return {
     ok: o.ok === true,
@@ -269,6 +302,9 @@ export function normalizeReport(raw) {
     disks,
     volumes,
     bays: Math.max(0, Math.min(64, Math.round(num(o.bays) ?? 0))),
+    wans,
+    // un consiglio per leggere di piu' (un UNAS letto dalla console: la chiave va creata sull'UNAS)
+    hint: text(o.hint, 300),
   };
 }
 
@@ -465,7 +501,8 @@ export function durationText(seconds) {
 }
 
 /** Un numero intero con i punti delle migliaia: «1.234.567». */
-const whole = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+/** Un numero intero coi punti delle migliaia: «12.400». */
+export const whole = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 /** «negli ultimi 2 minuti», «nell'ultimo minuto», «negli ultimi 5 secondi». */
 function lastText(window) {
@@ -606,10 +643,16 @@ export function liveJacks(report, node, used = null) {
   const cached = byNode.get(node.id);
   if (cached?.key === key) return cached.value;
   const value = new Map();
+  // le linee Internet con problemi (la console UniFi): il problema va anche sulla loro porta
+  const wanAt = new Map(wanProblems(report).filter((one) => one.port).map((one) => [one.port, one]));
   const put = (at, iface) => {
     const live = portState(iface);
     if (!live?.state) return;
-    const problems = portProblems(iface, { window: report.errorWindow, cable: cableOf(used?.get(at)) });
+    const wan = wanAt.get(iface.index);
+    const problems = byLevel([
+      ...portProblems(iface, { window: report.errorWindow, cable: cableOf(used?.get(at)) }),
+      ...(wan ? [{ level: wan.level, rule: 'port-wan', text: wan.portText }] : []),
+    ]);
     // alert: la seconda spia della presa; il cavo su una porta spenta lo dice gia' la prima, rossa
     const alert = levelOf(problems.filter((one) => one.rule !== 'port-down'));
     value.set(at, { iface, ...live, text: portText(iface, report.errorWindow), problems, level: levelOf(problems), alert });
@@ -775,6 +818,15 @@ export function healthProblems(report) {
   return byLevel(out);
 }
 
+/**
+ * Dov'e' un disco: «Alloggiamento 3», o il nome della sua presa se e' una cache interna (le M.2 di
+ * un UNAS: «M.2 1», che non e' un cassetto sulla scheda). lower: a meta' frase («alloggiamento 3»).
+ */
+export function diskPlace(disk, lower = false) {
+  if (disk?.role === 'cache' && /^M\.2\b/i.test(disk.name ?? '')) return disk.name;
+  return `${lower ? 'a' : 'A'}lloggiamento ${disk?.slot || '?'}`;
+}
+
 const DISK_HEALTH_TEXT = { ok: 'buona', warning: 'da controllare', critical: 'critica', failing: 'sta per guastarsi' };
 /** La salute SMART di un disco a parole: «buona», «critica». */
 export const diskHealthText = (disk) => DISK_HEALTH_TEXT[disk?.health] ?? '';
@@ -817,6 +869,110 @@ export function diskProblems(disk) {
  */
 export function diskOtherProblems(problems) {
   return problems.filter((one) => one.rule !== 'disk-failed' && one.rule !== 'disk-warning');
+}
+
+// ------------------------------------------------------------------ Internet (le WAN di un router)
+
+/** Il nome di una linea: «WAN», «WAN 2». */
+export const wanName = (wan) => String(wan?.name || 'WAN').replace(/^WAN\s*(\d+)$/i, 'WAN $1');
+
+/** Una percentuale all'italiana, al decimo: «97,4%», «100%». */
+export const percentText = (value) => `${String(Math.round(value * 10) / 10).replace('.', ',')}%`;
+
+/** Il periodo delle statistiche: «nelle ultime 24 ore», «negli ultimi 7 giorni»; '' se non lo dice. */
+export function periodText(seconds) {
+  if (!seconds) return '';
+  const hours = Math.round(seconds / 3600);
+  if (hours <= 1) return 'nell\'ultima ora';
+  if (hours <= 48) return `nelle ultime ${hours} ore`;
+  return `negli ultimi ${Math.round(hours / 24)} giorni`;
+}
+
+/** La presa di una linea sul pannello letto: { key: 'rj45:9', name: 'porta 9' }; null se non si sa. */
+export function wanJack(report, wan) {
+  const port = wan?.port ? (report?.ports ?? []).find((one) => one.index === wan.port) : null;
+  if (!port) return null;
+  return port.kind === 'sfp' ? { key: `cage:${port.number}`, name: `SFP ${port.number}` } : { key: `rj45:${port.number}`, name: `porta ${port.number}` };
+}
+
+/** Un controllo della console in breve: «1.1.1.1 risponde male (91,2%, 210 ms)». */
+const checkText = (check) => {
+  const said = [check.availability != null ? percentText(check.availability) : '', check.latency != null ? `${whole(check.latency)} ms` : ''].filter(Boolean).join(', ');
+  return `${check.target} risponde male${said ? ` (${said})` : ''}`;
+};
+
+/**
+ * I problemi di una linea Internet, dal piu' grave: [{ level, text }]. Giu' (rossa se e' quella in
+ * uso, gialla se e' di scorta); la disponibilita' (gialla sotto il 99%, rossa sotto il 95); la
+ * latenza media (gialla dai 100 ms, rossa dai 300); i controlli della console che rispondono male;
+ * lo stato che dice la console (la «connessione scarsa» di UniFi); le cadute; gli avvisi recenti
+ * (perdita di pacchetti, latenza alta, interruzioni).
+ */
+export function wanIssues(wan) {
+  const out = [];
+  if (!wan) return out;
+  const add = (level, text) => out.push({ level, text });
+  if (wan.up === false) {
+    add(wan.active ? 'crit' : 'warn', 'non ha collegamento');
+    return out;
+  }
+  if (wan.availability != null && wan.availability < 99) {
+    const when = periodText(wan.period);
+    add(wan.availability < 95 ? 'crit' : 'warn', `disponibile al ${percentText(wan.availability)}${when ? ` ${when}` : ''}${wan.down ? `, ferma ${durationText(wan.down)}` : ''}`);
+  }
+  if (wan.latency != null && wan.latency >= 100) add(wan.latency >= 300 ? 'crit' : 'warn', `latenza media ${whole(wan.latency)} ms`);
+  for (const check of wan.alerting) add('warn', checkText(check));
+  if (wan.status === 'error') add('crit', 'la console dice che Internet non va');
+  else if (wan.status === 'warning') add('warn', 'la console la dà scarsa');
+  if (wan.drops) add('warn', `${whole(wan.drops)} ${wan.drops === 1 ? 'caduta' : 'cadute'}`);
+  const recent = [[wan.packetLoss, 'perdita di pacchetti', 'perdite di pacchetti'], [wan.highLatency, 'latenza alta', 'latenze alte'], [wan.outages, 'interruzione', 'interruzioni']]
+    .filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  if (recent.length) add('warn', `${andText(recent)} nelle ultime 24 ore`);
+  return byLevel(out);
+}
+
+/** Com'e' una linea, in una parola per la scheda: { state, label }. */
+export function wanState(wan) {
+  if (wan?.up === false) return { state: 'down', label: wan.active ? 'Giù' : 'Di scorta, giù' };
+  const level = levelOf(wanIssues(wan));
+  if (level) return { state: level === 'crit' ? 'bad' : 'poor', label: level === 'crit' ? 'Pessima' : 'Scarsa' };
+  if (!wan?.active) return { state: 'standby', label: 'Di scorta' };
+  return wan.availability != null || wan.latency != null || wan.status === 'ok' ? { state: 'good', label: 'Buona' } : { state: 'unknown', label: 'In uso' };
+}
+
+/**
+ * Le linee Internet con problemi di un router letto, dalla piu' grave: [{ level, rule, title,
+ * text, short, portText, issues, port, key, what, wan }]. rule: 'wan-down' (la linea in uso non
+ * ha collegamento), 'wan-backup' (quella di scorta), 'wan-poor' (la connessione scarsa). text: tutto,
+ * per la diagnostica; short: il titolo dell'avviso; portText: il problema della sua porta.
+ */
+export function wanProblems(report) {
+  const out = [];
+  if (!report?.ok) return out;
+  for (const [i, wan] of (report.wans ?? []).entries()) {
+    const issues = wanIssues(wan);
+    const level = levelOf(issues);
+    if (!level) continue;
+    const jack = wanJack(report, wan);
+    const line = `${wanName(wan)}${jack ? ` (${jack.name})` : ''}`;
+    const down = wan.up === false;
+    const title = down ? (wan.active ? 'Internet giù' : 'Linea di scorta giù') : 'Connessione a Internet scarsa';
+    const said = issues.map((one) => one.text);
+    out.push({
+      level,
+      rule: down ? (wan.active ? 'wan-down' : 'wan-backup') : 'wan-poor',
+      title,
+      text: down ? `${title}: la ${line} non ha collegamento` : `${title} sulla ${line}: ${said.join(' · ')}`,
+      short: down ? `${title}: la ${line} non ha collegamento` : `${title} sulla ${line}: ${said.slice(0, 2).join(' · ')}`,
+      portText: down ? (wan.active ? 'Internet giù: la linea non ha collegamento' : 'linea Internet di scorta senza collegamento') : `connessione a Internet scarsa: ${said.slice(0, 2).join(', ')}`,
+      issues,
+      port: wan.port,
+      key: jack?.key ?? '',
+      what: `wan:${i}`,
+      wan,
+    });
+  }
+  return byLevel(out);
 }
 
 /** «a, b e c». */
@@ -863,7 +1019,7 @@ export function poeText(poe) {
   return poe.budget > 0 ? `${wattsText(poe.used)} di ${wattsText(poe.budget)} (${Math.round((100 * poe.used) / poe.budget)}%)` : wattsText(poe.used);
 }
 
-const DISK_WORDS = { ok: 'funziona', warning: 'da controllare', failed: 'guasto', empty: 'vuoto' };
+const DISK_WORDS = { ok: 'funziona', warning: 'da controllare', failed: 'guasto', empty: 'vuoto', busy: 'in lavoro' };
 const KIND_WORDS = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' };
 
 /**
@@ -895,8 +1051,10 @@ export function diagnosticsText(node, report, live = new Map(), at = new Date())
   const disks = report.disks ?? [];
   const problems = [
     ...healthProblems(report).map((one) => ({ level: one.level, text: one.text })),
-    ...ports.flatMap(([key, one]) => one.problems.filter((p) => p.level !== 'info').map((p) => ({ level: p.level, text: `${jack(key, one)}: ${p.text}` }))),
-    ...disks.flatMap((disk) => diskProblems(disk).map((p) => ({ level: p.level, text: `Alloggiamento ${disk.slot || '?'}${disk.model ? ` (${disk.model})` : ''}: ${p.text}` }))),
+    ...wanProblems(report).map((one) => ({ level: one.level, text: one.text })),
+    // il problema della linea sulla sua porta l'ha gia' detto la riga della linea
+    ...ports.flatMap(([key, one]) => one.problems.filter((p) => p.level !== 'info' && p.rule !== 'port-wan').map((p) => ({ level: p.level, text: `${jack(key, one)}: ${p.text}` }))),
+    ...disks.flatMap((disk) => diskProblems(disk).map((p) => ({ level: p.level, text: `${diskPlace(disk)}${disk.model ? ` (${disk.model})` : ''}: ${p.text}` }))),
     ...(report.volumes ?? []).flatMap((volume) => {
       const name = `Volume ${volume.name || '?'}`;
       const used = volume.bytes > 0 ? (volume.bytes - volume.free) / volume.bytes : 0;
@@ -925,6 +1083,24 @@ export function diagnosticsText(node, report, live = new Map(), at = new Date())
     line('Spanning Tree', stpText(health));
   }
 
+  if (report.wans?.length) {
+    lines.push('', 'Internet');
+    for (const wan of report.wans) {
+      const jackOfWan = wanJack(report, wan);
+      const said = [
+        wanState(wan).label,
+        wan.isp,
+        wan.availability != null ? `disponibile al ${percentText(wan.availability)}${wan.period ? ` ${periodText(wan.period)}` : ''}` : '',
+        wan.latency != null ? `latenza media ${whole(wan.latency)} ms` : '',
+        wan.drops ? `${whole(wan.drops)} ${wan.drops === 1 ? 'caduta' : 'cadute'}` : '',
+      ].filter(Boolean).join(' · ');
+      lines.push(`${wanName(wan)}${jackOfWan ? ` (${jackOfWan.name})` : ''}${wan.active ? ', in uso' : ''}: ${said}`);
+      for (const check of wan.checks) {
+        lines.push(`  ${check.target}: ${[check.availability != null ? percentText(check.availability) : '', check.latency != null ? `${whole(check.latency)} ms` : ''].filter(Boolean).join(' · ') || 'nessun dato'}`);
+      }
+    }
+  }
+
   if (ports.length) {
     const counts = portCounts(live);
     const said = [[counts.up, 'accesa', 'accese'], [counts.down, 'spenta', 'spente'], [counts.disabled, 'disattivata', 'disattivate'], [counts.absent, 'senza modulo', 'senza modulo']]
@@ -937,10 +1113,10 @@ export function diagnosticsText(node, report, live = new Map(), at = new Date())
     lines.push('', 'Dischi');
     for (const disk of disks) {
       if (disk.state === 'empty') {
-        lines.push(`Alloggiamento ${disk.slot || '?'}: vuoto`);
+        lines.push(`${diskPlace(disk)}: vuoto`);
         continue;
       }
-      lines.push(`Alloggiamento ${disk.slot || '?'}: ${[disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', KIND_WORDS[disk.kind] ?? '', disk.celsius ? `${disk.celsius} °C` : '', DISK_WORDS[disk.state],
+      lines.push(`${diskPlace(disk)}: ${[disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', KIND_WORDS[disk.kind] ?? '', disk.celsius ? `${disk.celsius} °C` : '', DISK_WORDS[disk.state],
         disk.health ? `SMART ${diskHealthText(disk)}` : '',
         disk.badSectors != null ? `${whole(disk.badSectors)} ${disk.badSectors === 1 ? 'settore danneggiato' : 'settori danneggiati'}` : '',
         disk.retries != null ? `${whole(disk.retries)} ${disk.retries === 1 ? 'tentativo' : 'tentativi'} di lettura` : '',
@@ -948,7 +1124,9 @@ export function diagnosticsText(node, report, live = new Map(), at = new Date())
     }
     for (const volume of report.volumes ?? []) {
       const used = volume.bytes ? `${bytesText(Math.max(0, volume.bytes - volume.free))} usati di ${bytesText(volume.bytes)}` : '';
-      lines.push(`Volume ${volume.name || '?'}${volume.level ? ` (${volume.level})` : ''}: ${[used, DISK_WORDS[volume.state]].filter(Boolean).join(' · ')}`);
+      // un volume che va bene «funziona»; gli altri con quello che dice il NAS (In ricostruzione, Degraded)
+      const said = volume.state === 'ok' ? DISK_WORDS.ok : volume.detail || DISK_WORDS[volume.state];
+      lines.push(`Volume ${volume.name || '?'}${volume.level ? ` (${volume.level})` : ''}: ${[used, said].filter(Boolean).join(' · ')}`);
     }
   }
 
