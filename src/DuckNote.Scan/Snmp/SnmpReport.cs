@@ -83,6 +83,22 @@ public sealed record SnmpInterface(
 
     /// <summary>Lo stato Spanning Tree: "forwarding", "blocking", "listening", "learning", "disabled", "broken"; vuoto se non si sa.</summary>
     public string Stp { get; init; } = string.Empty;
+
+    /// <summary>
+    /// La velocita' piu' alta che la porta regge, in Mbit/s; 0 se non si sa. Dal nome
+    /// (GigabitEthernet, Te, Fa, ge-...), da quello che sa negoziare (MAU-MIB) o dall'API
+    /// (UniFi). Una porta da 1 Gbit/s collegata a 100 e' quasi sempre un cavo con una coppia rotta.
+    /// </summary>
+    public long MaxSpeedMbps { get; init; }
+
+    /// <summary>La velocita' piu' alta che offre l'apparato dall'altra parte del cavo quando negozia (MAU-MIB), in Mbit/s; 0 se non si sa.</summary>
+    public long PeerMaxSpeedMbps { get; init; }
+
+    /// <summary>
+    /// La velocita' a cui chi gestisce l'apparato ha fermato la porta (velocita' fissa, o annunciata
+    /// solo fin li'), in Mbit/s; 0 se non si sa o se la porta negozia tutto quello che sa fare.
+    /// </summary>
+    public long LimitMbps { get; init; }
 }
 
 /// <summary>

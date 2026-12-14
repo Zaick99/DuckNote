@@ -113,16 +113,18 @@ export class PortTip {
     const said = live.state === 'disabled' ? ' (spenta da chi gestisce l\'apparato)' : '';
     out.push(h('span', { class: 'dm-tip-line' }, `${capital(PORT_STATES[live.state])}${since}${said}`));
     if (live.state === 'up' && (iface.speed || iface.duplex)) {
-      out.push(h('span', { class: 'dm-tip-line' }, h('span', { class: iface.speed === 10 ? 'warn' : '' }, mbpsText(iface.speed) || 'Velocità non detta'),
+      // la velocita' in giallo se e' un problema (10 Mbit/s, una porta Gigabit ferma a 100, ...)
+      const slow = (live.problems ?? []).some((one) => one.rule === 'port-slow' && one.level !== 'info');
+      out.push(h('span', { class: 'dm-tip-line' }, h('span', { class: slow || iface.speed === 10 ? 'warn' : '' }, mbpsText(iface.speed) || 'Velocità non detta'),
         iface.duplex ? h('span', { class: iface.duplex === 'half' ? 'warn' : '' }, ` · ${iface.duplex} duplex`) : null));
     }
     if (iface.poe === 'on' || iface.poe === 'searching') {
       out.push(h('span', { class: 'dm-tip-line' }, iface.poe === 'on' ? `PoE: dà corrente${iface.poeWatts ? ` (${wattsText(iface.poeWatts)})` : ''}` : 'PoE: aspetta un apparato da alimentare'));
     }
     // i problemi, dal piu' grave (errori, PoE, Spanning Tree, velocita', scarti, cadute); il cavo su
-    // una porta spenta, l'half duplex e i 10 Mbit/s li dicono gia' le righe di sopra, colorate
+    // una porta spenta, l'half duplex e i 10 Mbit/s (detti cosi') li dicono gia' le righe di sopra, colorate
     for (const problem of live.problems ?? []) {
-      if (['port-half', 'port-down', 'port-disabled'].includes(problem.rule) || (problem.rule === 'port-slow' && iface.speed === 10)) continue;
+      if (['port-half', 'port-down', 'port-disabled'].includes(problem.rule) || (problem.rule === 'port-slow' && problem.text === 'collegata a 10 Mbit/s')) continue;
       out.push(h('span', { class: `dm-tip-line wrap ${problem.level === 'info' ? 'muted' : problem.level}` }, capital(problem.text)));
     }
     const total = (iface.inErrors ?? 0) + (iface.outErrors ?? 0);

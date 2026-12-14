@@ -426,6 +426,90 @@ public class SnmpTests
         Assert.Equal(expected, SnmpTopology.Rate(before, after, wide, seconds, speed));
     }
 
+    // ------------------------------------------------------------------ velocita' delle porte
+
+    [Fact]
+    public async Task A_gigabit_port_at_100_says_what_it_can_do_and_what_the_other_end_offers()
+    {
+        ManualClock clock = new();
+        FakeAgent agent = Switch(clock);
+        // la Gi1/0/2 (il NAS) va a 100 Mbit/s
+        agent.Gauge("1.3.6.1.2.1.2.2.1.5.2", 100_000_000);
+        agent.Gauge("1.3.6.1.2.1.31.1.1.1.15.2", 100);
+        // MAU-MIB: la porta sa fare 10, 100 e 1000; il telefono sulla Gi1/0/1 offre solo 10 e 100, il
+        // NAS sulla Gi1/0/2 anche 1000 (il guaio e' il cavo); sulla Gi1/0/3 la negoziazione e' spenta
+        byte[] upToGigabit = [0x6C, 0x03];
+        byte[] upTo100 = [0x6C, 0x00];
+        foreach ((int index, int admin, byte[] received) in new[] { (1, 1, upTo100), (2, 1, upToGigabit), (3, 2, Array.Empty<byte>()) })
+        {
+            agent.Int($"1.3.6.1.2.1.26.5.1.1.1.{index}.1", admin);
+            agent.Set($"1.3.6.1.2.1.26.5.1.1.9.{index}.1", () => new SnmpValue(SnmpValue.OctetString, upToGigabit));
+            agent.Set($"1.3.6.1.2.1.26.5.1.1.10.{index}.1", () => new SnmpValue(SnmpValue.OctetString, upToGigabit));
+            agent.Set($"1.3.6.1.2.1.26.5.1.1.11.{index}.1", () => new SnmpValue(SnmpValue.OctetString, received));
+        }
+
+        SnmpReadOptions options = new() { Time = clock, Delay = (span, _) => { clock.Advance(span); return Task.CompletedTask; } };
+        SnmpReport report = await SnmpTopology.ReadAsync(new SnmpSession(agent, "public"), "192.168.1.1", null, options);
+
+        // per porta: velocita', massimo (dal nome e da MAU-MIB; la Te1/1/1 solo dal nome), l'altro capo, il limite
+        Assert.Equal(
+            [("Gi1/0/1", 1000L, 1000L, 100L, 0L), ("Gi1/0/2", 100L, 1000L, 1000L, 0L), ("Gi1/0/3", 1000L, 1000L, 0L, 0L), ("Te1/1/1", 10_000L, 10_000L, 0L, 0L), ("Vlan1", 1000L, 0L, 0L, 0L)],
+            report.Interfaces.Select(one => (one.Name, one.SpeedMbps, one.MaxSpeedMbps, one.PeerMaxSpeedMbps, one.LimitMbps)));
+    }
+
+    [Fact]
+    public void A_port_with_fixed_speed_or_fewer_speeds_announced_has_a_limit()
+    {
+        SnmpInterface up = new(1, "Gi1/0/1", "GigabitEthernet1/0/1", string.Empty, 6, 100, string.Empty, 1, null, null, true) { MaxSpeedMbps = 1000 };
+
+        // negoziazione spenta: la velocita' che ha e' quella fissata; l'altro capo non si sa
+        Assert.Equal((1000L, 0L, 100L), Said(SnmpTopology.Negotiated(up, new SnmpTopology.Negotiation(1000, 1000, 1000, true))));
+        // annuncia solo fino a 100 (chi gestisce lo switch ha tolto il Gigabit)
+        Assert.Equal((1000L, 1000L, 100L), Said(SnmpTopology.Negotiated(up, new SnmpTopology.Negotiation(1000, 100, 1000, false))));
+        // i bit di MAU-MIB non vanno oltre 1 Gbit/s: una porta da 10G che li annuncia tutti non e' limitata
+        SnmpInterface ten = up with { Name = "Te1/1/1", SpeedMbps = 100, MaxSpeedMbps = 10_000 };
+        Assert.Equal((10_000L, 1000L, 0L), Said(SnmpTopology.Negotiated(ten, new SnmpTopology.Negotiation(1000, 1000, 1000, false))));
+        // giu': dell'altro capo non si sa niente
+        Assert.Equal((1000L, 0L, 0L), Said(SnmpTopology.Negotiated(up with { Status = 2 }, new SnmpTopology.Negotiation(1000, 1000, 1000, false))));
+
+        static (long, long, long) Said(SnmpInterface one) => (one.MaxSpeedMbps, one.PeerMaxSpeedMbps, one.LimitMbps);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x6C, 0x03 }, 1000L)]
+    [InlineData(new byte[] { 0x00, 0x08 }, 1000L)]
+    [InlineData(new byte[] { 0x6C }, 100L)]
+    [InlineData(new byte[] { 0x6C, 0x00 }, 100L)]
+    [InlineData(new byte[] { 0x60 }, 10L)]
+    [InlineData(new byte[] { 0x80, 0xF0 }, 0L)]
+    [InlineData(new byte[0], 0L)]
+    public void Negotiation_bits_give_the_fastest_speed(byte[] bits, long mbps)
+    {
+        Assert.Equal(mbps, SnmpTopology.FastestOf(bits));
+    }
+
+    [Theory]
+    [InlineData("Gi1/0/1", "GigabitEthernet1/0/1", 1000L)]
+    [InlineData("Te1/1/1", "", 10_000L)]
+    [InlineData("Tw1/0/1", "", 2_500L)]
+    [InlineData("Fa0/1", "FastEthernet0/1", 100L)]
+    [InlineData("ge-0/0/1", "", 1000L)]
+    [InlineData("xe-0/0/1", "", 10_000L)]
+    [InlineData("gi1", "gigabitethernet1", 1000L)]
+    [InlineData("", "gigabitEthernet 1/0/1 : copper", 1000L)]
+    [InlineData("g1", "Unit: 1 Slot: 0 Port: 1 Gigabit - Level", 1000L)]
+    [InlineData("Port 25", "Unit: 1 Slot: 0 Port: 25 10G - Level", 10_000L)]
+    [InlineData("1", "10/100/1000BASE-T", 1000L)]
+    [InlineData("1", "10/100 TX", 100L)]
+    [InlineData("eth0", "eth0", 0L)]
+    [InlineData("ether1", "ether1", 0L)]
+    [InlineData("Port 1", "Port 1", 0L)]
+    [InlineData("1/1/1", "1/1/1", 0L)]
+    public void A_port_name_says_how_fast_the_port_can_go(string name, string description, long mbps)
+    {
+        Assert.Equal(mbps, SnmpPorts.MaxSpeedOf(name, description));
+    }
+
     // ------------------------------------------------------------------ indirizzi
 
     [Theory]

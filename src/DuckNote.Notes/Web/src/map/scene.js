@@ -509,9 +509,9 @@ function topBar(w, r) {
  * Una presa: RJ45 (apertura, contatti, LED) o gabbia SFP, nella sua cella, come in Vantage. live:
  * lo stato letto via SNMP (snmp.js liveJacks), se c'e'. Il primo LED e' il collegamento: verde
  * acceso; rosso spento con un cavo sulla mappa; grigio spento senza cavo, disattivato o senza
- * modulo. Il secondo dice i guai (snmp.js portProblems): rosso con errori nuovi, PoE in errore,
- * Spanning Tree rotto o un cavo su una porta spenta; giallo in half duplex, lenta, con tanti
- * pacchetti scartati o caduta e tornata dalla lettura di prima. Una porta
+ * modulo. Il secondo dice i guai (snmp.js portProblems) e lampeggia: rosso con errori nuovi, PoE
+ * in errore o Spanning Tree rotto; arancione in half duplex, lenta (una porta Gigabit ferma a 100
+ * Mbit/s), con tanti pacchetti scartati o caduta e tornata dalla lettura di prima. Una porta
  * disattivata da chi gestisce l'apparato e' sbiadita e barrata. Senza lettura il LED viene dallo
  * stato (ping) dei due apparati del cavo.
  */
@@ -523,7 +523,9 @@ function jackMarkup(jack, used, flags, titles = false, live = null) {
   const linkLed = state
     ? (state === 'up' ? 'var(--vt-ok)' : down ? 'var(--vt-crit)' : 'var(--vt-port-off)')
     : used?.link === 'up' ? 'var(--vt-ok)' : used?.link === 'down' ? 'var(--vt-crit)' : 'var(--vt-port-off)';
-  const alertLed = live?.alert === 'crit' ? 'var(--vt-crit)' : live?.alert === 'warn' ? 'var(--vt-warn)' : 'var(--vt-port-off)';
+  // la seconda spia: rossa per un guaio, arancione per una cosa da guardare; lampeggiano (map.css)
+  const alertLed = live?.alert === 'crit' ? 'var(--vt-crit)' : live?.alert === 'warn' ? 'var(--vt-port-warn)' : 'var(--vt-port-off)';
+  const alertClass = live?.alert ? `dm-jack-alert ${live.alert}` : 'dm-jack-alert';
   const parts = [];
   if (flags.numbers) {
     parts.push(`<text x="${r1(jack.w / 2)}" y="${r1(jack.numberY + 8.5)}" text-anchor="middle" font-size="9" fill="var(--vt-muted)">${jack.n}</text>`);
@@ -535,11 +537,11 @@ function jackMarkup(jack, used, flags, titles = false, live = null) {
   let inner;
   if (jack.kind === 'cage') {
     inner = `<rect x="4" y="5" width="${vw - 8}" height="8" fill="${OPENING}"/><rect x="4" y="2.5" width="${vw - 8}" height="1.2" fill="var(--vt-port-off)"/>`
-      + `<circle class="dm-jack-led" cx="${vw - 3.5}" cy="${vh - 3}" r="1.3" fill="${linkLed}"/><circle class="dm-jack-alert" cx="3.5" cy="${vh - 3}" r="1.3" fill="${alertLed}"/>`;
+      + `<circle class="dm-jack-led" cx="${vw - 3.5}" cy="${vh - 3}" r="1.3" fill="${linkLed}"/><circle class="${alertClass}" cx="3.5" cy="${vh - 3}" r="1.3" fill="${alertLed}"/>`;
   } else {
     const pins = Array.from({ length: 8 }, (_, i) => `<rect x="${r1(6.6 + i * 1.65)}" y="4.6" width="0.9" height="3" fill="${GOLD}"/>`).join('');
     inner = `<path d="M5 4 H21 V14 H17 V18 H9 V14 H5 Z" fill="${OPENING}"/>${pins}`
-      + `<rect class="dm-jack-led" x="2" y="17" width="3.5" height="2.2" rx=".5" fill="${linkLed}"/><rect class="dm-jack-alert" x="20.5" y="17" width="3.5" height="2.2" rx=".5" fill="${alertLed}"/>`;
+      + `<rect class="dm-jack-led" x="2" y="17" width="3.5" height="2.2" rx=".5" fill="${linkLed}"/><rect class="${alertClass}" x="20.5" y="17" width="3.5" height="2.2" rx=".5" fill="${alertLed}"/>`;
   }
   // disattivata: sbiadita, col bordo tratteggiato e una barra sopra
   parts.push(`<g transform="translate(${r1(jack.jackX)} ${r1(jack.jackY)}) scale(${r1(sx * 1000) / 1000} ${r1(sy * 1000) / 1000})"${disabled ? ' opacity="0.55"' : ''}>`

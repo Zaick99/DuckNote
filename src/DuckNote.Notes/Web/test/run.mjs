@@ -99,26 +99,14 @@ const drag = async (from, to, { steps = 12, shift = false } = {}) => {
   if (shift) await page.keyboard.up('Shift');
 };
 
-// «Leggi ora ▾»: la freccia apre il menu con «Leggi ora» ed «Esplora la rete da qui»
-const exploreItem = '.dm-menu .dm-menu-row:has-text("Esplora la rete da qui")';
-const readMenu = async () => {
-  await page.click('.dm-inspector .dm-split-more');
-  await page.waitForSelector(exploreItem);
-};
+// i due pulsanti della sezione Lettura: «Leggi l'apparato» ed «Esplora la rete»
+const readButton = '.dm-inspector [data-read="now"]';
+const exploreButton = '.dm-inspector [data-read="explore"]';
 const exploreHere = async () => {
-  await readMenu();
-  await page.click(exploreItem);
+  await page.click(exploreButton);
 };
-// 'on' o 'off', col suggerimento della voce se c'e' ('off: in corso')
-const exploreState = async () => {
-  await readMenu();
-  const state = await page.$eval(exploreItem, (el) => {
-    const hint = el.querySelector('.dm-menu-hint')?.textContent ?? '';
-    return `${el.disabled ? 'off' : 'on'}${hint ? `: ${hint}` : ''}`;
-  });
-  await page.keyboard.press('Escape');
-  return state;
-};
+// 'on', o 'off' col perche': 'off: in corso' (da qui) o 'off: già in corso altrove'
+const exploreState = async () => page.$eval(exploreButton, (el) => (el.disabled ? `off: ${el.classList.contains('busy') ? 'in corso' : 'già in corso altrove'}` : 'on'));
 const two = {
   v: 1,
   current: 'mtest',
@@ -1274,18 +1262,18 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   assert((await page.textContent('.dm-inspector .dm-snmp-detail')).trim() === 'Nessuna risposta SNMP: controlla la community.', 'il motivo');
   assert((await offers()).length === 0 && !(await page.isVisible('.dm-link-labels[data-id="ls1"] .dm-link-traffic')), 'proposte o traffico da una lettura fallita');
   await messages();
-  assert((await page.getAttribute('.dm-inspector .dm-snmp-state button', 'title')) === 'Leggi adesso via SNMP', 'il titolo di Leggi ora');
-  await page.click('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")');
-  assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.2"}]', 'Leggi ora non chiede la lettura');
+  assert((await page.getAttribute(readButton, 'title')) === 'Legge adesso l\'apparato via SNMP e completa la scheda con quello che dice: porte e SFP, modello, firmware e seriale', await page.getAttribute(readButton, 'title'));
+  await page.click(readButton);
+  assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.2"}]', 'Leggi l apparato non chiede la lettura');
   assert((await page.textContent('.dm-inspector .dm-snmp-text')).trim() === 'Lettura in corso…', 'non dice che sta leggendo');
-  assert(await page.isDisabled('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")'), 'una seconda lettura mentre la prima e in giro');
+  assert(await page.isDisabled(readButton) && (await page.textContent(readButton)).trim() === 'Lettura in corso…', 'una seconda lettura mentre la prima e in giro');
 
   // l'interruttore: spento dice cosa fa, acceso chiede subito la lettura; il PC non ha la sezione
   await clickNode('nnass');
   assert((await page.textContent('.dm-inspector .dm-snmp-title')).trim() === 'Spenta', 'spento non lo dice');
   assert((await page.textContent('.dm-inspector .dm-snmp-detail')).includes('LLDP e CDP'), 'spento non dice cosa fa');
-  assert(!(await page.isVisible('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")')), 'Leggi ora con la lettura spenta');
-  await page.click('.dm-inspector button[aria-label="Leggi l\'apparato"]');
+  assert(!(await page.isVisible(readButton)), 'Leggi l apparato con la lettura spenta');
+  await page.click('.dm-inspector button[aria-label="Lettura ogni 10 minuti"]');
   assert((await map()).nodes.find((n) => n.id === 'nnass').snmp === true, 'l interruttore non e scritto');
   assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.2.0.20"}]', 'acceso non chiede la lettura');
   await clickNode('npcs');
@@ -1297,7 +1285,7 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   await clickNode('nsws');
   assert((await page.textContent('.dm-inspector .dm-snmp-detail')).startsWith('sw-core'), 'in sola vista la lettura non si vede');
   assert(!(await page.isVisible('.dm-inspector .dm-snmp-offer')), 'proposte in sola vista');
-  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi l\'apparato"]'), 'l interruttore si tocca in sola vista');
+  assert(await page.isDisabled('.dm-inspector button[aria-label="Lettura ogni 10 minuti"]'), 'l interruttore si tocca in sola vista');
   assert((await page.textContent('.dm-inspector .dm-read-via')).trim() === 'Automatico' && !(await page.isVisible('.dm-inspector .dm-proto')), 'in sola vista l accesso si dice, il protocollo non si sceglie');
   await page.click('.dm-edit-toggle');
 });
@@ -1396,7 +1384,7 @@ await check('SNMP: la UDM SE con le sue 11 porte (non 48), scheda, VLAN, cavi su
 
   // la lettura dopo: il modello scritto sulla scheda va all'app, per riconoscere quello vero
   await messages();
-  await page.click('.dm-inspector .dm-snmp-state button:has-text("Leggi ora")');
+  await page.click(readButton);
   assert(JSON.stringify((await messages()).filter((x) => x.t === 'snmp')) === '[{"t":"snmp","host":"10.3.0.1","model":"Ubiquiti UDM-SE"}]', 'il modello non va all app');
 
   // Annulla: tutto in un passo
@@ -1469,7 +1457,9 @@ await check('SNMP: porte accese, spente, disattivate, con errori e in half duple
   const fills = (port, kind = 'rj45') => page.$eval(`[data-id="nsws"] .dm-jack[data-kind="${kind}"][data-port="${port}"]`, (el) => [el.querySelector('.dm-jack-led').getAttribute('fill'), el.querySelector('.dm-jack-alert').getAttribute('fill')].join(' '));
   assert(await fills(1) === 'var(--vt-ok) var(--vt-crit)', `porta 1: ${await fills(1)}`);
   assert(await fills(2) === 'var(--vt-crit) var(--vt-port-off)', `porta 2: ${await fills(2)}`);
-  assert(await fills(4) === 'var(--vt-ok) var(--vt-warn)', `porta 4: ${await fills(4)}`);
+  assert(await fills(4) === 'var(--vt-ok) var(--vt-port-warn)', `porta 4: ${await fills(4)}`);
+  const ledClasses = await page.$$eval('[data-id="nsws"] .dm-jack[data-kind="rj45"] .dm-jack-alert', (els) => els.map((el) => el.getAttribute('class')).join(' | '));
+  assert(ledClasses === 'dm-jack-alert crit | dm-jack-alert | dm-jack-alert warn | dm-jack-alert warn | dm-jack-alert crit | dm-jack-alert | dm-jack-alert | dm-jack-alert', ledClasses);
   assert(await fills(6) === 'var(--vt-port-off) var(--vt-port-off)', `porta 6: ${await fills(6)}`);
   assert(await fills(1, 'cage') === 'var(--vt-ok) var(--vt-port-off)', `SFP 1: ${await fills(1, 'cage')}`);
   assert(await page.isVisible('[data-id="nsws"] .dm-jack[data-port="3"] .dm-jack-bar'), 'la porta disattivata non e barrata');
@@ -1757,12 +1747,10 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
   ], links: [], zones: [], view: { x: 300, y: 200, k: 0.6 } }] });
   for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
   await clickNode('nudm');
-  assert(await page.isVisible('.dm-inspector .dm-split-more'), 'manca la freccia di Leggi ora');
-  await readMenu();
-  const items = await page.$$eval('.dm-menu .dm-menu-row', (els) => els.map((el) => `${el.textContent}${el.disabled ? ' (spenta)' : ''}`));
-  // la lettura chiesta all'apertura non e' ancora tornata: «Leggi ora» aspetta, esplorare si puo'
-  assert(JSON.stringify(items) === '["Leggi ora (spenta)","Esplora la rete da qui"]', JSON.stringify(items));
-  await page.click(exploreItem);
+  // la lettura chiesta all'apertura non e' ancora tornata: «Leggi l'apparato» aspetta, esplorare si puo'
+  const buttons = await page.$$eval('.dm-inspector .dm-read-actions button', (els) => els.map((el) => `${el.textContent.trim()}${el.disabled ? ' (spento)' : ''}`));
+  assert(JSON.stringify(buttons) === '["Lettura in corso… (spento)","Esplora la rete"]', JSON.stringify(buttons));
+  await page.click(exploreButton);
   const asked = (await messages()).filter((x) => x.t === 'snmp-explore');
   assert(JSON.stringify(asked) === '[{"t":"snmp-explore","host":"10.3.0.1","model":"Ubiquiti UDM-SE"}]', JSON.stringify(asked));
 
@@ -1960,8 +1948,8 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
   // in sola vista l'esplorazione non c'e'
   await page.evaluate(() => dm.mode('view'));
   await clickNode('nudm');
-  assert(!(await page.isVisible('.dm-inspector .dm-snmp-explore')) && !(await page.isVisible('.dm-inspector .dm-split-more')), 'Esplora in sola vista');
-  assert(await page.isVisible('.dm-inspector .dm-split-main'), 'Leggi ora in sola vista');
+  assert(!(await page.isVisible('.dm-inspector .dm-snmp-explore')) && !(await page.isVisible(exploreButton)), 'Esplora in sola vista');
+  assert((await page.textContent(readButton)).trim() === 'Leggi ora', 'Leggi ora in sola vista');
   await page.evaluate(() => dm.mode('edit'));
 });
 
@@ -2301,7 +2289,7 @@ await check('Lettura dalla scheda: il protocollo (Auto, v1, v2c, v3, API) scegli
   assert(await access('nmk') === 'Router MikroTik' && await proto() === 'API', await access('nmk'));
   assert(await options() === 'Console UniFi=Console UniFi · UniFi | Router MikroTik=Router MikroTik · MikroTik | +unifi=Nuovo accesso API UniFi… | +mikrotik=Nuovo accesso API MikroTik…', await options());
   assert(JSON.stringify(await asks('10.9.0.1')) === '[{"t":"snmp","host":"10.9.0.1","model":"MikroTik hEX","access":"Router MikroTik"}]', 'non si rilegge con l API');
-  assert((await page.getAttribute('.dm-inspector .dm-snmp-state button', 'title')) === 'Leggi adesso via API MikroTik', 'Leggi ora non dice come legge');
+  assert((await page.getAttribute(readButton, 'title')).startsWith('Legge adesso l\'apparato via API MikroTik e completa la scheda'), 'Leggi l apparato non dice come legge');
   await page.selectOption('.dm-inspector select[data-field="access"]', '+mikrotik');
   assert(JSON.stringify(await asks('10.9.0.1')) === '[{"t":"access-new","node":"nmk","kind":"mikrotik","version":"","host":"10.9.0.1","name":""}]', 'Nuovo accesso API MikroTik');
   assert(await access('nmk') === 'Router MikroTik', 'Nuovo accesso ha cambiato l accesso');
@@ -2320,7 +2308,7 @@ await check('Lettura dalla scheda: il protocollo (Auto, v1, v2c, v3, API) scegli
   // senza indirizzo: l'accesso si sceglie lo stesso, la lettura no; un passo di Annulla
   await clickNode('npr');
   assert((await page.textContent('.dm-inspector .dm-snmp-title')).trim() === 'Manca l\'indirizzo', 'senza indirizzo non lo dice');
-  assert(await page.isDisabled('.dm-inspector button[aria-label="Leggi l\'apparato"]'), 'l interruttore senza indirizzo');
+  assert(await page.isDisabled('.dm-inspector button[aria-label="Lettura ogni 10 minuti"]'), 'l interruttore senza indirizzo');
   await messages();
   assert(await page.evaluate(() => dm.accessMade('npr', 'Stampanti')) === true, 'accessMade senza indirizzo');
   node = (await map()).nodes.find((n) => n.id === 'npr');
@@ -3883,7 +3871,7 @@ await check('scoperta: il router appena inserito racconta da solo quello che sa;
   await clickNode(fresh.id);
   await page.fill('.dm-inspector [data-field="host"]', '10.20.0.1');
   await page.keyboard.press('Enter');
-  if (!(await map()).nodes.find((n) => n.id === fresh.id).snmp) await page.click('.dm-inspector button[aria-label="Leggi l\'apparato"]');
+  if (!(await map()).nodes.find((n) => n.id === fresh.id).snmp) await page.click('.dm-inspector button[aria-label="Lettura ogni 10 minuti"]');
   assert((await map()).nodes.find((n) => n.id === fresh.id).snmp === true, 'la lettura non si e accesa');
   assert((await messages()).some((x) => x.t === 'snmp' && x.host === '10.20.0.1'), 'la lettura non e chiesta');
   await page.evaluate((r) => dm.snmp('10.20.0.1', r), knows);
@@ -3907,8 +3895,9 @@ await check('scoperta: il router appena inserito racconta da solo quello che sa;
   assert(JSON.stringify(await knowNow()) === JSON.stringify(fromRead), JSON.stringify(await knowNow()));
   const aside = () => page.textContent('.dm-inspector .dm-know-sect .dm-sect-aside').then((t) => t.trim());
   assert(await aside() === 'dalla lettura', await aside());
-  const go = '.dm-inspector .dm-know-go';
-  assert((await page.textContent(go)).trim() === 'Esplorazione in corso…' && await page.isDisabled(go), `${await page.textContent(go)}`);
+  // la Scoperta non ha pulsanti: si esplora da «Esplora la rete», che intanto lavora
+  assert(!(await page.$('.dm-inspector .dm-know-sect button')), 'un pulsante nella Scoperta');
+  assert((await page.textContent(exploreButton)).trim() === 'Esplorazione…' && await page.isDisabled(exploreButton), `${await page.textContent(exploreButton)}`);
 
   // finita: il riepilogo si apre da solo, con tutto quello che sa (anche le linee Internet) prima di cosa manca
   await page.evaluate(() => dm.snmpExplore({ state: 'done', seed: '10.20.0.1', address: '10.20.0.1', read: ['10.20.0.1'], silent: 0, cut: false }));
@@ -3926,12 +3915,13 @@ await check('scoperta: il router appena inserito racconta da solo quello che sa;
   await page.click('.dm-explore-pop .dm-pop-buttons .dm-button:has-text("Annulla")');
   assert(!(await page.isVisible('.dm-explore-pop')), 'Annulla non chiude');
 
-  // dopo: la sezione dice che viene dall'esplorazione, e il pulsante la riapre
+  // dopo: la sezione dice che viene dall'esplorazione; «Rivedi» la riapre senza rifarla, e
+  // «Esplora la rete» si puo' ripremere (si rifa' da capo)
   await openTab('read');
   assert(await aside() === 'dall\'esplorazione', await aside());
   assert(JSON.stringify(await knowNow()) === JSON.stringify(fromRead), JSON.stringify(await knowNow()));
-  assert((await page.textContent(go)).trim() === 'Rivedi cosa aggiungere…' && !(await page.isDisabled(go)), `${await page.textContent(go)}`);
-  await page.click(go);
+  assert((await page.textContent(exploreButton)).trim() === 'Esplora la rete' && !(await page.isDisabled(exploreButton)), `${await page.textContent(exploreButton)}`);
+  await page.click('.dm-inspector .dm-snmp-explore button:has-text("Rivedi")');
   await page.waitForSelector('.dm-explore-pop');
   await page.click('.dm-explore-pop .dm-pop-buttons .dm-button:has-text("Annulla")');
   // una volta sola: le letture che seguono non la rifanno partire
@@ -3945,8 +3935,314 @@ await check('scoperta: il router appena inserito racconta da solo quello che sa;
   await clickNode(fresh.id);
   await openTab('read');
   assert(await page.isVisible('.dm-inspector .dm-know-sect'), 'la scoperta sparisce in sola vista');
-  assert(!(await page.isVisible(go)), 'esplorare in sola vista');
+  assert(!(await page.isVisible(exploreButton)), 'esplorare in sola vista');
   await page.click('.dm-edit-toggle');
+});
+
+await check('«Leggi l\'apparato»: la scheda prende quello che dice l\'apparato secondo il tipo (porte, alloggiamenti, modello), in un passo di Annulla', async () => {
+  await page.evaluate(() => dm.clear());
+  await reset({ v: 1, current: 'mfill39', maps: [{ id: 'mfill39', name: 'Ufficio', nodes: [
+    { id: 'nnas39', kind: 'nas', name: 'NAS', host: '10.39.0.20', snmp: true, x: 0, y: 0 },
+  ], links: [], zones: [], view: { x: 420, y: 300, k: 0.8 } }] });
+  const nas = {
+    ok: true, address: '10.39.0.20', name: 'archivio', version: 'v2c', window: 0, vendor: 'Synology', model: 'DS923+', kind: 'nas',
+    serial: '2280ABC000001', firmware: 'DSM 7.2.2',
+    interfaces: [
+      { index: 1, name: 'lo', descr: 'lo', type: 24, speed: 10, up: true },
+      { index: 2, name: 'eth0', descr: 'eth0', type: 6, speed: 1000, up: true, mac: '00:11:22:cc:39:01' },
+      { index: 3, name: 'eth1', descr: 'eth1', type: 6, speed: 1000, up: false, mac: '00:11:22:cc:39:02' },
+      { index: 4, name: 'docker0', descr: 'docker0', type: 6, speed: 0, up: true },
+    ],
+    neighbors: [], macs: {}, arp: {},
+    disks: [{ slot: 1, name: 'Disk 1', model: 'WD Red Plus', state: 'ok', kind: 'hdd', bytes: 4e12, celsius: 35, detail: 'Normal' }],
+    volumes: [], bays: 4,
+  };
+  const node = async () => (await map()).nodes.find((n) => n.id === 'nnas39');
+  const card = async () => {
+    const n = await node();
+    return JSON.stringify([n.name, n.model ?? '', n.serial ?? '', n.firmware ?? '', n.ports ?? 0, n.sfp ?? 0, n.bays ?? 0]);
+  };
+  const empty = JSON.stringify(['NAS', '', '', '', 0, 0, 0]);
+  const full = JSON.stringify(['archivio', 'Synology DS923+', '2280ABC000001', 'DSM 7.2.2', 2, 0, 4]);
+  const said = () => page.textContent('.dm-statusline');
+  const answer = (r = nas) => page.evaluate((x) => dm.snmp('10.39.0.20', x), r);
+  const press = async () => {
+    await page.click(readButton);
+    assert((await messages()).some((x) => x.t === 'snmp' && x.host === '10.39.0.20'), 'la lettura non e chiesta');
+  };
+
+  // la lettura chiesta all'apertura: le proposte si vedono, la scheda resta com'e'
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  await answer();
+  await frame();
+  assert(await card() === empty, await card());
+  await clickNode('nnas39');
+  const title = await page.getAttribute(readButton, 'title');
+  assert(title === 'Legge adesso l\'apparato via SNMP e completa la scheda con quello che dice: alloggiamenti dei dischi, porte, modello, firmware e seriale', title);
+
+  // premuto: la lettura parte e il pulsante aspetta; tornata, la scheda e' completa
+  await press();
+  assert((await page.textContent(readButton)).trim() === 'Lettura in corso…' && await page.isDisabled(readButton), await page.textContent(readButton));
+  await answer();
+  await frame();
+  assert(await card() === full, await card());
+  assert((await said()).includes('«NAS» letto, scheda completata: 2 porte, 4 alloggiamenti per i dischi, modello, nome, seriale e firmware. Si annulla con Annulla'), await said());
+  assert(await page.$$eval('[data-id="nnas39"] .dm-bay', (els) => els.length) === 4, 'gli alloggiamenti non si vedono');
+  assert((await page.textContent(readButton)).trim() === 'Leggi l\'apparato' && !(await page.isDisabled(readButton)), await page.textContent(readButton));
+
+  // un passo di Annulla toglie tutto
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+z`);
+  assert(await card() === empty, await card());
+
+  // ripremuto: di nuovo tutto; ancora: niente da aggiungere
+  await clickNode('nnas39');
+  await press();
+  await answer();
+  assert(await card() === full, await card());
+  await press();
+  await answer();
+  assert((await said()).includes('«archivio» letto: la scheda ha già tutto quello che dice'), await said());
+  assert(await card() === full, await card());
+
+  // un campo svuotato a mano torna alla lettura dopo, da solo
+  await page.fill('.dm-inspector [data-field="model"]', '');
+  await page.keyboard.press('Tab');
+  assert(!(await node()).model, JSON.stringify(await node()));
+  await press();
+  await answer();
+  assert(await card() === full, await card());
+  assert((await said()).includes('«archivio» letto, scheda completata: modello. Si annulla con Annulla'), await said());
+
+  // una lettura andata male non tocca la scheda, e lo dice
+  await press();
+  await answer({ ok: false, error: 'Nessuna risposta SNMP: controlla la community.' });
+  assert((await said()).includes('«archivio» non si è fatto leggere: la scheda resta com\'era'), await said());
+  assert(await card() === full, await card());
+
+  // in sola vista «Leggi ora» legge e basta
+  await answer();
+  await page.fill('.dm-inspector [data-field="model"]', '');
+  await page.keyboard.press('Tab');
+  await page.evaluate(() => dm.mode('view'));
+  await clickNode('nnas39');
+  assert((await page.textContent(readButton)).trim() === 'Leggi ora', await page.textContent(readButton));
+  await press();
+  await answer();
+  assert(!(await node()).model, `in sola vista la scheda cambia: ${JSON.stringify(await node())}`);
+  await page.evaluate(() => dm.mode('edit'));
+});
+
+await check('«Esplora la rete» ripremuto: propone solo quello che manca (anche quello cancellato), mai un doppione', async () => {
+  await page.evaluate(() => dm.clear());
+  await reset({ v: 1, current: 'mdup39', maps: [{ id: 'mdup39', name: 'Piano', nodes: [
+    { id: 'ngw39', kind: 'router', name: 'gw', host: '10.41.0.1', snmp: true, x: 0, y: 0 },
+  ], links: [], zones: [], view: { x: 420, y: 200, k: 0.6 } }] });
+  const mac = (n) => `00:11:22:dd:00:${n.toString(16).padStart(2, '0')}`;
+  const gw = {
+    ok: true, address: '10.41.0.1', name: 'gw', version: 'v2c', window: 0, vendor: 'MikroTik', model: 'hEX', kind: 'router', capabilities: ['router'],
+    interfaces: Array.from({ length: 5 }, (_, i) => ({ index: i + 1, name: `ether${i + 1}`, descr: `ether${i + 1}`, type: 6, speed: 1000, up: i < 3, mac: mac(0x11 + i) })),
+    neighbors: [{ ifIndex: 2, port: 'ether2', protocol: 'lldp', name: 'sw-piano', mac: mac(0x20), address: '10.41.0.2', remotePort: 'Port 1', capabilities: ['bridge'] }],
+    macs: { 2: [mac(0x20), mac(0x30), mac(0x31)], 3: [mac(0x40)] },
+    arp: { '10.41.0.2': mac(0x20), '10.41.0.30': mac(0x30), '10.41.0.31': mac(0x31), '10.41.0.40': mac(0x40) },
+  };
+  const sw = {
+    ok: true, address: '10.41.0.2', name: 'sw-piano', version: 'v2c', window: 0, vendor: 'Netgear', model: 'GS308T', kind: 'switch', capabilities: ['bridge'],
+    interfaces: Array.from({ length: 8 }, (_, i) => ({ index: i + 1, name: `Port ${i + 1}`, descr: `Port ${i + 1}`, type: 6, speed: 1000, up: [1, 3, 4].includes(i + 1), mac: mac(0x20) })),
+    neighbors: [{ ifIndex: 1, port: 'Port 1', protocol: 'lldp', name: 'gw', mac: mac(0x12), address: '10.41.0.1', remotePort: 'ether2', capabilities: ['router'] }],
+    macs: { 1: [mac(0x12)], 3: [mac(0x30)], 4: [mac(0x31)] },
+  };
+  const vendors = { [mac(0x30)]: 'Brother Industries, Ltd.', [mac(0x31)]: 'Dell Inc.', [mac(0x40)]: 'Super Micro Computer, Inc.' };
+  const step = (report, done, waiting) => page.evaluate(([r, s]) => {
+    dm.snmp(r.address, r);
+    dm.snmpExplore(s);
+  }, [report, { state: 'running', seed: '10.41.0.1', address: report.address, first: report.address === '10.41.0.1', done, waiting, silent: 0, name: report.name, vendors }]);
+  const explore = async () => {
+    await clickNode('ngw39');
+    await exploreHere();
+    await step(gw, 1, 1);
+    await step(sw, 2, 0);
+    await page.evaluate(() => dm.snmpExplore({ state: 'done', seed: '10.41.0.1', address: '10.41.0.1', read: ['10.41.0.1', '10.41.0.2'], silent: 0, cut: false }));
+    await page.waitForSelector('.dm-explore-pop');
+    return page.$$eval('.dm-explore-pop .dm-explore-row', (els) => els.map((el) => `${el.querySelector('.dm-explore-title').textContent} | ${el.querySelector('.dm-explore-detail').textContent}`));
+  };
+  const go = '.dm-explore-pop .dm-pop-buttons .dm-button.primary';
+  const close = '.dm-explore-pop .dm-pop-buttons .dm-button:has-text("Chiudi")';
+  const nothing = 'La mappa ha già tutto: niente da aggiungere.';
+  const popSaid = () => page.textContent('.dm-explore-pop .dm-notice-said').then((t) => t.trim());
+  const census = async () => {
+    const m = await map();
+    const hosts = m.nodes.map((n) => n.host).filter(Boolean).sort();
+    return `${m.nodes.length} apparati, ${m.links.length} cavi: ${hosts.join(' ')}`;
+  };
+  const everything = '5 apparati, 4 cavi: 10.41.0.1 10.41.0.2 10.41.0.30 10.41.0.31 10.41.0.40';
+
+  // la prima volta: lo switch, il cavo, gli host sulle porte
+  const first = await explore();
+  assert(JSON.stringify(first) === JSON.stringify([
+    'Apparati di rete1 | sw-piano (10.41.0.2)',
+    'Cavi fra gli apparati1 | gw ether2 ↔ sw-piano Port 1',
+    'Host sulle porte3 | Super Micro Computer (10.41.0.40) · Brother Industries (10.41.0.30) · Dell (10.41.0.31)',
+    'Schede e cavi già sulla mappa1 | gw',
+  ]), JSON.stringify(first));
+  await page.click(go);
+  assert(await census() === everything, await census());
+
+  // ripremuto: niente da aggiungere
+  assert(JSON.stringify(await explore()) === '[]', 'si ripropone quello che c e gia');
+  assert(await popSaid() === nothing, await popSaid());
+  await page.click(close);
+
+  // cancellati lo switch (coi suoi cavi) e il server: tornano solo loro e i cavi che mancano
+  const m = await map();
+  for (const host of ['10.41.0.2', '10.41.0.40']) {
+    await clickNode(m.nodes.find((n) => n.host === host).id);
+    await page.keyboard.press('Delete');
+  }
+  assert(await census() === '3 apparati, 0 cavi: 10.41.0.1 10.41.0.30 10.41.0.31', await census());
+  const third = await explore();
+  assert(JSON.stringify(third) === JSON.stringify([
+    'Apparati di rete1 | sw-piano (10.41.0.2)',
+    'Cavi fra gli apparati3 | gw ether2 ↔ sw-piano Port 1 · sw-piano Port 3 ↔ Brother Industries · sw-piano Port 4 ↔ Dell',
+    'Host sulle porte1 | Super Micro Computer (10.41.0.40)',
+  ]), JSON.stringify(third));
+  await page.click(go);
+  assert(await census() === everything, await census());
+
+  // uno switch doppio (lo stesso indirizzo due volte sulla mappa): c'e', non se ne propone un terzo
+  const now = await map();
+  const twin = now.nodes.find((n) => n.host === '10.41.0.2');
+  await reset({ v: 1, current: 'mdup39', maps: [{ ...now, nodes: [...now.nodes, { ...twin, id: 'ntwin39', x: twin.x + 480, y: twin.y + 240 }] }] });
+  assert(JSON.stringify(await explore()) === '[]', 'un doppione fa proporre un altro apparato');
+  assert(await popSaid() === nothing, await popSaid());
+  await page.click(close);
+  assert(await census() === '6 apparati, 4 cavi: 10.41.0.1 10.41.0.2 10.41.0.2 10.41.0.30 10.41.0.31 10.41.0.40', await census());
+});
+
+await check('Porte Gigabit ferme a 100 Mbit/s: segnalate, con la seconda spia arancione che lampeggia (cavo, altro capo, velocità fissata)', async () => {
+  // lo switch dice quanto regge ogni porta (maxSpeed), quanto offre l'altro capo (peerMax) e la
+  // velocita' fissata da chi lo gestisce (limit)
+  await page.evaluate(() => dm.clear());
+  await reset({ v: 1, current: 'mslow', maps: [{ id: 'mslow', name: 'Lente', nodes: [
+    { id: 'nsw39', kind: 'switch', name: 'Switch', host: '10.39.1.2', snmp: true, ports: 11, sfp: 1, x: 0, y: 0 },
+    { id: 'npc39', kind: 'pc', name: 'PC', x: -540, y: 260 },
+    { id: 'nsrv39', kind: 'server', name: 'Server', x: -420, y: 260 },
+    { id: 'ntel39', kind: 'phone', name: 'Telefono', x: -300, y: 260 },
+    { id: 'nprn39', kind: 'printer', name: 'Stampante', x: -180, y: 260 },
+    { id: 'nnas39b', kind: 'nas', name: 'NAS', x: -60, y: 260 },
+    { id: 'nap39', kind: 'ap', name: 'AP', x: 60, y: 260 },
+    { id: 'npc39b', kind: 'pc', name: 'PC 2', x: 180, y: 260 },
+    { id: 'nsw39b', kind: 'switch', name: 'Switch 2', x: 300, y: 260 },
+    { id: 'nsrv39b', kind: 'server', name: 'Server 2', x: 420, y: 260 },
+  ], links: [
+    { id: 'l391', a: 'nsw39', b: 'npc39', kind: 'eth', pa: 'Gi1/0/1' },
+    { id: 'l392', a: 'nsw39', b: 'nsrv39', kind: 'eth', pa: 'Gi1/0/2' },
+    { id: 'l393', a: 'nsw39', b: 'ntel39', kind: 'eth', pa: 'Gi1/0/3' },
+    { id: 'l394', a: 'nsw39', b: 'nprn39', kind: 'eth', pa: 'Gi1/0/4' },
+    { id: 'l395', a: 'nsw39', b: 'nnas39b', kind: 'eth', pa: 'Gi1/0/5' },
+    { id: 'l397', a: 'nsw39', b: 'nap39', kind: 'eth', pa: 'Gi1/0/7' },
+    { id: 'l398', a: 'nsw39', b: 'npc39b', kind: 'eth', pa: 'Gi1/0/8' },
+    { id: 'l399', a: 'nsw39', b: 'nsw39b', kind: 'eth', pa: 'Gi1/0/9', speed: '1G' },
+    { id: 'l3910', a: 'nsw39', b: 'nsrv39b', kind: 'eth', pa: 'Gi1/0/10' },
+  ], zones: [], view: { x: 620, y: 220, k: 0.7 } }] });
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  const gi = (n, extra = {}) => ({ index: n, name: `Gi1/0/${n}`, descr: `GigabitEthernet1/0/${n}`, type: 6, speed: 100, maxSpeed: 1000, up: true, status: 1, admin: 1, since: 86400, duplex: 'full', inErrors: 0, outErrors: 0, newInErrors: 0, newOutErrors: 0, ...extra });
+  await page.evaluate((r) => dm.snmp('10.39.1.2', r), {
+    ok: true, address: '10.39.1.2', name: 'SW-LENTE', version: 'v2c', window: 120, errorWindow: 120,
+    vendor: 'Cisco', model: 'C9200L-24T-4G', kind: 'switch', capabilities: ['bridge'], portsFrom: 'interfaces',
+    ports: [
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ index: n, kind: 'rj45', number: n, label: `Gi1/0/${n}` })),
+      { index: 11, kind: 'rj45', number: 11, label: 'Tw1/0/11' },
+      { index: 12, kind: 'sfp', number: 1, label: 'Gi1/1/1' },
+    ],
+    interfaces: [
+      gi(1, { peerMax: 1000 }), // anche il PC regge 1 Gbit/s: il cavo
+      gi(2, { peerMax: 100 }), // il server si presenta a 100: la sua scheda di rete
+      gi(3, { peerMax: 100 }), // il telefono non va oltre: da sapere
+      gi(4), // la stampante: normale
+      gi(5), // il NAS, senza sapere cosa offre: il cavo
+      gi(6), // nessun cavo sulla mappa: il cavo
+      gi(7, { limit: 100 }), // fissata da chi gestisce lo switch: da sapere
+      gi(8, { speed: 1000, peerMax: 1000 }), // a posto
+      gi(9), // il cavo della mappa dice 1G
+      gi(10, { speed: 10 }), // 10 Mbit/s
+      { ...gi(11, { maxSpeed: 2500 }), name: 'Tw1/0/11', descr: 'TwoGigabitEthernet1/0/11' }, // multi-gigabit in rame: non e' una gabbia
+      { ...gi(12), name: 'Gi1/1/1', descr: 'GigabitEthernet1/1/1' }, // un modulo da 100 nella gabbia: normale
+    ],
+  });
+  await frame();
+
+  // le prese: la seconda spia arancione (e lampeggiante) sulle porte da guardare, spenta sulle altre
+  const jacks = await page.$$eval('[data-id="nsw39"] .dm-jack', (els) => els.map((el) => {
+    const led = el.querySelector('.dm-jack-alert');
+    return `${el.dataset.kind}:${el.dataset.port} ${[...el.classList].filter((c) => c.startsWith('issue-')).join(' ') || '-'} ${led.getAttribute('class').replace('dm-jack-alert', '').trim() || '-'} ${led.getAttribute('fill')}`;
+  }));
+  const warn = (port) => `rj45:${port} issue-warn warn var(--vt-port-warn)`;
+  const calm = (port, kind = 'rj45') => `${kind}:${port} - - var(--vt-port-off)`;
+  assert(JSON.stringify(jacks) === JSON.stringify([warn(1), warn(2), calm(3), calm(4), warn(5), warn(6), calm(7), calm(8), warn(9), warn(10), warn(11), calm(1, 'cage')]), JSON.stringify(jacks, null, 1));
+
+  // arancione davvero, nei due temi, e lampeggia (non con «riduci il movimento»)
+  const led = '[data-id="nsw39"] .dm-jack[data-kind="rj45"][data-port="1"] .dm-jack-alert';
+  const look = () => page.$eval(led, (el) => `${getComputedStyle(el).fill} ${getComputedStyle(el).animationName}`);
+  assert(await look() === 'rgb(249, 115, 22) none', `con riduci il movimento: ${await look()}`);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert(await look() === 'rgb(249, 115, 22) dm-jack-blink', await look());
+  const quiet = await page.$eval('[data-id="nsw39"] .dm-jack[data-kind="rj45"][data-port="3"] .dm-jack-alert', (el) => getComputedStyle(el).animationName);
+  assert(quiet === 'none', `la porta da sapere lampeggia: ${quiet}`);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  assert(await look() === 'rgb(251, 146, 60) dm-jack-blink', `tema scuro: ${await look()}`);
+  await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  // il riquadro della porta: la velocita' in giallo e il perche'
+  const tip = async (port) => {
+    await page.mouse.move(5, 5);
+    await page.hover(`[data-id="nsw39"] .dm-jack[data-kind="rj45"][data-port="${port}"]`);
+    await page.waitForSelector('.dm-port-tip:not([hidden])');
+    return (await page.$$eval('.dm-port-tip > span', (els) => els.map((el) => el.textContent))).join(' | ');
+  };
+  const one = await tip(1);
+  assert(one.includes('| 100 Mbit/s · full duplex | Porta da 1 Gbit/s ferma a 100 Mbit/s, ma anche «PC» regge 1 Gbit/s: quasi sempre il cavo (una coppia interrotta) o la presa') && !one.includes('Nessun problema'), one);
+  const speedClass = () => page.$$eval('.dm-port-tip .dm-tip-line > span', (els) => els.filter((el) => el.textContent.endsWith('Mbit/s')).map((el) => el.className || '-').join(' '));
+  assert(await speedClass() === 'warn', `la velocita non e in giallo: ${await speedClass()}`);
+  const four = await tip(4);
+  assert(four.includes('| A 100 Mbit/s verso «Stampante»: normale, se non va oltre |') && four.endsWith('Nessun problema'), four);
+  assert(await speedClass() === '-', `la stampante a 100 in giallo: ${await speedClass()}`);
+  const ten = await tip(10);
+  assert(ten.includes('| Porta da 1 Gbit/s ferma a 10 Mbit/s verso «Server 2»: un cavo rovinato, o la velocità fissata su uno dei due lati'), ten);
+  await page.mouse.move(5, 5);
+
+  // la sezione Porte: l'esito, una riga per porta (da guardare, poi da sapere)
+  await clickNode('nsw39');
+  const verdict = await page.$eval('.dm-inspector [data-verdict="ports"]', (el) => `${el.className}: ${el.querySelector('.dm-verdict-text').textContent}`);
+  assert(verdict === 'dm-verdict warn: 7 porte con problemi', verdict);
+  const issues = await page.$$eval('.dm-inspector .dm-port-issue[data-port]', (els) => els.map((el) => `${el.className.replace('dm-port-issue ', '')}|${el.dataset.port}|${[...el.querySelectorAll('.dm-issue-line')].map((line) => line.textContent).join(' / ')}`));
+  assert(JSON.stringify(issues) === JSON.stringify([
+    'warn|rj45:1|porta da 1 Gbit/s ferma a 100 Mbit/s, ma anche «PC» regge 1 Gbit/s: quasi sempre il cavo (una coppia interrotta) o la presa',
+    'warn|rj45:2|porta da 1 Gbit/s ferma a 100 Mbit/s: «Server» si presenta solo a 100 Mbit/s, guarda la sua scheda di rete (poi il cavo)',
+    'warn|rj45:5|porta da 1 Gbit/s ferma a 100 Mbit/s verso «NAS»: quasi sempre il cavo (una coppia interrotta) o la presa',
+    'warn|rj45:6|porta da 1 Gbit/s ferma a 100 Mbit/s: quasi sempre il cavo (una coppia interrotta) o la presa',
+    'warn|rj45:9|porta da 1 Gbit/s ferma a 100 Mbit/s, ma il cavo è da 1G',
+    'warn|rj45:10|porta da 1 Gbit/s ferma a 10 Mbit/s verso «Server 2»: un cavo rovinato, o la velocità fissata su uno dei due lati',
+    'warn|rj45:11|porta da 2,5 Gbit/s ferma a 100 Mbit/s: quasi sempre il cavo (una coppia interrotta) o la presa',
+    'info|rj45:3|a 100 Mbit/s: «Telefono» non va oltre',
+    'info|rj45:4|a 100 Mbit/s verso «Stampante»: normale, se non va oltre',
+    'info|rj45:7|fissata a 100 Mbit/s da chi gestisce l\'apparato',
+  ]), JSON.stringify(issues, null, 1));
+
+  // la griglia delle porte: il puntino arancione lampeggia come la spia; la velocita' nel titolo
+  const cells = await page.$$eval('.dm-inspector .dm-port-cell', (els) => els.map((el) => `${el.textContent}${[...el.classList].filter((c) => c.startsWith('issue-') || c.startsWith('blink-')).map((c) => `.${c}`).join('')}`));
+  assert(JSON.stringify(cells) === JSON.stringify(['1.issue-warn.blink-warn', '2.issue-warn.blink-warn', '3', '4', '5.issue-warn.blink-warn', '6.issue-warn.blink-warn', '7', '8', '9.issue-warn.blink-warn', '10.issue-warn.blink-warn', '11.issue-warn.blink-warn', 'S1']), JSON.stringify(cells));
+  const title = await page.$eval('.dm-inspector .dm-port-cell', (el) => el.title);
+  assert(title.includes('100 Mbit/s (porta da 1 Gbit/s) full duplex'), title);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const dot = await page.$eval('.dm-inspector .dm-port-cell', (el) => `${getComputedStyle(el, '::after').backgroundColor} ${getComputedStyle(el, '::after').animationName}`);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert(dot.endsWith(' dm-jack-blink'), dot);
+
+  // l'avviso sulla scheda: giallo, «7 porte più lente del previsto», col consiglio sul cavo
+  const mark = await page.textContent('[data-id="nsw39"] .dm-node-warn title');
+  assert(mark.includes('7 porte più lente del previsto') && !(await page.isVisible('[data-id="nsw39"] .dm-node-warn.red')), mark);
 });
 
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);

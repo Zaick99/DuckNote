@@ -386,7 +386,11 @@ public static class MapFeed
                 ["flapped"] = one.Flapped,
                 ["poe"] = one.Poe,
                 ["poeWatts"] = one.PoeWatts,
-                ["stp"] = one.Stp
+                ["stp"] = one.Stp,
+                // quanto regge la porta, quanto offre l'altro capo, a quanto l'ha fermata chi la gestisce (0: non si sa)
+                ["maxSpeed"] = one.MaxSpeedMbps,
+                ["peerMax"] = one.PeerMaxSpeedMbps,
+                ["limit"] = one.LimitMbps
             }).ToList(),
             // la salute: CPU e memoria in %, i sensori, il budget PoE, i cambi di topologia dello Spanning Tree
             ["health"] = report.Health is { } health ? new Dictionary<string, object?>(StringComparer.Ordinal)

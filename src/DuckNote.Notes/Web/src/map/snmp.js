@@ -76,6 +76,10 @@ export function normalizeReport(raw) {
     const n = num(value);
     return n != null && n >= 0 && n < 100_000 ? Math.round(n * 10) / 10 : null;
   };
+  const mbps = (value) => {
+    const n = num(value);
+    return n != null && n > 0 && n <= 1_000_000 ? Math.round(n) : 0;
+  };
   const interfaces = (Array.isArray(o.interfaces) ? o.interfaces : []).slice(0, 2048).map((one) => {
     const up = one?.up === true;
     return {
@@ -109,6 +113,11 @@ export function normalizeReport(raw) {
       poe: PORT_POE.has(one?.poe) ? one.poe : '',
       poeWatts: watts(one?.poeWatts),
       stp: PORT_STP.has(one?.stp) ? one.stp : '',
+      // quanto regge la porta, quanto offre l'altro capo quando negozia, a quanto l'ha fermata chi
+      // gestisce l'apparato (Mbit/s; 0: non si sa)
+      maxSpeed: mbps(one?.maxSpeed),
+      peerMax: mbps(one?.peerMax),
+      limit: mbps(one?.limit),
     };
   }).filter((one) => one.index > 0);
   const neighbors = (Array.isArray(o.neighbors) ? o.neighbors : []).slice(0, 1024).map((one) => ({
@@ -554,9 +563,11 @@ export function portText(iface, window = 0) {
   if (!live?.state) return '';
   const parts = [`${PORT_STATES[live.state]}${iface.since != null && live.state !== 'absent' ? ` da ${durationText(iface.since)}` : ''}`];
   if (live.state === 'up') {
+    // una porta Gigabit (o piu') a 100 Mbit/s o meno: lo si dice accanto alla velocita'
     const speed = mbpsText(iface.speed);
+    const under = speed && slowerThanPort(iface) ? ` (porta da ${mbpsText(iface.maxSpeed)})` : '';
     const duplex = iface.duplex ? `${iface.duplex} duplex` : '';
-    if (speed || duplex) parts.push([speed, duplex].filter(Boolean).join(' '));
+    if (speed || duplex) parts.push([speed + under, duplex].filter(Boolean).join(' '));
   }
   if (iface.poe === 'on') parts.push(`PoE${iface.poeWatts ? ` ${wattsText(iface.poeWatts)}` : ''}`);
   else if (iface.poe === 'fault') parts.push('PoE in errore');
@@ -573,6 +584,18 @@ export function portText(iface, window = 0) {
  * (non telecamere, stampanti, UPS; e non gli apparati di rete, che a 100 ci sono ancora).
  */
 const GIGABIT = new Set(['pc', 'laptop', 'server', 'nas', 'hypervisor']);
+/**
+ * Chi arriva spesso solo a 100 Mbit/s: una porta Gigabit verso di loro a 100 e' normale (le
+ * stampanti piccole, i telefoni, le telecamere, le schede di rete degli UPS, la domotica).
+ */
+const SLOW_OK = new Set(['printer', 'phone', 'camera', 'ups', 'iot']);
+/**
+ * Una gabbia (SFP) detta dal nome o dalla descrizione («sfp-sfpplus1», «... SFP», «fiber»), anche
+ * quando la presa non lo dice; non Te e Tw, che sono anche porte in rame (multi-gigabit).
+ */
+const cageLike = (iface) => /sfp|fib(er|re)|optic|transceiver/i.test(`${iface.name} ${iface.descr}`);
+/** Una porta che regge almeno 1 Gbit/s e va a 100 Mbit/s o meno. */
+const slowerThanPort = (iface) => iface.maxSpeed >= 1000 && iface.speed > 0 && iface.speed <= 100;
 const LEVELS = { crit: 0, warn: 1, info: 2 };
 /** Dal piu' grave: rossi, gialli, poi quello che e' solo da sapere. */
 export const byLevel = (list) => list.sort((a, b) => LEVELS[a.level] - LEVELS[b.level]);
@@ -584,9 +607,10 @@ export const levelOf = (list) => (list.some((one) => one.level === 'crit') ? 'cr
  * da sistemare), 'warn' (giallo: da guardare), 'info' (da sapere: una porta bloccata dallo
  * Spanning Tree e' un percorso di riserva, non un guasto). cable: il cavo della mappa sulla presa
  * ({ other, kind, speed }: il nome e il tipo di chi c'e' dall'altra parte, la velocita' scritta).
+ * cage: la presa e' una gabbia (un modulo da 100 Mbit/s in una gabbia SFP e' normale).
  * rule: la regola dell'avviso sulla scheda (warnings.js).
  */
-export function portProblems(iface, { window = 0, cable = null } = {}) {
+export function portProblems(iface, { window = 0, cable = null, cage = false } = {}) {
   const live = portState(iface);
   if (!live?.state) return [];
   const out = [];
@@ -600,7 +624,24 @@ export function portProblems(iface, { window = 0, cable = null } = {}) {
   if (live.half) add('warn', 'port-half', 'in half duplex');
   if (live.state === 'up' && iface.speed) {
     const written = SPEED_MBPS[cable?.speed] ?? 0;
-    if (iface.speed === 10) add('warn', 'port-slow', 'collegata a 10 Mbit/s');
+    const max = iface.maxSpeed ?? 0;
+    const peer = iface.peerMax ?? 0;
+    const them = cable ? other : 'l\'apparato collegato';
+    // fissata da chi gestisce l'apparato (velocita' fissa, o annunciata solo fin li'): voluta
+    const fixed = iface.limit > 0 && iface.speed >= iface.limit && (iface.limit <= 100 || (max > 0 && iface.limit < max));
+    if (fixed) add('info', 'port-slow', `fissata a ${mbpsText(iface.limit)} da chi gestisce l'apparato`);
+    else if (slowerThanPort(iface) && !(cage || cageLike(iface))) {
+      // una porta Gigabit (o piu') a 100 Mbit/s o meno. Il Gigabit usa le quattro coppie del cavo,
+      // i 100 Mbit/s due: con una coppia rotta (o un cavo a quattro fili) la porta scende a 100
+      const at = `porta da ${mbpsText(max)} ferma a ${mbpsText(iface.speed)}`;
+      const why = iface.speed === 100 ? 'quasi sempre il cavo (una coppia interrotta) o la presa' : 'un cavo rovinato, o la velocità fissata su uno dei due lati';
+      if (peer >= 1000) add('warn', 'port-slow', `${at}, ma anche ${them} regge ${mbpsText(peer)}: ${why}`);
+      else if (peer > 0 && peer <= iface.speed && GIGABIT.has(cable?.kind)) add('warn', 'port-slow', `${at}: ${them} si presenta solo a ${mbpsText(peer)}, guarda la sua scheda di rete (poi il cavo)`);
+      else if (peer > 0 && peer <= iface.speed) add('info', 'port-slow', `a ${mbpsText(iface.speed)}: ${them} non va oltre`);
+      else if (written > iface.speed) add('warn', 'port-slow', `${at}, ma il cavo è da ${cable.speed}`);
+      else if (iface.speed === 100 && SLOW_OK.has(cable?.kind)) add('info', 'port-slow', `a 100 Mbit/s verso ${other}: normale, se non va oltre`);
+      else add('warn', 'port-slow', `${at}${cable ? ` verso ${other}` : ''}: ${why}`);
+    } else if (iface.speed === 10) add('warn', 'port-slow', 'collegata a 10 Mbit/s');
     else if (written > iface.speed) add('warn', 'port-slow', `va a ${mbpsText(iface.speed)}, ma il cavo è da ${cable.speed}`);
     else if (iface.speed === 100 && !written && GIGABIT.has(cable?.kind)) add('warn', 'port-slow', `va a 100 Mbit/s verso ${other}, che regge almeno 1 Gbit/s`);
   }
@@ -650,7 +691,7 @@ export function liveJacks(report, node, used = null) {
     if (!live?.state) return;
     const wan = wanAt.get(iface.index);
     const problems = byLevel([
-      ...portProblems(iface, { window: report.errorWindow, cable: cableOf(used?.get(at)) }),
+      ...portProblems(iface, { window: report.errorWindow, cable: cableOf(used?.get(at)), cage: at.startsWith('cage:') }),
       ...(wan ? [{ level: wan.level, rule: 'port-wan', text: wan.portText }] : []),
     ]);
     // alert: la seconda spia della presa; il cavo su una porta spenta lo dice gia' la prima, rossa

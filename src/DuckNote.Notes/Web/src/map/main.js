@@ -172,7 +172,7 @@ const inspector = new Inspector(store, {
   // solo com'e' andata la lettura (la sezione Lettura), e le porte con piu' traffico (Porte)
   reading: (id) => {
     const node = store.node(id);
-    return node ? { report: store.snmpOf(node), busy: store.snmpWaiting(node, SNMP_LOST) } : null;
+    return node ? { report: store.snmpOf(node), busy: store.snmpWaiting(node, SNMP_LOST), filling: fillWanted.has(hostKey(node.host)) } : null;
   },
   traffic: (id) => {
     const node = store.node(id);
@@ -198,6 +198,8 @@ const inspector = new Inspector(store, {
     const node = store.node(id);
     if (node?.snmp && node.host) askSnmp(node, true);
   },
+  // «Leggi l'apparato»: lo legge adesso e completa la scheda secondo il tipo (porte, dischi, modello...)
+  snmpFill: (id) => readAndFill(id),
   snmpApply: (id, list) => applySnmp(id, list),
   // le proposte della scheda di un apparato, tutte insieme: la scansione, il nome, le letture sue e
   // degli altri apparati
@@ -1524,6 +1526,8 @@ const snmpNodes = () => store.map.nodes.filter((node) => node.snmp && node.host 
 /** Con quale accesso e' partita l'ultima lettura di ogni indirizzo, e quelle da rifare appena tornano. */
 const askedWith = new Map();
 const askAgain = new Set();
+/** «Leggi l'apparato»: gli indirizzi la cui scheda si completa quando torna la lettura ({ id, at }). */
+const fillWanted = new Map();
 
 /**
  * Chiede all'app la lettura di un apparato (torna con dm.snmp). Non se ce n'e' gia' una in giro;
@@ -1564,8 +1568,65 @@ function snmpAsk(t, node) {
 
 /** Il giro delle letture: solo mentre la mappa si vede, ogni apparato ogni 10 minuti. */
 function snmpTick() {
+  // «Leggi l'apparato» senza risposta dall'app: non si aspetta piu'
+  for (const [key, one] of fillWanted) {
+    if (Date.now() - one.at > SNMP_LOST + 5000) {
+      fillWanted.delete(key);
+      inspector.refresh('snmp');
+    }
+  }
   if (!front) return;
   for (const node of snmpNodes()) askSnmp(node);
+}
+
+/**
+ * Quello che «Leggi l'apparato» mette da solo sulla scheda: quello che l'apparato dice di se'
+ * secondo il suo tipo (il pannello delle porte e degli SFP, gli alloggiamenti dei dischi, modello,
+ * firmware, seriale, tipo, posizione; di un UPS la potenza e l'autonomia). Solo i campi vuoti o
+ * quelli che il modello dice per certo: i cavi, le VLAN e gli altri apparati li porta «Esplora la rete».
+ */
+const OWN_OFFERS = ['panel', 'bays', 'card'];
+
+/** «Leggi l'apparato»: lo legge adesso e, quando la lettura torna, ne completa la scheda (in sola vista legge e basta). */
+function readAndFill(id) {
+  const node = store.node(id);
+  if (!node?.snmp || !node.host) return;
+  if (!store.readonly) fillWanted.set(hostKey(node.host), { id, at: Date.now() });
+  askSnmp(node, true);
+  inspector.refresh('snmp');
+}
+
+/** Le parti della scheda completate, in parole: «8 porte e 2 SFP», «4 alloggiamenti», «modello e firmware». */
+function filledText(list) {
+  const parts = [];
+  for (const one of list) {
+    const patch = one.apply.patches[0]?.patch ?? {};
+    if (one.kind === 'panel') parts.push(`${plural(patch.ports ?? 0, 'porta', 'porte')}${patch.sfp ? ` e ${patch.sfp} SFP` : ''}`);
+    else if (one.kind === 'bays') parts.push(plural(patch.bays ?? 0, 'alloggiamento per i dischi', 'alloggiamenti per i dischi'));
+    else parts.push(...(one.card?.said ?? []));
+  }
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0] ?? '';
+}
+
+/** La lettura chiesta da «Leggi l'apparato» e' tornata: la scheda prende quello che dice (un passo di Annulla). */
+function fillFromReading(id) {
+  const node = store.node(id);
+  if (!node || store.readonly || damaged) return;
+  const report = store.snmpOf(node);
+  const who = `«${node.name || KIND[node.kind]?.label || node.host}»`;
+  if (!report?.ok) {
+    hint(`${who} non si è fatto leggere: la scheda resta com'era (il motivo è nella linguetta Lettura)`, 'crit');
+    return;
+  }
+  const own = (snmpView(id)?.proposals ?? [])
+    .filter((one) => OWN_OFFERS.includes(one.kind) && one.other === id)
+    .sort((a, b) => OWN_OFFERS.indexOf(a.kind) - OWN_OFFERS.indexOf(b.kind));
+  if (own.length === 0) {
+    hint(`${who} letto: la scheda ha già tutto quello che dice`);
+    return;
+  }
+  store.applyAll(mergeProposals(own.map((one) => ({ ...one, from: id }))));
+  hint(`${who} letto, scheda completata: ${filledText(own)}. Si annulla con Annulla`);
 }
 
 setInterval(snmpTick, 15_000);
@@ -2258,11 +2319,18 @@ window.dm = {
     // l'accesso e' cambiato mentre questa era in giro: adesso si rilegge con quello nuovo
     const key = hostKey(host);
     if (askAgain.delete(key)) {
+      // («Leggi l'apparato» aspetta questa, con l'accesso nuovo)
       const node = snmpNodes().find((one) => hostKey(one.host) === key);
       if (node) askSnmp(node, true);
-    } else if (store.snmp.get(key)?.ok) {
+    } else {
+      // «Leggi l'apparato»: la scheda prende quello che la lettura dice dell'apparato
+      const fill = fillWanted.get(key);
+      if (fill) {
+        fillWanted.delete(key);
+        fillFromReading(fill.id);
+      }
       // un router appena inserito: mostra tutto quello che sa
-      autoExplore(key);
+      if (store.snmp.get(key)?.ok) autoExplore(key);
     }
     return true;
   },
@@ -2374,6 +2442,7 @@ window.dm = {
     autoTried.clear();
     askedWith.clear();
     askAgain.clear();
+    fillWanted.clear();
     store.clear();
     clearFilters();
     editing = null;

@@ -93,6 +93,14 @@ function readVia(access) {
   return 'SNMP';
 }
 
+/** Cosa completa «Leggi l'apparato» sulla scheda, secondo il tipo (main.js, OWN_OFFERS). */
+function fillWhat(kind) {
+  if (kind === 'ups') return 'potenza, autonomia, modello, firmware e seriale';
+  if (BAY_KINDS.has(kind)) return 'alloggiamenti dei dischi, porte, modello, firmware e seriale';
+  if (kind === 'printer') return 'modello, firmware e seriale';
+  return 'porte e SFP, modello, firmware e seriale';
+}
+
 /** I protocolli della sezione Lettura: Auto (l'accesso che vale per l'indirizzo), le versioni SNMP, l'API della marca. */
 const PROTOCOLS = [
   { id: 'auto', label: 'Auto', title: 'Automatico: l\'accesso delle Impostazioni che copre questo indirizzo; se nessuno, l\'SNMP predefinito' },
@@ -1224,8 +1232,9 @@ export class Inspector {
   /**
    * Lettura: l'interruttore; il protocollo (Auto, v1, v2c, v3, API) e l'accesso con cui leggere
    * (solo il nome: le credenziali restano all'app; da qui se ne crea anche uno nuovo); com'e'
-   * andata l'ultima lettura con «Leggi ora»; «Esplora la rete da qui». Per gli apparati che si
-   * leggono: router, firewall, switch, access point, server, NAS, UPS, stampanti.
+   * andata l'ultima lettura; «Leggi l'apparato» (in sola vista «Leggi ora») e «Esplora la rete».
+   * Per gli apparati che si leggono: router, firewall, switch, access point, server, NAS, UPS,
+   * stampanti.
    */
   readSection(id) {
     const get = () => this.store.find(id);
@@ -1233,7 +1242,7 @@ export class Inspector {
       class: 'dm-switch dm-press edit',
       type: 'button',
       role: 'switch',
-      'aria-label': 'Leggi l\'apparato',
+      'aria-label': 'Lettura ogni 10 minuti',
       title: 'Legge interfacce, vicini (LLDP e CDP), tabella MAC, VLAN e traffico ogni 10 minuti, con l\'accesso scelto qui sotto',
       onclick: () => {
         const on = !get()?.snmp;
@@ -1293,24 +1302,25 @@ export class Inspector {
     const textTitle = h('div', { class: 'dm-snmp-title' });
     const textDetail = h('div', { class: 'dm-snmp-detail' });
     const text = h('div', { class: 'dm-snmp-text', role: 'status' }, textTitle, textDetail);
-    // «Leggi ora ▾»: un clic legge adesso; la freccia apre il menu con «Leggi ora» ed «Esplora la
-    // rete da qui» (l'esplorazione a cascata, explore.js)
+    // i due pulsanti: «Leggi l'apparato» lo legge adesso e ne completa la scheda secondo il tipo
+    // (porte, dischi, modello...); «Esplora la rete» cerca quello che conosce (explore.js) e
+    // propone di aggiungere alla mappa solo quello che manca. In sola vista si legge e basta
+    const readLabel = h('span', {});
     const readNow = h('button', {
-      class: 'dm-button small dm-press keep dm-split-main',
+      class: 'dm-button small dm-press keep dm-read-go',
       type: 'button',
       'data-read': 'now',
-      onclick: () => this.actions.snmpRead?.(id),
-    }, icon(uiIcons.repeat, 13), h('span', {}, 'Leggi ora'));
-    const readMore = h('button', {
-      class: 'dm-button small dm-press keep dm-split-more',
+      onclick: () => (this.store.readonly ? this.actions.snmpRead?.(id) : this.actions.snmpFill?.(id)),
+    }, h('span', { class: 'dm-read-go-icon' }, icon(uiIcons.repeat, 13)), readLabel);
+    const exploreLabel = h('span', {});
+    const exploreGo = h('button', {
+      class: 'dm-button small dm-press dm-explore-go',
       type: 'button',
-      'data-read': 'more',
-      title: 'Leggi ora o esplora la rete da qui',
-      'aria-label': 'Altre letture',
-      'aria-haspopup': 'menu',
-      onclick: () => this.readMenu(readMore, id),
-    }, icon(uiIcons.down, 11));
-    const readGroup = h('div', { class: 'dm-split', role: 'group', 'aria-label': 'Lettura' }, readNow, readMore);
+      'data-read': 'explore',
+      'aria-haspopup': 'dialog',
+      onclick: () => this.actions.snmpExplore?.(id),
+    }, h('span', { class: 'dm-read-go-icon' }, icon(uiIcons.explore, 13)), exploreLabel);
+    const readGroup = h('div', { class: 'dm-read-actions', role: 'group', 'aria-label': 'Lettura' }, readNow, exploreGo);
     const stateMark = h('span', { class: 'dm-snmp-mark', 'aria-hidden': 'true' });
     const stateRow = h('div', { class: 'dm-snmp-state' }, h('div', { class: 'dm-snmp-line' }, stateMark, text), readGroup);
     // un consiglio della lettura per leggere di piu' (un UNAS letto dalla console: la chiave va creata sull'UNAS)
@@ -1354,8 +1364,13 @@ export class Inspector {
       const view = node.snmp ? this.actions.reading?.(id) ?? null : null;
       const report = view?.report ?? null;
       readGroup.hidden = !node.snmp || !node.host;
-      readNow.disabled = !!view?.busy;
-      readNow.title = `Leggi adesso via ${readVia(chosen)}`;
+      const reading = !!view?.busy || !!view?.filling;
+      readNow.disabled = reading;
+      readNow.classList.toggle('busy', reading);
+      readLabel.textContent = reading ? 'Lettura in corso…' : readonly ? 'Leggi ora' : 'Leggi l\'apparato';
+      readNow.title = readonly
+        ? `Legge adesso l'apparato via ${readVia(chosen)}`
+        : `Legge adesso l'apparato via ${readVia(chosen)} e completa la scheda con quello che dice: ${fillWhat(node.kind)}`;
       const bad = !!report && !report.ok && !view?.busy;
       stateRow.classList.toggle('bad', bad);
       stateRow.classList.toggle('good', !!report?.ok);
@@ -1369,10 +1384,17 @@ export class Inspector {
       textDetail.textContent = line.detail;
       textDetail.hidden = !line.detail;
       // in modifica, con l'interruttore acceso e l'indirizzo: da qui si esplora (una esplorazione
-      // per volta, dal menu di «Leggi ora»); la riga dice come va, e «Rivedi» quando e' finita
+      // per volta; ogni volta da capo, sulla mappa di adesso); la riga dice come va, e «Rivedi»
+      // riapre l'ultima senza rifarla
       const explore = !readonly && node.snmp && node.host ? this.actions.explore?.(id) ?? null : null;
-      readMore.hidden = !explore;
+      exploreGo.hidden = !explore;
       readGroup.classList.toggle('single', !explore);
+      exploreGo.disabled = !explore || explore.state === 'running' || explore.state === 'other';
+      exploreGo.classList.toggle('busy', explore?.state === 'running');
+      exploreLabel.textContent = explore?.state === 'running' ? 'Esplorazione…' : 'Esplora la rete';
+      exploreGo.title = explore?.state === 'other'
+        ? 'C\'è già un\'esplorazione in corso, da un altro apparato'
+        : 'Cerca gli apparati e i client che conosce (e, a cascata, quelli dei vicini) e propone di aggiungere alla mappa solo quelli che mancano';
       exploreRow.hidden = !explore?.text;
       if (explore) {
         exploreRow.classList.toggle('running', explore.state === 'running');
@@ -1382,37 +1404,6 @@ export class Inspector {
       }
     });
     return section;
-  }
-
-  /**
-   * Il menu di «Leggi ora ▾»: leggere adesso, o esplorare la rete da qui (legge questo apparato e
-   * poi, a cascata, i vicini LLDP e CDP). Un'esplorazione per volta.
-   */
-  readMenu(anchor, id) {
-    const node = this.store.find(id);
-    if (!node) return;
-    const view = this.actions.reading?.(id) ?? null;
-    const explore = this.actions.explore?.(id) ?? null;
-    const exploreHint = explore?.state === 'running' ? 'in corso' : explore?.state === 'other' ? 'già in corso altrove' : '';
-    this.actions.popups.menu(anchor, [
-      {
-        label: 'Leggi ora',
-        icon: uiIcons.repeat,
-        title: `Legge adesso l'apparato via ${readVia(this.store.accessOf(node))}`,
-        disabled: !!view?.busy,
-        action: () => this.actions.snmpRead?.(id),
-      },
-      {
-        label: 'Esplora la rete da qui',
-        icon: uiIcons.network,
-        hint: exploreHint,
-        title: explore?.state === 'other'
-          ? 'C\'è già un\'esplorazione in corso, da un altro apparato'
-          : 'Legge questo apparato e poi, a cascata, i vicini LLDP e CDP della rete locale (al massimo 64 apparati): si vede cosa manca alla mappa e si sceglie cosa aggiungere',
-        disabled: !explore || explore.state === 'running' || explore.state === 'other',
-        action: () => this.actions.snmpExplore?.(id),
-      },
-    ], { width: 250 });
   }
 
   /**
@@ -1769,25 +1760,14 @@ export class Inspector {
   }
 
   /**
-   * Scoperta: quello che sa l'apparato letto (gli apparati di rete, i client, le reti), dalla sua
-   * lettura o dall'esplorazione partita da qui; in modifica, «Esplora e aggiungi alla mappa…» per
-   * vedere tutto quello che sa e scegliere cosa manca alla mappa («Rivedi…» quando e' finita).
+   * Scoperta: quello che sa l'apparato letto (gli apparati di rete, i client, le reti) e quanti
+   * ce ne sono gia' sulla mappa, dalla sua lettura o dall'esplorazione partita da qui. Per
+   * aggiungere quello che manca c'e' «Esplora la rete», nella sezione Lettura.
    */
   discoverySection(id) {
     const aside = h('span', { class: 'dm-sect-aside' });
     const list = h('div', { class: 'dm-know' });
-    const label = h('span', {});
-    const go = h('button', {
-      class: 'dm-button small primary dm-press dm-know-go',
-      type: 'button',
-      'aria-haspopup': 'dialog',
-      onclick: () => {
-        const explore = this.actions.explore?.(id) ?? null;
-        if (explore?.state === 'done') this.actions.exploreReview?.(go);
-        else this.actions.snmpExplore?.(id);
-      },
-    }, icon(uiIcons.explore, 13), label);
-    const section = this.section('Scoperta', aside, list, go);
+    const section = this.section('Scoperta', aside, list);
     section.classList.add('dm-know-sect');
     this.ups.push(() => {
       const view = this.actions.knowledge?.(id) ?? null;
@@ -1805,14 +1785,6 @@ export class Inspector {
         list.dataset.sig = sig;
         fill(list, ...view.lines.map(knowRow));
       }
-      // in modifica: esplorare da qui (una esplorazione per volta), o rivedere quella finita
-      const explore = this.store.readonly ? null : this.actions.explore?.(id) ?? null;
-      go.hidden = !explore || explore.state === 'other';
-      go.disabled = explore?.state === 'running';
-      label.textContent = explore?.state === 'done' ? 'Rivedi cosa aggiungere…' : explore?.state === 'running' ? 'Esplorazione in corso…' : 'Esplora e aggiungi alla mappa…';
-      go.title = explore?.state === 'done'
-        ? 'Quello che l\'esplorazione ha trovato, e cosa manca alla mappa'
-        : 'Legge questo apparato e quelli che conosce (una console UniFi li dice tutti insieme): si vede tutto quello che sanno e si sceglie cosa aggiungere';
     });
     return section;
   }
@@ -2196,7 +2168,8 @@ export class Inspector {
       const other = link ? nodes.get(link.a === node.id ? link.b : link.a) : null;
       const name = kind === 'cage' ? `SFP ${n}` : `Porta ${n}`;
       const one = live?.get(`${kind}:${n}`);
-      const read = one ? ` st-${one.state}${one.errors ? ' errors' : ''}${one.half ? ' half' : ''}${one.level ? ` issue-${one.level}` : ''}` : '';
+      // blink: il puntino lampeggia come la seconda spia della presa sulla scheda (non per il cavo su una porta spenta)
+      const read = one ? ` st-${one.state}${one.errors ? ' errors' : ''}${one.half ? ' half' : ''}${one.level ? ` issue-${one.level}` : ''}${one.alert ? ` blink-${one.alert}` : ''}` : '';
       cells.push(h('button', {
         class: `dm-port-cell${kind === 'cage' ? ' sfp' : ''}${link ? ` on k-${link.kind}` : ''}${read}`,
         type: 'button',

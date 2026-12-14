@@ -345,6 +345,31 @@ public static partial class SnmpPorts
         return (a.Length - i).CompareTo(b.Length - j);
     }
 
+    /// <summary>
+    /// La velocita' piu' alta di una presa detta dal suo nome (Gi1/0/1, GigabitEthernet0/1,
+    /// ge-0/0/1, Te1/1/1, Fa0/1, gigabitEthernet 1/0/1) o dalla descrizione ("Gigabit - Level",
+    /// "10/100/1000", "10G"), in Mbit/s; 0 se non lo dicono (eth0, ether1, Port 1).
+    /// </summary>
+    public static long MaxSpeedOf(string name, string description)
+    {
+        foreach (string text in new[] { name, description })
+        {
+            Match family = Family().Match(text ?? string.Empty);
+            if (family.Success && Speed(family.Groups[1].Value) is > 0 and int mbps)
+            {
+                return mbps;
+            }
+        }
+
+        string said = $"{name} {description}";
+        return TenGigText().IsMatch(said) ? 10_000
+            : FiveGigText().IsMatch(said) ? 5_000
+            : TwoGigText().IsMatch(said) ? 2_500
+            : GigabitText().IsMatch(said) ? 1_000
+            : FastText().IsMatch(said) ? 100
+            : 0;
+    }
+
     private static int Speed(string family)
     {
         foreach ((string prefix, int mbps) in Families)
@@ -384,4 +409,23 @@ public static partial class SnmpPorts
 
     [GeneratedRegex(@"^(lan|internal)\d*$|\blan\b", RegexOptions.IgnoreCase)]
     private static partial Regex LanName();
+
+    /// <summary>La famiglia all'inizio del nome: "Gi" di Gi1/0/1, "ge-" di ge-0/0/1, "gigabitEthernet" di "gigabitEthernet 1/0/1".</summary>
+    [GeneratedRegex(@"^([A-Za-z]+-?)\s?\d")]
+    private static partial Regex Family();
+
+    [GeneratedRegex(@"\b(10GBASE-?T|10G(bps)?\b|10 ?Gig(abit)?\b)|\bten-?gig", RegexOptions.IgnoreCase)]
+    private static partial Regex TenGigText();
+
+    [GeneratedRegex(@"\b(5GBASE-?T|5G(bps)?\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex FiveGigText();
+
+    [GeneratedRegex(@"\b(2\.5GBASE-?T|2\.5G(bps)?\b|2500BASE)", RegexOptions.IgnoreCase)]
+    private static partial Regex TwoGigText();
+
+    [GeneratedRegex(@"\b(gigabit|1000BASE|10/100/1000|GbE|1G(bps)?\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex GigabitText();
+
+    [GeneratedRegex(@"\b(fast ?ethernet|100BASE|10/100\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex FastText();
 }
