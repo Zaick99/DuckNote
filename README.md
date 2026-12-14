@@ -496,7 +496,11 @@ that is not drawn, with the ports on both sides and whether LLDP, CDP or the
 MAC table says so; **Completa** for the ports and the speed of a cable already
 there; the name and the card itself (model, serial, firmware, type); the port
 panel of the device; the VLANs of the device and of its cables — one at a time
-or with **Applica tutte**, which one **Annulla** takes back. What a switch sees
+or with **Applica tutte**, which one **Annulla** takes back. **Leggi
+l'apparato** reads the device at once and completes its own card in one step,
+by kind — the port panel with its SFP cages, the disk bays of a NAS, the power
+of a UPS, model, name, serial and firmware —, only what the card lacks, and
+says what it filled. What a switch sees
 of a PC is proposed in the PC's card too, saying whose reading it comes from.
 Nothing is moved or deleted by itself: a device that sits under another one on
 the map is only pointed out. **Rinomina da SNMP** gives devices the name their
@@ -554,8 +558,8 @@ an SSD, the cache and the storage pools — from its UniFi Drive app, read with
 an API key created on the UNAS.
 
 **One click explores the network.** In the **Lettura** section of a card,
-**Leggi ora** reads the device at once, and its arrow opens **Esplora la rete
-da qui**: it reads the device and then, one after the other, its
+next to **Leggi l'apparato**, **Esplora la rete** reads the device and then,
+one after the other, its
 LLDP, CDP and MNDP neighbours that are network devices with a local address,
 each with its own access (four at a time; at most 64 devices and five
 minutes); from a UniFi console read through its API, all its devices come at
@@ -569,7 +573,9 @@ access points, the hosts without an address, what is missing on the cards and
 cables already drawn, and the VLANs. **Aggiungi** puts the chosen groups on the
 map in one step that one **Annulla** takes back: the new devices go below the
 one they hang from, a computer behind its IP phone, and nothing already drawn
-moves. Exploring again later adds only the newcomers.
+moves. Exploring again compares with the map as it is then: what is already
+drawn — known by address, MAC, serial or name — is never proposed twice, and
+only what was deleted, or never added, comes back.
 
 **A router tells what it knows.** **Scoperta**, in **Lettura**, sums up what
 the reading of a device knows — the network devices it sees, its clients (how
@@ -600,9 +606,14 @@ device lists its busiest ports.
 the jacks light as the ports are: the link LED green when a port is up, red
 when it is down while the map has a cable on it; a port shut down in the
 device's configuration (**disattivata**) is faded and crossed out. A second
-LED turns red or orange when the port has a problem: new errors, PoE faulty,
-Spanning Tree broken, half duplex, a link slower than it should be, packets
-discarded, a link that went down and came back. Resting on a port says since
+LED blinks when the port has a problem: red for new errors, PoE faulty or
+Spanning Tree broken; orange for half duplex, a link slower than it should be,
+packets discarded, a link that went down and came back. A Gigabit port stuck
+at 100 Mbit/s is the classic case: DuckNote knows what each port can do — from
+its name, from the MAU-MIB of the switch, from the UniFi API — and says why:
+the cable when the other end can do 1 Gbit/s too, its network card when a
+computer offers only 100 Mbit/s; a printer or a phone at 100 Mbit/s is only
+noted. Resting on a port says since
 when it is up or down (`Accesa da 3 giorni`), its speed and duplex, its PoE
 (`PoE: dà corrente (6,4 W)`), its errors (`12 errori negli ultimi 2 minuti`)
 and its problems, or `Nessun problema`. **Porte**, in the card, counts the
@@ -654,7 +665,8 @@ writes the new one); cameras and smart devices in the same network as servers
 and computers; a processor or a memory under strain, a device too hot, a fan
 or a power supply failing, PoE faulty or near its budget, a Spanning Tree that
 keeps changing, a restart; ports with PoE faulty, broken by Spanning Tree,
-slow, discarding packets or going down and up; a failed disk or one to check,
+slow (a Gigabit port stuck at 100 Mbit/s), discarding packets or going down
+and up; a failed disk or one to check,
 its SMART health, bad sectors (red when they grow), a hot disk, a worn SSD or
 new read retries, a degraded volume or one over 90% full; a UPS on battery, with a low battery or one to replace, overloaded,
 with a failed self-test or an alarm; an Internet line that is poor or down, a

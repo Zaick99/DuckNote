@@ -849,7 +849,11 @@ public static class UniFiApi
                 OutDiscards = hasOld && old.Get("tx_dropped") is not null ? (ulong)Math.Max(0, old.Number("tx_dropped")) : null,
                 Poe = poe.Length == 0 ? string.Empty : !poeOn || (hasOld && old.Text("poe_mode") == "off") ? "off" : powered ? "on" : "searching",
                 PoeWatts = poe.Length > 0 && hasOld && old.Get("poe_power") is not null ? Math.Round(Math.Max(0, old.Real("poe_power")), 2) : null,
-                Stp = hasOld ? StpState(old.Text("stp_state")) : string.Empty
+                Stp = hasOld ? StpState(old.Text("stp_state")) : string.Empty,
+                // quanto regge la presa (l'API la dice; la lettura classica dal tipo della presa) e la
+                // velocita' fissata nella console (negoziazione spenta)
+                MaxSpeedMbps = max > 0 ? max : hasOld ? ClassicMax(old) : 0,
+                LimitMbps = up && speed > 0 && hasOld && old.Get("autoneg") is not null && !old.Flag("autoneg") ? speed : 0
             });
         }
 
@@ -908,6 +912,23 @@ public static class UniFiApi
             Source = ApiAccess.UniFi
         };
     }
+
+    /// <summary>
+    /// La velocita' piu' alta di una presa dalla lettura classica, dal suo tipo ("FE", "GE", "2P5GE",
+    /// "SFP+"...), in Mbit/s; 0 se il tipo non si conosce.
+    /// </summary>
+    internal static long ClassicMax(JsonElement port) => port.Text("media").ToUpperInvariant() switch
+    {
+        "FE" => 100,
+        "GE" or "SFP" => 1_000,
+        "2P5GE" => 2_500,
+        "5GE" => 5_000,
+        "10GE" or "SFP+" => 10_000,
+        "SFP28" => 25_000,
+        "QSFP+" => 40_000,
+        "QSFP28" => 100_000,
+        _ => 0
+    };
 
     /// <summary>Lo stato Spanning Tree come lo scrive UniFi ("forwarding", "discarding" di RSTP...) come quello di BRIDGE-MIB.</summary>
     private static string StpState(string text) => text.ToLowerInvariant() switch

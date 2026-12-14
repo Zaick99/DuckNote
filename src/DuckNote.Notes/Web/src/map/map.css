@@ -29,6 +29,7 @@
   --vt-crit-on: #ffffff;
   --vt-warn-on: #ffffff;
   --vt-port-off: #97a3b5;
+  --vt-port-warn: #f97316;
   --vt-dots: #c5cdd8;
   --vt-tone-Blue: #2563eb;
   --vt-tone-Teal: #0f766e;
@@ -61,6 +62,7 @@
   --vt-crit-on: #2a0b0b;
   --vt-warn-on: #231800;
   --vt-port-off: #4a5566;
+  --vt-port-warn: #fb923c;
   --vt-dots: #1c2430;
   --vt-tone-Blue: #60a5fa;
   --vt-tone-Teal: #2dd4bf;
@@ -312,6 +314,12 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-jack.plug-done > g > rect:first-child { stroke: var(--vt-ok); stroke-width: 2.6; animation: dm-plugged 1.6s ease-out; }
 @keyframes dm-plugged { 0%, 30% { stroke-width: 4; } 100% { stroke-width: 2.6; } }
 @media (prefers-reduced-motion: reduce) { .dm-jack.plug-done > g > rect:first-child { animation: none; } }
+/* la seconda spia della presa lampeggia quando dice un problema: arancione da guardare, rossa
+   (piu' svelta) da sistemare; come il LED di un apparato vero, si vede anche da lontano */
+.dm-jack-alert.warn { animation: dm-jack-blink 1.3s ease-in-out infinite; }
+.dm-jack-alert.crit { animation: dm-jack-blink 0.8s ease-in-out infinite; }
+@keyframes dm-jack-blink { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .dm-jack-alert.warn, .dm-jack-alert.crit { animation: none; } }
 .dm-status-pass { font-weight: 600; }
 .dm-status-pass.ok { color: var(--vt-ok-text); }
 .dm-status-pass.crit { color: var(--vt-crit-text); }
@@ -619,7 +627,8 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-cell.on:hover { border-color: var(--c-Accent); }
 .dm-port-cell.sfp { border-style: dashed; }
 /* la porta letta via SNMP: un puntino nell'angolo (verde accesa, grigio spenta, rosso con errori,
-   giallo in half duplex); disattivata sbiadita e barrata */
+   arancione in half duplex o lenta; con un problema lampeggia come sulla scheda); disattivata
+   sbiadita e barrata */
 .dm-port-cell[class*=" st-"] { position: relative; }
 .dm-port-cell[class*=" st-"]::after { content: ''; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--c-LabelQuaternary); }
 .dm-port-cell.st-up::after { background: var(--c-Green); }
@@ -627,6 +636,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-port-cell.errors::after { background: var(--c-Red); }
 .dm-port-cell.issue-warn::after { background: var(--c-Orange); }
 .dm-port-cell.issue-crit::after { background: var(--c-Red); }
+.dm-port-cell.blink-warn::after { animation: dm-jack-blink 1.3s ease-in-out infinite; }
+.dm-port-cell.blink-crit::after { animation: dm-jack-blink 0.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .dm-port-cell.blink-warn::after, .dm-port-cell.blink-crit::after { animation: none; } }
 .dm-port-cell.st-disabled { opacity: 0.5; text-decoration: line-through; }
 .dm-port-cell.st-disabled::after { display: none; }
 .dm-port-cell.st-down.on::after { background: var(--c-Red); }
@@ -1130,7 +1142,6 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-snmp-detail { margin-top: 2px; color: var(--c-LabelSecondary); }
 .dm-snmp-state.off .dm-snmp-title { color: var(--c-LabelSecondary); }
 .dm-snmp-state.bad .dm-snmp-title { color: var(--vt-crit-text); }
-.dm-snmp-state .dm-split { align-self: flex-end; }
 .dm-snmp-state .dm-tool:disabled { opacity: 0.4; }
 /* un consiglio della lettura per leggere di piu' (la chiave dell'UNAS) */
 .dm-read-hint { display: flex; align-items: flex-start; gap: 7px; padding: 7px 9px; border-radius: 8px; background: var(--c-AccentSoft); color: var(--c-Label); font-size: 11.5px; line-height: 15px; }
@@ -1197,14 +1208,17 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-access-row .dm-fbelow:has(> span:empty) { display: none; }
 .dm-access-row .dm-fbelow .warn { color: var(--vt-warn-text); }
 .dm-snmp-state .dm-button { flex: none; gap: 5px; height: 24px; padding: 0 8px; }
-/* «Leggi ora ▾»: la lettura subito, la freccia apre il menu (anche «Esplora la rete da qui») */
-.dm-split { display: inline-flex; flex: none; }
-.dm-split[hidden] { display: none; }
-.dm-split .dm-split-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.dm-split .dm-split-more { width: 24px; padding: 0; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-.dm-split .dm-split-more[hidden] { display: none; }
-.dm-split.single .dm-split-main { border-radius: 7px; }
-.dm-split .dm-split-more.open { background: var(--c-BgPressed); }
+/* i due pulsanti della lettura, affiancati: «Leggi l'apparato» ed «Esplora la rete» (in sola
+   vista solo «Leggi ora», a destra); mentre lavorano l'icona gira */
+.dm-read-actions { display: flex; gap: 6px; width: 100%; }
+.dm-read-actions[hidden], .dm-read-actions .dm-button[hidden] { display: none; }
+.dm-snmp-state .dm-read-actions .dm-button { flex: 1 1 0; justify-content: center; min-width: 0; }
+.dm-read-actions .dm-button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-read-actions.single { justify-content: flex-end; }
+.dm-snmp-state .dm-read-actions.single .dm-button { flex: none; }
+.dm-read-go-icon { display: inline-grid; flex: none; place-items: center; }
+.dm-read-actions .busy .dm-read-go-icon .dm-icon { animation: dm-read-spin 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .dm-read-actions .busy .dm-read-go-icon .dm-icon { animation: none; } }
 
 /* la salute: l'esito, processore e memoria con la linea delle ultime letture, i sensori, il resto */
 .dm-health-verdict { display: flex; flex-direction: column; gap: 4px; }
@@ -1342,7 +1356,6 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-know-detail { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; overflow-wrap: anywhere; }
 /* a capo fra una parte e l'altra, non dentro («1 già sulla mappa» resta intera) */
 .dm-know-part { display: inline-block; max-width: 100%; }
-.dm-know-go { align-self: flex-start; }
 .dm-explore-head { margin: 2px 6px 4px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 
 /* il conteggio nella barra in basso e l'elenco che apre */

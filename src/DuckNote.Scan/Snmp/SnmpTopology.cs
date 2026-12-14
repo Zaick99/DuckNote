@@ -226,6 +226,11 @@ public static partial class SnmpTopology
         HealthReading health = await HealthAsync(
             session, brand, inventory.Kind, bridge, ports, interfaces, rebooted ? null : same?.Health, cancellationToken).ConfigureAwait(false);
 
+        // la negoziazione delle porte (MAU-MIB): quanto sanno fare, quanto annunciano, quanto offre l'altro capo
+        Dictionary<int, Negotiation> negotiation = inventory.Kind is "switch" or "router" or "firewall" or "ap" or "" && session.Failure is null
+            ? await NegotiationAsync(session, options.MostInterfaces, cancellationToken).ConfigureAwait(false)
+            : [];
+
         // il traffico: dalla lettura di prima se e' recente (e lo stesso apparato non si e' riavviato), o da un secondo campione
         Counters final = first;
         long finalStamp = firstStamp;
@@ -297,6 +302,10 @@ public static partial class SnmpTopology
                 Poe = health.Poe.GetValueOrDefault(one.Index, one.Poe),
                 Stp = health.Stp.GetValueOrDefault(one.Index, one.Stp)
             });
+            if (negotiation.TryGetValue(one.Index, out Negotiation said))
+            {
+                measured[^1] = Negotiated(measured[^1], said);
+            }
         }
 
         return new SnmpReport(address)
@@ -541,7 +550,9 @@ public static partial class SnmpTopology
                 LastChange = changes.TryGetValue(index, out SnmpValue at) ? TimeSpan.FromMilliseconds(at.AsUnsigned() * 10.0) : null,
                 InErrors = counters.InErrors.TryGetValue(index, out ulong ie) ? ie : null,
                 OutErrors = counters.OutErrors.TryGetValue(index, out ulong oe) ? oe : null,
-                Duplex = duplex.TryGetValue(index, out SnmpValue dx) ? dx.AsLong() switch { 2 => "half", 3 => "full", _ => string.Empty } : string.Empty
+                Duplex = duplex.TryGetValue(index, out SnmpValue dx) ? dx.AsLong() switch { 2 => "half", 3 => "full", _ => string.Empty } : string.Empty,
+                // quanto regge la porta, se il nome lo dice (Gi1/0/1, Te1/1/1, ge-0/0/1, "Gigabit - Level")
+                MaxSpeedMbps = SnmpPorts.MaxSpeedOf(name, description)
             });
         }
 

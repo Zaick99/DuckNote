@@ -48,6 +48,13 @@ const SIZES = [5, 8, 16, 24, 48];
 const PAD = 24;
 
 const found = (index, key) => (key ? index.get(key) ?? null : null);
+/**
+ * Una chiave (indirizzo, MAC, seriale, nome) che sulla mappa indica piu' apparati: l'apparato c'e'
+ * (anche due volte), solo non si sa quale. Non se ne propone un altro: niente doppioni dei doppioni.
+ */
+const crowded = (index, key) => !!key && index.has(key) && index.get(key) === null;
+/** Sulla mappa c'e' (una volta o piu'). */
+const listed = (index, key) => !!key && index.has(key);
 /** Una porta come si dice: «porta 10» (anche per «Port 10» degli switch UniFi), «porta Gi1/0/3». */
 const portWords = (label) => `porta ${String(label).replace(/^port\s*(?=\d)/i, '')}`;
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -223,7 +230,11 @@ export function explorePlan(map, reports, context = {}) {
     if (node && (taken.has(node.id) || node.kind === 'internet')) node = null;
     if (node) taken.add(node.id);
     const device = { ref: node?.id ?? '', report, node, macs, byIndex: new Map(report.interfaces.map((one) => [one.index, one])) };
-    if (!node) device.ref = create('devices', deviceData(report, mgmt));
+    // sulla mappa piu' di una volta (lo stesso indirizzo, MAC, seriale o nome): c'e', e non se ne
+    // propone un altro; i suoi cavi e quello che ha dietro restano come sono
+    const twice = !node && (crowded(index.byIp, report.address) || [...macs].some((mac) => crowded(index.byMac, mac))
+      || (!!report.serial && crowded(bySerial, report.serial.toLowerCase())) || crowded(index.byName, shortName(report.name)));
+    if (!node && !twice) device.ref = create('devices', deviceData(report, mgmt));
     return device;
   });
   const deviceAt = { ip: new Map(), mac: new Map(), name: new Map(), serial: new Map() };
@@ -288,6 +299,8 @@ export function explorePlan(map, reports, context = {}) {
     const node = found(index.byIp, neighbor.address) ?? found(index.byMac, neighbor.mac) ?? found(index.byName, name);
     let target = null;
     if (node?.kind === 'internet') return null;
+    // sulla mappa piu' di una volta: c'e', non se ne propone un altro
+    if (!node && (crowded(index.byIp, neighbor.address) || crowded(index.byMac, neighbor.mac) || crowded(index.byName, name))) return null;
     if (node && taken.has(node.id)) target = { ref: node.id, device: devices.find((one) => one.ref === node.id) };
     else if (node) target = { ref: node.id, node };
     else if (neighbor.address || neighbor.mac || name) {
@@ -444,6 +457,8 @@ export function explorePlan(map, reports, context = {}) {
     const ip = ipOfMac.get(mac) ?? '';
     const node = found(index.byMac, mac) ?? (ip ? found(index.byIp, ip) : null);
     if (node) return node.kind === 'internet' || taken.has(node.id) ? null : { ref: node.id, node };
+    // sulla mappa piu' di una volta (stesso MAC o indirizzo): c'e', non se ne propone un altro
+    if (crowded(index.byMac, mac) || (ip && crowded(index.byIp, ip))) return null;
     if (hostRefs.has(mac)) return hostRefs.get(mac);
     if (hostCount >= MOST_HOSTS) return null;
     hostCount++;
@@ -669,7 +684,8 @@ export function explorePlan(map, reports, context = {}) {
 export function knowledgeOf(map, reports, { hostOf = () => null, seed = null } = {}) {
   const all = (reports ?? []).filter((report) => report?.ok);
   const index = nodeIndex(map, hostOf, all);
-  const onMap = (ip, macs, name) => !!(found(index.byIp, ip) || macs.some((mac) => found(index.byMac, mac)) || (name && found(index.byName, shortName(name))));
+  // sulla mappa anche se ci sta piu' di una volta (un doppione e' comunque sulla mappa)
+  const onMap = (ip, macs, name) => listed(index.byIp, ip) || macs.some((mac) => listed(index.byMac, mac)) || (!!name && listed(index.byName, shortName(name)));
 
   // gli apparati: uno per indirizzo, MAC o nome (lo stesso visto da due vicini e' uno)
   const devices = [];

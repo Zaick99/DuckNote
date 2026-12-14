@@ -117,7 +117,10 @@ public static partial class MikroTikApi
                 OutErrors = one.Get("tx-error") is null ? null : (ulong)Math.Max(0, one.Number("tx-error")),
                 InDiscards = one.Get("rx-drop") is null ? null : (ulong)Math.Max(0, one.Number("rx-drop")),
                 OutDiscards = one.Get("tx-drop") is null ? null : (ulong)Math.Max(0, one.Number("tx-drop")),
-                LinkDowns = one.Get("link-downs") is null ? null : Math.Max(0, one.Number("link-downs"))
+                LinkDowns = one.Get("link-downs") is null ? null : Math.Max(0, one.Number("link-downs")),
+                // la velocita' fissata su RouterOS (negoziazione spenta). Quella negoziata la dice solo
+                // "monitor", che e' un comando: DuckNote non lo manda
+                LimitMbps = port.ValueKind == JsonValueKind.Object && port.Get("auto-negotiation") is not null && !port.Flag("auto-negotiation") ? speed : 0
             });
         }
 

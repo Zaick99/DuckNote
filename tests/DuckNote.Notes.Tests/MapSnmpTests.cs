@@ -32,7 +32,10 @@ public class MapSnmpTests
                     OutErrors = 0,
                     NewInErrors = 12,
                     NewOutErrors = 0,
-                    Duplex = "half"
+                    Duplex = "half",
+                    MaxSpeedMbps = 1000,
+                    PeerMaxSpeedMbps = 100,
+                    LimitMbps = 0
                 },
                 new SnmpInterface(3, "Gi1/0/3", "GigabitEthernet1/0/3", string.Empty, 6, 1000, string.Empty, 2, null, null, true) { Admin = 2 }
             ],
@@ -66,6 +69,10 @@ public class MapSnmpTests
         JsonElement off = feed.GetProperty("interfaces")[1];
         Assert.Equal((2, 2, ""), (off.GetProperty("status").GetInt32(), off.GetProperty("admin").GetInt32(), off.GetProperty("duplex").GetString()));
         Assert.True(new[] { "since", "inErrors", "outErrors", "newInErrors", "newOutErrors" }.All(name => off.GetProperty(name).ValueKind == JsonValueKind.Null));
+
+        // quanto regge la porta, quanto offre l'altro capo, a quanto e' fissata (0: non si sa)
+        Assert.Equal((1000L, 100L, 0L), (first.GetProperty("maxSpeed").GetInt64(), first.GetProperty("peerMax").GetInt64(), first.GetProperty("limit").GetInt64()));
+        Assert.Equal((0L, 0L, 0L), (off.GetProperty("maxSpeed").GetInt64(), off.GetProperty("peerMax").GetInt64(), off.GetProperty("limit").GetInt64()));
 
         JsonElement neighbour = feed.GetProperty("neighbors")[0];
         Assert.Equal(("nas", "eth0", "Gi1/0/1", "192.168.1.20"), (neighbour.GetProperty("name").GetString(), neighbour.GetProperty("remotePort").GetString(), neighbour.GetProperty("port").GetString(), neighbour.GetProperty("address").GetString()));

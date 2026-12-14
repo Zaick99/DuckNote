@@ -39,9 +39,9 @@ public class ApiReadTests
                 """),
             Items("""
                 [
-                  { "name": "ether1", "default-name": "ether1", "speed": "1G-baseT-full" },
+                  { "name": "ether1", "default-name": "ether1", "speed": "1G-baseT-full", "auto-negotiation": "true" },
                   { "name": "ether2", "default-name": "ether2", "speed": "1G-baseT-full" },
-                  { "name": "uplink", "default-name": "sfp-sfpplus1", "speed": "10G-baseSR-LR" }
+                  { "name": "uplink", "default-name": "sfp-sfpplus1", "speed": "10G-baseSR-LR", "auto-negotiation": "false" }
                 ]
                 """),
             Items("""
@@ -82,6 +82,11 @@ public class ApiReadTests
         Assert.Equal(2000UL, ether1.OutOctets);
         Assert.False(report.Interfaces.Single(one => one.Name == "ether2").IsUp);
         Assert.Equal(10_000L, report.Interfaces.Single(one => one.Name == "uplink").SpeedMbps);
+
+        // la velocita' fissata su RouterOS (negoziazione spenta) e' un limite voluto; quella negoziata
+        // l'API non la dice (solo "monitor", un comando che DuckNote non manda): niente massimo
+        Assert.Equal((0L, 10_000L), (ether1.LimitMbps, report.Interfaces.Single(one => one.Name == "uplink").LimitMbps));
+        Assert.All(report.Interfaces, one => Assert.Equal(0L, one.MaxSpeedMbps));
 
         // spenta su RouterOS: disattivata, non un cavo staccato; gli errori contati dall'interfaccia
         Assert.Equal((1, 3UL, 0UL), (ether1.Admin, ether1.InErrors!.Value, ether1.OutErrors!.Value));
@@ -222,6 +227,7 @@ public class ApiReadTests
             sw.Ports.Select(port => (port.IfIndex, port.Number, port.Poe, port.Powered)));
         SnmpInterface first = sw.Interfaces.Single(one => one.Index == 1);
         Assert.Equal(("Port 1", "AP Sala"), (first.Name, first.Alias));
+        Assert.Equal((1000L, 0L, 0L), (first.MaxSpeedMbps, first.PeerMaxSpeedMbps, first.LimitMbps));
         Assert.Equal(1000.0, first.InBps);
         Assert.Equal(2000.0, first.OutBps);
         Assert.False(sw.Interfaces.Single(one => one.Index == 3).IsUp);
@@ -255,6 +261,34 @@ public class ApiReadTests
         // i nomi dei client: dall'API, o dalla lettura classica quando l'API non lo dice
         Assert.Equal("nas", sw.Names["aa:bb:cc:00:00:01"]);
         Assert.Equal("telefono", ap.Names["aa:bb:cc:00:00:02"]);
+    }
+
+    [Fact]
+    public void A_unifi_port_without_the_detailed_api_takes_its_top_speed_from_the_kind_of_jack()
+    {
+        IReadOnlyList<JsonElement> list = Items("""
+            [ { "id": "sw1", "name": "Switch Ufficio", "model": "USW-24", "macAddress": "F4:E2:C6:00:00:11", "ipAddress": "192.168.1.12", "state": "ONLINE", "features": ["switching"] } ]
+            """);
+        IReadOnlyList<JsonElement> classicDevices = Items("""
+            [
+              { "mac": "f4:e2:c6:00:00:11", "type": "usw",
+                "port_table": [
+                  { "port_idx": 1, "media": "GE", "speed": 100, "up": true, "autoneg": true, "full_duplex": true },
+                  { "port_idx": 2, "media": "GE", "speed": 100, "up": true, "autoneg": false, "full_duplex": true },
+                  { "port_idx": 3, "media": "FE", "speed": 100, "up": true },
+                  { "port_idx": 4, "media": "SFP+", "speed": 10000, "up": true },
+                  { "port_idx": 5, "media": "2P5GE", "speed": 0, "up": false },
+                  { "port_idx": 6, "speed": 1000, "up": true }
+                ] }
+            ]
+            """);
+
+        SnmpReport sw = Assert.Single(UniFiApi.Build(list, new Dictionary<string, JsonElement>(), [], classicDevices, [], [], At));
+
+        // la 1 e' una porta Gigabit che va a 100; la 2 l'ha fissata a 100 chi gestisce la console;
+        // la 3 arriva solo a 100; la SFP+ a 10 Gbit/s; la 6 non dice che presa e'
+        Assert.Equal([(1, 100L, 1000L, 0L), (2, 100L, 1000L, 100L), (3, 100L, 100L, 0L), (4, 10_000L, 10_000L, 0L), (5, 0L, 2_500L, 0L), (6, 1000L, 0L, 0L)],
+            sw.Interfaces.Select(one => (one.Index, one.SpeedMbps, one.MaxSpeedMbps, one.LimitMbps)));
     }
 
     // ------------------------------------------------------------------ indirizzo e certificato
