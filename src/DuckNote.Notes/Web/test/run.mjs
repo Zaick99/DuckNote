@@ -1255,11 +1255,11 @@ await check('SNMP: lettura nella scheda, proposte di collegamento, Applica tutte
   assert(m.links.length === 2 && !m.nodes.find((n) => n.id === 'nsws').ports && !m.links.find((l) => l.id === 'ls1').pb && m.nodes.find((n) => n.id === 'nsws').name === 'Switch', 'un Annulla non toglie tutto');
 
   // una lettura andata male: il motivo in rosso, niente proposte e niente traffico; «Leggi adesso» richiede
-  await page.evaluate(() => dm.snmp('10.2.0.2', { ok: false, error: 'Nessuna risposta SNMP: controlla la community.' }));
+  await page.evaluate(() => dm.snmp('10.2.0.2', { ok: false, error: 'Nessuna risposta SNMP: controlla la community.', failure: 'noanswer' }));
   await frame();
   assert(await page.isVisible('.dm-inspector .dm-snmp-state.bad'), 'l errore non e in rosso');
   assert((await page.textContent('.dm-inspector .dm-snmp-title')).trim() === 'La lettura non è riuscita', 'non dice che la lettura non e riuscita');
-  assert((await page.textContent('.dm-inspector .dm-snmp-detail')).trim() === 'Nessuna risposta SNMP: controlla la community.', 'il motivo');
+  assert((await page.textContent('.dm-inspector .dm-snmp-detail')).trim() === 'Nessuna risposta SNMP: controlla la community. Chiesta con l\'SNMP predefinito delle Impostazioni (v2c).', await page.textContent('.dm-inspector .dm-snmp-detail'));
   assert((await offers()).length === 0 && !(await page.isVisible('.dm-link-labels[data-id="ls1"] .dm-link-traffic')), 'proposte o traffico da una lettura fallita');
   await messages();
   assert((await page.getAttribute(readButton, 'title')) === 'Legge adesso l\'apparato via SNMP e completa la scheda con quello che dice: porte e SFP, modello, firmware e seriale', await page.getAttribute(readButton, 'title'));
@@ -2204,6 +2204,75 @@ await check('Accesso della scheda (solo il nome), le proposte dalle letture, Rin
   assert(await page.isEnabled('.dm-menu-row:has-text("Collega da SNMP")'), 'Collega da SNMP nel menu');
   await page.click('.dm-menu-row:has-text("Rinomina da SNMP")');
   assert((await map()).nodes.find((n) => n.id === 'nap5').name === 'ap-salotto', 'Rinomina da SNMP dal menu');
+});
+
+await check('un apparato in Automatico porta con la lettura le console UniFi della mappa, e una lettura fallita dice come è stata chiesta', async () => {
+  // la Dream Machine si legge con un accesso API UniFi senza indirizzo (la console e' lei); l'AP e il
+  // NAS sono appena aggiunti, in «Automatico» e con un accesso SNMP v3; il MikroTik e' un'altra API
+  await reset({ v: 1, current: 'mcons', maps: [{ id: 'mcons', name: 'Console', nodes: [
+    { id: 'ncudm', kind: 'router', name: 'Dream Machine', host: '10.4.0.1', access: 'UniFi casa', snmp: true, x: 0, y: 0 },
+    { id: 'ncap', kind: 'ap', name: 'AP', host: '10.4.0.20', mac: '00:11:22:aa:00:20', model: 'Ubiquiti Inc.', snmp: true, x: 320, y: 0 },
+    { id: 'ncnas', kind: 'nas', name: 'NAS', host: '10.4.0.30', access: 'NAS v3', snmp: true, x: 0, y: 300 },
+    { id: 'ncprn', kind: 'printer', name: 'Stampante', host: '10.4.0.40', access: '@v1', snmp: true, x: 320, y: 300 },
+    { id: 'ncmk', kind: 'router', name: 'MikroTik', host: '10.4.0.2', access: 'Router MikroTik', x: 640, y: 0 },
+    { id: 'ncsw', kind: 'switch', name: 'Switch', host: '10.4.0.3', access: 'Switch casa', snmp: true, x: 640, y: 300 },
+  ], links: [], zones: [], view: { x: 200, y: 160, k: 0.7 } }] }, {
+    access: [
+      { name: 'UniFi casa', kind: 'unifi', label: 'API UniFi' },
+      { name: 'Router MikroTik', kind: 'mikrotik', label: 'API MikroTik · 10.4.0.2' },
+      { name: 'NAS v3', kind: 'snmp', version: '3', label: 'SNMP v3' },
+      { name: 'Switch casa', kind: 'snmp', version: '2c', label: 'SNMP v2c' },
+    ],
+    snmpDefault: { version: '3+2c', v3: true },
+  });
+  const asked = [];
+  for (let i = 0; i < 40 && asked.filter((x) => x.t === 'snmp').length < 5; i++) {
+    asked.push(...await messages());
+    await page.waitForTimeout(100);
+  }
+  const reads = Object.fromEntries(asked.filter((x) => x.t === 'snmp').map((x) => [x.host, x]));
+  // solo l'AP in «Automatico» porta le console: la Dream Machine col suo accesso UniFi (non il MikroTik)
+  assert(JSON.stringify(reads['10.4.0.20']) === '{"t":"snmp","host":"10.4.0.20","model":"Ubiquiti Inc.","mac":"00:11:22:aa:00:20","consoles":[{"access":"UniFi casa","host":"10.4.0.1"}]}', JSON.stringify(reads['10.4.0.20']));
+  assert(['10.4.0.1', '10.4.0.3', '10.4.0.30', '10.4.0.40'].every((host) => reads[host] && !('consoles' in reads[host])), JSON.stringify(reads));
+
+  // letture non riuscite: a chi, in che modo e con quali credenziali (solo i nomi)
+  const detail = async (id) => {
+    await clickNode(id);
+    return (await page.textContent('.dm-inspector .dm-snmp-detail')).trim();
+  };
+  await page.evaluate(() => {
+    dm.snmp('10.4.0.3', { ok: true, address: '10.4.0.3', name: 'sw-casa', version: 'v2c', source: 'snmp', access: 'Switch casa', interfaces: [] });
+    dm.snmp('10.4.0.20', { ok: false, error: 'Nessuna risposta SNMP.', failure: 'noanswer', address: '10.4.0.20', version: 'v2c', source: 'snmp' });
+    dm.snmp('10.4.0.30', { ok: false, error: 'Nessuna risposta SNMP.', failure: 'noanswer', address: '10.4.0.30', version: 'v3', source: 'snmp', access: 'NAS v3' });
+    dm.snmp('10.4.0.40', { ok: false, error: 'Nessuna risposta SNMP.', failure: 'noanswer', address: '10.4.0.40', version: 'v1', source: 'snmp' });
+    dm.snmp('10.4.0.1', { ok: false, error: 'La chiave API non va bene.', failure: 'apikey', address: '10.4.0.1', version: 'API UniFi', source: 'unifi', access: 'UniFi casa' });
+  });
+  await frame();
+  let text = await detail('ncap');
+  // muto con le credenziali predefinite, mentre lo switch risponde con «Switch casa»: lo si dice, non si prova
+  assert(text === 'Nessuna risposta SNMP. Chiesta a 10.4.0.20 con l\'SNMP predefinito delle Impostazioni (v3, poi v2c). Altri apparati della mappa rispondono con «Switch casa»: se vale anche per questo, sceglilo in Accesso.', text);
+  text = await detail('ncnas');
+  assert(text === 'Nessuna risposta SNMP. Chiesta a 10.4.0.30 in SNMP v3 con l\'accesso «NAS v3».', text);
+  text = await detail('ncprn');
+  assert(text === 'Nessuna risposta SNMP. Chiesta a 10.4.0.40 con la community predefinita, in SNMP v1. Altri apparati della mappa rispondono con «Switch casa»: se vale anche per questo, sceglilo in Accesso.', text);
+  text = await detail('ncudm');
+  assert(text === 'La chiave API non va bene. Chiesta a 10.4.0.1 all\'API UniFi con «UniFi casa».', text);
+  // fuori dalla rete locale non si chiede niente: non si dice come
+  await page.evaluate(() => dm.snmp('10.4.0.30', { ok: false, error: 'Indirizzo non locale.', failure: 'notlocal', address: '10.4.0.30', source: 'snmp', access: 'NAS v3' }));
+  text = await detail('ncnas');
+  assert(text === 'Indirizzo non locale.', text);
+
+  // l'AP letto dalla console: come e da chi, e il perche' sotto
+  await page.evaluate(() => dm.snmp('10.4.0.20', {
+    ok: true, address: '10.4.0.20', name: 'AP Ufficio', kind: 'ap', version: 'API UniFi', source: 'unifi', access: 'UniFi casa',
+    hint: 'Non risponde in SNMP: l\'ha letto la console UniFi, con le porte e l\'uplink che conosce lei.', interfaces: [],
+  }));
+  await frame();
+  await clickNode('ncap');
+  const title = (await page.textContent('.dm-inspector .dm-snmp-title')).trim();
+  assert(/^Letta alle \d\d:\d\d dall'API UniFi con «UniFi casa»$/.test(title), title);
+  assert(await page.isVisible('.dm-inspector .dm-read-hint'), 'il perche\' della console non si vede');
+  assert((await page.textContent('.dm-inspector .dm-read-hint')).trim() === 'Non risponde in SNMP: l\'ha letto la console UniFi, con le porte e l\'uplink che conosce lei.', await page.textContent('.dm-inspector .dm-read-hint'));
 });
 
 await check('Lettura dalla scheda: il protocollo (Auto, v1, v2c, v3, API) sceglie l\'accesso, «Nuovo accesso…» lo chiede all\'app', async () => {
@@ -4243,6 +4312,226 @@ await check('Porte Gigabit ferme a 100 Mbit/s: segnalate, con la seconda spia ar
   // l'avviso sulla scheda: giallo, «7 porte più lente del previsto», col consiglio sul cavo
   const mark = await page.textContent('[data-id="nsw39"] .dm-node-warn title');
   assert(mark.includes('7 porte più lente del previsto') && !(await page.isVisible('[data-id="nsw39"] .dm-node-warn.red')), mark);
+});
+
+await check('collegamento automatico: l\'apparato aggiunto va da solo sulla sua porta (tabella MAC o LLDP), la velocità segue la porta finché non la si sceglie', async () => {
+  const wiring = { v: 1, current: 'mwire', maps: [{ id: 'mwire', name: 'Cavi da soli', nodes: [
+    { id: 'nwr', kind: 'router', name: 'Router', host: '10.5.0.1', mac: '00:11:22:aa:05:01', x: 0, y: -240 },
+    { id: 'nws', kind: 'switch', name: 'Switch', host: '10.5.0.2', snmp: true, ports: 8, x: 0, y: 0 },
+    { id: 'nwpc', kind: 'pc', name: 'PC', host: '10.5.0.10', mac: '00:11:22:aa:05:10', x: -300, y: 240 },
+  ], links: [
+    { id: 'lwr', a: 'nwr', b: 'nws', kind: 'eth', pb: 'Gi1/0/1' },
+    { id: 'lwpc', a: 'nws', b: 'nwpc', kind: 'eth', pa: 'Gi1/0/3' },
+  ], zones: [], view: { x: 420, y: 300, k: 0.7 } }] };
+  await page.evaluate(() => dm.clear());
+  await reset(wiring);
+  for (let i = 0; i < 30 && !(await messages()).some((x) => x.t === 'snmp'); i++) await page.waitForTimeout(100);
+  // lo switch: il router sulla 1 (con quello che sta oltre), il PC sulla 3, il NAS sulla 5,
+  // l'AP (vicino LLDP) e un telefono in Wi-Fi dietro di lui sulla 7
+  const reading = ({ five = 1000, macs = {} } = {}) => ({
+    ok: true, address: '10.5.0.2', name: 'sw-ufficio', version: 'v2c', window: 0,
+    interfaces: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ index: n, name: `Gi1/0/${n}`, descr: `GigabitEthernet1/0/${n}`, type: 6, speed: n === 5 ? five : 1000, up: true })),
+    neighbors: [{ ifIndex: 7, port: 'Gi1/0/7', protocol: 'lldp', name: 'ap-sala', mac: '00:11:22:aa:05:20', address: '10.5.0.20', remotePort: 'eth0' }],
+    macs: { 1: ['00:11:22:aa:05:01', '00:11:22:aa:05:99'], 3: ['00:11:22:aa:05:10'], 5: ['00:11:22:aa:05:30'], 7: ['00:11:22:aa:05:20', '00:11:22:aa:05:77'], ...macs },
+    arp: {},
+  });
+  const read = (r) => page.evaluate((x) => dm.snmp('10.5.0.2', x), r);
+  const nasHost = { key: '10.5.0.30', ip: '10.5.0.30', name: 'nas-ufficio', type: 'NAS', mac: '00:11:22:AA:05:30', state: 'up' };
+  const apHost = { key: '10.5.0.20', ip: '10.5.0.20', name: 'ap-sala', type: 'Access point', mac: '00:11:22:aa:05:20', state: 'up' };
+  await read(reading());
+  await page.evaluate((list) => dm.hosts(list), [nasHost, apHost, { key: '10.5.0.40', ip: '10.5.0.40', name: 'stampante-2', type: 'Stampante', mac: '00:11:22:aa:05:40', state: 'up' }]);
+  const until = async (test, what) => {
+    for (let i = 0; i < 40; i++) {
+      const m = await map();
+      if (test(m)) return m;
+      await page.waitForTimeout(50);
+    }
+    throw new Error(`${what}: ${JSON.stringify((await map()).links)}`);
+  };
+  const cableTo = (m, host) => {
+    const node = m.nodes.find((n) => n.host === host);
+    return node ? m.links.find((l) => l.a === node.id || l.b === node.id) ?? null : null;
+  };
+  const status = () => page.textContent('.dm-statusline');
+  const steps = () => page.evaluate(() => dm.store.history().undo.length);
+
+  // il NAS trascinato dalla libreria: lo switch lo vede sulla 5 (tabella MAC) e il cavo arriva da solo
+  await drag(await center('.dm-host:has-text("nas-ufficio")'), { x: 820, y: 600 });
+  let m = await until((x) => cableTo(x, '10.5.0.30'), 'il NAS non si è collegato');
+  let nas = cableTo(m, '10.5.0.30');
+  assert(nas.a === 'nws' && nas.pa === 'Gi1/0/5' && !nas.pb && nas.kind === 'eth' && nas.speed === '1G' && nas.auto === true, JSON.stringify(nas));
+  assert((await status()).includes('Collegato da solo: «nas-ufficio» alla porta Gi1/0/5 di «Switch» · 1G · tabella MAC. Si annulla con Annulla'), await status());
+
+  // l'AP: il vicino LLDP della 7, con la sua porta; il telefono dietro di lui non conta
+  await drag(await center('.dm-host:has-text("ap-sala")'), { x: 980, y: 600 });
+  m = await until((x) => cableTo(x, '10.5.0.20'), 'l\'AP non si è collegato');
+  const ap = cableTo(m, '10.5.0.20');
+  assert(ap.a === 'nws' && ap.pa === 'Gi1/0/7' && ap.pb === 'eth0' && ap.kind === 'eth' && ap.speed === '1G' && ap.auto === true, JSON.stringify(ap));
+  assert((await status()).includes('Collegato da solo: «ap-sala» alla porta Gi1/0/7 di «Switch» · 1G · LLDP. Si annulla con Annulla'), await status());
+
+  // la stampante non la vede ancora nessuno: aspetta, e il cavo arriva con la lettura che la vede (sulla 6)
+  await drag(await center('.dm-host:has-text("stampante-2")'), { x: 820, y: 700 });
+  await page.waitForTimeout(300);
+  assert(!cableTo(await map(), '10.5.0.40'), 'la stampante collegata senza che nessuno la veda');
+  const before = await steps();
+  await read(reading({ macs: { 6: ['00:11:22:aa:05:40'] } }));
+  m = await until((x) => cableTo(x, '10.5.0.40'), 'la stampante non si è collegata con la lettura');
+  assert(cableTo(m, '10.5.0.40').pa === 'Gi1/0/6', JSON.stringify(cableTo(m, '10.5.0.40')));
+  assert(await steps() === before + 1, `il cavo non è un passo di Annulla: ${before} → ${await steps()}`);
+  // Annulla toglie solo il cavo: la stampante resta, e il cavo non torna con le letture dopo
+  await page.keyboard.press(`${mod}+z`);
+  m = await map();
+  assert(!cableTo(m, '10.5.0.40') && m.nodes.some((n) => n.host === '10.5.0.40'), JSON.stringify(m.links));
+  await read(reading({ macs: { 6: ['00:11:22:aa:05:40'] } }));
+  await page.waitForTimeout(900);
+  assert(!cableTo(await map(), '10.5.0.40'), 'il cavo annullato è tornato');
+
+  // la velocita' segue la porta: il NAS scende a 100, senza un passo di Annulla
+  const quiet = await steps();
+  await read(reading({ five: 100 }));
+  nas = cableTo(await map(), '10.5.0.30');
+  assert(nas.speed === '100M' && nas.auto === true && await steps() === quiet, `${JSON.stringify(nas)} ${quiet} → ${await steps()}`);
+  // anche mentre la mappa si guarda soltanto, e la nota si riscrive
+  await page.click('.dm-edit-toggle');
+  await messages();
+  await read(reading({ five: 1000 }));
+  // (dm.doc() prende il documento e toglie il salvataggio in sospeso: prima si guarda cosa parte)
+  await page.waitForTimeout(500);
+  const sent = (await messages()).filter((x) => x.t === 'changed');
+  const saved = sent.length ? (typeof sent[0].doc === 'string' ? JSON.parse(sent[0].doc) : sent[0].doc).maps.find((one) => one.id === 'mwire') : null;
+  assert(sent.length === 1 && cableTo(saved, '10.5.0.30').speed === '1G', `in vista la velocità non segue la porta, o non si salva: ${JSON.stringify(sent).slice(0, 300)}`);
+  assert(cableTo(await map(), '10.5.0.30').speed === '1G', 'in vista la velocità non segue la porta');
+  await page.click('.dm-edit-toggle');
+
+  // scelta a mano nella scheda del cavo resta quella; la nota sotto la velocita' lo dice
+  await page.evaluate((id) => dm.store.select([id]), nas.id);
+  const note = '.dm-inspector .dm-frow:has(select[data-field="speed"]) .dm-fbelow';
+  assert(await page.isVisible(note) && (await page.textContent(note)).includes('La dice la porta letta e si aggiorna da sola'), 'manca la nota sulla velocità che segue la porta');
+  await page.selectOption('.dm-inspector select[data-field="speed"]', '2.5G');
+  nas = cableTo(await map(), '10.5.0.30');
+  assert(nas.speed === '2.5G' && !('auto' in nas), JSON.stringify(nas));
+  assert(await page.isHidden(note), 'la nota resta su una velocità scelta a mano');
+  await read(reading({ five: 100 }));
+  assert(cableTo(await map(), '10.5.0.30').speed === '2.5G', 'la lettura ha cambiato una velocità scelta a mano');
+
+  // «Aggiungi tutti»: i cavi di tutti in un passo; chi lo switch vede solo dall'uplink resta senza
+  await reset(wiring);
+  await read(reading());
+  await page.evaluate((list) => dm.hosts(list), [nasHost, apHost, { key: '10.5.0.50', ip: '10.5.0.50', name: 'tv-sala', type: 'TV', mac: '00:11:22:aa:05:99', state: 'up' }]);
+  const all = await steps();
+  await page.click('.dm-library .dm-link-button:has-text("Aggiungi tutti")');
+  m = await until((x) => cableTo(x, '10.5.0.30') && cableTo(x, '10.5.0.20'), 'Aggiungi tutti senza cavi');
+  assert(!cableTo(m, '10.5.0.50') && m.links.length === 4, JSON.stringify(m.links));
+  assert((await status()).includes('Collegati da soli: «nas-ufficio» e «ap-sala». Si annulla con Annulla'), await status());
+  assert(await steps() === all + 2, `Aggiungi tutti e i cavi: ${all} → ${await steps()}`);
+  await page.keyboard.press(`${mod}+z`);
+  m = await map();
+  assert(m.links.length === 2 && m.nodes.length === 6, `${m.links.length} cavi, ${m.nodes.length} apparati`);
+
+  // uno switch nuovo che lo switch non vede ancora: quando si fa leggere, il suo LLDP dice dove sta
+  await page.evaluate((list) => dm.hosts(list), [
+    { key: '10.5.0.3', ip: '10.5.0.3', name: 'sw-piano2', type: 'Switch', mac: '00:11:22:aa:05:03', state: 'up' },
+    { key: '10.5.0.60', ip: '10.5.0.60', name: 'vm-web', type: 'Macchina virtuale', mac: '00:11:22:aa:05:60', state: 'up' },
+  ]);
+  await drag(await center('.dm-host:has-text("sw-piano2")'), { x: 980, y: 700 });
+  await page.waitForTimeout(300);
+  const sw2 = (await map()).nodes.find((n) => n.host === '10.5.0.3');
+  assert(sw2 && !cableTo(await map(), '10.5.0.3'), 'lo switch nuovo collegato senza che nessuno lo veda');
+  await page.evaluate((id) => dm.store.update(id, { snmp: true }), sw2.id);
+  await page.evaluate((r) => dm.snmp('10.5.0.3', r), {
+    ok: true, address: '10.5.0.3', name: 'sw-piano2', version: 'v2c', window: 0,
+    interfaces: [1, 2, 3, 4].map((n) => ({ index: n, name: `Port ${n}`, descr: `Port ${n}`, type: 6, speed: n === 4 ? 10000 : 1000, up: true })),
+    neighbors: [{ ifIndex: 4, port: 'Port 4', protocol: 'lldp', name: 'sw-ufficio', mac: '', address: '10.5.0.2', remotePort: 'Gi1/0/8' }],
+    macs: {}, arp: {},
+  });
+  m = await until((x) => cableTo(x, '10.5.0.3'), 'lo switch nuovo non si è collegato col suo LLDP');
+  const up = cableTo(m, '10.5.0.3');
+  assert(up.a === 'nws' && up.pa === 'Gi1/0/8' && up.pb === 'Port 4' && up.kind === 'eth' && up.speed === '10G' && up.auto === true, JSON.stringify(up));
+  assert((await status()).includes('Collegato da solo: «sw-piano2» alla porta Gi1/0/8 di «Switch» · 10G · LLDP. Si annulla con Annulla'), await status());
+
+  // una VM sta sul suo virtualizzatore: anche se lo switch vede il suo MAC su una porta libera, niente cavo
+  await read(reading({ macs: { 2: ['00:11:22:aa:05:60'] } }));
+  await drag(await center('.dm-host:has-text("vm-web")'), { x: 820, y: 700 });
+  await page.waitForTimeout(400);
+  m = await map();
+  assert(m.nodes.find((n) => n.host === '10.5.0.60')?.kind === 'vm' && !cableTo(m, '10.5.0.60'), JSON.stringify(m.links));
+});
+
+await check('collegamento automatico: niente cavo quando non è chiaro (porta con altri MAC, telefono dietro uno switch), dietro uno switch non letto, in Wi-Fi, uno switch in testa alla sua porta', async () => {
+  await page.evaluate(() => dm.clear());
+  await reset({ v: 1, current: 'mwire2', maps: [{ id: 'mwire2', name: 'Cavi incerti', nodes: [
+    { id: 'nr2', kind: 'router', name: 'Router', host: '10.6.0.1', mac: '00:11:22:aa:06:01', x: 0, y: -240 },
+    { id: 'ns2', kind: 'switch', name: 'Switch', host: '10.6.0.2', snmp: true, ports: 8, x: 0, y: 0 },
+    { id: 'nsub', kind: 'switch', name: 'Switch piano', host: '10.6.0.3', mac: '00:11:22:aa:06:03', x: -300, y: 240 },
+    { id: 'nap2', kind: 'ap', name: 'AP', host: '10.6.0.20', mac: '00:11:22:aa:06:20', snmp: true, x: 300, y: 240 },
+  ], links: [
+    { id: 'l2r', a: 'nr2', b: 'ns2', kind: 'eth', pb: 'Gi1/0/1' },
+    { id: 'l2sub', a: 'ns2', b: 'nsub', kind: 'eth', pa: 'Gi1/0/2' },
+    { id: 'l2ap', a: 'ns2', b: 'nap2', kind: 'eth', pa: 'Gi1/0/7', pb: 'eth0' },
+  ], zones: [], view: { x: 420, y: 300, k: 0.7 } }] });
+  for (let i = 0; i < 30 && (await messages()).filter((x) => x.t === 'snmp').length < 1; i++) await page.waitForTimeout(100);
+  // lo switch: il router sulla 1, lo switch del piano (non letto) sulla 2 con dietro il PC B e un
+  // telefono, il PC A sulla 4 con un MAC che non si sa (un telefono IP? uno switchino?), l'AP sulla 7
+  const reading = (four = ['00:11:22:aa:06:41', '00:11:22:aa:06:99'], extra = {}) => ({
+    ok: true, address: '10.6.0.2', name: 'sw-centro', version: 'v2c', window: 0,
+    interfaces: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ index: n, name: `Gi1/0/${n}`, descr: `GigabitEthernet1/0/${n}`, type: 6, speed: 1000, up: true })),
+    neighbors: [],
+    macs: { 1: ['00:11:22:aa:06:01'], 2: ['00:11:22:aa:06:03', '00:11:22:aa:06:42', '00:11:22:aa:06:43'], 4: four, 7: ['00:11:22:aa:06:20', '00:11:22:aa:06:44', '00:11:22:aa:06:77'], ...extra },
+    arp: {},
+  });
+  await page.evaluate(([sw, ap]) => { dm.snmp('10.6.0.2', sw); dm.snmp('10.6.0.20', ap); }, [reading(), {
+    ok: true, address: '10.6.0.20', name: 'ap-sala', version: 'v2c', window: 0,
+    interfaces: [{ index: 1, name: 'eth0', descr: 'eth0', type: 6, speed: 1000, up: true }, { index: 1002, name: 'Wi-Fi 5 GHz', descr: 'Wi-Fi 5 GHz', type: 71, speed: 0, up: true }],
+    neighbors: [], macs: { 1002: ['00:11:22:aa:06:44', '00:11:22:aa:06:77'] }, arp: {},
+  }]);
+  await page.evaluate((list) => dm.hosts(list), [
+    { key: '10.6.0.41', ip: '10.6.0.41', name: 'pc-a', type: 'Windows', mac: '00:11:22:aa:06:41', state: 'up' },
+    { key: '10.6.0.42', ip: '10.6.0.42', name: 'pc-b', type: 'Windows', mac: '00:11:22:aa:06:42', state: 'up' },
+    { key: '10.6.0.43', ip: '10.6.0.43', name: 'telefono-anna', type: 'Telefono', mac: '00:11:22:aa:06:43', state: 'up' },
+    { key: '10.6.0.44', ip: '10.6.0.44', name: 'macbook-anna', type: 'Mac', mac: '00:11:22:aa:06:44', state: 'up' },
+  ]);
+  const cableTo = (m, host) => {
+    const node = m.nodes.find((n) => n.host === host);
+    return node ? m.links.find((l) => l.a === node.id || l.b === node.id) ?? null : null;
+  };
+  const until = async (test, what) => {
+    for (let i = 0; i < 40; i++) {
+      const m = await map();
+      if (test(m)) return m;
+      await page.waitForTimeout(50);
+    }
+    throw new Error(`${what}: ${JSON.stringify((await map()).links)}`);
+  };
+  const status = () => page.textContent('.dm-statusline');
+  await page.click('.dm-library .dm-link-button:has-text("Aggiungi tutti")');
+  let m = await until((x) => cableTo(x, '10.6.0.42') && cableTo(x, '10.6.0.44'), 'PC B e il portatile senza cavo');
+  await page.waitForTimeout(300);
+  m = await map();
+  // il PC B dietro lo switch del piano, che non si legge: il cavo e' suo, senza porte
+  const pcb = cableTo(m, '10.6.0.42');
+  assert(pcb.a === 'nsub' && !pcb.pa && !pcb.pb && pcb.kind === 'eth' && !pcb.auto && !pcb.speed, JSON.stringify(pcb));
+  // il portatile e' un client Wi-Fi dell'AP (la sua radio); lo switch lo vede dall'AP, non conta
+  const air = cableTo(m, '10.6.0.44');
+  assert(air.a === 'nap2' && air.kind === 'wifi' && air.pa === 'Wi-Fi 5 GHz' && !air.auto, JSON.stringify(air));
+  // il PC A con un altro MAC sulla porta, e il telefono dietro uno switch: niente, non si indovina
+  assert(!cableTo(m, '10.6.0.41') && !cableTo(m, '10.6.0.43'), JSON.stringify(m.links));
+  assert((await status()).includes('Collegati da soli: «pc-b» e «macbook-anna». Si annulla con Annulla'), await status());
+
+  // il MAC che non si sa scade dalla tabella: il PC A adesso e' solo sulla 4, e il cavo arriva
+  await page.evaluate((r) => dm.snmp('10.6.0.2', r), reading(['00:11:22:aa:06:41']));
+  m = await until((x) => cableTo(x, '10.6.0.41'), 'il PC A solo sulla porta non si è collegato');
+  const pca = cableTo(m, '10.6.0.41');
+  assert(pca.a === 'ns2' && pca.pa === 'Gi1/0/4' && pca.speed === '1G' && pca.auto === true, JSON.stringify(pca));
+  assert((await status()).includes('Collegato da solo: «pc-a» alla porta Gi1/0/4 di «Switch» · 1G · tabella MAC.'), await status());
+  assert(!cableTo(await map(), '10.6.0.43'), 'il telefono dietro uno switch collegato');
+
+  // uno switch nuovo sta in testa alla sua porta anche se dietro ci sono altri MAC
+  await page.evaluate((r) => dm.snmp('10.6.0.2', r), reading(['00:11:22:aa:06:41'], { 6: ['00:11:22:aa:06:05', '00:11:22:aa:06:61', '00:11:22:aa:06:62'] }));
+  await page.evaluate((list) => dm.hosts(list), [{ key: '10.6.0.5', ip: '10.6.0.5', name: 'sw-lab', type: 'Switch', mac: '00:11:22:aa:06:05', state: 'up' }]);
+  await drag(await center('.dm-host:has-text("sw-lab")'), { x: 980, y: 650 });
+  m = await until((x) => cableTo(x, '10.6.0.5'), 'lo switch nuovo non si è collegato');
+  const lab = cableTo(m, '10.6.0.5');
+  assert(lab.a === 'ns2' && lab.pa === 'Gi1/0/6' && lab.auto === true, JSON.stringify(lab));
 });
 
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);

@@ -383,6 +383,9 @@ public sealed record SnmpReport(string Address)
     /// <summary>Consiglio: i dischi di questo UNAS si leggono con una chiave creata sull'UNAS.</summary>
     public const string HintDriveKey = "drivekey";
 
+    /// <summary>Consiglio: l'apparato non risponde in SNMP, l'ha letto la console UniFi che lo conosce.</summary>
+    public const string HintConsole = "console";
+
     public string? Error { get; init; }
 
     public bool Ok => Error is null;

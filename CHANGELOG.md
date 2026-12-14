@@ -2,6 +2,73 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.40] - 2026-12-14
+
+**A device put on the map is cabled to its port by itself when a switch or an
+access point sees it — MAC table, LLDP, CDP or MNDP — or when it says so
+itself, and the speed of that cable follows the port at every reading; a
+device silent in SNMP is read through the UniFi console that knows it, and a
+failed reading says how it was asked.**
+
+### Added
+
+- **A new device cables itself.** When a device is put on the map — dragged
+  from the library or from **Dalla rete**, added with **Aggiungi tutti**, or
+  given its address or MAC afterwards — DuckNote looks at the readings of the
+  switches, routers, firewalls and access points of the map. The LLDP, CDP or
+  MNDP neighbour that is that device, or its MAC in the table of a free port,
+  puts the cable there, with the port, its speed, the VLAN of the port and,
+  over several ports, the aggregate; a client of an access point goes on its
+  radio, in Wi-Fi. On a copper port an ordinary device must be alone, with its
+  own virtual machines and containers at most: other MAC addresses there mean
+  something in between (an unmanaged switch, an access point, an IP phone) or
+  an uplink. A switch or an access point heads its port whatever is behind it,
+  but not below a network device of the map of the same rank or higher. A port
+  cabled to a switch of the map that is not read, and has no other network
+  device below it, means the device is behind that switch (a phone or a laptop
+  only behind an access point). Between candidates the one lower in the tree
+  wins — an upstream switch sees everything through its uplink —, then the
+  port with less than half the MAC addresses of the other. If no one sees it
+  but the device is read itself, its own neighbour is used when it is the only
+  network device of the map it sees and that port is still free. Nothing is
+  guessed: when it is not clear, the proposals of the card and **Collega da
+  SNMP** remain. A device no one sees yet waits up to an hour, and the reading
+  that sees it brings the cable; switches read more than a minute before are
+  read again, at most once a minute. The cables are one step that one
+  **Annulla** takes back, and they do not come back; a line says what
+  happened: `Collegato da solo: «NAS» alla porta Gi1/0/5 di «Switch» · 1G ·
+  tabella MAC. Si annulla con Annulla`. In view mode new devices wait for
+  **Modifica mappa**; Internet, virtual machines and containers are never
+  cabled to a port.
+- **The speed of an automatic cable follows the port.** A cable made from a
+  reading keeps its speed up to date: every reading of one of its ends writes
+  the speed the port negotiated, with no **Annulla** step and in view mode
+  too, so a NAS that drops to 100 Mbit/s shows it on the map. Under
+  **Velocità** the card of the cable says `La dice la porta letta e si
+  aggiorna da sola; scelta qui, resta fissa.`: a speed chosen by hand stays as
+  chosen. The checks of slow ports treat a followed speed as not written.
+- **Devices silent in SNMP are read through the UniFi console.** A device in
+  **Automatico** that does not answer in SNMP — a UniFi access point, a UNAS —
+  is asked of the UniFi consoles DuckNote already reads: the API accesses with
+  a console address, and those without one at the address of the map devices
+  that use them. The key goes only where it already goes. The reading then
+  says `Non risponde in SNMP: l'ha letto la console UniFi, con le porte e
+  l'uplink che conosce lei.`; a UNAS behind the console is not asked with the
+  console's key, only told how to be read. The whole fallback takes at most 45
+  seconds.
+
+### Changed
+
+- **A failed reading says how it was asked.** Under the error, **Lettura**
+  says with what the device was asked: `Chiesta a 10.0.0.5 con l'SNMP
+  predefinito delle Impostazioni (v2c).`, `Chiesta a 10.0.0.5 in SNMP v3 con
+  l'accesso «Switch casa».`, `Chiesta a 10.0.0.1 all'API UniFi con «UniFi
+  casa».` — nothing when it was not asked at all, as for an address that is
+  not local. When the device did not answer with the default credentials and
+  other devices of the map answer with a named access, it suggests it: `Altri
+  apparati della mappa rispondono con «Switch casa»: se vale anche per questo,
+  sceglilo in Accesso.` A community is never tried on a device by itself.
+
 ## [0.0.39] - 2026-12-14
 
 **Two buttons in Lettura: Leggi l'apparato fills the card of a device from

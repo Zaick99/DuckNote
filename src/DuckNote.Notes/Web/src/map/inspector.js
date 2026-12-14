@@ -189,6 +189,39 @@ function readHow(report) {
   return report.version === 'v1' ? ' (SNMP v1)' : '';
 }
 
+/**
+ * Come e' stata chiesta una lettura non riuscita: a quale indirizzo, in che modo e con quali
+ * credenziali (solo il nome: l'accesso «X», o quelle predefinite delle Impostazioni, defaults).
+ */
+/** Le letture fallite prima di chiedere: indirizzo non locale, l'utente v3 o la chiave che mancano. */
+const NOT_ASKED = new Set(['notlocal', 'v3none', 'apimissing']);
+
+function askedText(report, node, defaults, accesses = []) {
+  // senza il perche' (un'app vecchia), o fallita prima di chiedere: non si dice come
+  if (!report.failure || NOT_ASKED.has(report.failure)) return '';
+  const where = report.address ? ` a ${report.address}` : '';
+  if (report.source === 'unifi' || report.source === 'mikrotik') {
+    return `Chiesta${where} all'API ${report.source === 'unifi' ? 'UniFi' : 'MikroTik'}${report.access ? ` con «${report.access}»` : ''}.`;
+  }
+  if (report.access) {
+    // la versione e' quella dell'accesso delle Impostazioni (il rapporto di un errore puo' non dirla)
+    const known = accesses.find((one) => one.kind === 'snmp' && one.name.toLowerCase() === report.access.toLowerCase());
+    return `Chiesta${where}${known?.version ? ` in SNMP v${known.version}` : ''} con l'accesso «${report.access}».`;
+  }
+  const builtIn = { '@v1': 'la community predefinita, in SNMP v1', '@v2c': 'la community predefinita, in SNMP v2c', '@v3': 'l\'utente v3 predefinito' }[node.access ?? ''];
+  return `Chiesta${where} con ${builtIn ?? `l'SNMP predefinito delle Impostazioni (${versionText(defaults?.version)})`}.`;
+}
+
+/**
+ * Un apparato muto con le credenziali predefinite, mentre altri della mappa rispondono con un
+ * accesso SNMP delle Impostazioni: forse vale anche per lui (lo si sceglie, non si prova da soli).
+ */
+function otherAccessText(report, working) {
+  if (report.failure !== 'noanswer' || report.source !== 'snmp' || report.access || !working.length) return '';
+  const names = working.map((name) => `«${name}»`).join(' o ');
+  return `Altri apparati della mappa rispondono con ${names}: se vale anche per questo, sceglilo in Accesso.`;
+}
+
 /** Quanto tempo, detto in breve: «40 s», «12 min», «2 h 5 min». */
 function durationText(seconds) {
   if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;
@@ -362,16 +395,22 @@ function readSource(names) {
 
 /**
  * Com'e' andata la lettura, per la sezione Lettura: { title, detail }. Spenta (e cosa farebbe), in
- * corso, letta (quando, come, con quale accesso; sotto cosa ha trovato) o perche' no.
+ * corso, letta (quando, come, con quale accesso; sotto cosa ha trovato) o perche' no, e come e'
+ * stata chiesta (defaults: l'SNMP predefinito delle Impostazioni; working: gli accessi SNMP con cui
+ * altri apparati della mappa rispondono).
  */
-function snmpLine(node, view) {
+function snmpLine(node, view, { defaults, accesses = [], working = [] } = {}) {
   if (!node.host) return { title: 'Manca l\'indirizzo', detail: 'Scrivilo in Generale › Rete: DuckNote legge l\'apparato da lì.' };
   if (!node.snmp) {
     return { title: 'Spenta', detail: 'Accendila per leggere modello, porte, vicini (LLDP e CDP), client, VLAN e traffico ogni 10 minuti, con l\'accesso scelto qui sopra.' };
   }
   const report = view?.report ?? null;
   if (!report) return { title: view?.busy ? 'Lettura in corso…' : 'In attesa della prima lettura', detail: '' };
-  if (!report.ok) return view?.busy ? { title: 'Lettura in corso…', detail: '' } : { title: 'La lettura non è riuscita', detail: report.error || 'Nessuna risposta SNMP.' };
+  if (!report.ok) {
+    return view?.busy
+      ? { title: 'Lettura in corso…', detail: '' }
+      : { title: 'La lettura non è riuscita', detail: [report.error || 'Nessuna risposta SNMP.', askedText(report, node, defaults, accesses), otherAccessText(report, working)].filter(Boolean).join(' ') };
+  }
   const when = new Date(report.seenAt ?? Date.now()).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   const macs = [...report.macs.values()].reduce((sum, list) => sum + list.length, 0);
   // quello che ha trovato: solo quello che c'e' (le interfacce se non dice le porte)
@@ -1379,7 +1418,7 @@ export class Inspector {
       fill(stateMark, icon(bad ? uiIcons.warn : report?.ok ? uiIcons.check : node.snmp && node.host ? uiIcons.repeat : uiIcons.power, 13));
       hintText.textContent = report?.ok ? report.hint ?? '' : '';
       hintRow.hidden = !hintText.textContent;
-      const line = snmpLine(node, view);
+      const line = snmpLine(node, view, { defaults: this.store.snmpDefault, accesses: this.store.access ?? [], working: report && !report.ok ? this.answeringAccesses(node) : [] });
       textTitle.textContent = line.title;
       textDetail.textContent = line.detail;
       textDetail.hidden = !line.detail;
@@ -1443,6 +1482,21 @@ export class Inspector {
         action: () => this.actions.manageAccess?.(),
       },
     ], { width: 260 });
+  }
+
+  /**
+   * Gli accessi SNMP delle Impostazioni con cui altri apparati della mappa hanno risposto
+   * all'ultima lettura (scelti sulla scheda o che ne coprono l'indirizzo), al massimo 2.
+   */
+  answeringAccesses(node) {
+    const names = [];
+    for (const one of this.store.map.nodes) {
+      const report = one === node ? null : this.store.snmpOf(one);
+      if (!report?.ok || report.source !== 'snmp' || !report.access || names.includes(report.access)) continue;
+      names.push(report.access);
+      if (names.length === 2) break;
+    }
+    return names;
   }
 
   /**
@@ -2528,9 +2582,13 @@ export class Inspector {
 
     const speed = h('select', { class: 'dm-field', 'data-field': 'speed' }, ...SPEEDS.map((value) => h('option', { value }, value || 'Non indicata')));
     speed.addEventListener('change', () => this.store.update(id, { speed: speed.value }));
+    // un cavo messo da solo (auto): la velocita' la dice la porta letta, finche' non la si sceglie qui
+    const speedRow = this.field('Velocità', speed, h('span', { class: 'dm-hint' }, 'La dice la porta letta e si aggiorna da sola; scelta qui, resta fissa.'));
+    const speedNote = speedRow.querySelector('.dm-fbelow');
     this.ups.push(() => {
       const v = get()?.speed ?? '';
       if (speed.value !== v) speed.value = v;
+      speedNote.hidden = get()?.auto !== true;
     });
 
     // un Wi-Fi: la rete (SSID) e la banda, scritte sul collegamento («IOT · 5 GHz»)
@@ -2638,7 +2696,7 @@ export class Inspector {
         servicesRow,
         ssidRow,
         bandRow,
-        this.field('Velocità', speed),
+        speedRow,
         lagRow),
       this.section('Capi', freeAll,
         endBlock(nameA, 'sa', labelA, portA, 'a'),

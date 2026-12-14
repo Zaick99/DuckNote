@@ -186,9 +186,10 @@ public sealed class MapPage : UserControl, IDuckPage
     /// quello che copre il suo indirizzo, o l'SNMP predefinito delle Impostazioni (SNMP v1, v2c, v3 o
     /// l'API UniFi e MikroTik). Il modello scritto nella scheda aiuta chi non dice il suo, il MAC
     /// trova l'apparato fra quelli della console. La risposta torna con dm.snmp; se per lo stesso
-    /// apparato ce n'e' gia' una in corso, la pagina riceve quella.
+    /// apparato ce n'e' gia' una in corso, la pagina riceve quella. seen: le console della mappa
+    /// (accesso e indirizzo) a cui chiedere un apparato in «Automatico» che in SNMP non risponde.
     /// </summary>
-    private async void ReadSnmp(string host, string model, string access, string mac)
+    private async void ReadSnmp(string host, string model, string access, string mac, IReadOnlyList<(string Access, string Host)> seen)
     {
         if (_ws.IsLocked)
         {
@@ -198,7 +199,9 @@ public sealed class MapPage : UserControl, IDuckPage
         try
         {
             DuckNote.Scan.Api.DeviceAccess how = DuckNote.Notes.Settings.AccessProfiles.Resolve(_ws.Settings, access, host);
-            Dictionary<string, object?>? report = await _ws.Snmp.ReadAsync(host, how, model, mac);
+            // «Automatico» in SNMP: se l'apparato non risponde, lo si chiede alle console UniFi (Impostazioni e mappa)
+            IReadOnlyList<DuckNote.Scan.Api.ApiAccess> consoles = DuckNote.Notes.Settings.AccessProfiles.Consoles(_ws.Settings, access, how, seen);
+            Dictionary<string, object?>? report = await _ws.Snmp.ReadAsync(host, how, model, mac, consoles);
             if (report is not null && !_ws.IsLocked)
             {
                 Call($"dm.snmp({Js(host)}, {Js(report)})");
@@ -590,7 +593,7 @@ public sealed class MapPage : UserControl, IDuckPage
             // fa solo verso la rete locale, con l'accesso scelto sulla scheda (solo il nome: SNMP v1/v2c/v3 o
             // API, le credenziali restano nelle Impostazioni) o quello che copre l'indirizzo, e la rimanda alla pagina
             case "snmp" when message["host"]?.GetValue<string>() is { Length: > 0 and <= 253 } host:
-                ReadSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()), Short(message["access"]), Short(message["mac"]));
+                ReadSnmp(host, MapFeed.ModelHint(message["model"]?.GetValue<string>()), Short(message["access"]), Short(message["mac"]), MapFeed.Consoles(message["consoles"]));
                 break;
 
             // l'esplorazione a cascata (LLDP e CDP) da un apparato: anche questa solo verso la rete locale

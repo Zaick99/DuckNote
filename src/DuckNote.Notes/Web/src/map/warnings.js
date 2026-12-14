@@ -168,7 +168,8 @@ export function warningsOf(map, { hostOf = () => null, stateOf = () => 'unknown'
   const parent = (tree ?? forest(map)).parent;
   for (const link of map.links) {
     const speed = SLOW[link.speed];
-    if (!speed || !WIRED.has(link.kind)) continue;
+    // un cavo automatico dice la velocita' della porta: lo segnala la porta letta, con le sue ragioni
+    if (!speed || !WIRED.has(link.kind) || link.auto) continue;
     const a = byId.get(link.a);
     const b = byId.get(link.b);
     if (!a || !b) continue;
@@ -397,7 +398,7 @@ function portWarnings(map, node, report, { byId, zero }, add) {
     if (!physical(link)) continue;
     const label = link.a === node.id ? link.pa : link.b === node.id ? link.pb : null;
     const port = label ? portOf(node, label, zero) : null;
-    if (port) cables.set(`${port.kind}:${port.n}`, { label, other: byId.get(link.a === node.id ? link.b : link.a), speed: link.speed });
+    if (port) cables.set(`${port.kind}:${port.n}`, { label, other: byId.get(link.a === node.id ? link.b : link.a), speed: link.speed, auto: link.auto === true });
   }
   const live = liveJacks(report, node, cables);
   if (!live.size) return;

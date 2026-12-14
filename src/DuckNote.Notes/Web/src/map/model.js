@@ -357,6 +357,9 @@ export function normalizeLink(raw, fresh = (id, prefix) => (typeof id === 'strin
         .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
       : [],
     notes: str(o.notes, LIMITS.notes),
+    // fatto da solo da una lettura (snmp.js, autoWires): la velocita' segue la porta finche' non la
+    // si sceglie a mano. Solo quando c'e', per non cambiare i cavi di sempre
+    ...(o.auto === true ? { auto: true } : {}),
   };
 }
 
