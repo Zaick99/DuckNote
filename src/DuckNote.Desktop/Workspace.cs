@@ -213,6 +213,32 @@ public sealed class Workspace
         AccessChanged?.Invoke();
     }
 
+    /// <summary>Un accesso ha cambiato nome (le Impostazioni, la scheda di un apparato): la pagina della mappa, se e' aperta, lo segue.</summary>
+    public event Action<string, string>? AccessRenamed;
+
+    /// <summary>
+    /// Un accesso ha cambiato nome: gli apparati delle mappe della nota che lo usavano prendono il
+    /// nome nuovo, qui nel documento da salvare (la pagina della mappa, se e' aperta, fa lo stesso
+    /// sul suo). Senza, sulla scheda resterebbe un accesso «che non c'è più».
+    /// </summary>
+    public void RenameAccess(string from, string to)
+    {
+        if (IsLocked || IsDamaged)
+        {
+            return;
+        }
+
+        (byte[]? next, int count) = NetworkMap.RenameAccess(Book.Map, from, to);
+
+        if (count > 0 && next is not null)
+        {
+            Book.Map = next;
+            Touch();
+        }
+
+        AccessRenamed?.Invoke(from.Trim(), to.Trim());
+    }
+
     /// <summary>L'SNMP predefinito e' cambiato (versione, utente v3): la scheda della mappa sa se «SNMP v3» ha un utente.</summary>
     public event Action? SnmpDefaultChanged;
 

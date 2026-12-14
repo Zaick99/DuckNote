@@ -64,6 +64,13 @@ export const ui = {
   shield: 'M8,1.5 L13.5,3.5 V8 C13.5,11.5 10.5,13.5 8,14.5 C5.5,13.5 2.5,11.5 2.5,8 V3.5 Z',
   // un radar (l'esplorazione SNMP: da un apparato ai suoi vicini)
   explore: 'M8,1.8 A6.2,6.2 0 1 1 7.99,1.8 Z M8,4.9 A3.1,3.1 0 1 0 11.1,8 M8,8 L12.4,3.6 M8,8 h0.1',
+  // i titoli dei gruppi della scheda: un chip (l'apparato), una presa di rete (le porte), una
+  // batteria (l'UPS), una stellina (le proposte), un ingranaggio (gli accessi)
+  chip: 'M4.5,4.5 H11.5 V11.5 H4.5 Z M6.5,2 V4.5 M9.5,2 V4.5 M6.5,11.5 V14 M9.5,11.5 V14 M2,6.5 H4.5 M2,9.5 H4.5 M11.5,6.5 H14 M11.5,9.5 H14',
+  jack: 'M2.5,3.5 H13.5 V12.5 H2.5 Z M5,12.5 V9.5 H6.5 V7.5 H9.5 V9.5 H11 V12.5',
+  battery: 'M1.5,5 H12.5 V11 H1.5 Z M12.5,6.8 H14.5 V9.2 H12.5 M3.8,7.2 V8.8 M6,7.2 V8.8',
+  spark: 'M8,1.8 L9.3,6.7 L14.2,8 L9.3,9.3 L8,14.2 L6.7,9.3 L1.8,8 L6.7,6.7 Z',
+  gear: 'M8,5.6 A2.4,2.4 0 1 1 7.99,5.6 Z M8,1.5 V3.2 M8,12.8 V14.5 M1.5,8 H3.2 M12.8,8 H14.5 M3.4,3.4 L4.6,4.6 M11.4,11.4 L12.6,12.6 M3.4,12.6 L4.6,11.4 M11.4,4.6 L12.6,3.4',
 };
 
 // Gli apparati: griglia 24x24, tratto 1.6, punte arrotondate.

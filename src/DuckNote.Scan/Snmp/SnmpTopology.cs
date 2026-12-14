@@ -9,8 +9,11 @@ public sealed record SnmpReadOptions
     /// <summary>Fra i due campioni dei contatori, quando la lettura di prima non puo' fare da primo.</summary>
     public TimeSpan Gap { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Fino a quanto vecchia la lettura di prima fa da primo campione.</summary>
-    public TimeSpan Reuse { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// Fino a quanto vecchia la lettura di prima fa da primo campione (e da inizio della finestra
+    /// degli errori nuovi): la mappa rilegge ogni 10 minuti, con un po' di margine.
+    /// </summary>
+    public TimeSpan Reuse { get; init; } = TimeSpan.FromMinutes(12);
 
     /// <summary>I contatori a 32 bit fanno il giro in fretta (34 s a 1 Gbit/s): oltre questo la lettura di prima non vale.</summary>
     public TimeSpan NarrowReuse { get; init; } = TimeSpan.FromSeconds(30);

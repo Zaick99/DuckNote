@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DuckNote.Notes.Hosts;
 
 namespace DuckNote.Notes.Maps;
@@ -52,6 +53,73 @@ public static class NetworkMap
         catch (JsonException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Un accesso rinominato nelle Impostazioni: gli apparati di tutte le mappe che lo usavano (lo
+    /// stesso nome, senza badare a maiuscole e spazi ai lati) prendono quello nuovo. Il documento
+    /// nuovo e quanti apparati sono cambiati; (null, 0) se nessuno o se il documento non si legge.
+    /// Gli accessi gia' pronti della scheda (@v1, @v2c, @v3) non si rinominano.
+    /// </summary>
+    public static (byte[]? Json, int Count) RenameAccess(byte[]? json, string? from, string? to)
+    {
+        string old = (from ?? string.Empty).Trim();
+        string next = (to ?? string.Empty).Trim();
+
+        if (json is not { Length: > 0 } || json.Length > MaxBytes || old.Length == 0 || next.Length == 0
+            || old.StartsWith('@') || next.StartsWith('@') || string.Equals(old, next, StringComparison.Ordinal))
+        {
+            return (null, 0);
+        }
+
+        try
+        {
+            if (JsonNode.Parse(json, documentOptions: Options) is not JsonObject root || root["maps"] is not JsonArray maps)
+            {
+                return (null, 0);
+            }
+
+            int count = 0;
+
+            foreach (JsonNode? map in maps)
+            {
+                if (map is not JsonObject { } one || one["nodes"] is not JsonArray nodes)
+                {
+                    continue;
+                }
+
+                foreach (JsonNode? node in nodes)
+                {
+                    if (node is JsonObject device
+                        && device["access"] is JsonValue value
+                        && value.TryGetValue(out string? access)
+                        && string.Equals(access.Trim(), old, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(access, next, StringComparison.Ordinal))
+                    {
+                        device["access"] = next;
+                        count++;
+                    }
+                }
+            }
+
+            if (count == 0)
+            {
+                return (null, 0);
+            }
+
+            using MemoryStream stream = new();
+
+            using (Utf8JsonWriter writer = new(stream))
+            {
+                root.WriteTo(writer);
+            }
+
+            return (stream.ToArray(), count);
+        }
+        catch (JsonException)
+        {
+            return (null, 0);
         }
     }
 

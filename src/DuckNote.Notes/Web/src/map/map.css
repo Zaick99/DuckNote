@@ -394,8 +394,52 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
   box-shadow: 0 6px 18px var(--c-Shadow);
   container: insp / inline-size;
 }
+/* in alto il nome e le linguette, fermi; in mezzo quello che scorre; in fondo i comandi, fermi e
+   staccati dal bordo. Un'ombra leggera dice che sotto (o sopra) c'e' dell'altro */
+.dm-insp-top { position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 10px; background: var(--c-BgContent); transition: box-shadow 0.2s ease-out; }
+.dm-inspector.tabbed .dm-insp-top { padding-bottom: 0; border-bottom: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); }
+.dm-insp-top.lifted { box-shadow: 0 8px 12px -10px var(--c-Shadow); }
 .dm-insp-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.dm-insp-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; }
+.dm-insp-body { display: flex; flex-direction: column; gap: 18px; padding: 14px 14px 16px; }
+.dm-insp-top:not([hidden]) + .dm-insp-scroll .dm-insp-body { padding-top: 14px; }
+.dm-insp-foot { position: relative; z-index: 2; flex: none; padding: 10px 14px 12px; border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); background: var(--c-BgContent); transition: box-shadow 0.2s ease-out; }
+.dm-insp-foot.lifted { box-shadow: 0 -8px 12px -10px var(--c-Shadow); }
+
+/* le linguette della scheda di un apparato: il testo, un numero (gli avvisi) o un pallino (un
+   problema da guardare), e una linea sotto quella scelta che scivola da una all'altra */
+.dm-tabs { position: relative; display: flex; gap: 2px; margin: 0 -8px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.dm-tabs::-webkit-scrollbar { display: none; }
+.dm-tabs.tight { gap: 0; }
+.dm-tabs.tight .dm-tab { padding: 0 6px; gap: 4px; }
+.dm-tabs.more-right { mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+.dm-tabs.more-left { mask-image: linear-gradient(90deg, transparent, #000 22px); }
+.dm-tabs.more-left.more-right { mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+.dm-tab {
+  position: relative; display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 5px;
+  height: 34px; padding: 0 9px; border: 0; border-radius: 7px 7px 0 0; background: none;
+  color: var(--c-LabelSecondary); font: 500 12px var(--font-text); white-space: nowrap; cursor: pointer;
+  transition: color 0.15s ease-out, background-color 0.15s ease-out;
+}
+.dm-tab:hover { background: var(--c-BgHover); color: var(--c-Label); }
+.dm-tab.on { color: var(--c-Label); font-weight: 600; }
+.dm-tab:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: -3px; }
+.dm-tabs-ink { position: absolute; bottom: 0; left: 0; width: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--c-Accent); pointer-events: none; transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.dm-tab-mark { display: none; }
+.dm-tab-mark.count:not(:empty) {
+  display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  background: var(--c-BgFieldAlt); color: var(--c-LabelSecondary); font: 700 10px/1 var(--font-text); font-variant-numeric: tabular-nums;
+}
+.dm-tab-mark.count.yellow { background: var(--vt-warn); color: #fff; }
+.dm-tab-mark.count.red { background: var(--vt-crit); color: #fff; }
+.dm-tab-mark.dot.yellow, .dm-tab-mark.dot.red { display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--vt-warn); }
+.dm-tab-mark.dot.red { background: var(--vt-crit); }
+.dm-tab-panel { display: flex; flex-direction: column; gap: 18px; }
+.dm-tab-panel.entering { animation: dm-tab-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes dm-tab-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .dm-tab-panel.entering { animation: none; }
+  .dm-tabs-ink, .dm-insp-top, .dm-insp-foot { transition: none; }
+}
 /* il bordo sinistro: si tira per allargare la scheda, doppio clic per tornare a quella normale */
 .dm-insp-grip { position: absolute; z-index: 3; top: 0; bottom: 0; left: 0; width: 8px; cursor: ew-resize; touch-action: none; outline: none; }
 .dm-insp-grip::after {
@@ -457,16 +501,21 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .viewing .dm-inspector .dm-kind-chevron, .dm-inspector .dm-kind-button:disabled .dm-kind-chevron { display: none; }
 .dm-inspector .dm-kind-button:disabled { opacity: 1; }
 
-.dm-sect { display: flex; flex-direction: column; gap: 6px; padding-top: 11px; border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); }
+/* un gruppo: il titolo col suo segno e un filo che sfuma fino a quello che sta a destra */
+.dm-sect { display: flex; flex-direction: column; gap: 6px; }
 .dm-sect[hidden] { display: none; }
-.dm-sect-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 1px; color: var(--c-LabelSecondary); font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.dm-sect-head { display: flex; align-items: center; gap: 8px; min-height: 22px; margin-bottom: 2px; color: var(--c-LabelSecondary); font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.dm-sect-title { display: inline-flex; flex: none; align-items: center; gap: 7px; }
+.dm-sect-mark { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--c-AccentSoft); color: var(--c-AccentInk, var(--c-Accent)); }
+.dm-sect-mark .dm-icon { stroke-width: 1.7; }
+.dm-sect-rule { flex: 1 1 auto; align-self: center; min-width: 10px; height: 1px; background: linear-gradient(90deg, var(--c-Separator), transparent 92%); }
 .dm-sect-aside { color: var(--c-LabelTertiary); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 /* a destra del titolo: un conteggio, un interruttore, un comando («Applica tutte», «Collega a…») */
 .dm-sect-tools { display: inline-flex; align-self: center; align-items: center; gap: 8px; min-width: 0; color: var(--c-LabelTertiary); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .dm-sect-tools .dm-link-button { margin: -2px -4px -2px 0; }
 .dm-offers-count, .dm-read-via { font-variant-numeric: tabular-nums; }
 .dm-read-via:empty, .dm-offers-count:empty { display: none; }
-.dm-frow { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 4px; min-height: 30px; }
+.dm-frow { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 4px; min-height: 30px; }
 .dm-flabel { color: var(--c-LabelSecondary); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-frow > .dm-field { min-width: 0; height: 28px; }
 .dm-fbelow { grid-column: 2; min-width: 0; }
@@ -485,12 +534,8 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .viewing .dm-inspector .dm-fpair:not(:has(.dm-field:not(:placeholder-shown))) { display: none; }
 .dm-sect .dm-ports { margin-top: 2px; }
 
-/* i comandi in fondo alla scheda, fermi anche quando la scheda scorre */
-.dm-inspector .dm-insp-actions {
-  position: sticky; bottom: -14px; z-index: 1; margin: 0 -14px -14px; padding: 10px 14px 12px;
-  border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); background: var(--c-BgContent);
-  flex-wrap: wrap; align-items: center;
-}
+/* i comandi in fondo alla scheda, nel piede: fuori da quello che scorre, sempre col loro margine */
+.dm-inspector .dm-insp-actions { flex-wrap: wrap; align-items: center; padding-top: 0; }
 .dm-inspector .dm-insp-actions .dm-button.danger { margin-left: auto; }
 .dm-inspector .dm-insp-actions.dm-node-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .dm-node-actions .dm-button { justify-content: center; min-width: 0; }
@@ -756,8 +801,16 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-volume-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--c-Accent); transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
 .dm-volume.full .dm-volume-bar > span { background: var(--vt-warn); }
 .dm-volume.failed .dm-volume-bar > span { background: var(--vt-crit); }
+/* un volume in lavoro (si ricostruisce, si verifica): la spia blu che respira, la barra a strisce */
+.dm-volume.busy .dm-disk-led { background: var(--c-Accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-Accent) 20%, transparent); animation: dm-disk-blink 2.4s ease-in-out infinite; }
+.dm-volume.busy .dm-disk-detail { color: var(--c-AccentInk); }
+.dm-volume.busy .dm-volume-bar > span { background: repeating-linear-gradient(-45deg, var(--c-Accent) 0 5px, color-mix(in srgb, var(--c-Accent) 60%, transparent) 5px 10px); }
+.dm-volume.warning .dm-disk-led { background: var(--vt-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vt-warn) 20%, transparent); }
+.dm-volume.warning .dm-disk-detail { color: var(--vt-warn-text); }
+/* una cache interna (le M.2 di un UNAS): non e' un cassetto, la presa dice M.2 */
+.dm-disk.cache .dm-disk-slot { width: auto; min-width: 22px; padding: 0 4px; font-size: 9px; letter-spacing: -0.02em; }
 @keyframes dm-disk-blink { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .dm-disk.failed .dm-disk-led { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dm-disk.failed .dm-disk-led, .dm-volume.busy .dm-disk-led { animation: none; } }
 
 /* la batteria di un UPS: la pila con la carica, la percentuale grande, da dove arriva la corrente */
 .dm-ups-gauge { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 1px; align-items: center; padding: 2px 2px 4px; }
@@ -1037,8 +1090,14 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-node-warn.yellow text { fill: var(--vt-warn-on); }
 
 /* la sezione della scheda: un riquadro tenue per avviso, il segno, il motivo e cosa fare */
-.dm-alerts-sect .dm-sect-head { color: var(--vt-warn); }
-.dm-alerts-sect.red .dm-sect-head { color: var(--c-Red); }
+.dm-alerts-sect .dm-sect-mark { background: var(--t-Yellow-soft); color: var(--vt-warn); }
+.dm-alerts-sect.red .dm-sect-mark { background: var(--c-RedSoft); color: var(--vt-crit); }
+.dm-alerts-sect.red .dm-alerts-count { color: var(--vt-crit-text); font-weight: 600; }
+/* senza avvisi: cosa comparirebbe qui */
+.dm-alerts-empty { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px dashed var(--c-Separator); border-radius: 10px; color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
+.dm-alerts-empty-mark { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 13px; background: var(--c-GreenSoft); color: var(--vt-ok); }
+.dm-alerts-empty-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dm-alerts-empty-text strong { color: var(--c-Label); font-size: 12.5px; font-weight: 600; }
 .dm-alerts-count { margin-left: auto; font-variant-numeric: tabular-nums; }
 .dm-alerts { display: flex; flex-direction: column; gap: 6px; }
 .dm-alert { display: flex; gap: 8px; padding: 8px 10px 8px 8px; border-radius: 8px; border: 1px solid var(--t-Yellow-border); background: var(--t-Yellow-soft); }
@@ -1057,14 +1116,29 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-alert-mute { flex: none; margin: -1px -4px 0 0; }
 
 /* SNMP nella scheda: com'e' andata la lettura, le proposte coi loro pulsanti, le porte piu' trafficate */
-.dm-snmp-state { display: flex; align-items: flex-start; gap: 8px; color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
-.dm-snmp-text { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
+.dm-snmp-state { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; padding: 9px 10px; border-radius: 9px; background: var(--c-BgFieldAlt); color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
+.dm-snmp-line { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.dm-snmp-mark { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 10px; background: var(--c-BgField); color: var(--c-LabelTertiary); }
+.dm-snmp-state.good .dm-snmp-mark { background: var(--c-GreenSoft); color: var(--vt-ok); }
+.dm-snmp-state.bad { background: var(--c-RedSoft); }
+.dm-snmp-state.bad .dm-snmp-mark { background: var(--c-RedSoft); color: var(--vt-crit); }
+.dm-snmp-state.busy .dm-snmp-mark .dm-icon { animation: dm-read-spin 1.2s linear infinite; }
+@keyframes dm-read-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dm-snmp-state.busy .dm-snmp-mark .dm-icon { animation: none; } }
+.dm-snmp-text { flex: 1; min-width: 0; padding-top: 2px; overflow-wrap: anywhere; }
 .dm-snmp-title { color: var(--c-Label); font-weight: 600; }
-.dm-snmp-detail { margin-top: 1px; color: var(--c-LabelSecondary); }
-.dm-snmp.blank .dm-snmp-title { color: var(--c-LabelSecondary); }
-.dm-snmp-state.bad .dm-snmp-text, .dm-snmp-state.bad .dm-snmp-title { color: var(--c-Red); }
+.dm-snmp-detail { margin-top: 2px; color: var(--c-LabelSecondary); }
+.dm-snmp-state.off .dm-snmp-title { color: var(--c-LabelSecondary); }
+.dm-snmp-state.bad .dm-snmp-title { color: var(--vt-crit-text); }
+.dm-snmp-state .dm-split { align-self: flex-end; }
 .dm-snmp-state .dm-tool:disabled { opacity: 0.4; }
-.dm-snmp.blank .dm-snmp-text { padding-top: 0; }
+/* un consiglio della lettura per leggere di piu' (la chiave dell'UNAS) */
+.dm-read-hint { display: flex; align-items: flex-start; gap: 7px; padding: 7px 9px; border-radius: 8px; background: var(--c-AccentSoft); color: var(--c-Label); font-size: 11.5px; line-height: 15px; }
+.dm-read-hint .dm-icon { flex: none; margin-top: 1px; color: var(--c-AccentInk, var(--c-Accent)); }
+/* l'accesso: il menu e, accanto, i comandi per modificarlo o gestirli tutti */
+.dm-access-pick { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.dm-access-pick select.dm-field { flex: 1 1 auto; min-width: 0; height: 28px; }
+.dm-access-tools { flex: none; width: 28px; height: 28px; }
 .dm-snmp-offers, .dm-snmp-top { display: flex; flex-direction: column; gap: 6px; }
 /* le porte lette via SNMP sotto al pannello: quante accese, spente, disattivate e quelle da guardare */
 .dm-port-states { display: flex; flex-direction: column; gap: 4px; }
@@ -1088,7 +1162,8 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-verdict-sub { flex-basis: 100%; padding-left: 19px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 400; }
 .dm-port-issue-name { flex: none; min-width: 112px; font-weight: 600; }
 .dm-port-issue-port { margin-left: 6px; color: var(--c-LabelTertiary); font: 400 11px var(--font-mono, ui-monospace, monospace); }
-.dm-port-issue-text { flex: 1 1 140px; min-width: 0; }
+.dm-port-issue-text { display: flex; flex: 1 1 140px; flex-direction: column; gap: 2px; min-width: 0; }
+.dm-port-issue.crit .dm-issue-line.warn { color: var(--c-LabelSecondary); }
 .dm-snmp-offers:empty, .dm-snmp-top:empty { display: none; }
 .dm-snmp-head { display: flex; align-items: center; gap: 8px; margin-top: 2px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .dm-snmp-head .dm-link-button { margin-left: auto; text-transform: none; letter-spacing: 0; }
@@ -1119,6 +1194,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 /* l'accesso con cui si legge (SNMP o l'API della marca): il menu prende tutta la riga */
 .dm-access-row select.dm-field { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .dm-access-row .dm-fbelow { color: var(--c-LabelSecondary); font-size: 11px; line-height: 14px; }
+.dm-access-row .dm-fbelow:has(> span:empty) { display: none; }
 .dm-access-row .dm-fbelow .warn { color: var(--vt-warn-text); }
 .dm-snmp-state .dm-button { flex: none; gap: 5px; height: 24px; padding: 0 8px; }
 /* «Leggi ora ▾»: la lettura subito, la freccia apre il menu (anche «Esplora la rete da qui») */
@@ -1165,9 +1241,33 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-sensor.crit .dm-sensor-value { color: var(--vt-crit-text); }
 .dm-health-facts { display: flex; flex-direction: column; gap: 2px; }
 .dm-health-facts:empty { display: none; }
+/* Internet: una linea per riquadro, col pallino e lo stato colorati, e le sue misure */
+.dm-wans { display: flex; flex-direction: column; gap: 8px; }
+.dm-wan { --wan: var(--c-LabelTertiary); --wan-soft: var(--c-BgFieldAlt); display: flex; flex-direction: column; gap: 6px; padding: 9px 10px 10px; border: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); border-radius: 10px; background: var(--c-BgContent); }
+.dm-wan.good { --wan: var(--vt-ok); --wan-soft: var(--c-GreenSoft); }
+.dm-wan.poor { --wan: var(--vt-warn); --wan-soft: var(--c-OrangeSoft); border-color: var(--c-OrangeBorder); }
+.dm-wan.bad, .dm-wan.down.active { --wan: var(--vt-crit); --wan-soft: var(--c-RedSoft); border-color: var(--c-RedBorder); }
+.dm-wan.down:not(.active) { --wan: var(--vt-warn); --wan-soft: var(--c-OrangeSoft); }
+.dm-wan-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dm-wan-dot { flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--wan); box-shadow: 0 0 0 3px var(--wan-soft); }
+.dm-wan.poor .dm-wan-dot, .dm-wan.bad .dm-wan-dot { animation: dm-wan-pulse 2.4s ease-in-out infinite; }
+@keyframes dm-wan-pulse { 50% { box-shadow: 0 0 0 5px var(--wan-soft); } }
+@media (prefers-reduced-motion: reduce) { .dm-wan.poor .dm-wan-dot, .dm-wan.bad .dm-wan-dot { animation: none; } }
+.dm-wan-name { flex: 1; min-width: 0; overflow: hidden; color: var(--c-Label); font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.dm-wan-where { margin-left: 7px; color: var(--c-LabelTertiary); font-size: 11.5px; font-weight: 400; }
+.dm-wan-state { flex: none; padding: 1px 8px; border-radius: 10px; background: var(--wan-soft); color: var(--wan); font-size: 11px; font-weight: 700; }
+.dm-wan.good .dm-wan-state { color: var(--vt-ok-text); }
+.dm-wan.poor .dm-wan-state, .dm-wan.down:not(.active) .dm-wan-state { color: var(--vt-warn-text); }
+.dm-wan.bad .dm-wan-state, .dm-wan.down.active .dm-wan-state { color: var(--vt-crit-text); }
+.dm-wan-told { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--c-OrangeSoft); color: var(--vt-warn-text); font-size: 11.5px; font-weight: 600; }
+.dm-wan-told.crit { background: var(--c-RedSoft); color: var(--vt-crit-text); }
+.dm-wan-facts { display: flex; flex-direction: column; gap: 3px; padding-left: 16px; }
+.dm-wan-facts .dm-fact-label { min-width: 72px; }
 .dm-fact { display: flex; align-items: baseline; gap: 10px; font-size: 12px; }
 .dm-fact-label { flex: none; min-width: 84px; color: var(--c-LabelSecondary); }
 .dm-fact-value { flex: 1; min-width: 0; color: var(--c-Label); }
+/* un numero e la sua parola restano sulla stessa riga (inspector.js together) */
+.dm-nobr { white-space: nowrap; }
 .dm-fact.warn .dm-fact-value { color: var(--vt-warn-text); font-weight: 600; }
 .dm-fact.crit .dm-fact-value { color: var(--vt-crit-text); font-weight: 600; }
 .dm-health-tools { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1199,7 +1299,14 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-status-explore { display: inline-flex; align-items: center; gap: 6px; }
 /* l'esplorazione finita: un avviso di DuckNote coi gruppi di quello che manca, ciascuno con la sua
    icona (accesa se scelto) e la spunta a destra */
-.dm-explore-pop { width: 410px; max-width: calc(100vw - 24px); }
+.dm-explore-pop { width: 410px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; }
+/* alto al massimo quanto la fascia sotto la barra (popups.place): l'elenco si accorcia e scorre */
+.dm-explore-pop .dm-notice-tab { flex: none; align-self: flex-start; }
+.dm-explore-pop .dm-notice-face { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.dm-explore-pop .dm-notice-head { flex: none; }
+.dm-explore-pop .dm-notice-body { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.dm-explore-pop .dm-notice-body > * { flex: none; }
+.dm-explore-pop .dm-notice-body > .dm-explore-list { flex: 0 1 auto; min-height: 96px; }
 .dm-explore-cut { display: flex; align-items: flex-start; gap: 7px; margin: 0 2px 8px 4px; padding: 7px 9px; border-radius: 8px; background: var(--t-Yellow-soft); color: var(--vt-warn-text); font-size: 11.5px; line-height: 15px; }
 .dm-explore-cut .dm-icon { margin-top: 1px; }
 .dm-explore-list { display: flex; flex-direction: column; gap: 2px; max-height: min(400px, 52vh); overflow-y: auto; }
@@ -1218,6 +1325,25 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-explore-count { color: var(--c-LabelTertiary); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .dm-explore-detail { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; overflow-wrap: anywhere; }
 .dm-explore-row:not(.on) .dm-explore-title, .dm-explore-row:not(.on) .dm-explore-detail { opacity: 0.6; }
+/* quello che sa un apparato letto (la sezione Scoperta, il riepilogo dell'esplorazione): una
+   riga per apparati, client, reti e linee, col numero e qualche nome */
+.dm-know { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 10px; background: var(--c-BgFieldAlt); }
+.dm-know-pop { margin: 0 2px 10px; }
+.dm-know-row { display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 7px; animation: dm-know-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.dm-know-row:nth-child(2) { animation-delay: 40ms; }
+.dm-know-row:nth-child(3) { animation-delay: 80ms; }
+.dm-know-row:nth-child(4) { animation-delay: 120ms; }
+@keyframes dm-know-in { from { opacity: 0; transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { .dm-know-row { animation: none; } }
+.dm-know-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--c-BgContent); color: var(--c-AccentInk, var(--c-Accent)); box-shadow: 0 0 0 1px var(--c-SeparatorSoft, var(--c-Separator)); }
+.dm-know-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dm-know-title { display: flex; align-items: baseline; gap: 6px; color: var(--c-Label); font-size: 12px; font-weight: 600; line-height: 16px; }
+.dm-know-count { margin-left: auto; color: var(--c-Label); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dm-know-detail { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; overflow-wrap: anywhere; }
+/* a capo fra una parte e l'altra, non dentro («1 già sulla mappa» resta intera) */
+.dm-know-part { display: inline-block; max-width: 100%; }
+.dm-know-go { align-self: flex-start; }
+.dm-explore-head { margin: 2px 6px 4px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 
 /* il conteggio nella barra in basso e l'elenco che apre */
 .dm-status-warn { display: inline-flex; align-items: center; gap: 5px; }
@@ -1239,3 +1365,4 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-warn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dm-warn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
 .dm-warn-title { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
+.viewing .dm-inspector .dm-access-tools { display: none; }

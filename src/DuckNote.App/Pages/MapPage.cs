@@ -69,6 +69,14 @@ public sealed class MapPage : UserControl, IDuckPage
 
         ws.NoteReplaced += () => Dispatcher.BeginInvoke(() => Load(focus: false));
         ws.AccessChanged += () => Dispatcher.BeginInvoke(PushAccess);
+        // un accesso rinominato: gli apparati della pagina che lo usavano prendono il nome nuovo
+        ws.AccessRenamed += (from, to) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_ready && !_ws.IsLocked)
+            {
+                Call($"dm.accessRenamed({Js(from)}, {Js(to)})");
+            }
+        });
         ws.SnmpDefaultChanged += () => Dispatcher.BeginInvoke(PushAccess);
         ws.HostsChanged += () =>
         {
@@ -447,6 +455,66 @@ public sealed class MapPage : UserControl, IDuckPage
         Toast.Success("Accesso aggiunto", $"«{made}» è nelle Impostazioni › Accessi e l'apparato lo usa già.", tab: "Mappa");
     }
 
+    /// <summary>
+    /// «Modifica «nome»…» dalla scheda di un apparato: la finestra dell'accesso, come in Impostazioni ›
+    /// Accessi (le credenziali si scrivono solo li'). Salvato, le letture ripartono; rinominato, gli
+    /// apparati che lo usavano seguono il nome nuovo; eliminato, tornano ad Automatico.
+    /// </summary>
+    private void EditAccess(string name)
+    {
+        if (!_ready || _ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        List<AccessProfile> list = _ws.Settings.AccessProfiles;
+        if (list.FirstOrDefault(one => string.Equals(one.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) is not { } profile)
+        {
+            Toast.Info("Accesso non trovato", $"«{name}» non c'è più nelle Impostazioni › Accessi.", tab: "Mappa");
+            return;
+        }
+
+        string before = profile.Name.Trim();
+        List<AccessProfile> others = [.. list.Where(one => !ReferenceEquals(one, profile))];
+        if (Views.AccessDialog.Ask(Window.GetWindow(this), profile, others, _ws.Snmp) is not { } choice || _ws.IsLocked)
+        {
+            return;
+        }
+
+        int index = list.IndexOf(profile);
+        string after = choice.Profile.Name.Trim();
+
+        if (choice.Removed)
+        {
+            list.Remove(profile);
+            Toast.Info("Accesso eliminato", $"«{before}» non c'è più: gli apparati che lo usavano si leggono con l'accesso del loro indirizzo o con l'SNMP predefinito.", tab: "Mappa");
+        }
+        else
+        {
+            if (index >= 0)
+            {
+                list[index] = choice.Profile;
+            }
+            else
+            {
+                list.Add(choice.Profile);
+            }
+
+            Toast.Success("Accesso salvato", $"«{after}»: gli apparati che lo usano si rileggono con i dati nuovi.", tab: "Mappa");
+        }
+
+        _ws.AccessEdited();
+        PushAccess();
+
+        if (!choice.Removed && !string.Equals(before, after, StringComparison.Ordinal))
+        {
+            _ws.RenameAccess(before, after);
+        }
+    }
+
+    /// <summary>«Gestisci accessi…» dalla scheda di un apparato: si va in Impostazioni › Accessi.</summary>
+    public event Action? AccessesWanted;
+
     /// <summary>La mappa chiede di tornare davanti (un clic sull'avviso della fine di un'esplorazione).</summary>
     public event Action<string>? ShowWanted;
 
@@ -641,6 +709,16 @@ public sealed class MapPage : UserControl, IDuckPage
             // versione, nome); creato, va nelle Impostazioni e l'apparato lo prende. Credenziali solo qui
             case "access-new" when Short(message["node"]) is { Length: > 0 } node:
                 NewAccess(node, Short(message["kind"]), Short(message["version"]), Short(message["host"]), Short(message["name"]));
+                break;
+
+            // «Modifica «nome»…»: la finestra dell'accesso scelto (dalla pagina arriva solo il nome)
+            case "access-edit" when Short(message["name"]) is { Length: > 0 } accessName:
+                EditAccess(accessName);
+                break;
+
+            // «Gestisci accessi…»: le Impostazioni › Accessi
+            case "access-manage":
+                AccessesWanted?.Invoke();
                 break;
 
             // l'URL pubblico di un apparato esposto: solo una pagina web, aperta dal browser

@@ -161,6 +161,45 @@ public class NetworkMapTests
         Assert.Equal("#11223344", MapPage.Rgba("#44112233"));
     }
 
+    [Fact]
+    public void A_renamed_access_follows_on_every_map()
+    {
+        byte[] doc = Encoding.UTF8.GetBytes("""
+            { "v": 1, "current": "ma", "maps": [
+              { "id": "ma", "nodes": [
+                { "id": "n1", "kind": "router", "access": "Console" },
+                { "id": "n2", "kind": "switch", "access": " console " },
+                { "id": "n3", "kind": "switch", "access": "@v2c" },
+                { "id": "n4", "kind": "pc" } ] },
+              { "id": "mb", "nodes": [ { "id": "n5", "kind": "nas", "access": "Console" } ] }
+            ] }
+            """);
+
+        (byte[]? renamed, int count) = NetworkMap.RenameAccess(doc, "Console", "Dream Machine");
+
+        Assert.Equal(3, count);
+        string text = Encoding.UTF8.GetString(renamed!);
+        Assert.Equal(3, text.Split("\"access\":\"Dream Machine\"").Length - 1);
+        Assert.Contains("\"access\":\"@v2c\"", text);
+        Assert.DoesNotContain("onsole", text);
+        Assert.NotNull(NetworkMap.Clean(text));
+    }
+
+    [Theory]
+    [InlineData("Console", "Console")]
+    [InlineData("Altro", "Nuovo")]
+    [InlineData("@v2c", "Nuovo")]
+    [InlineData("Console", "@v3")]
+    [InlineData("", "Nuovo")]
+    public void Nothing_to_rename_leaves_the_document_alone(string from, string to)
+    {
+        byte[] doc = Encoding.UTF8.GetBytes("""{ "maps": [ { "nodes": [ { "id": "n1", "access": "Console" } ] } ] }""");
+
+        Assert.Equal((null, 0), NetworkMap.RenameAccess(doc, from, to));
+        Assert.Equal((null, 0), NetworkMap.RenameAccess(Encoding.UTF8.GetBytes("{ rotto"), "Console", "Nuovo"));
+        Assert.Equal((null, 0), NetworkMap.RenameAccess(null, "Console", "Nuovo"));
+    }
+
     private static void Add(ZipArchive zip, string name, string text)
     {
         using Stream entry = zip.CreateEntry(name).Open();

@@ -271,6 +271,12 @@ public partial class MainWindow
             Navigate("map");
             map.Reveal(host);
         };
+        // «Gestisci accessi…» dalla scheda di un apparato: Impostazioni › Accessi
+        map.AccessesWanted += () =>
+        {
+            Navigate("settings");
+            ((SettingsPage)Open("settings")).ShowAccesses();
+        };
         return map;
     }
 

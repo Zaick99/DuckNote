@@ -126,7 +126,57 @@ public class AccessReaderTests
         Assert.Equal((true, "nas risponde con SNMPv3 · Synology DS920+ · 2 porte · 3 dischi."), MapFeed.TestText("192.168.1.8", new AccessTest(nas)));
     }
 
+    [Fact]
+    public async Task A_unas_without_unifi_network_is_read_with_unifi_drive_and_its_disks_come_with_it()
+    {
+        List<string> asked = [];
+        SnmpReader reader = new(http: _ => new HttpClient(new Unas(asked)));
+        DeviceAccess access = DeviceAccess.Of(new ApiAccess { Kind = ApiAccess.UniFi, Profile = "UNAS", Key = "chiave-unas" });
+
+        AccessTest test = await reader.TestAsync("192.168.1.20", access);
+
+        Assert.True(test.Report.Ok);
+        Assert.Equal(("nas", "UNAS Pro", "Archivio", 7), (test.Report.Kind, test.Report.Model, test.Report.Name, test.Report.Bays));
+        Assert.Equal([(1, "ok"), (2, "failed")], test.Report.Disks.Where(one => one.State != "empty").Select(one => (one.Slot, one.State)));
+        // prima UniFi Network (non c'e'), poi Drive: sempre e solo GET con la chiave
+        Assert.Contains("GET /proxy/network/integration/v1/sites chiave-unas", asked);
+        Assert.Contains("GET /proxy/drive/api/v2/storage chiave-unas", asked);
+        Assert.All(asked, one => Assert.StartsWith("GET ", one, StringComparison.Ordinal));
+        Assert.Equal((true, "Archivio risponde con l'API UniFi · Ubiquiti UNAS Pro · 2 dischi."), MapFeed.TestText("192.168.1.20", test));
+    }
+
+    [Fact]
+    public async Task A_unas_that_refuses_the_key_says_where_to_create_one()
+    {
+        SnmpReader reader = new(http: _ => new HttpClient(new Unas([], HttpStatusCode.Unauthorized)));
+
+        AccessTest test = await reader.TestAsync("192.168.1.20", DeviceAccess.Of(new ApiAccess { Kind = ApiAccess.UniFi, Key = "chiave-della-udm" }));
+
+        Assert.Equal(SnmpReport.ApiDriveKey, test.Report.Error);
+        Assert.StartsWith("L'UNAS risponde, ma non accetta questa chiave", MapFeed.TestText("192.168.1.20", test).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_internet_lines_and_the_hint_go_to_the_page()
+    {
+        SnmpReport gateway = new("192.168.1.1")
+        {
+            Source = ApiAccess.UniFi,
+            Hint = SnmpReport.HintDriveKey,
+            Wans = [new SnmpWan("WAN", 9) { Up = true, Active = true, Availability = 97.5, PeriodSeconds = 86400, LatencyMs = 145, Drops = 4, Alerting = [new SnmpWanCheck("8.8.8.8", "icmp", 92.5, 410)], Status = "warning", PacketLoss = 2 }]
+        };
+
+        Dictionary<string, object?> feed = MapFeed.Snmp("192.168.1.1", gateway);
+
+        Dictionary<string, object?> wan = Assert.Single(Assert.IsType<List<Dictionary<string, object?>>>(feed["wans"]));
+        Assert.Equal(("WAN", 9, true, 97.5, 145, 4L, "warning", 2), ((string)wan["name"]!, (int)wan["port"]!, (bool)wan["active"]!, (double)wan["availability"]!, (int)wan["latency"]!, (long)wan["drops"]!, (string)wan["status"]!, (int)wan["packetLoss"]!));
+        Dictionary<string, object?> alerting = Assert.Single(Assert.IsType<List<Dictionary<string, object?>>>(wan["alerting"]));
+        Assert.Equal(("8.8.8.8", 410), ((string)alerting["target"]!, (int)alerting["latency"]!));
+        Assert.StartsWith("I dischi di un UNAS li dice solo l'UNAS", (string)feed["hint"]!, StringComparison.Ordinal);
+    }
+
     [Theory]
+    [InlineData(SnmpReport.ApiDriveKey, ApiAccess.UniFi, "L'UNAS risponde, ma non accetta questa chiave")]
     [InlineData(SnmpReport.ApiKey, ApiAccess.UniFi, "API UniFi: la chiave non è accettata.")]
     [InlineData(SnmpReport.ApiMissing, ApiAccess.MikroTik, "API MikroTik: niente REST a questo indirizzo")]
     [InlineData(SnmpReport.ApiCertificate, ApiAccess.MikroTik, "API MikroTik: il certificato non è più quello della prima volta.")]
@@ -141,6 +191,40 @@ public class AccessReaderTests
     }
 
     private static SnmpDisk Disk(int slot) => new(slot, $"Disk {slot}", "WD40EFRX", "ok", "hdd", 0, 35);
+
+    /// <summary>
+    /// Un UNAS finto: UniFi OS senza UniFi Network (404), UniFi Drive con i dischi, /api/system che
+    /// dice il modello; con status diverso da 200 rifiuta la chiave (ma /api/system risponde lo stesso).
+    /// </summary>
+    private sealed class Unas(List<string> asked, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+    {
+        private static readonly Dictionary<string, string> Answers = new(StringComparer.Ordinal)
+        {
+            ["/proxy/drive/api/v2/storage"] = """
+                { "pools": [ { "number": 1, "preferLevel": "RAID1", "status": "degraded", "capacity": 4000000000000, "usage": 1000000000000 } ],
+                  "disks": [ { "slotId": "1", "state": "optimal", "type": "hdd", "model": "WD40EFPX", "size": 4000000000000, "temperature": 35, "healthScore": 5 },
+                             { "slotId": "2", "state": "failed", "type": "hdd", "model": "WD40EFPX", "size": 4000000000000 },
+                             { "slotId": "3", "state": "empty" } ] }
+                """,
+            ["/proxy/drive/api/v2/systems/device-info"] = """{ "name": "Archivio", "model": "UNASPro", "version": "4.1.16", "firmwareVersion": "4.3.6" }""",
+            ["/api/system"] = """{ "name": "Archivio", "hardware": { "shortname": "UNASPRO" } }"""
+        };
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Uri uri = request.RequestUri!;
+            string key = request.Headers.TryGetValues("X-API-KEY", out IEnumerable<string>? values) ? string.Join(",", values) : string.Empty;
+            lock (asked)
+            {
+                asked.Add($"{request.Method} {uri.AbsolutePath} {key}".TrimEnd());
+            }
+
+            HttpStatusCode code = !Answers.TryGetValue(uri.AbsolutePath, out string? body) ? HttpStatusCode.NotFound
+                : uri.AbsolutePath == "/api/system" ? HttpStatusCode.OK
+                : status;
+            return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(code == HttpStatusCode.OK ? body! : "{}", Encoding.UTF8, "application/json") });
+        }
+    }
 
     /// <summary>Un router MikroTik finto: risponde ai percorsi REST che conosce, [] agli altri; ricorda chi ha chiesto cosa.</summary>
     private sealed class RouterOs(List<string> asked, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler

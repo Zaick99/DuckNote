@@ -2,6 +2,101 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.38] - 2026-12-14
+
+**The card of a device is split into tabs — Generale, Porte, Dischi, Lettura
+and Avvisi — with clearer texts and its commands held at the bottom; a Dream
+Machine says when its Internet connection is poor, a UniFi UNAS shows its
+disks, a router just placed on the map tells everything it knows, and the
+accesses are created and edited from the card.**
+
+### Added
+
+- **Tabs in the card of a device.** Under the name and the quick commands:
+  **Generale** (proposals, network, device, line, notes), **Porte** (ports
+  and cables; **Cavi** for Internet), **Dischi** (**Batteria** for a UPS),
+  **Lettura** (how the reading went, Internet, discovery, health) and
+  **Avvisi**. Only the tabs with something to show appear, **Avvisi**
+  always; the chosen tab stays when moving from one device to another; the
+  arrows, Home and End move between them and a line slides under the chosen
+  one. A yellow or red dot marks the tab where something deserves a look, and
+  **Avvisi** counts the warnings. On a narrow card the tabs close up, and if
+  they still do not fit they scroll, fading at the edges.
+- **Avvisi, a tab of its own.** The warnings that sat at the top of the card
+  have their tab, each with its reason and what to do; with none, `Nessun
+  avviso` says what DuckNote would point out — a device that does not answer,
+  a port with errors, a disk or a battery in trouble, a poor Internet line, a
+  reading that fails.
+- **The Internet health of a UniFi gateway.** A Dream Machine, a Cloud Gateway
+  or any UniFi gateway read through its API says how each Internet line is
+  doing. **Lettura › Internet** gives each line its state — `Buona`,
+  `Scarsa`, `Pessima`, `Di scorta`, `Giù` —, its jack and its provider, the
+  availability over the period the console measures (`97,4% nelle ultime 24
+  ore`), the mean latency, the drops, the targets the console checks with
+  their own figures, and the packet losses, high latencies and outages of the
+  last 24 hours. A line is yellow below 99% or from 100 ms, red below 95% or
+  from 300 ms, and as the console itself says when it calls the line poor or
+  down. The WAN port lights its second LED and names the problem
+  (`connessione a Internet scarsa: …`) in its tooltip and in **Porte**;
+  **Avvisi** warns of a poor line, a line down and a backup line without link,
+  with what to do; **Copia diagnostica** puts it all in the text for the
+  provider. Before, a UDM SE with a poor connection showed every port fine at
+  1 Gbit/s.
+- **The disks of a UniFi UNAS.** A UNAS (UNAS 2 and 4, Pro, Pro 4, Pro 8) read
+  through the UniFi API shows its bays with their disks — model, size,
+  temperature, SMART health, bad sectors, read errors, life left in an SSD —,
+  the cache SSDs, the storage pools with their RAID level and state, the
+  processor, the memory and the ports, from the UniFi Drive app of the UNAS:
+  only GET requests, with its API key. A UNAS read with the access of the
+  site's console is asked again directly with the same key; when it does not
+  accept it, the reading shows what the console knows and **Lettura** says
+  how to get the disks: a key created on the UNAS (**Integrations** in UniFi
+  OS) in an API access chosen for it.
+- **Scoperta: what a reading knows.** In **Lettura**, the reading of a device
+  sums up the network devices it sees (`Switch, U7-Pro Sala, U6-Mesh
+  Giardino · 1 già sulla mappa`), its clients — how many on Wi-Fi, with a
+  name, already on the map — and the networks with their VLANs; after an
+  exploration from that device, what all the devices read know.
+  **Esplora e aggiungi alla mappa…** starts the exploration, **Rivedi cosa
+  aggiungere…** opens its summary again.
+- **A router placed on the map tells what it knows.** A router or a firewall
+  just added to the map — or given an address, its reading switched on or a
+  new access — explores the network by itself at its first good reading, once,
+  and at the end the summary opens on **Quello che sa …**: the devices, the
+  clients, the networks and the Internet lines it knows, then, under **Da
+  aggiungere alla mappa**, the groups to add, as before. When the map already
+  has everything, the summary says so and still shows what the router knows.
+  Not in view mode, and not while another exploration runs.
+- **Accesses from the card.** In **Lettura**, the gear next to the access
+  opens **Modifica «Console UniFi»…** — the window of that access, for the API
+  key, the community or the v3 user —, **Nuovo accesso API UniFi…** (or SNMP,
+  with the protocol chosen in the card) and **Gestisci accessi…**, which opens
+  **Impostazioni › Accessi**. Renaming an access in the settings carries the
+  new name to every device that used it, on every map of the note and in view
+  mode too, and they are read again with it.
+
+### Changed
+
+- **The card reads better.** Texts rewritten — labels, hints, empty states —,
+  labels and values aligned on one column, each group with its icon and a thin
+  rule after its title, a number never parted from its unit at the end of a
+  line (`3 cadute`, `210 ms`); a tab slides in when it opens, the icon of the reading
+  turns while it reads, the dot of a poor Internet line pulses — none of it
+  when the system asks for reduced motion. **Promemoria**, **Duplica**,
+  **Nascondi** and **Elimina** sit in a footer of their own, outside the part
+  that scrolls: they no longer touch the bottom edge of the card, at any
+  height.
+- **One row per port and per disk.** The problems of the same port or disk are
+  grouped in one row — its worst colour, then each problem on its line —
+  instead of a row each; `da controllare` is no longer repeated for a disk that
+  already shows its real problems, in the card and in the warnings.
+- **Devices are read every 10 minutes** while the map is on screen (every two
+  minutes before); **Leggi ora** still reads at once. The counters of the
+  reading before stay valid for 12 minutes, so traffic and new errors are
+  still measured between two readings.
+- **The summary of an exploration stays under the toolbar:** when it is taller
+  than the window, its list gets shorter and scrolls.
+
 ## [0.0.37] - 2026-12-13
 
 **A device read via SNMP or through its API says how it is doing — processor,

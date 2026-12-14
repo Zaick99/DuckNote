@@ -399,16 +399,21 @@ charged and edged in yellow while it runs on it, and says how long it lasts. Typ
 address the scan already knows fills the empty fields of the card at once —
 MAC, make and model, kind, name, system.
 
-**The card of a device is always in the same order.** Under the name, the
-kind and the state; one row of quick commands; the warnings; **Proposte**;
-**Rete** (address, MAC, what faces the Internet); **Lettura** (SNMP or API);
-**Apparato** (model and maker, system or platform, serial and firmware, place,
-owner); then what the kind has — line, power, ports, disks —, **Collegamenti**
-and **Note**. **Promemoria**, **Duplica**, **Nascondi** and **Elimina** close
-it, **Elimina** always last. **Proposte** gathers everything the scan and the
-readings know that the card or the map lacks — empty fields, a name, cables,
-ports, the port panel, VLANs —, each with its button, or all together with
-**Applica tutte** in one step that one **Annulla** takes back.
+**The card of a device is split into tabs.** Under the name, the kind and the
+state, one row of quick commands, then the tabs: **Generale** — **Proposte**,
+**Rete** (address, MAC, what faces the Internet), **Apparato** (model and
+maker, system or platform, serial and firmware, place, owner), the line and
+**Note** —; **Porte** — the ports and **Collegamenti** (**Cavi** for the
+Internet) —; **Dischi**, or **Batteria** for a UPS; **Lettura** — how the
+reading went, the Internet lines, **Scoperta** and **Salute** —; and
+**Avvisi**. Only the tabs with something to show appear; a yellow or red dot
+says where to look, **Avvisi** counts the warnings, and the chosen tab stays
+from one device to the next. **Promemoria**, **Duplica**, **Nascondi** and
+**Elimina** stay at the bottom, outside the part that scrolls, **Elimina**
+always last. **Proposte** gathers everything the scan and the readings know
+that the card or the map lacks — empty fields, a name, cables, ports, the port
+panel, VLANs —, each with its button, or all together with **Applica tutte**
+in one step that one **Annulla** takes back.
 
 **The ports are on the card, as on the real thing.** Every device but
 Internet can have ports — copper and, apart, **SFP** cages — chosen with one
@@ -475,7 +480,7 @@ counts them.
 
 **Switches say what is plugged where (SNMP).** In the card of a switch, a
 router, a firewall, an access point, a server, a NAS, a virtualizer, a UPS or a
-printer, the switch of **Lettura** has DuckNote read the device every two
+printer, the switch of **Lettura** has DuckNote read the device every 10
 minutes while the map is on screen: what it is (maker, model, serial, firmware, place) and
 how it is doing (processor, memory, sensors, PoE, Spanning Tree), its
 interfaces and their counters, its physical ports, the LLDP and CDP
@@ -514,11 +519,14 @@ and the version already chosen; once saved, the device is read with it at
 once. **API** picks the access of the maker recognised on the card, and a line
 under the menu says what will be used or what is missing. **Prova** reads a
 device with the access before it is saved and says what answered or what to
-fix. The
-credentials stay in the settings (in the encrypted container with the vault);
-the map keeps only the name of the access. Consoles and routers with a
-self-signed certificate are trusted the first time and from then on only with
-that certificate, as with SSH.
+fix. The gear beside the access opens **Modifica «Console UniFi»…** — the
+window of the access in use, for its key, community or v3 user —, **Nuovo
+accesso…** and **Gestisci accessi…**, which opens **Impostazioni › Accessi**;
+an access renamed there takes along every device that uses it, on every map of
+the note. The credentials stay in the settings (in the encrypted container with
+the vault); the map keeps only the name of the access. Consoles and routers
+with a self-signed certificate are trusted the first time and from then on only
+with that certificate, as with SSH.
 
 **UniFi consoles show their real ports.** UniFi OS lists dozens of virtual
 interfaces as Ethernet, so a Dream Machine SE looked like a 48-port switch.
@@ -532,6 +540,18 @@ device of the site with its ports and PoE, its radios, the uplinks between
 devices, the clients on each port with their names and the networks with
 their VLANs. A MikroTik read through REST gives the same as SNMP, MNDP
 neighbours included.
+
+**A UniFi gateway says how the Internet is doing.** A Dream Machine or a Cloud
+Gateway read through its API gives, in **Lettura › Internet**, each line with
+its state — `Buona`, `Scarsa`, `Pessima`, `Di scorta`, `Giù` —, its jack and
+provider, the availability and the mean latency the console measures, the
+drops, the targets it checks and the packet losses, high latencies and
+outages of the last 24 hours. A poor line lights the second LED of its WAN
+port, is named in **Porte**, raises a warning with what to do and goes into
+**Copia diagnostica**, ready for the provider. A UniFi UNAS shows its disks
+like any NAS — bays, SMART health, bad sectors, temperatures, the life left in
+an SSD, the cache and the storage pools — from its UniFi Drive app, read with
+an API key created on the UNAS.
 
 **One click explores the network.** In the **Lettura** section of a card,
 **Leggi ora** reads the device at once, and its arrow opens **Esplora la rete
@@ -550,6 +570,14 @@ cables already drawn, and the VLANs. **Aggiungi** puts the chosen groups on the
 map in one step that one **Annulla** takes back: the new devices go below the
 one they hang from, a computer behind its IP phone, and nothing already drawn
 moves. Exploring again later adds only the newcomers.
+
+**A router tells what it knows.** **Scoperta**, in **Lettura**, sums up what
+the reading of a device knows — the network devices it sees, its clients (how
+many on Wi-Fi, with a name, already on the map) and the networks with their
+VLANs — and, after an exploration from there, what all the devices read know.
+A router or a firewall just placed on the map explores by itself as soon as
+it answers: the summary opens on **Quello che sa …**, with the devices, the
+clients, the networks and the Internet lines it knows, then what to add.
 
 **Traffic runs on the cables.** Every cable measured by a device read via SNMP
 says in its middle how much goes down and up (`↓ 760 ↑ 41 Mbit/s`), seen from
@@ -607,7 +635,7 @@ disk, its SMART line.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/map-health-dark.png">
-  <img src="assets/readme/map-health-light.png" alt="The office map with the core switch selected: its card scrolled to Salute, with 1 problema da guardare — Alimentatore PS2: critico —, the processor at 47% and the memory at 62% of 8 GB, each with its bar and a line of the last readings, the temperatures of the CPU and of the inlet, two fans, two power supplies, the power draw, PoE 14 W di 240 W, the Spanning Tree and Acceso da 41 giorni, then Copia diagnostica and Porte; on the map, the pointer on the second bay of the NAS, edged in red, and its tooltip: Alloggiamento 2, WD Red Plus, 8 TB, 41 °C, Salute SMART da controllare, Settori danneggiati 24 (3 nuovi), Tentativi di lettura 2 and its two problems" width="900">
+  <img src="assets/readme/map-health-light.png" alt="The office map with the core switch selected: its card on the Lettura tab — Porte and Lettura marked with a dot, Avvisi with 2 —, scrolled to Salute, with 1 problema da guardare — Alimentatore PS2: critico —, the processor at 47% and the memory at 62% of 8 GB, each with its bar and a line of the last readings, the temperatures of the CPU and of the inlet, two fans, two power supplies, the power draw, PoE 14 W di 240 W, the Spanning Tree and Acceso da 41 giorni, then Copia diagnostica, with Promemoria, Duplica, Nascondi and Elimina held at the bottom; on the map, the pointer on the second bay of the NAS, edged in red, and its tooltip: Alloggiamento 2, WD Red Plus, 8 TB, 41 °C, Salute SMART da controllare, Settori danneggiati 24 (3 nuovi), Tentativi di lettura 2 and its two problems" width="900">
 </picture>
 
 *The health of a switch read via SNMP, and a NAS disk with new bad sectors.*
@@ -615,7 +643,8 @@ disk, its SMART line.
 </div>
 
 **Warnings point at what deserves a look.** A yellow or red sign on a card,
-with the count when there are more, and in the card the reason and what to do:
+with the count when there are more, and in **Avvisi**, in the card, the reason
+and what to do:
 Telnet, FTP, rsh or VNC open; risky services exposed to the Internet (red); a
 public address in http, a management page only in http; a certificate expired
 (red) or expiring within 14 days; a slow cable — below 1 Gbit/s between
@@ -628,7 +657,8 @@ keeps changing, a restart; ports with PoE faulty, broken by Spanning Tree,
 slow, discarding packets or going down and up; a failed disk or one to check,
 its SMART health, bad sectors (red when they grow), a hot disk, a worn SSD or
 new read retries, a degraded volume or one over 90% full; a UPS on battery, with a low battery or one to replace, overloaded,
-with a failed self-test or an alarm. The count at the bottom opens the list,
+with a failed self-test or an alarm; an Internet line that is poor or down, a
+backup line without link. The count at the bottom opens the list,
 red first; **Ignora** silences one warning of one device, and it is written in
 the map.
 

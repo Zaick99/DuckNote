@@ -139,7 +139,7 @@ public sealed class SnmpReader
             string first = seed.Trim();
             if (access.Api is { Kind: ApiAccess.UniFi } unifi)
             {
-                return await ExploreConsoleAsync(first, unifi, mac, progress, most, cancellationToken).ConfigureAwait(false);
+                return await ExploreConsoleAsync(first, unifi, mac, modelHint, progress, most, cancellationToken).ConfigureAwait(false);
             }
 
             SnmpReadOptions quick = _options with { SkipTraffic = true };
@@ -183,7 +183,7 @@ public sealed class SnmpReader
     internal async Task<SnmpReport> ReadReportAsync(string key, DeviceAccess access, string modelHint, string mac, SnmpReadOptions baseOptions, CancellationToken cancellationToken)
     {
         SnmpReport report = access.Api is { } api
-            ? await ReadApiAsync(key, api, mac, cancellationToken).ConfigureAwait(false)
+            ? await ReadApiAsync(key, api, mac, modelHint, cancellationToken).ConfigureAwait(false)
             : await ReadReportAsync(key, access.Snmp, modelHint, baseOptions, cancellationToken).ConfigureAwait(false);
         return access.Profile.Length > 0 ? report with { Access = access.Profile } : report;
     }
@@ -248,7 +248,7 @@ public sealed class SnmpReader
     /// della rete locale; la connessione va all'indirizzo risolto. UniFi: l'apparato e' quello della
     /// console col MAC o l'indirizzo giusto.
     /// </summary>
-    internal async Task<SnmpReport> ReadApiAsync(string key, ApiAccess api, string mac, CancellationToken cancellationToken)
+    internal async Task<SnmpReport> ReadApiAsync(string key, ApiAccess api, string mac, string modelHint, CancellationToken cancellationToken)
     {
         DateTimeOffset now = _options.Time.GetUtcNow();
         IPAddress? address = await _resolve(key, cancellationToken).ConfigureAwait(false);
@@ -279,7 +279,32 @@ public sealed class SnmpReader
                 return new SnmpReport(address.ToString()) { Error = snapshot.Error, TakenAt = now, Source = ApiAccess.UniFi, Requests = snapshot.Requests };
             }
 
-            return Pick(snapshot, address, mac, target) is { } found
+            SnmpReport? found = Pick(snapshot, address, mac, target);
+
+            // un UNAS dietro la console del sito: i dischi li dice solo UniFi Drive, sull'UNAS stesso
+            if (!snapshot.Drive && !address.Equals(target) && (UniFiDriveApi.IsUnas(found?.Model) || (found is null && UniFiDriveApi.IsUnas(modelHint))))
+            {
+                (SnmpReport? drive, string? failure) = await UnasAsync(api, address, deadline.Token).ConfigureAwait(false);
+                if (drive is not null)
+                {
+                    found = found is null ? drive : WithDrive(found, drive);
+                }
+                else if (found is null)
+                {
+                    return new SnmpReport(address.ToString())
+                    {
+                        Error = failure == SnmpReport.ApiKey ? SnmpReport.ApiDriveKey : SnmpReport.ApiDevice,
+                        TakenAt = now,
+                        Source = ApiAccess.UniFi
+                    };
+                }
+                else if (failure == SnmpReport.ApiKey)
+                {
+                    found = found with { Hint = SnmpReport.HintDriveKey };
+                }
+            }
+
+            return found is not null
                 ? Counted(key, found)
                 : new SnmpReport(address.ToString()) { Error = SnmpReport.ApiDevice, TakenAt = now, Source = ApiAccess.UniFi };
         }
@@ -288,6 +313,36 @@ public sealed class SnmpReader
             return new SnmpReport(address.ToString()) { Error = SnmpReport.TooSlow, TakenAt = now, Source = api.Kind };
         }
     }
+
+    /// <summary>
+    /// UniFi Drive chiesto all'UNAS stesso (non alla console del sito), con la stessa chiave: il
+    /// rapporto coi dischi, o perche' no. Il certificato si ricorda per l'indirizzo dell'UNAS.
+    /// </summary>
+    private async Task<(SnmpReport? Report, string? Failure)> UnasAsync(ApiAccess api, IPAddress address, CancellationToken cancellationToken)
+    {
+        string written = address.ToString();
+        ApiCertificateCheck check = new(api.CertificateFor(written));
+        using HttpClient http = _http(check);
+        (SnmpReport? report, string? failure, _) = await UniFiDriveApi.ReadAsync(http, ApiHttp.WithAddress(written, address), api.Key, written, check, _options.Time, cancellationToken).ConfigureAwait(false);
+        Remember(api, written, check);
+        return (report, failure);
+    }
+
+    /// <summary>L'UNAS come lo dice la console (porte, uplink, nome) coi dischi, i pool e la salute che dice Drive.</summary>
+    private static SnmpReport WithDrive(SnmpReport console, SnmpReport drive) => console with
+    {
+        Kind = "nas",
+        Model = console.Model.Length > 0 ? console.Model : drive.Model,
+        Firmware = console.Firmware.Length > 0 ? console.Firmware : drive.Firmware,
+        Uptime = console.Uptime ?? drive.Uptime,
+        Ports = console.Ports.Count > 0 ? console.Ports : drive.Ports,
+        PortsFrom = console.Ports.Count > 0 ? console.PortsFrom : drive.PortsFrom,
+        Interfaces = console.Ports.Count > 0 ? console.Interfaces : drive.Interfaces,
+        Health = drive.Health ?? console.Health,
+        Disks = drive.Disks,
+        Volumes = drive.Volumes,
+        Bays = drive.Bays
+    };
 
     /// <summary>
     /// Una lettura via API con gli errori nuovi delle porte, contati dalla lettura di prima dello
@@ -380,9 +435,9 @@ public sealed class SnmpReader
     }
 
     /// <summary>Da una console UniFi: tutti i suoi apparati, quello di partenza per primo.</summary>
-    private async Task<SnmpExploreResult> ExploreConsoleAsync(string seed, ApiAccess api, string mac, IProgress<SnmpExploreStep>? progress, int most, CancellationToken cancellationToken)
+    private async Task<SnmpExploreResult> ExploreConsoleAsync(string seed, ApiAccess api, string mac, string modelHint, IProgress<SnmpExploreStep>? progress, int most, CancellationToken cancellationToken)
     {
-        SnmpReport first = await ReadApiAsync(seed, api, mac, cancellationToken).ConfigureAwait(false);
+        SnmpReport first = await ReadApiAsync(seed, api, mac, modelHint, cancellationToken).ConfigureAwait(false);
         if (!first.Ok && first.Error != SnmpReport.ApiDevice)
         {
             progress?.Report(new SnmpExploreStep(first.Address, first with { Access = api.Profile }, 0, 0, 1) { Seed = true });
@@ -404,6 +459,12 @@ public sealed class SnmpReader
         {
             order.Remove(start);
             order.Insert(0, start);
+        }
+        else if (first.Ok)
+        {
+            // l'apparato di partenza non e' fra quelli della console (un UNAS letto con Drive): per primo
+            start = first;
+            order.Insert(0, first);
         }
 
         List<string> read = [];
@@ -475,11 +536,31 @@ public sealed class SnmpReader
 
                 // la console ha risposto: l'apparato provato, se e' dei suoi (la console stessa quando e' un gateway)
                 SnmpReport? device = Pick(snapshot, address, string.Empty, target);
+
+                // non e' dei suoi: forse e' un UNAS, che risponde da se' con UniFi Drive
+                if (device is null && !snapshot.Drive && !address.Equals(target))
+                {
+                    (SnmpReport? drive, string? failure) = await UnasAsync(api, address, deadline.Token).ConfigureAwait(false);
+                    if (drive is not null)
+                    {
+                        return new AccessTest(drive) { Console = true, Certificate = SelfSigned(check), CertificateHost = ApiAccess.CertificateKey(written) };
+                    }
+
+                    if (failure == SnmpReport.ApiKey)
+                    {
+                        return new AccessTest(new SnmpReport(address.ToString()) { Error = SnmpReport.ApiDriveKey, TakenAt = now, Source = ApiAccess.UniFi })
+                        {
+                            Certificate = SelfSigned(check),
+                            CertificateHost = ApiAccess.CertificateKey(written)
+                        };
+                    }
+                }
+
                 return new AccessTest(device ?? new SnmpReport(address.ToString()) { TakenAt = now, Source = ApiAccess.UniFi })
                 {
                     Found = device is not null,
                     Console = address.Equals(target),
-                    Devices = snapshot.Reports.Count,
+                    Devices = snapshot.Drive ? 0 : snapshot.Reports.Count,
                     Site = snapshot.Site,
                     Certificate = SelfSigned(check),
                     CertificateHost = ApiAccess.CertificateKey(written)
