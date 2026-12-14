@@ -371,6 +371,50 @@ public static class AccessProfiles
         return For(settings.AccessProfiles, chosen, hosts)?.ToDeviceAccess() ?? DeviceAccess.Of(settings.ToSnmpCredentials());
     }
 
+    /// <summary>
+    /// Le console UniFi a cui chiedere un apparato che in SNMP non risponde, se il suo accesso e'
+    /// «Automatico» (chosen vuoto) e si legge in SNMP: gli accessi API UniFi con l'indirizzo della
+    /// console scritto; quelli senza (la console e' l'apparato che lo usa) all'indirizzo degli
+    /// apparati della mappa che si leggono con quell'accesso (seen: nome dell'accesso, indirizzo). La
+    /// chiave va solo dove va gia' quando si legge con quell'accesso. Vuoto in tutti gli altri casi.
+    /// </summary>
+    public static IReadOnlyList<ApiAccess> Consoles(AppSettings settings, string? chosen, DeviceAccess resolved, IEnumerable<(string Access, string Host)>? seen = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(resolved);
+        if ((chosen ?? string.Empty).Trim().Length > 0 || resolved.Api is not null)
+        {
+            return [];
+        }
+
+        List<(string Access, string Host)> mapped = [.. seen ?? []];
+        List<ApiAccess> consoles = [];
+        foreach (AccessProfile profile in settings.AccessProfiles.Where(one => one.Kind == AccessProfile.UniFi))
+        {
+            if (profile.ToDeviceAccess().Api is not { } api)
+            {
+                continue;
+            }
+
+            if (api.Address.Length > 0)
+            {
+                consoles.Add(api);
+                continue;
+            }
+
+            foreach (string host in mapped
+                .Where(one => string.Equals(one.Access.Trim(), profile.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(one => one.Host.Trim())
+                .Where(host => host.Length is > 0 and <= 253)
+                .Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                consoles.Add(api with { Address = host });
+            }
+        }
+
+        return consoles;
+    }
+
     /// <summary>Cosa non va in un accesso (null: niente). others: gli altri accessi, per il nome ripetuto.</summary>
     public static string? Problem(AccessProfile profile, IEnumerable<AccessProfile> others)
     {

@@ -3,7 +3,7 @@
 // la foto per Annulla (begin), poi il cambiamento, poi l'avviso a chi disegna e a chi salva.
 
 import {
-  NODE_W, NODE_H, GRID, KIND, blankDoc, blankMap, normalizeDoc, normalizeMap, normalizeNode, normalizeLink, normalizeZone,
+  NODE_W, NODE_H, GRID, KIND, SPEEDS, blankDoc, blankMap, normalizeDoc, normalizeMap, normalizeNode, normalizeLink, normalizeZone,
   normalizeVlan, normalizeVlans, replaceVlan, normalizePeople,
   uid, centerOf, membersOf, boundsOf, hostKey, kindFromScan, nameFromScan, inCidr, isIpv4,
 } from './model.js';
@@ -58,6 +58,8 @@ export class Store {
     this.states = new Map();
     this.listeners = new Set();
     this.histories = new Map();
+    // gli apparati appena messi dalla persona (addNode, addHosts): main.js li prende al prossimo 'map'
+    this.fresh = [];
     this.revision = 0;
     // cambia a ogni stato nuovo degli host: i cavi giu' diventano rossi, le linguette dicono UP o DOWN
     this.hostsRevision = 0;
@@ -98,6 +100,7 @@ export class Store {
 
   load(raw) {
     this.doc = normalizeDoc(raw ?? null);
+    this.fresh = [];
     this.sel.clear();
     this.histories.clear();
     this.emit('doc');
@@ -370,6 +373,7 @@ export class Store {
     if (!this.begin()) return null;
     const node = normalizeNode({ kind, name: extra.name ?? this.freeNodeName(KIND[kind]?.label ?? 'Apparato'), ...extra, id: uid('n'), x: snap(x), y: snap(y) });
     this.map.nodes.push(node);
+    this.fresh.push(node.id);
     this.emit('map');
     return node;
   }
@@ -629,8 +633,27 @@ export class Store {
     const type = this.typeOf(id);
     const next = type === 'node' ? normalizeNode({ ...item, ...patch }) : type === 'link' ? normalizeLink({ ...item, ...patch }) : normalizeZone({ ...item, ...patch });
     for (const field of Object.keys(patch)) item[field] = next[field];
+    // la velocita' scelta a mano su un cavo automatico: da adesso e' quella, le letture non la toccano
+    if (type === 'link' && 'speed' in patch) delete item.auto;
     if (type === 'zone') this.map.zones.sort((p, q) => q.w * q.h - p.w * p.h);
     this.emit('map');
+  }
+
+  /**
+   * Le velocita' dei cavi automatici come le dicono le letture ([{ id, speed }]), senza un passo
+   * di Annulla: non le ha scritte nessuno, seguono la porta. Solo i cavi ancora automatici; anche
+   * in vista (chi chiama controlla che la mappa si possa scrivere). Vero se e' cambiato qualcosa.
+   */
+  followSpeeds(list) {
+    let changed = false;
+    for (const { id, speed } of list) {
+      const link = this.map.links.find((one) => one.id === id);
+      if (!link?.auto || !SPEEDS.includes(speed) || !speed || link.speed === speed) continue;
+      link.speed = speed;
+      changed = true;
+    }
+    if (changed) this.emit('map');
+    return changed;
   }
 
   /** Sposta apparati e zone (in coordinate del mondo), gia' fotografati da chi trascina. */
@@ -836,6 +859,7 @@ export class Store {
       added.push(node.id);
     }
     this.sel = new Set(added);
+    this.fresh.push(...added);
     this.emit('map');
     this.emit('select');
     return added;

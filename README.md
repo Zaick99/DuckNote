@@ -508,6 +508,20 @@ readings know, and **Collega da SNMP** draws the cables the readings see, with
 their ports — from the right-click menu, or for a whole selection, in one
 step.
 
+**A new device finds its port.** A device put on the map — from the library,
+from **Dalla rete**, with **Aggiungi tutti** — is cabled by itself as soon as
+a reading sees it: the switch, router or access point that has it as LLDP, CDP
+or MNDP neighbour, or its MAC on a free port — alone there, unless it is a
+switch or an access point heading what is behind it —, gives the cable with
+its port, speed and VLAN, and a client of an access point goes on its radio,
+in Wi-Fi. A device behind a switch that is not read hangs from that switch,
+and when no one sees it, a device that is read itself says where it is
+plugged. When it is not clear nothing is drawn, and **Collega da SNMP**
+remains. The cables are one step of **Annulla**, and a line says where they
+went. Their speed then follows the port at every reading — a NAS that falls to
+100 Mbit/s shows it — until a speed is chosen by hand in the card of the
+cable.
+
 **Each device is read with its own access.** **Impostazioni › Accessi** holds
 named accesses: SNMP with its version, community or v3 user, or an API — a
 **UniFi** console with its API key, a **MikroTik** router with the user of its
@@ -523,9 +537,12 @@ and the version already chosen; once saved, the device is read with it at
 once. **API** picks the access of the maker recognised on the card, and a line
 under the menu says what will be used or what is missing. **Prova** reads a
 device with the access before it is saved and says what answered or what to
-fix. The gear beside the access opens **Modifica «Console UniFi»…** — the
-window of the access in use, for its key, community or v3 user —, **Nuovo
-accesso…** and **Gestisci accessi…**, which opens **Impostazioni › Accessi**;
+fix; a reading that fails says with what the device was asked and, when other
+devices of the map answer with a named access, suggests it — a community is
+never tried on a device by itself. The gear beside the access opens
+**Modifica «Console UniFi»…** — the window of the access in use, for its key,
+community or v3 user —, **Nuovo accesso…** and **Gestisci accessi…**, which
+opens **Impostazioni › Accessi**;
 an access renamed there takes along every device that uses it, on every map of
 the note. The credentials stay in the settings (in the encrypted container with
 the vault); the map keeps only the name of the access. Consoles and routers
@@ -542,8 +559,10 @@ and AES-128 and one password, for authentication and encryption — or the
 console answers for all of them through its API: one reading gives every
 device of the site with its ports and PoE, its radios, the uplinks between
 devices, the clients on each port with their names and the networks with
-their VLANs. A MikroTik read through REST gives the same as SNMP, MNDP
-neighbours included.
+their VLANs. A device in **Automatico** that does not answer in SNMP — an
+access point, a UniFi UNAS — is read through the UniFi console of the map that
+knows it, with the key that already goes to that console. A MikroTik read
+through REST gives the same as SNMP, MNDP neighbours included.
 
 **A UniFi gateway says how the Internet is doing.** A Dream Machine or a Cloud
 Gateway read through its API gives, in **Lettura › Internet**, each line with

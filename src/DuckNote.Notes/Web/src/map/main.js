@@ -17,7 +17,7 @@ import { PortTip } from './porttip.js';
 import { arrange, under } from './layout.js';
 import { Folds } from './fold.js';
 import { countOf } from './warnings.js';
-import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, normalizeReport, proposalsFor, busiest, uplinkOf, macKey, snmpNames, diagnosticsText } from './snmp.js';
+import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, WIRING_KINDS, NO_AUTO_WIRE, normalizeReport, proposalsFor, busiest, uplinkOf, macKey, snmpNames, diagnosticsText, autoWires, autoSpeeds } from './snmp.js';
 import { explorePlan, pickPlan, summarize, placeExplored, knowledgeOf, knowledgeLines } from './explore.js';
 import { mapPng, mapSvg, mapDrawio, mapJson, withoutHidden, devicesTable, linksTable, fileName } from './exporter.js';
 import { pressable, stop, pageAway, pageArrive } from '../common/motion.js';
@@ -49,6 +49,16 @@ let pasteCount = 0;
 // la mappa si puo' solo guardare.
 let editing = false;
 let damaged = false;
+/**
+ * Gli apparati appena messi sulla mappa che aspettano il loro cavo (collegamento automatico): id ->
+ * { since, sig } (sig: indirizzo e MAC, per riprovare quando li si scrive). Solo in questa
+ * sessione: un cavo tolto con Annulla non torna, e dopo un'ora restano le proposte della scheda.
+ */
+const waitingWire = new Map();
+const WIRE_WAIT = 3_600_000;
+/** Quando si sono riletti l'ultima volta gli switch per un apparato nuovo (al piu' una volta al minuto). */
+let wireAsked = 0;
+let wireTimer = 0;
 // la finestra dice quando la pagina si vede: l'onda dell'apertura aspetta che si veda
 let front = true;
 let pendingEnter = false;
@@ -336,6 +346,9 @@ store.on((what) => {
     scene.invalidate();
     scheduleSave();
     showChrome();
+    // gli apparati appena messi aspettano il loro cavo; chi aspetta riprova se gli si scrive indirizzo o MAC
+    if (store.fresh.length) waitWire(store.fresh.splice(0));
+    else if (waitingWire.size) scheduleWire();
   } else if (what === 'select') {
     scene.invalidate();
   } else if (what === 'hosts') {
@@ -420,6 +433,8 @@ function setEditing(on) {
   app.classList.toggle('viewing', !editing);
   if (editing) toolbar.append(editButton);
   else zoom.append(editButton);
+  // in vista gli apparati nuovi aspettano: tornando in modifica prendono il loro cavo
+  if (editing && waitingWire.size) scheduleWire(0);
   showChrome();
   inspector.refresh('doc');
   overview.render();
@@ -1563,7 +1578,132 @@ function snmpAsk(t, node) {
   if (node.access) ask.access = node.access;
   const mac = macKey(node.mac);
   if (mac) ask.mac = mac;
+  if (t === 'snmp' && !node.access) {
+    const consoles = mapConsoles(node);
+    if (consoles.length) ask.consoles = consoles;
+  }
   return ask;
+}
+
+/**
+ * Le console UniFi della mappa, per un apparato in «Automatico»: gli altri apparati che si leggono
+ * con un accesso API UniFi, col nome dell'accesso e il loro indirizzo (prima quelli che l'ultima
+ * volta hanno risposto). Se l'apparato in SNMP non risponde, l'app lo chiede a loro: la chiave va
+ * dove va gia' quando si leggono. Al massimo 4.
+ */
+function mapConsoles(node) {
+  const own = hostKey(node.host);
+  const found = [];
+  for (const one of store.map.nodes) {
+    const name = String(one.access ?? '').trim().toLowerCase();
+    const access = name ? store.access.find((item) => item.name.toLowerCase() === name) : null;
+    const host = String(one.host ?? '').trim();
+    const key = hostKey(host);
+    if (access?.kind !== 'unifi' || !key || key === own || found.some((seen) => seen.access === access.name && seen.key === key)) continue;
+    found.push({ access: access.name, host, key, ok: store.snmp.get(key)?.ok ? 1 : 0 });
+  }
+  return found.sort((a, b) => b.ok - a.ok).slice(0, 4).map(({ access, host }) => ({ access, host }));
+}
+
+// ------------------------------------------------------------------ collegamento automatico
+
+const wireSig = (node) => `${hostKey(node.host)}|${macKey(node.mac)}`;
+
+/** Gli apparati appena messi dalla persona: il cavo, se una lettura li vede gia' su una porta. */
+function waitWire(ids) {
+  for (const id of ids) {
+    const node = store.node(id);
+    if (node && !NO_AUTO_WIRE.has(node.kind)) waitingWire.set(id, { since: Date.now(), sig: wireSig(node) });
+  }
+  // dopo il gesto che li ha messi: chi tira un cavo dalla porta lo collega lui
+  scheduleWire(0);
+}
+
+function scheduleWire(delay = 700) {
+  clearTimeout(wireTimer);
+  wireTimer = setTimeout(() => autoWire(), delay);
+}
+
+/**
+ * Il collegamento automatico: chi aspetta il cavo e una lettura vede su una porta (LLDP, CDP,
+ * MNDP o la tabella MAC di uno switch) lo prende, con porta e velocita', in un passo solo di
+ * Annulla. Solo in modifica: in vista aspetta. Per chi e' nuovo o ha appena avuto indirizzo o MAC
+ * e non si trova, gli switch letti si rileggono (al piu' una volta al minuto).
+ */
+function autoWire() {
+  if (store.readonly || damaged || waitingWire.size === 0) return;
+  const now = Date.now();
+  const readings = snmpNodes().map((one) => ({ node: one, report: store.snmpOf(one) })).filter((one) => one.report?.ok);
+  const context = { ...snmpContext(), readings };
+  const links = [];
+  const wired = [];
+  let changed = false;
+  for (const [id, wait] of waitingWire) {
+    const node = store.node(id);
+    // su un'altra mappa della nota: aspetta che si torni li'
+    if (!node && now - wait.since <= WIRE_WAIT && store.doc.maps.some((one) => one !== store.map && one.nodes.some((other) => other.id === id))) continue;
+    // sparito (Annulla), diventato VM o container, gia' collegato a mano, o in attesa da troppo: non aspetta piu'
+    if (!node || NO_AUTO_WIRE.has(node.kind) || now - wait.since > WIRE_WAIT || store.map.links.some((link) => link.a === id || link.b === id)) {
+      waitingWire.delete(id);
+      continue;
+    }
+    const sig = wireSig(node);
+    if (sig !== wait.sig) {
+      wait.sig = sig;
+      wait.fresh = true;
+    }
+    const wires = autoWires(store.map, node, context);
+    if (wires.length === 0) {
+      if (wait.fresh !== false && sig !== '|') changed = true;
+      wait.fresh = false;
+      continue;
+    }
+    waitingWire.delete(id);
+    links.push(...wires.map(({ a, b, extra }) => ({ a, b, extra })));
+    wired.push({ node, wires });
+  }
+  if (links.length) {
+    store.cut();
+    store.applyAll({ links });
+    store.cut();
+    hint(wiredText(wired));
+  }
+  if (changed) askWiring();
+}
+
+/** Gli switch (router, firewall, AP) letti da piu' di un minuto si rileggono: forse il nuovo e' appena arrivato. */
+function askWiring() {
+  if (!front || Date.now() - wireAsked < 60_000) return;
+  wireAsked = Date.now();
+  for (const node of snmpNodes()) {
+    const last = store.snmp.get(hostKey(node.host));
+    if (WIRING_KINDS.has(node.kind) && (!last || Date.now() - last.seenAt > 60_000)) askSnmp(node, true);
+  }
+}
+
+/** Cosa si e' collegato da solo, in una riga: «AP» alla porta 5 di «Switch» · 1G · tabella MAC; piu' d'uno, i nomi. */
+function wiredText(wired) {
+  const nameOf = (node) => node.name || KIND[node.kind]?.label || 'apparato';
+  const via = { lldp: 'LLDP', cdp: 'CDP', mndp: 'MNDP', mac: 'tabella MAC' };
+  if (wired.length === 1 && wired[0].wires.length === 1) {
+    const { node, wires: [wire] } = wired[0];
+    const where = wire.extra.kind === 'wifi' ? `in Wi-Fi su «${nameOf(wire.owner)}»`
+      : wire.label ? `alla porta ${wire.label} di «${nameOf(wire.owner)}»`
+        : wire.behind ? `dietro «${nameOf(wire.owner)}»` : `a «${nameOf(wire.owner)}»`;
+    const parts = [`Collegato da solo: «${nameOf(node)}» ${where}`, wire.extra.speed, via[wire.via]].filter(Boolean);
+    return `${parts.join(' · ')}. Si annulla con Annulla`;
+  }
+  const names = wired.map(({ node }) => `«${nameOf(node)}»`);
+  const shown = names.length > 4 ? [...names.slice(0, 3), `altri ${names.length - 3}`] : names;
+  const list = shown.length > 1 ? `${shown.slice(0, -1).join(', ')} e ${shown[shown.length - 1]}` : shown[0];
+  return `Collegati da soli: ${list}. Si annulla con Annulla`;
+}
+
+/** Le velocita' dei cavi automatici come le dicono le porte lette: senza Annulla, anche in vista. */
+function followSpeeds() {
+  if (damaged) return;
+  const list = autoSpeeds(store.map, (one) => store.snmpOf(one));
+  if (list.length) store.followSpeeds(list);
 }
 
 /** Il giro delle letture: solo mentre la mappa si vede, ogni apparato ogni 10 minuti. */
@@ -2272,6 +2412,7 @@ window.dm = {
     store.load(raw);
     rememberBoot();
     autoTried.clear();
+    waitingWire.clear();
     clearFilters();
     const blank = store.map.nodes.length === 0 && store.map.zones.length === 0;
     editing = null;
@@ -2316,6 +2457,9 @@ window.dm = {
    */
   snmp(host, report) {
     store.setSnmp(host, normalizeReport(report));
+    // i cavi automatici seguono la velocita' delle porte; chi aspetta il cavo forse adesso si vede
+    followSpeeds();
+    autoWire();
     // l'accesso e' cambiato mentre questa era in giro: adesso si rilegge con quello nuovo
     const key = hostKey(host);
     if (askAgain.delete(key)) {

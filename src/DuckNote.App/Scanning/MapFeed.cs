@@ -91,6 +91,44 @@ public static class MapFeed
     }
 
     /// <summary>
+    /// Le console della mappa che la pagina manda con una lettura in «Automatico»: gli apparati che
+    /// si leggono con un accesso API, col nome dell'accesso e il loro indirizzo. Al massimo quattro,
+    /// testi brevi, un indirizzo senza spazi; il resto si ignora. Servono solo agli accessi UniFi
+    /// delle Impostazioni senza l'indirizzo della console (la console e' l'apparato che li usa).
+    /// </summary>
+    public static IReadOnlyList<(string Access, string Host)> Consoles(System.Text.Json.Nodes.JsonNode? value)
+    {
+        List<(string Access, string Host)> found = [];
+        if (value is not System.Text.Json.Nodes.JsonArray list)
+        {
+            return found;
+        }
+
+        foreach (System.Text.Json.Nodes.JsonObject one in list.Take(16).OfType<System.Text.Json.Nodes.JsonObject>())
+        {
+            string access = TextOf(one["access"]);
+            string host = TextOf(one["host"]);
+            if (access.Length is 0 or > 64 || access.Any(char.IsControl)
+                || host.Length is 0 or > 253 || host.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch))
+                || found.Any(seen => string.Equals(seen.Access, access, StringComparison.OrdinalIgnoreCase) && string.Equals(seen.Host, host, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            found.Add((access, host));
+            if (found.Count == 4)
+            {
+                break;
+            }
+        }
+
+        return found;
+    }
+
+    private static string TextOf(System.Text.Json.Nodes.JsonNode? node) =>
+        node is System.Text.Json.Nodes.JsonValue value && value.TryGetValue(out string? text) ? (text ?? string.Empty).Trim() : string.Empty;
+
+    /// <summary>
     /// La sottorete di una zona che la mappa chiede di analizzare: solo un IPv4 con il suo
     /// prefisso, da /16 (65.536 indirizzi) a /32. Il resto (nomi, intervalli scritti a mano,
     /// reti enormi) si analizza dalla pagina Rete.
@@ -195,6 +233,7 @@ public static class MapFeed
         return report.Hint switch
         {
             SnmpReport.HintDriveKey => "I dischi di un UNAS li dice solo l'UNAS: crea una chiave sull'UNAS (in UniFi OS, Integrations) e scegli qui un accesso API UniFi con quella chiave.",
+            SnmpReport.HintConsole => "Non risponde in SNMP: l'ha letto la console UniFi, con le porte e l'uplink che conosce lei.",
             _ => string.Empty
         };
     }
@@ -297,6 +336,8 @@ public static class MapFeed
         {
             ["ok"] = report.Ok,
             ["error"] = error,
+            // il perche' in breve (noanswer, notlocal...), per i consigli della pagina
+            ["failure"] = report.Ok ? string.Empty : report.Error ?? string.Empty,
             ["at"] = report.TakenAt.ToUnixTimeMilliseconds(),
             ["address"] = report.Address,
             ["name"] = report.Name,

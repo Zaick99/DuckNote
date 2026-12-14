@@ -477,6 +477,8 @@ export function usedPorts(entries, stateOf = () => 'none', tones = new Map()) {
         otherKind: other.kind,
         otherPort: end === 'a' ? entry.link.pb : entry.link.pa,
         speed: entry.link.speed,
+        // la velocita' di un cavo automatico la dice la porta, non chi l'ha scritta
+        auto: entry.link.auto === true,
         vlans: { untagged: ids.length === 1 && !vlans.all ? ids[0] : null, tagged: ids.length > 1 ? ids : [], all: vlans.all },
         // il cavo in una riga; title aggiunge lo stato dei due capi (quando la porta non e' letta via SNMP)
         about: `${label} → ${other.name || 'apparato'}${entry.link.speed ? ` · ${entry.link.speed}` : ''}${entry.link.vlan ? ` · VLAN ${entry.link.vlan}` : ''}`,

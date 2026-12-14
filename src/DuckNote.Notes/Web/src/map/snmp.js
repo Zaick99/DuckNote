@@ -278,6 +278,8 @@ export function normalizeReport(raw) {
   return {
     ok: o.ok === true,
     error: text(o.error, 300),
+    // il perche' in breve, come lo dice l'app ('noanswer', 'notlocal', ...): per i consigli
+    failure: /^[a-z0-9-]{1,24}$/.test(o.failure ?? '') ? o.failure : '',
     address: text(o.address, 64),
     name: text(o.name, 80),
     description: text(o.description, 300),
@@ -654,14 +656,18 @@ export function portProblems(iface, { window = 0, cable = null, cage = false } =
 
 const liveCache = new WeakMap();
 
-/** Il cavo della mappa su una presa, come lo vuole portProblems: chi c'e' dall'altra parte e la velocita' scritta. */
+/**
+ * Il cavo della mappa su una presa, come lo vuole portProblems: chi c'e' dall'altra parte e la
+ * velocita' scritta. Quella di un cavo automatico non e' scritta: segue la porta, non dice cosa ci
+ * si aspetta (un NAS a 100 Mbit/s resta da guardare).
+ */
 function cableOf(one) {
   if (!one) return null;
   const other = one.other && typeof one.other === 'object' ? one.other : null;
   return {
     other: other ? other.name || KIND[other.kind]?.label || '' : String(one.other ?? ''),
     kind: other?.kind ?? one.otherKind ?? '',
-    speed: one.speed ?? '',
+    speed: one.auto ? '' : one.speed ?? '',
   };
 }
 
@@ -1289,6 +1295,187 @@ export function attachedTo(map, node, report, { hostOf, tree, reports = [report]
 
   for (const entry of result.values()) entry.ports.sort((p, q) => p.label.localeCompare(q.label, 'it', { numeric: true }));
   return result;
+}
+
+// ------------------------------------------------------------------ collegamento automatico
+
+/** Chi ha le porte a cui un apparato si attacca, e chi visto dietro una porta dice che li' c'e' altra rete. */
+export const WIRING_KINDS = new Set(['switch', 'router', 'firewall', 'ap']);
+
+/** Chi non si attacca a una porta: Internet, e le VM e i container (stanno sul loro virtualizzatore). */
+export const NO_AUTO_WIRE = new Set(['internet', 'vm', 'container']);
+
+/** Chi sta sopra fra gli apparati di rete: un firewall sopra un router, sopra uno switch, sopra un AP. */
+const WIRING_RANK = { firewall: 1, router: 2, switch: 3, ap: 4 };
+const GUESTS = new Set(['vm', 'container']);
+
+/**
+ * Dove si attacca un apparato appena messo sulla mappa (fresh), secondo le letture degli apparati
+ * di rete (readings: [{ node, report }]): i cavi da fare, [{ a, b, extra, owner, label, via }]
+ * (a: chi lo vede, con la sua porta in pa; extra come nelle proposte, auto: la velocita' segue le
+ * letture). Prima i vicini LLDP, CDP e MNDP: un vicino si presenta solo sulla porta a cui e'
+ * attaccato, quindi ognuno e' un cavo (piu' porte dello stesso apparato: un aggregato). Senza
+ * vicini, la tabella MAC: le porte libere dove passa il suo MAC, nessun vicino che non sia lui e
+ * nessun apparato di rete della mappa che gli stia sopra (quelle portano altrove). Su una porta di
+ * rame un apparato qualunque dev'esserci da solo (con le sue VM e i suoi container): altri MAC
+ * vogliono dire qualcosa in mezzo (uno switch non gestito, un AP, un telefono IP) o un uplink; uno
+ * switch o un AP invece ha dietro i suoi, e su una radio i client sono tanti. Una porta col cavo
+ * verso uno switch della mappa che non si legge, e che non ha sotto altri apparati di rete, vuol
+ * dire che sta dietro di lui (un telefono o un portatile solo dietro un AP). Fra piu' candidati vince
+ * quello piu' in basso nell'albero, poi quello con meno della meta' dei MAC sulla porta. Se nessuno
+ * lo vede ma lui si fa leggere, il suo vicino: se e' uno solo fra gli apparati di rete della mappa
+ * e la sua porta e' libera. Vuoto se non e' chiaro: restano le proposte della scheda.
+ */
+export function autoWires(map, fresh, { readings = [], hostOf = () => null, tree = null, reports = [], kindBetween = () => 'eth' } = {}) {
+  if (!fresh || NO_AUTO_WIRE.has(fresh.kind)) return [];
+  const index = nodeIndex(map, hostOf, reports);
+  const isFresh = (one) => one?.id === fresh.id;
+  const read = new Set(readings.filter((one) => one.report?.ok).map((one) => one.node.id));
+  // sta sopra al nuovo: per un apparato qualunque ogni apparato di rete, per uno di rete chi ha rango pari o piu' alto
+  const above = (one) => WIRING_KINDS.has(one.kind) && (!WIRING_KINDS.has(fresh.kind) || WIRING_RANK[one.kind] <= WIRING_RANK[fresh.kind]);
+  // dietro uno switch che non si legge: se sotto non ha altri apparati di rete (il nuovo potrebbe
+  // stare dietro di loro), e un telefono o un portatile solo dietro un AP (altrove, un AP che manca)
+  const onlyBehind = (one) => !(tree?.children?.get(one.id) ?? []).some((id) => WIRING_KINDS.has(map.nodes.find((node) => node.id === id)?.kind))
+    && (one.kind === 'ap' || !['phone', 'laptop'].includes(fresh.kind));
+  const direct = new Map();
+  const seen = [];
+  for (const { node: owner, report } of readings) {
+    if (!report?.ok || isFresh(owner) || !WIRING_KINDS.has(owner.kind)) continue;
+    const byIndex = new Map(report.interfaces.map((one) => [one.index, one]));
+    // le porte con un vicino che non e' lui portano a un altro apparato
+    const elsewhere = new Set();
+    for (const neighbor of report.neighbors) {
+      const iface = byIndex.get(neighbor.ifIndex) ?? interfaceFor(report, neighbor.port);
+      if (!iface) continue;
+      if (!isFresh(neighborNode(neighbor, index))) {
+        elsewhere.add(iface.index);
+        continue;
+      }
+      let entry = direct.get(owner.id);
+      if (!entry) direct.set(owner.id, (entry = { owner, report, ports: [], remote: '', via: neighbor.protocol }));
+      if (!entry.ports.some((port) => port.iface.index === iface.index)) entry.ports.push({ iface, label: cableLabel(report, iface) || neighbor.port });
+      if (!entry.remote && neighbor.remotePort) entry.remote = neighbor.remotePort;
+    }
+    // le porte che sulla mappa hanno gia' un cavo, e verso chi
+    const cabled = new Map();
+    for (const link of map.links) {
+      if (!physical(link)) continue;
+      const label = link.a === owner.id ? link.pa : link.b === owner.id ? link.pb : '';
+      const iface = label ? interfaceFor(report, label) : null;
+      if (iface) cabled.set(iface.index, link.a === owner.id ? link.b : link.a);
+    }
+    for (const [ifIndex, macs] of report.macs) {
+      const nodes = macs.map((mac) => found(index.byMac, mac));
+      if (!nodes.some(isFresh) || elsewhere.has(ifIndex)) continue;
+      const behind = cabled.has(ifIndex) ? map.nodes.find((one) => one.id === cabled.get(ifIndex)) ?? null : null;
+      // un apparato di rete che gli sta sopra dietro la stessa porta: e' dietro di lui, non qui
+      if (nodes.some((one) => one && !isFresh(one) && one.id !== owner.id && one.id !== behind?.id && above(one))) continue;
+      if (behind) {
+        // gia' cablata: verso uno switch sotto di lui, che non si legge, dietro al quale sta il nuovo
+        if (WIRING_KINDS.has(behind.kind) && !read.has(behind.id) && tree?.parent?.get(behind.id) === owner.id && onlyBehind(behind)) {
+          seen.push({ owner: behind, report: null, iface: null, label: '', crowd: macs.length, via: 'mac', behind: true });
+        }
+        continue;
+      }
+      const iface = byIndex.get(ifIndex) ?? null;
+      if (!iface || (!wireless(iface) && !WIRING_KINDS.has(fresh.kind) && !nodes.every((one) => isFresh(one) || GUESTS.has(one?.kind)))) continue;
+      seen.push({ owner, report, iface, label: cableLabel(report, iface) || String(ifIndex), crowd: macs.length, via: 'mac' });
+    }
+  }
+
+  const wireOf = ({ owner, report, ports, remote = '', via, behind = false }) => {
+    const first = ports[0];
+    const kind = first.iface ? (wireless(first.iface, first.label) ? 'wifi' : 'eth') : kindBetween(owner, fresh) === 'wifi' ? 'wifi' : 'eth';
+    const extra = { kind, pa: first.label, pb: remote };
+    if (kind === 'eth' && report && first.iface) {
+      // la velocita' (e la VLAN) della porta; auto: le letture la tengono aggiornata
+      const speed = speedOf(first.iface);
+      if (speed) extra.speed = speed;
+      extra.auto = true;
+      const vlan = vlanText(report.portVlans.get(first.iface.index));
+      if (vlan) extra.vlan = vlan;
+      if (ports.length > 1) extra.lag = Math.min(8, ports.length);
+    }
+    return { a: owner.id, b: fresh.id, extra, owner, label: first.label, via, behind };
+  };
+
+  if (direct.size) {
+    return [...direct.values()].map((entry) => wireOf({
+      ...entry,
+      ports: entry.ports.sort((p, q) => p.label.localeCompare(q.label, 'it', { numeric: true })),
+    }));
+  }
+  if (seen.length === 0) return ownWire(map, fresh, readings.find((one) => isFresh(one.node))?.report, index);
+  // un MAC su due porte dello stesso apparato (o dietro lo stesso switch due volte): non si sa
+  const owners = seen.map((one) => one.owner.id);
+  if (new Set(owners).size !== owners.length) return [];
+  // chi sta sopra a un altro candidato lo vede passare dall'uplink: vince il piu' in basso
+  let left = seen.filter((one) => !seen.some((other) => other !== one && ancestors(tree, other.owner.id).includes(one.owner.id)));
+  if (left.length > 1) {
+    left = [...left].sort((p, q) => p.crowd - q.crowd);
+    if (left[0].crowd * 2 > left[1].crowd) return [];
+    left = [left[0]];
+  }
+  return left.length === 1 ? [wireOf({ ...left[0], ports: [{ iface: left[0].iface, label: left[0].label }] })] : [];
+}
+
+/**
+ * Il cavo che dice l'apparato nuovo stesso, se si fa leggere: il suo vicino LLDP, CDP o MNDP fra
+ * gli apparati di rete della mappa, se e' uno solo e la porta che dice di lui e' ancora libera (a:
+ * il vicino, con la sua porta; b: l'apparato nuovo, con la sua). Con piu' vicini non si indovina.
+ */
+function ownWire(map, fresh, report, index) {
+  if (!report?.ok || report.neighbors.length === 0) return [];
+  const byIndex = new Map(report.interfaces.map((one) => [one.index, one]));
+  const ups = new Map();
+  for (const neighbor of report.neighbors) {
+    const other = neighborNode(neighbor, index);
+    if (!other || other.id === fresh.id || !WIRING_KINDS.has(other.kind)) continue;
+    const iface = byIndex.get(neighbor.ifIndex) ?? interfaceFor(report, neighbor.port);
+    let entry = ups.get(other.id);
+    if (!entry) ups.set(other.id, (entry = { other, ports: [], theirs: '', via: neighbor.protocol }));
+    if (iface && !entry.ports.some((port) => port.iface.index === iface.index)) entry.ports.push({ iface, label: cableLabel(report, iface) || neighbor.port });
+    if (!entry.theirs && neighbor.remotePort) entry.theirs = neighbor.remotePort;
+  }
+  if (ups.size !== 1) return [];
+  const [{ other, ports, theirs, via }] = ups.values();
+  // la porta del vicino ha gia' un cavo sulla mappa: e' un altro collegamento, non si tocca
+  const canon = portCanon(theirs);
+  if (canon && map.links.some((link) => physical(link) && ((link.a === other.id && portCanon(link.pa) === canon) || (link.b === other.id && portCanon(link.pb) === canon)))) return [];
+  ports.sort((p, q) => p.label.localeCompare(q.label, 'it', { numeric: true }));
+  const first = ports[0];
+  const kind = first && wireless(first.iface, first.label) ? 'wifi' : 'eth';
+  const extra = { kind, pa: theirs, pb: first?.label ?? '' };
+  if (kind === 'eth' && first) {
+    const speed = speedOf(first.iface);
+    if (speed) extra.speed = speed;
+    extra.auto = true;
+    const vlan = vlanText(report.portVlans.get(first.iface.index));
+    if (vlan) extra.vlan = vlan;
+    if (ports.length > 1) extra.lag = Math.min(8, ports.length);
+  }
+  return [{ a: other.id, b: fresh.id, extra, owner: other, label: theirs, via, behind: false }];
+}
+
+/**
+ * Le velocita' nuove dei cavi automatici (auto): quella che dice la porta di un capo letto, se e'
+ * cambiata ([{ id, speed }]). Una porta spenta o senza velocita' non cambia niente.
+ */
+export function autoSpeeds(map, reportOf) {
+  const out = [];
+  const byId = new Map(map.nodes.map((node) => [node.id, node]));
+  for (const link of map.links) {
+    if (!link.auto || !physical(link)) continue;
+    for (const [id, label] of [[link.a, link.pa], [link.b, link.pb]]) {
+      const report = label && byId.has(id) ? reportOf(byId.get(id)) : null;
+      const iface = report?.ok ? interfaceFor(report, label) : null;
+      if (!iface) continue;
+      const speed = speedOf(iface);
+      if (speed && speed !== link.speed) out.push({ id: link.id, speed });
+      break;
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ proposte

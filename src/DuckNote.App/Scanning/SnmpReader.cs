@@ -25,6 +25,8 @@ public sealed class SnmpReader
     /// <summary>Per quanto una lettura della console UniFi vale per i suoi apparati (e un errore, per non insistere).</summary>
     private static readonly TimeSpan ConsoleFresh = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan ConsoleFailedFresh = TimeSpan.FromSeconds(10);
+    /// <summary>Quanto si aspettano in tutto le console UniFi per un apparato che in SNMP non risponde.</summary>
+    internal static readonly TimeSpan ConsoleBudget = TimeSpan.FromSeconds(45);
 
     private readonly ConcurrentDictionary<string, SnmpReport> _last = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, SnmpReport> _lastApi = new(StringComparer.OrdinalIgnoreCase);
@@ -77,8 +79,16 @@ public sealed class SnmpReader
     /// arriva comunque alla pagina. modelHint: il modello scritto sulla scheda della mappa; mac:
     /// il MAC che la mappa conosce (trova l'apparato fra quelli della console UniFi).
     /// </summary>
-    public async Task<Dictionary<string, object?>?> ReadAsync(string host, DeviceAccess access, string modelHint = "", string mac = "", CancellationToken cancellationToken = default)
+    public Task<Dictionary<string, object?>?> ReadAsync(string host, DeviceAccess access, string modelHint = "", string mac = "", CancellationToken cancellationToken = default) =>
+        ReadAsync(host, access, modelHint, mac, [], cancellationToken);
+
+    /// <summary>
+    /// La lettura per la pagina con le console UniFi a cui chiedere l'apparato se in SNMP non
+    /// risponde (l'accesso «Automatico»: un AP UniFi senza agente SNMP lo conosce la console).
+    /// </summary>
+    public async Task<Dictionary<string, object?>?> ReadAsync(string host, DeviceAccess access, string modelHint, string mac, IReadOnlyList<ApiAccess> consoles, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(consoles);
         ArgumentNullException.ThrowIfNull(access);
         string key = host.Trim();
         if (key.Length == 0 || !_running.TryAdd(key, 0))
@@ -91,7 +101,7 @@ public sealed class SnmpReader
             await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                return MapFeed.Snmp(key, await ReadReportAsync(key, access, modelHint, mac, _options, cancellationToken).ConfigureAwait(false));
+                return MapFeed.Snmp(key, await ReadReportAsync(key, access, modelHint, mac, _options, cancellationToken, consoles).ConfigureAwait(false));
             }
             finally
             {
@@ -179,13 +189,44 @@ public sealed class SnmpReader
         _consoles.Clear();
     }
 
-    /// <summary>La lettura vera, SNMP o API, col nome dell'accesso scritto nel rapporto.</summary>
-    internal async Task<SnmpReport> ReadReportAsync(string key, DeviceAccess access, string modelHint, string mac, SnmpReadOptions baseOptions, CancellationToken cancellationToken)
+    /// <summary>
+    /// La lettura vera, SNMP o API, col nome dell'accesso scritto nel rapporto. consoles: se in
+    /// SNMP l'apparato non risponde affatto, le console UniFi a cui chiederlo, una dopo l'altra (la
+    /// prima che lo conosce lo legge). Alla console va la sua chiave e basta: niente UniFi Drive
+    /// sull'UNAS (la chiave andrebbe a un altro apparato), solo il consiglio di come leggerne i dischi.
+    /// </summary>
+    internal async Task<SnmpReport> ReadReportAsync(
+        string key, DeviceAccess access, string modelHint, string mac, SnmpReadOptions baseOptions, CancellationToken cancellationToken, IReadOnlyList<ApiAccess>? consoles = null)
     {
         SnmpReport report = access.Api is { } api
             ? await ReadApiAsync(key, api, mac, modelHint, cancellationToken).ConfigureAwait(false)
             : await ReadReportAsync(key, access.Snmp, modelHint, baseOptions, cancellationToken).ConfigureAwait(false);
-        return access.Profile.Length > 0 ? report with { Access = access.Profile } : report;
+        report = access.Profile.Length > 0 ? report with { Access = access.Profile } : report;
+        if (report.Error != SnmpReport.NoAnswer || access.Api is not null || consoles is not { Count: > 0 })
+        {
+            return report;
+        }
+
+        // le console hanno ConsoleBudget in tutto: la pagina da' per persa una lettura dopo 100 secondi
+        using CancellationTokenSource budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(ConsoleBudget);
+        try
+        {
+            foreach (ApiAccess console in consoles.Where(one => one.Kind == ApiAccess.UniFi && one.Address.Trim().Length > 0))
+            {
+                SnmpReport known = await ReadApiAsync(key, console, mac, modelHint, budget.Token, askDrive: false).ConfigureAwait(false);
+                if (known.Ok)
+                {
+                    return known with { Access = console.Profile, Hint = known.Hint.Length > 0 ? known.Hint : SnmpReport.HintConsole };
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // nessuna console ha risposto in tempo: resta il silenzio in SNMP
+        }
+
+        return report;
     }
 
     /// <summary>
@@ -246,9 +287,10 @@ public sealed class SnmpReader
     /// <summary>
     /// La lettura con l'API: l'apparato e chi risponde per lui (la console, il router) devono essere
     /// della rete locale; la connessione va all'indirizzo risolto. UniFi: l'apparato e' quello della
-    /// console col MAC o l'indirizzo giusto.
+    /// console col MAC o l'indirizzo giusto. askDrive: un UNAS dietro la console si chiede anche a
+    /// UniFi Drive, sull'UNAS stesso e con la stessa chiave (no: solo il consiglio di come farlo).
     /// </summary>
-    internal async Task<SnmpReport> ReadApiAsync(string key, ApiAccess api, string mac, string modelHint, CancellationToken cancellationToken)
+    internal async Task<SnmpReport> ReadApiAsync(string key, ApiAccess api, string mac, string modelHint, CancellationToken cancellationToken, bool askDrive = true)
     {
         DateTimeOffset now = _options.Time.GetUtcNow();
         IPAddress? address = await _resolve(key, cancellationToken).ConfigureAwait(false);
@@ -282,7 +324,11 @@ public sealed class SnmpReader
             SnmpReport? found = Pick(snapshot, address, mac, target);
 
             // un UNAS dietro la console del sito: i dischi li dice solo UniFi Drive, sull'UNAS stesso
-            if (!snapshot.Drive && !address.Equals(target) && (UniFiDriveApi.IsUnas(found?.Model) || (found is null && UniFiDriveApi.IsUnas(modelHint))))
+            if (!askDrive && found is not null && !snapshot.Drive && !address.Equals(target) && UniFiDriveApi.IsUnas(found.Model))
+            {
+                found = found with { Hint = SnmpReport.HintDriveKey };
+            }
+            else if (askDrive && !snapshot.Drive && !address.Equals(target) && (UniFiDriveApi.IsUnas(found?.Model) || (found is null && UniFiDriveApi.IsUnas(modelHint))))
             {
                 (SnmpReport? drive, string? failure) = await UnasAsync(api, address, deadline.Token).ConfigureAwait(false);
                 if (drive is not null)
