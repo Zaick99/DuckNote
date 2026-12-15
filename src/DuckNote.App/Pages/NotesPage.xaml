@@ -33,8 +33,11 @@
         </Grid>
         <TextBox x:Name="OutlineFilter" DockPanel.Dock="Top" Style="{StaticResource SearchField}" Height="30" Margin="12,4,12,6"
                  Tag="Cerca nei fogli" TextChanged="OnOutlineFilter" KeyDown="OnFilterKey" Visibility="Collapsed"/>
-            <ListBox x:Name="OutlineList" VirtualizingPanel.IsVirtualizing="False" Grid.Row="2" Background="Transparent" BorderThickness="0" Padding="10,0,10,6"
+          <!-- i libri si riordinano trascinandoli: la riga del libro segue il mouse, la linea dice dove va -->
+          <Grid ClipToBounds="True">
+            <ListBox x:Name="OutlineList" VirtualizingPanel.IsVirtualizing="False" Background="Transparent" BorderThickness="0" Padding="10,0,10,6"
                      ItemContainerStyle="{StaticResource OutlineItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     PreviewMouseLeftButtonDown="OnOutlinePress" PreviewMouseMove="OnOutlineDrag" LostMouseCapture="OnOutlineDragLost"
                      PreviewMouseLeftButtonUp="OnOutlineClick" MouseDoubleClick="OnOutlineDoubleClick">
               <ListBox.ContextMenu>
                 <ContextMenu Opened="OnOutlineMenu">
@@ -99,6 +102,9 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+            <Border x:Name="DropLine" Height="2" CornerRadius="1" Background="{DynamicResource Accent}" VerticalAlignment="Top"
+                    Margin="16,0,12,0" IsHitTestVisible="False" Visibility="Collapsed"/>
+          </Grid>
       </DockPanel>
 
       <Button x:Name="CommandsPanel" Style="{StaticResource Toolbtn}" Click="OnScanNote" Height="22" MinWidth="22" Padding="4,0"
