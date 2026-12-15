@@ -350,6 +350,225 @@ await check('un clic sotto l\'ultima riga porta il cursore in fondo alla nota', 
   assert((await texts())[0].startsWith('>'), (await texts()).join('|'));
 });
 
+// ------------------------------------------------------------------ blocchi di codice con la barra
+
+const codeDoc = (attrs, text, after = 'sotto') => ({ type: 'doc', content: [
+  { type: 'paragraph', content: [{ type: 'text', text: 'sopra' }] },
+  { type: 'code_block', attrs, content: text ? [{ type: 'text', text }] : [] },
+  { type: 'paragraph', content: after ? [{ type: 'text', text: after }] : [] },
+] });
+const codeNode = async () => (await doc()).content.find((b) => b.type === 'code_block');
+const caret = () => page.evaluate(() => {
+  const { selection } = dn.view.state;
+  const $from = selection.$from;
+  return { from: selection.from, to: selection.to, parent: $from.parent.type.name, text: $from.parent.textContent, offset: $from.parentOffset };
+});
+
+await check('la barra del blocco: nome, lingua scelta, Copia ed Elimina', async () => {
+  await reset(codeDoc({ language: 'powershell', name: 'Pulizia log', folded: false }, 'Get-ChildItem $env:TEMP -Recurse'));
+  const bar = await page.evaluate(() => ({
+    name: document.querySelector('.dn-code-name').value,
+    lang: document.querySelector('.dn-code-lang').value,
+    buttons: [...document.querySelectorAll('.dn-code-bar button')].map((b) => b.textContent.trim()),
+    fold: document.querySelector('.dn-code-fold').getAttribute('aria-expanded'),
+  }));
+  assert(bar.name === 'Pulizia log' && bar.lang === 'powershell' && bar.fold === 'true', JSON.stringify(bar));
+  assert(bar.buttons.includes('Copia') && bar.buttons.includes('Elimina'), JSON.stringify(bar));
+  const inks = await page.$$eval('.dn-codebox [class^="dn-ink-"]', (els) => els.map((e) => `${e.textContent}:${e.className}`));
+  assert(inks.includes('Get-ChildItem:dn-ink-call') && inks.includes('$env:TEMP:dn-ink-variable') && inks.includes('-Recurse:dn-ink-attribute'), JSON.stringify(inks));
+});
+
+await check('"```ps1 " fa un blocco PowerShell, Maiusc+Invio va a capo, Invio esce senza spezzarlo', async () => {
+  await reset();
+  await page.keyboard.type('```ps1 ');
+  await page.keyboard.type('$a = 1');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('Write-Host $a');
+  let code = await codeNode();
+  assert(code?.attrs.language === 'powershell', JSON.stringify(code?.attrs));
+  assert(code.content[0].text === '$a = 1\nWrite-Host $a', JSON.stringify(code.content));
+  // il cursore a meta' della prima riga: Invio esce sotto al blocco, il codice resta intero
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('testo normale');
+  const blocks = (await doc()).content;
+  assert(blocks[0].type === 'code_block' && blocks[0].content[0].text === '$a = 1\nWrite-Host $a', JSON.stringify(blocks));
+  assert(blocks[1].type === 'paragraph' && blocks[1].content[0].text === 'testo normale' && !blocks[1].content[0].marks, JSON.stringify(blocks));
+});
+
+await check('il nome si scrive nella barra, va nel documento e Invio torna al codice', async () => {
+  await reset(codeDoc({ language: '', name: '', folded: false }, 'echo ciao'));
+  await page.click('.dn-code-name');
+  await page.keyboard.type('Backup   notturno');
+  await page.keyboard.press('Enter');
+  const code = await codeNode();
+  assert(code.attrs.name === 'Backup notturno', JSON.stringify(code.attrs));
+  const at = await caret();
+  assert(at.parent === 'code_block', JSON.stringify(at));
+  await page.keyboard.type('# ');
+  assert((await codeNode()).content[0].text.startsWith('# echo'), JSON.stringify(await codeNode()));
+});
+
+await check('la lingua si cambia dal menu e il blocco si ricolora; Automatica dice cosa ha indovinato', async () => {
+  await reset(codeDoc({ language: '', name: '', folded: false }, '{\n  "nome": "nas",\n  "porte": 4\n}'));
+  const auto = await page.$eval('.dn-code-lang option[value=""]', (o) => o.textContent);
+  assert(auto === 'Automatica · JSON', auto);
+  assert(await page.$('.dn-codebox .dn-ink-attribute'), 'chiavi JSON non colorate');
+  await page.selectOption('.dn-code-lang', 'text');
+  assert((await codeNode()).attrs.language === 'text', JSON.stringify((await codeNode()).attrs));
+  assert(!(await page.$('.dn-codebox [class^="dn-ink-"]')), 'Testo deve restare senza colori');
+  await page.selectOption('.dn-code-lang', 'yaml');
+  assert((await codeNode()).attrs.language === 'yaml', 'yaml');
+  // la lingua scelta si annulla come una modifica
+  await page.click('.dn-codebox pre');
+  await page.keyboard.press(`${mod}+z`);
+  assert((await codeNode()).attrs.language === 'text', JSON.stringify((await codeNode()).attrs));
+});
+
+await check('chiuso: restano nome, righe, apri, Copia ed Elimina; il codice resta tutto nella nota', async () => {
+  await reset(codeDoc({ language: 'bash', name: 'Pulizia', folded: false }, 'cd /tmp\nrm -f *.log\necho fatto'));
+  await page.click('.dn-codebox pre');
+  await page.click('.dn-code-fold');
+  const folded = await page.evaluate(() => ({
+    box: document.querySelector('.dn-codebox').classList.contains('dn-code-folded'),
+    pre: getComputedStyle(document.querySelector('.dn-codebox pre')).display,
+    lang: getComputedStyle(document.querySelector('.dn-code-lang')).display,
+    count: document.querySelector('.dn-code-count').textContent,
+    name: document.querySelector('.dn-code-name').value,
+    buttons: [...document.querySelectorAll('.dn-code-bar button')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.textContent.trim()),
+  }));
+  assert(folded.box && folded.pre === 'none' && folded.lang === 'none' && folded.count === '3 righe' && folded.name === 'Pulizia', JSON.stringify(folded));
+  assert(JSON.stringify(folded.buttons) === JSON.stringify(['▸', 'Copia', 'Elimina']), JSON.stringify(folded.buttons));
+  const code = await codeNode();
+  assert(code.attrs.folded === true && code.content[0].text === 'cd /tmp\nrm -f *.log\necho fatto', JSON.stringify(code));
+  // il cursore era nel codice: e' passato alla riga sotto
+  const at = await caret();
+  assert(at.parent === 'paragraph' && at.text === 'sotto', JSON.stringify(at));
+  // chiudere non e' una modifica da annullare
+  await page.keyboard.press(`${mod}+z`);
+  assert((await codeNode()).attrs.folded === true, 'Annulla ha riaperto il blocco');
+  await page.click('.dn-code-fold');
+  const open = await caret();
+  assert((await codeNode()).attrs.folded === false && open.parent === 'code_block' && open.offset === 0, JSON.stringify(open));
+});
+
+await check('il cursore non entra in un blocco chiuso, da sopra e da sotto', async () => {
+  await reset(codeDoc({ language: '', name: 'Nascosto', folded: true }, 'segreto 1\nsegreto 2'));
+  await page.click('.ProseMirror > p');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  let at = await caret();
+  assert(at.parent === 'paragraph', JSON.stringify(at));
+  await page.keyboard.type('x');
+  assert((await codeNode()).content[0].text === 'segreto 1\nsegreto 2', JSON.stringify(await codeNode()));
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowLeft');
+  at = await caret();
+  assert(at.parent === 'paragraph', JSON.stringify(at));
+});
+
+await check('Backspace sotto e Canc sopra un blocco chiuso lo aprono: la riga non sparisce nel codice', async () => {
+  for (const [key, row, edge] of [['Backspace', 'last-child', 'Home'], ['Delete', 'first-child', 'End']]) {
+    await reset(codeDoc({ language: '', name: 'Nascosto', folded: true }, 'segreto 1\nsegreto 2'));
+    await page.click(`.ProseMirror > p:${row}`);
+    await page.keyboard.press(edge);
+    await page.keyboard.press(key);
+    const code = await codeNode();
+    assert(code?.attrs.folded === false, `${key}: ${JSON.stringify(code)}`);
+    assert(JSON.stringify(await texts()) === JSON.stringify(['sopra', 'segreto 1\nsegreto 2', 'sotto']), `${key}: ${JSON.stringify(await texts())}`);
+    const at = await caret();
+    assert(at.parent === 'paragraph' && at.text === (key === 'Backspace' ? 'sotto' : 'sopra'), `${key}: ${JSON.stringify(at)}`);
+  }
+});
+
+await check('Copia manda tutto il codice alla finestra, anche da chiuso', async () => {
+  await reset(codeDoc({ language: 'sql', name: 'Utenti', folded: true }, 'SELECT *\nFROM utenti;'));
+  await page.evaluate(() => dn.outbox());
+  await page.click('.dn-code-copy');
+  const sent = (await page.evaluate(() => dn.outbox())).filter((m) => m.t === 'copy');
+  assert(sent.length === 1 && sent[0].text === 'SELECT *\nFROM utenti;' && sent[0].label === 'Utenti', JSON.stringify(sent));
+  assert((await page.$eval('.dn-code-copy', (b) => b.textContent)) === 'Copiato', 'niente «Copiato»');
+});
+
+await check('Elimina toglie il blocco, aperto o chiuso, e Annulla lo rimette com era', async () => {
+  for (const folded of [false, true]) {
+    await reset(codeDoc({ language: 'python', name: 'Script', folded }, 'print("ciao")'));
+    await page.evaluate(() => dn.outbox());
+    await page.click('.dn-code-drop');
+    assert(!(await codeNode()), `ancora un blocco (chiuso: ${folded})`);
+    const sent = (await page.evaluate(() => dn.outbox())).filter((m) => m.t === 'codeDropped');
+    assert(sent.length === 1 && sent[0].label === 'Script', JSON.stringify(sent));
+    await page.keyboard.press(`${mod}+z`);
+    const back = await codeNode();
+    assert(back?.attrs.name === 'Script' && back.attrs.language === 'python' && back.attrs.folded === folded, JSON.stringify(back));
+  }
+});
+
+await check('la ricerca apre il blocco chiuso dove trova la parola', async () => {
+  await reset(codeDoc({ language: '', name: '', folded: true }, 'uno\nparola-nascosta\ntre'));
+  await page.keyboard.press(`${mod}+f`);
+  await page.keyboard.type('parola-nascosta');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  assert((await codeNode()).attrs.folded === false, JSON.stringify((await codeNode()).attrs));
+  await page.keyboard.press('Escape');
+});
+
+await check('copiato e incollato, il blocco tiene nome, lingua e stato', async () => {
+  await reset(codeDoc({ language: 'go', name: 'main.go', folded: true }, 'package main'));
+  const back = await page.evaluate(() => {
+    const node = dn.view.state.doc.child(1);
+    const [tag, attrs] = node.type.spec.toDOM(node);
+    const pre = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) if (value !== null) pre.setAttribute(name, value);
+    const rule = node.type.spec.parseDOM[0];
+    return rule.getAttrs(pre);
+  });
+  assert(back.language === 'go' && back.name === 'main.go' && back.folded === true, JSON.stringify(back));
+});
+
+// ------------------------------------------------------------------ tabella dal tasto destro
+
+const tableDoc = { type: 'doc', content: [
+  { type: 'table', content: [
+    { type: 'table_row', content: [{ type: 'table_header', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Host' }] }] }, { type: 'table_header', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Stato' }] }] }] },
+    { type: 'table_row', content: [{ type: 'table_cell', content: [{ type: 'paragraph', content: [{ type: 'text', text: '10.0.0.1' }] }] }, { type: 'table_cell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'attivo' }] }] }] }] },
+  { type: 'paragraph' },
+] };
+const shape = async () => (await doc()).content[0].content.map((row) => row.content.map((cell) => (cell.type === 'table_header' ? 'H' : 'c')).join(''));
+
+await check('tabella: il destro dice riga e colonna, righe e colonne si aggiungono e si tolgono', async () => {
+  await reset(tableDoc);
+  await page.evaluate(() => dn.outbox());
+  await page.click('td >> text=attivo', { button: 'right' });
+  const context = (await page.evaluate(() => dn.outbox())).find((m) => m.t === 'context');
+  assert(context?.table && context.table.row === 1 && context.table.column === 1 && context.table.rows === 2 && context.table.columns === 2, JSON.stringify(context?.table));
+  assert(await page.evaluate(() => dn.cmd('addRowAbove')), 'riga sopra');
+  assert(await page.evaluate(() => dn.cmd('addColumnLeft')), 'colonna a sinistra');
+  assert(JSON.stringify(await shape()) === JSON.stringify(['HHH', 'ccc', 'ccc']), JSON.stringify(await shape()));
+  assert(await page.evaluate(() => dn.cmd('removeRow')), 'togli riga');
+  assert(await page.evaluate(() => dn.cmd('removeColumn')), 'togli colonna');
+  assert(JSON.stringify(await shape()) === JSON.stringify(['HH', 'cc']), JSON.stringify(await shape()));
+  // dopo aver tolto, il cursore e' ancora nella tabella
+  assert(await page.evaluate(() => dn.view.state.selection.$from.node(-1).type.name === 'table_cell'), 'cursore fuori dalla tabella');
+});
+
+await check('tabella: l intestazione resta la prima riga', async () => {
+  await reset(tableDoc);
+  await page.click('th >> text=Host');
+  const before = JSON.stringify(await doc());
+  await page.evaluate(() => { dn.cmd('addRowAbove'); dn.cmd('removeRow'); });
+  assert(JSON.stringify(await doc()) === before, 'l intestazione e cambiata');
+  await page.evaluate(() => dn.cmd('addRow'));
+  assert(JSON.stringify(await shape()) === JSON.stringify(['HH', 'cc', 'cc']), JSON.stringify(await shape()));
+  await page.evaluate(() => dn.cmd('removeTable'));
+  assert(!(await doc()).content.some((b) => b.type === 'table'), 'tabella ancora li');
+});
+
 await page.evaluate(() => dn.load({ type: 'doc', content: [
   { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'DuckNote' }] },
   { type: 'paragraph', content: [{ type: 'text', text: 'Il gateway 192.168.1.1, il NAS nas.casa.lan, ' }, { type: 'text', text: 'grassetto', marks: [{ type: 'bold' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'evidenziato', marks: [{ type: 'highlight' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'codice', marks: [{ type: 'code' }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'rosso', marks: [{ type: 'colour', attrs: { token: 'Red' } }] }, { type: 'text', text: ', ' }, { type: 'text', text: 'un link', marks: [{ type: 'link', attrs: { href: 'https://example.com' } }] }] },
@@ -361,7 +580,8 @@ await page.evaluate(() => dn.load({ type: 'doc', content: [
   { type: 'todo', attrs: { done: false }, content: [{ type: 'text', text: 'da fare' }] },
   { type: 'quote', content: [{ type: 'text', text: 'Una citazione, per le cose dette da altri.' }] },
   { type: 'rule' },
-  { type: 'code_block', content: [{ type: 'text', text: 'public void Run()\n{\n    // commento\n    var x = "testo" + 42;\n}' }] },
+  { type: 'code_block', attrs: { language: 'csharp', name: 'Run.cs' }, content: [{ type: 'text', text: 'public void Run()\n{\n    // commento\n    var x = "testo" + 42;\n}' }] },
+  { type: 'code_block', attrs: { language: 'powershell', name: 'Pulizia log', folded: true }, content: [{ type: 'text', text: 'Get-ChildItem $env:TEMP -Recurse |\n  Remove-Item -Force' }] },
   { type: 'table', content: [
     { type: 'table_row', content: [{ type: 'table_header', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Host' }] }] }, { type: 'table_header', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Stato' }] }] }] },
     { type: 'table_row', content: [{ type: 'table_cell', content: [{ type: 'paragraph', content: [{ type: 'text', text: '10.0.0.1' }] }] }, { type: 'table_cell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'attivo' }] }] }] }] },

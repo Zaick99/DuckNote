@@ -28,7 +28,10 @@ public static class Styler
         Block.LineHeightProperty,
         Block.LineStackingStrategyProperty,
         Paragraph.ClearFloatersProperty,
-        Paragraph.TextIndentProperty
+        Paragraph.TextIndentProperty,
+
+        // nome e lingua di un blocco di codice: una riga che smette di essere codice li lascia
+        CodeBlocks.HeadProperty
     ];
 
     public static void Dress(Paragraph row, Look look, int number = 1)

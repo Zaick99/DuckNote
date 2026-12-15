@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using DuckNote.Notes.Code;
 using DuckNote.Notes.Hosts;
 using DuckNote.Notes.Notebook;
 
@@ -148,7 +149,9 @@ public static partial class SheetXaml
         }
 
         List<Piece> pieces = [];
-        ReadInlines(paragraph.Nodes(), new Style(TextMarks.None, null, null, false, null), pieces, kind);
+        List<XNode> nodes = [.. paragraph.Nodes()];
+        CodeHead? head = kind == LineKind.Code ? TakeHead(nodes) : null;
+        ReadInlines(nodes, new Style(TextMarks.None, null, null, false, null), pieces, kind);
 
         if (kind == LineKind.Code)
         {
@@ -160,7 +163,7 @@ public static partial class SheetXaml
                 _ => string.Empty
             }));
 
-            return new SheetLine(LineKind.Code, code.Length == 0 ? [] : [new TextPiece(code)]);
+            return new SheetLine(LineKind.Code, code.Length == 0 ? [] : [new TextPiece(code)], Code: head is { IsPlain: false } ? head : null);
         }
 
         bool done = false;
@@ -202,6 +205,29 @@ public static partial class SheetXaml
         }
 
         return new SheetLine(kind, Merge(pieces), done);
+    }
+
+    /// <summary>
+    /// La testa di un blocco di codice: il collegamento ducknote://codice in cima (come lo
+    /// scrive <see cref="WriteLine"/>, o WPF con i suoi attributi), tolto dal codice insieme
+    /// all'a capo che lo segue.
+    /// </summary>
+    private static CodeHead? TakeHead(List<XNode> nodes)
+    {
+        static bool Blank(XNode node) => node is XText text && string.IsNullOrWhiteSpace(text.Value);
+
+        int at = nodes.FindIndex(node => !Blank(node));
+        if (at < 0 || nodes[at] is not XElement { Name.LocalName: "Hyperlink" } link
+            || CodeHead.Parse(Attr(link, "NavigateUri")) is not { } head)
+        {
+            return null;
+        }
+
+        int next = nodes.FindIndex(at + 1, node => !Blank(node));
+        int end = next >= 0 && nodes[next] is XElement { Name.LocalName: "LineBreak" } ? next + 1 : at + 1;
+        nodes.RemoveRange(0, end);
+
+        return head;
     }
 
     private static LineKind KindOf(XElement paragraph)
@@ -517,6 +543,15 @@ public static partial class SheetXaml
                 xaml.Append("<Paragraph Margin=\"0,0,0,0\" Background=\"").Append(ThemeColours.Written("CodeBg"))
                     .Append("\" Foreground=\"").Append(ThemeColours.Written("CodeFg"))
                     .Append("\" FontFamily=\"").Append(MonoFonts).Append("\" Padding=\"12,8,12,8\">");
+
+                // la testa (lingua, nome, chiuso) in un collegamento sulla prima riga: chi non la
+                // conosce vede il nome sopra il codice
+                if (line.Code?.Tidy() is { IsPlain: false } head)
+                {
+                    xaml.Append("<Hyperlink NavigateUri=\"").Append(Escape(head.ToUri().AbsoluteUri)).Append("\"><Run>")
+                        .Append(Escape(head.Label)).Append("</Run></Hyperlink><LineBreak />");
+                }
+
                 string[] rows = line.Text.Replace("\r\n", "\n").Split('\n');
 
                 for (int i = 0; i < rows.Length; i++)

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using DuckNote.Notes.Code;
 using DuckNote.Notes.Notebook;
 
 namespace DuckNote.Notes.Sheets;
@@ -9,7 +10,8 @@ namespace DuckNote.Notes.Sheets;
 /// DuckNote: una riga per nodo, come nel file). Si manda all'editor quando si apre un foglio e
 /// torna indietro, a riposo, dopo ogni modifica.
 ///
-///   doc        -> (paragraph | heading{level} | quote | bullet | number | todo{done} | rule | code_block | table)*
+///   doc        -> (paragraph | heading{level} | quote | bullet | number | todo{done} | rule
+///                  | code_block{language, name, folded} | table)*
 ///   table      -> table_row+ -> (table_header | table_cell)+ -> riga+
 ///   in linea   -> text (segni: bold italic underline strike highlight code colour{token} link{href})
 ///                 | hard_break | inset{id, kind, width, height, full}
@@ -59,6 +61,8 @@ public static class SheetJson
 
             case LineKind.Code:
                 string code = line.Text;
+                CodeHead head = line.Code?.Tidy() ?? CodeHead.Plain;
+                node["attrs"] = new JsonObject { ["language"] = head.Language, ["name"] = head.Name, ["folded"] = head.Folded };
 
                 if (code.Length > 0)
                 {
@@ -265,7 +269,13 @@ public static class SheetJson
                 _ => string.Empty
             }));
 
-            return new SheetLine(LineKind.Code, code.Length == 0 ? [] : [new TextPiece(code)]);
+            JsonNode? attrs = node["attrs"];
+            CodeHead head = new CodeHead(
+                Str(attrs?["language"]) ?? "",
+                Str(attrs?["name"]) ?? "",
+                attrs?["folded"] is JsonValue fold && fold.TryGetValue(out bool folded) && folded).Tidy();
+
+            return new SheetLine(LineKind.Code, code.Length == 0 ? [] : [new TextPiece(code)], Code: head.IsPlain ? null : head);
         }
 
         bool done = known == LineKind.Todo && node["attrs"]?["done"] is JsonValue flag && flag.TryGetValue(out bool value) && value;

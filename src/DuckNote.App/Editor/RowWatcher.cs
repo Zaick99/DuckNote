@@ -125,6 +125,7 @@ public sealed class RowWatcher(RichTextBox editor, HostPainter hosts, CodePainte
             }
 
             Styler.Heal(row);
+            CodeBlocks.DropStrays(row);
 
             foreach (Paragraph? near in (Paragraph?[])[row, row.PreviousBlock as Paragraph, row.NextBlock as Paragraph])
             {

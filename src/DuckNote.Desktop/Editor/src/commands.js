@@ -9,9 +9,12 @@ import { TextSelection, NodeSelection, Selection, Plugin } from 'prosemirror-sta
 import { toggleMark, chainCommands, deleteSelection, joinBackward, selectNodeBackward, exitCode, newlineInCode } from 'prosemirror-commands';
 import { undo, redo, undoDepth, redoDepth } from 'prosemirror-history';
 import { inputRules, InputRule, textblockTypeInputRule, undoInputRule } from 'prosemirror-inputrules';
-import { goToNextCell, isInTable, addRowAfter, deleteRow, addColumnAfter, deleteColumn, deleteTable } from 'prosemirror-tables';
+import {
+  goToNextCell, isInTable, selectedRect, TableMap, addRowBefore, addRowAfter, deleteRow, addColumnBefore, addColumnAfter, deleteColumn, deleteTable,
+} from 'prosemirror-tables';
 import { Fragment } from 'prosemirror-model';
 import { schema, looks, lookOf } from './schema.js';
+import { tidyLanguage } from './lexer.js';
 
 const n = schema.nodes;
 const m = schema.marks;
@@ -111,6 +114,39 @@ function unformatAtStart(state, dispatch) {
   }
   if (dispatch) dispatch(state.tr.setBlockType($from.pos, $from.pos, n.paragraph).scrollIntoView());
   return true;
+}
+
+// ------------------------------------------------------------------ accanto a un blocco chiuso
+
+// Backspace a inizio riga subito sotto un blocco di codice chiuso, o Canc in fondo alla riga
+// subito sopra: il blocco si apre, come su Windows. Fondere la riga col blocco la nasconderebbe
+// dentro il codice (o rovescerebbe il codice nella riga, e il blocco sparirebbe); il tasto dopo,
+// col blocco aperto, fa quello di sempre. Aprire non va nella storia, come la freccia della barra.
+function openFoldedNeighbour(dir) {
+  return (state, dispatch) => {
+    const { $cursor } = state.selection;
+    if (!$cursor || !$cursor.parent.isTextblock) return false;
+    if (dir < 0 ? $cursor.parentOffset > 0 : $cursor.parentOffset < $cursor.parent.content.size) return false;
+    const next = neighbourBlock($cursor, dir);
+    if (!next || next.node.type !== n.code_block || !next.node.attrs.folded) return false;
+    if (dispatch) dispatch(state.tr.setNodeAttribute(next.pos, 'folded', false).setMeta('addToHistory', false).scrollIntoView());
+    return true;
+  };
+}
+
+// il blocco subito prima (dir -1) o subito dopo (1) quello del cursore, salendo finche' ce n'e'
+// uno, come fa Backspace per decidere con chi fondere; null al bordo di una cella o della nota
+function neighbourBlock($pos, dir) {
+  for (let depth = $pos.depth - 1; depth >= 0; depth--) {
+    const index = $pos.index(depth);
+    if (dir < 0 ? index > 0 : index + 1 < $pos.node(depth).childCount) {
+      const cut = dir < 0 ? $pos.before(depth + 1) : $pos.after(depth + 1);
+      const node = dir < 0 ? $pos.doc.resolve(cut).nodeBefore : $pos.doc.resolve(cut).nodeAfter;
+      return node ? { node, pos: dir < 0 ? cut - node.nodeSize : cut } : null;
+    }
+    if ($pos.node(depth).type.spec.isolating) return null;
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ segni sul testo
@@ -425,7 +461,50 @@ export function insertTable(state, dispatch, columns = 3, rows = 2) {
   return true;
 }
 
-export const tableCommands = { addRowAfter, deleteRow, addColumnAfter, deleteColumn, deleteTable };
+// La prima riga di una tabella e' l'intestazione (anche nel file, SheetJson.cs): sopra non si
+// aggiungono righe e non si toglie, come su Windows. Per togliere tutto c'e' «Elimina la tabella».
+function inHeader(state) {
+  return isInTable(state) && selectedRect(state).top === 0;
+}
+
+// dove sta il cursore nella tabella, per il menu del tasto destro (null fuori dalle tabelle)
+export function tableSpot(state) {
+  if (!isInTable(state)) return null;
+  const rect = selectedRect(state);
+  return { row: rect.top, column: rect.left, rows: rect.map.height, columns: rect.map.width };
+}
+
+const notInHeader = (command) => (state, dispatch) => !inHeader(state) && command(state, dispatch);
+
+// Tolta una riga o una colonna, il cursore resta nella tabella: nella cella che ha preso il posto
+// di quella dov'era (o in quella prima, se era l'ultima), come su Windows.
+function keepingPlace(command) {
+  return (state, dispatch) => {
+    if (!isInTable(state)) return false;
+    const rect = selectedRect(state);
+    return command(state, dispatch && ((tr) => {
+      const table = tr.doc.nodeAt(rect.tableStart - 1);
+      if (table) {
+        const map = TableMap.get(table);
+        const row = Math.min(rect.top, map.height - 1);
+        const column = Math.min(rect.left, map.width - 1);
+        const cell = rect.tableStart + map.map[row * map.width + column];
+        tr.setSelection(Selection.near(tr.doc.resolve(cell + 1)));
+      }
+      dispatch(tr.scrollIntoView());
+    }));
+  };
+}
+
+export const tableCommands = {
+  addRowBefore: notInHeader(addRowBefore),
+  addRowAfter,
+  deleteRow: notInHeader(keepingPlace(deleteRow)),
+  addColumnBefore,
+  addColumnAfter,
+  deleteColumn: keepingPlace(deleteColumn),
+  deleteTable,
+};
 
 // ------------------------------------------------------------------ spunte
 
@@ -460,7 +539,8 @@ export function markdownRules() {
       onlyFrom(plain, textblockTypeInputRule(/^1\.\s$/, n.number)),
       onlyFrom([n.paragraph, n.bullet], textblockTypeInputRule(/^\[ ?\]\s$/, n.todo, { done: false })),
       onlyFrom(plain, textblockTypeInputRule(/^>\s$/, n.quote)),
-      onlyFrom(plain, textblockTypeInputRule(/^```\s$/, n.code_block)),
+      // "```" e spazio: un blocco di codice; "```powershell " anche la lingua dei colori
+      onlyFrom(plain, textblockTypeInputRule(/^```([A-Za-z0-9#+._-]*)\s$/, n.code_block, (match) => ({ language: tidyLanguage(match[1]) }))),
     ],
   });
 }
@@ -472,8 +552,14 @@ export function editorKeys(actions) {
   return {
     Enter: chainCommands(plainEnter),
     'Shift-Enter': keepEnter,
-    Backspace: chainCommands(undoInputRule, deleteSelection, unformatAtStart, joinBackward, selectNodeBackward),
-    'Mod-Backspace': chainCommands(undoInputRule, deleteSelection, unformatAtStart, joinBackward, selectNodeBackward),
+    Backspace: chainCommands(undoInputRule, deleteSelection, openFoldedNeighbour(-1), unformatAtStart, joinBackward, selectNodeBackward),
+    'Mod-Backspace': chainCommands(undoInputRule, deleteSelection, openFoldedNeighbour(-1), unformatAtStart, joinBackward, selectNodeBackward),
+    // le altre cancellazioni a inizio o fine riga (Opzione sul Mac): prima il blocco chiuso, poi
+    // quel che fanno di solito (baseKeymap)
+    'Alt-Backspace': openFoldedNeighbour(-1),
+    Delete: openFoldedNeighbour(1),
+    'Mod-Delete': openFoldedNeighbour(1),
+    'Alt-Delete': openFoldedNeighbour(1),
     Tab: (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : inCode(state) ? (dispatch && dispatch(state.tr.insertText('    ')), true) : false),
     'Shift-Tab': (state, dispatch) => (isInTable(state) ? goToNextCell(-1)(state, dispatch) : false),
     'Mod-Enter': exitCode,
@@ -527,6 +613,7 @@ export function toolbarState(state) {
     marks,
     link: linkAt(state),
     inTable: isInTable(state),
+    headerRow: inHeader(state),
     canUndo: undoDepth(state) > 0,
     canRedo: redoDepth(state) > 0,
     selection: !state.selection.empty,

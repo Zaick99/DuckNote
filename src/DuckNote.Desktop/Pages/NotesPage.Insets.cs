@@ -233,20 +233,38 @@ public sealed partial class NotesPage
             menu.Items.Add(new Separator());
         }
 
-        if (block?["kind"] is JsonValue kind && block["pos"] is JsonValue pos)
+        // nella tabella: righe e colonne da aggiungere o togliere, come nella barra «Tabella».
+        // L'intestazione (la prima riga) resta: sopra non si aggiunge e non si toglie.
+        if (message["table"] is JsonObject table && !ReadOnly)
         {
-            string what = kind.GetValue<string>() switch
+            int row = table["row"]?.GetValue<int>() ?? 0;
+            int rows = table["rows"]?.GetValue<int>() ?? 1;
+            int columns = table["columns"]?.GetValue<int>() ?? 1;
+            menu.Items.Add(Item("Aggiungi riga sopra", "add", null, () => Command("addRowAbove"), row > 0));
+            menu.Items.Add(Item("Aggiungi riga sotto", "add", null, () => Command("addRow")));
+            menu.Items.Add(Item("Aggiungi colonna a sinistra", "add", null, () => Command("addColumnLeft")));
+            menu.Items.Add(Item("Aggiungi colonna a destra", "add", null, () => Command("addColumn")));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("Togli riga", "close", null, () => Command("removeRow"), row > 0 && rows > 1));
+            menu.Items.Add(Item("Togli colonna", "close", null, () => Command("removeColumn"), columns > 1));
+            menu.Items.Add(new Separator());
+        }
+
+        if (block?["kind"] is JsonValue kind && block["pos"] is JsonValue pos && !ReadOnly)
+        {
+            // il nome del blocco, e come si dice che non c'e' piu' (il codice e' "lui")
+            (string what, string gone) = kind.GetValue<string>() switch
             {
-                "table" => "la tabella",
-                "code" => "il blocco di codice",
-                "quote" => "la citazione",
-                _ => "la separazione"
+                "table" => ("la tabella", "La tabella è stata eliminata. {0}Z la rimette."),
+                "code" => ("il blocco di codice", "Il blocco di codice è stato eliminato. {0}Z lo rimette."),
+                "quote" => ("la citazione", "La citazione è stata eliminata. {0}Z la rimette."),
+                _ => ("la separazione", "La separazione è stata eliminata. {0}Z la rimette.")
             };
             int at = pos.GetValue<int>();
             menu.Items.Add(Item($"Elimina {what}", "trash", "Red", () =>
             {
                 Call($"dn.cmd('dropBlock', {at})");
-                _ws.Say($"{char.ToUpperInvariant(what[0])}{what[1..]} è stata eliminata. Ctrl+Z la rimette.");
+                _ws.Say(string.Format(System.Globalization.CultureInfo.InvariantCulture, gone, Mod));
             }));
             menu.Items.Add(new Separator());
         }
@@ -328,6 +346,17 @@ public sealed partial class NotesPage
         {
             await clipboard.SetTextAsync(text);
             _ws.Say($"{text} copiato.");
+        }
+    }
+
+    /// <summary>Il codice di un blocco, con un clic su Copia: negli appunti, e un avviso che dice quale.</summary>
+    private async void CopyCode(string text, string? label)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+        {
+            await clipboard.SetTextAsync(text);
+            string lines = text.Length == 0 ? "vuoto" : text.Split('\n').Length == 1 ? "1 riga" : $"{text.Split('\n').Length} righe";
+            _ws.Say(string.IsNullOrWhiteSpace(label) || label == "Codice" ? $"Codice copiato ({lines})." : $"Codice copiato: {label} ({lines}).");
         }
     }
 

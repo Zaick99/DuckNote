@@ -52,14 +52,32 @@ export const schema = new Schema({
       toDOM: () => ['hr', { class: 'dn-rule' }],
     },
 
+    // il blocco di codice: la lingua dei colori ('' = Automatica, 'text' = senza colori), il
+    // nome dello script e se e' chiuso (si vede solo la barra); nella pagina lo disegna
+    // codeview.js, qui c'e' la forma per copiare e incollare
     code_block: {
       group: 'block',
       content: 'text*',
       marks: '',
       code: true,
       defining: true,
-      parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
-      toDOM: () => ['pre', { class: 'dn-code', spellcheck: 'false' }, ['code', 0]],
+      attrs: { language: { default: '' }, name: { default: '' }, folded: { default: false } },
+      parseDOM: [{
+        tag: 'pre',
+        preserveWhitespace: 'full',
+        getAttrs: (dom) => ({
+          language: dom.getAttribute('data-language') ?? '',
+          name: dom.getAttribute('data-name') ?? '',
+          folded: dom.getAttribute('data-folded') === '1',
+        }),
+      }],
+      toDOM: (node) => ['pre', {
+        class: 'dn-code',
+        spellcheck: 'false',
+        'data-language': node.attrs.language || null,
+        'data-name': node.attrs.name || null,
+        'data-folded': node.attrs.folded ? '1' : null,
+      }, ['code', 0]],
     },
 
     ...tableNodes({ tableGroup: 'block', cellContent: 'line+', cellAttributes: {} }),

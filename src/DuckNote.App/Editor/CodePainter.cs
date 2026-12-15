@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
@@ -6,18 +7,30 @@ using DuckNote.Notes.Code;
 namespace DuckNote.App.Editor;
 
 /// <summary>
-/// Colora un blocco di codice secondo la lingua che sembra parlare. Rifare i pezzi toglie il
-/// cursore di sotto: lo si rimette per riga e colonna, perche' in un blocco gli a capo sono
-/// elementi e contarli come caratteri sposterebbe di uno a ogni riga.
+/// Colora un blocco di codice secondo la lingua scelta nella sua barra, o quella che sembra
+/// parlare ("Automatica"). Prima di colorare il blocco riprende la testa scritta nel file (se ne
+/// ha una) e si veste per la barra (CodeBlocks). Rifare i pezzi toglie il cursore di sotto: lo
+/// si rimette per riga e colonna, perche' in un blocco gli a capo sono elementi e contarli come
+/// caratteri sposterebbe di uno a ogni riga. Un blocco chiuso non ha colori: il suo codice e'
+/// trasparente, e i pezzi prendono l'inchiostro del paragrafo.
 /// </summary>
 public sealed class CodePainter(RichTextBox editor)
 {
     public void Paint(Paragraph block)
     {
-        string[] lines = [.. Styler.CodeLines(block)];
-        IReadOnlyList<IReadOnlyList<CodeSpan>> rows = CodeLexer.Paint(lines);
+        CodeBlocks.Adopt(block);
+        CodeBlocks.Wear(block);
 
-        if (Same(block, rows))
+        CodeHead head = CodeBlocks.HeadOf(block);
+        string[] lines = [.. Styler.CodeLines(block)];
+        CodeLanguage guessed = head.Chosen is null ? CodeLanguages.Guess(lines) : CodeLanguage.Plain;
+        CodeSyntax syntax = head.Chosen is { } chosen ? CodeLanguages.Syntax(chosen) : CodeLanguages.AutoSyntax(guessed);
+        IReadOnlyList<IReadOnlyList<CodeSpan>> rows = CodeLexer.Paint(lines, syntax);
+        bool bare = head.Folded;
+
+        CodeBlocks.Remember(block, CodeBlocks.Count(lines), guessed);
+
+        if (Same(block, rows, bare))
         {
             return;
         }
@@ -35,12 +48,12 @@ public sealed class CodePainter(RichTextBox editor)
 
             if (rows[row].Count == 0)
             {
-                block.Inlines.Add(new Run(string.Empty) { Foreground = Ink(CodeInk.Plain) });
+                block.Inlines.Add(Piece(string.Empty, CodeInk.Plain, bare));
             }
 
             foreach (CodeSpan span in rows[row])
             {
-                block.Inlines.Add(new Run(span.Text) { Foreground = Ink(span.Ink) });
+                block.Inlines.Add(Piece(span.Text, span.Ink, bare));
             }
         }
 
@@ -50,6 +63,18 @@ public sealed class CodePainter(RichTextBox editor)
         }
     }
 
+    private static Run Piece(string text, CodeInk ink, bool bare)
+    {
+        Run piece = new(text);
+
+        if (!bare)
+        {
+            piece.Foreground = Ink(ink);
+        }
+
+        return piece;
+    }
+
     private static Brush Ink(CodeInk ink) => ink switch
     {
         CodeInk.Keyword => Palette.Of("Purple"),
@@ -57,11 +82,14 @@ public sealed class CodePainter(RichTextBox editor)
         CodeInk.Number => Palette.Of("Orange"),
         CodeInk.Comment => Palette.Tertiary,
         CodeInk.Call => Palette.Of("Blue"),
+        CodeInk.Variable => Palette.Of("Teal"),
+        CodeInk.Tag => Palette.Of("Red"),
+        CodeInk.Attribute => Palette.Of("Indigo"),
         _ => Palette.CodeFore
     };
 
     /// <summary>Il blocco e' gia' vestito cosi': non si tocca niente (e il cursore resta dov'e').</summary>
-    private static bool Same(Paragraph block, IReadOnlyList<IReadOnlyList<CodeSpan>> rows)
+    private static bool Same(Paragraph block, IReadOnlyList<IReadOnlyList<CodeSpan>> rows, bool bare)
     {
         List<(bool Break, string Text, Brush? Ink)> wanted = [];
 
@@ -74,10 +102,10 @@ public sealed class CodePainter(RichTextBox editor)
 
             if (rows[row].Count == 0)
             {
-                wanted.Add((false, string.Empty, Ink(CodeInk.Plain)));
+                wanted.Add((false, string.Empty, bare ? null : Ink(CodeInk.Plain)));
             }
 
-            wanted.AddRange(rows[row].Select(span => (false, span.Text, (Brush?)Ink(span.Ink))));
+            wanted.AddRange(rows[row].Select(span => (false, span.Text, bare ? null : (Brush?)Ink(span.Ink))));
         }
 
         Inline[] pieces = [.. block.Inlines];
@@ -91,7 +119,7 @@ public sealed class CodePainter(RichTextBox editor)
         {
             bool ok = wanted[i].Break
                 ? pieces[i] is LineBreak
-                : pieces[i] is Run run && run.Text == wanted[i].Text && ReferenceEquals(run.Foreground, wanted[i].Ink);
+                : pieces[i] is Run run && run.Text == wanted[i].Text && Inked(run, wanted[i].Ink);
 
             if (!ok)
             {
@@ -101,6 +129,12 @@ public sealed class CodePainter(RichTextBox editor)
 
         return true;
     }
+
+    /// <summary>Il pezzo ha l'inchiostro voluto: quello della lingua, o nessuno suo (blocco chiuso).</summary>
+    private static bool Inked(Run run, Brush? ink) =>
+        ink is null
+            ? run.ReadLocalValue(TextElement.ForegroundProperty) == DependencyProperty.UnsetValue
+            : ReferenceEquals(run.Foreground, ink);
 
     private static (int Line, int Column)? Spot(Paragraph block, TextPointer? caret)
     {

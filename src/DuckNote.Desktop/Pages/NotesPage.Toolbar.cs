@@ -110,9 +110,11 @@ public sealed partial class NotesPage
             Under = "Stile", Keys = OperatingSystem.IsMacOS() ? "⇧⌘Spazio" : $"{Mod}Spazio", Shown = s => !Flag(s, "inTable"), Hint = "Toglie segni e tipo di riga dalla selezione."
         },
         // nelle celle ci sono solo righe di testo: li' al posto di «Stile» c'e' «Tabella»
+        TableTool("Aggiungi riga sopra", "addRowAbove", outsideHeader: true),
         TableTool("Aggiungi riga sotto", "addRow"),
-        TableTool("Togli riga", "removeRow"),
+        TableTool("Aggiungi colonna a sinistra", "addColumnLeft"),
         TableTool("Aggiungi colonna a destra", "addColumn"),
+        TableTool("Togli riga", "removeRow", outsideHeader: true),
         TableTool("Togli colonna", "removeColumn"),
 
         MarkTool("Grassetto", () => Letters("B", 13.5, FontWeight.Bold), "bold", $"{Mod}B"),
@@ -163,10 +165,14 @@ public sealed partial class NotesPage
             Hint = "Senza selezione vale per la parola sotto il cursore, o per quel che scrivi dopo."
         };
 
-    private Tool TableTool(string name, string command) =>
+    /// <summary>
+    /// Una voce del menu «Tabella». <paramref name="outsideHeader"/>: non nell'intestazione (la
+    /// prima riga resta la prima: sopra non si aggiunge, e non si toglie).
+    /// </summary>
+    private Tool TableTool(string name, string command, bool outsideHeader = false) =>
         new("stile", name, () => Icon("table"), () => Command(command))
         {
-            Under = "Tabella", Shown = s => Flag(s, "inTable"), CanRun = s => Flag(s, "inTable")
+            Under = "Tabella", Shown = s => Flag(s, "inTable"), CanRun = s => Flag(s, "inTable") && !(outsideHeader && Flag(s, "headerRow"))
         };
 
     /// <summary>Il nome breve dello stile dove sta il cursore, sul pulsante «Stile».</summary>

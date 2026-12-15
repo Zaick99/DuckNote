@@ -179,14 +179,35 @@ code block, the same title.
 
 **Markdown-style starts**: `#`, `##`, `###`, `-`, `1.`, `[]`, `>` or ` ``` `
 followed by a space at the start of a line turn it into a title, list,
-checklist, quote or code block.
+checklist, quote or code block; ` ```powershell ` (or `bash`, `py`, `json`...)
+and a space also chooses the language of the block.
+
+**Code blocks have a bar.** On top of each block: the arrow that folds it down
+to its name, the **name of the script**, written in place, the language of the
+colours — **Automatica** guesses it and says which, or choose Bash,
+PowerShell, Batch, Python, C#, JavaScript, TypeScript, JSON, YAML, XML/HTML,
+SQL, CSS, INI, Dockerfile, Rust or Go — **Copia**, which copies the whole code
+in one click, and **Elimina**. Folded, a block is only its bar: the name, how
+many lines, **Copia** and **Elimina**. In a block **Shift+Enter** goes to a new
+line of code and **Enter** leaves it for a normal line.
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/code-dark.png">
+  <img src="assets/readme/code-light.png" alt="Three code blocks in a sheet, each with its bar: «Pulizia log» in PowerShell, open and coloured, with the language menu, Copia and Elimina; «backup.sh» folded down to its name and its 3 lines; an unnamed block that Automatica recognised as JSON" width="720">
+</picture>
+
+*Code blocks: a name, the language of the colours, Copia and Elimina; folded, only the bar.*
+
+</div>
 
 **Also in the note**: text colours from the theme, highlight, inline code,
-links (http, https, mailto; Ctrl+click opens them), real tables, separators,
-code blocks coloured by the language they look like (C#, Python, JavaScript,
-Rust, PowerShell, SQL, shell), find and replace, and framed **drawings, images
-and charts** the text wraps around. Right-click on a table, a separator, a code
-block or a quote deletes it (Ctrl+Z brings it back).
+links (http, https, mailto; Ctrl+click opens them), real tables — right-click
+a cell to add or remove rows and columns —, separators, find and replace, and
+framed **drawings, images and charts** the text wraps around. Right-click on a
+table, a separator, a code block or a quote deletes it (Ctrl+Z brings it
+back).
 
 **Addresses live in the text.** IPv4, IPv6 and domain names are collected from
 the whole note, mid-sentence included, set in monospace and **coloured by

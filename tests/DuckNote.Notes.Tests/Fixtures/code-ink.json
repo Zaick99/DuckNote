@@ -1,0 +1,622 @@
+[
+  {
+    "language": "",
+    "guess": "python",
+    "lines": [
+      "def porte(host):",
+      "    \"\"\"Le porte aperte di un host.\"\"\"",
+      "    for porta in (22, 80, 443):",
+      "        print(f\"{host}:{porta}\")  # una alla volta",
+      "    return None"
+    ],
+    "spans": [
+      [["def","keyword"],[" ","plain"],["porte","call"],["(host):","plain"]],
+      [["    ","plain"],["\"\"\"Le porte aperte di un host.\"\"\"","quote"]],
+      [["    ","plain"],["for","keyword"],[" porta ","plain"],["in","keyword"],[" (","plain"],["22","number"],[", ","plain"],["80","number"],[", ","plain"],["443","number"],["):","plain"]],
+      [["        ","plain"],["print","call"],["(f","plain"],["\"{host}:{porta}\"","quote"],[")  ","plain"],["# una alla volta","comment"]],
+      [["    ","plain"],["return","keyword"],[" ","plain"],["None","keyword"]]
+    ]
+  },
+  {
+    "language": "python",
+    "guess": "python",
+    "lines": [
+      "@app.route(\"/stato\")",
+      "def stato():",
+      "    testo = '''",
+      "    righe \"dentro\"",
+      "    '''",
+      "    città = \"perché\"  # è così",
+      "    return {\"ok\": True, 'n': 0x1F, \"x\": x2 - 1}"
+    ],
+    "spans": [
+      [["@app.route","tag"],["(","plain"],["\"/stato\"","quote"],[")","plain"]],
+      [["def","keyword"],[" ","plain"],["stato","call"],["():","plain"]],
+      [["    testo = ","plain"],["'''","quote"]],
+      [["    righe \"dentro\"","quote"]],
+      [["    '''","quote"]],
+      [["    città = ","plain"],["\"perché\"","quote"],["  ","plain"],["# è così","comment"]],
+      [["    ","plain"],["return","keyword"],[" {","plain"],["\"ok\"","quote"],[": ","plain"],["True","keyword"],[", ","plain"],["'n'","quote"],[": ","plain"],["0x1F","number"],[", ","plain"],["\"x\"","quote"],[": x2 - ","plain"],["1","number"],["}","plain"]]
+    ]
+  },
+  {
+    "language": "csharp",
+    "guess": "csharp",
+    "lines": [
+      "#region Rete",
+      "using System.Net;",
+      "/* commento",
+      "   su due righe */",
+      "public static async Task<int> Ping(string host) => await Probe(@\"C:\\temp\\\"\"x\"\"\", $@\"{host}\\log\", 'c', '\\n');",
+      "var raw = \"\"\"",
+      "  testo \"grezzo\"",
+      "  \"\"\";",
+      "#endregion"
+    ],
+    "spans": [
+      [["#region","keyword"],[" Rete","plain"]],
+      [["using","keyword"],[" System.Net;","plain"]],
+      [["/* commento","comment"]],
+      [["   su due righe */","comment"]],
+      [["public","keyword"],[" ","plain"],["static","keyword"],[" ","plain"],["async","keyword"],[" Task<","plain"],["int","keyword"],["> ","plain"],["Ping","call"],["(","plain"],["string","keyword"],[" host) => ","plain"],["await","keyword"],[" ","plain"],["Probe","call"],["(","plain"],["@\"C:\\temp\\\"\"x\"\"\"","quote"],[", ","plain"],["$@\"{host}\\log\"","quote"],[", ","plain"],["'c'","quote"],[", ","plain"],["'\\n'","quote"],[");","plain"]],
+      [["var","keyword"],[" raw = ","plain"],["\"\"\"","quote"]],
+      [["  testo \"grezzo\"","quote"]],
+      [["  \"\"\"","quote"],[";","plain"]],
+      [["#endregion","keyword"]]
+    ]
+  },
+  {
+    "language": "javascript",
+    "guess": "javascript",
+    "lines": [
+      "// mappa",
+      "const porte = [22, 80, -1];",
+      "let testo = `riga ${porte.length}",
+      "seconda \\` riga`;",
+      "export function prova($el, _x) { return $el?.value ?? null; } /* fine */"
+    ],
+    "spans": [
+      [["// mappa","comment"]],
+      [["const","keyword"],[" porte = [","plain"],["22","number"],[", ","plain"],["80","number"],[", -","plain"],["1","number"],["];","plain"]],
+      [["let","keyword"],[" testo = ","plain"],["`riga ${porte.length}","quote"]],
+      [["seconda \\` riga`","quote"],[";","plain"]],
+      [["export","keyword"],[" ","plain"],["function","keyword"],[" ","plain"],["prova","call"],["($el, _x) { ","plain"],["return","keyword"],[" $el?.value ?? ","plain"],["null","keyword"],["; } ","plain"],["/* fine */","comment"]]
+    ]
+  },
+  {
+    "language": "typescript",
+    "guess": "typescript",
+    "lines": [
+      "@Component({ selector: 'dn-host' })",
+      "export class Host implements OnInit {",
+      "  readonly nome: string = \"router\";",
+      "  private porta?: number;",
+      "}"
+    ],
+    "spans": [
+      [["@Component","tag"],["({ selector: ","plain"],["'dn-host'","quote"],[" })","plain"]],
+      [["export","keyword"],[" ","plain"],["class","keyword"],[" Host ","plain"],["implements","keyword"],[" OnInit {","plain"]],
+      [["  ","plain"],["readonly","keyword"],[" nome: ","plain"],["string","keyword"],[" = ","plain"],["\"router\"","quote"],[";","plain"]],
+      [["  ","plain"],["private","keyword"],[" porta?: ","plain"],["number","keyword"],[";","plain"]],
+      [["}","plain"]]
+    ]
+  },
+  {
+    "language": "bash",
+    "guess": "bash",
+    "lines": [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      "for h in 10.0.0.1 10.0.0.2; do",
+      "  if ping -c 1 \"$h\" >/dev/null 2>&1; then echo \"${h} su\"; fi  # attivo",
+      "done",
+      "echo $# $? ${#lista[@]} 'singolo $non' `date`;# fine"
+    ],
+    "spans": [
+      [["#!/usr/bin/env bash","comment"]],
+      [["set","keyword"],[" -euo pipefail","plain"]],
+      [["for","keyword"],[" h ","plain"],["in","keyword"],[" ","plain"],["10.0.0.1","number"],[" ","plain"],["10.0.0.2","number"],["; ","plain"],["do","keyword"]],
+      [["  ","plain"],["if","keyword"],[" ping -c ","plain"],["1","number"],[" ","plain"],["\"$h\"","quote"],[" >/dev/null ","plain"],["2","number"],[">&","plain"],["1","number"],["; ","plain"],["then","keyword"],[" echo ","plain"],["\"${h} su\"","quote"],["; ","plain"],["fi","keyword"],["  ","plain"],["# attivo","comment"]],
+      [["done","keyword"]],
+      [["echo ","plain"],["$#","variable"],[" ","plain"],["$?","variable"],[" ","plain"],["${#lista[@]}","variable"],[" ","plain"],["'singolo $non'","quote"],[" ","plain"],["`date`","quote"],[";","plain"],["# fine","comment"]]
+    ]
+  },
+  {
+    "language": "powershell",
+    "guess": "powershell",
+    "lines": [
+      "<# Pulizia",
+      "   dei log #>",
+      "param([string]$Percorso = \"C:\\Logs\", [int]$Giorni = 30)",
+      "Get-ChildItem -Path $Percorso -Recurse | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$Giorni) } | Remove-Item -WhatIf",
+      "$env:PATH; [System.IO.File]::Exists(\"x`\"y\")  # fine",
+      "$testo = @\"",
+      "ciao $nome",
+      "\"@",
+      "if ($a -eq 5 -and -not $b) { [string[]]$l = @('a') }"
+    ],
+    "spans": [
+      [["<# Pulizia","comment"]],
+      [["   dei log #>","comment"]],
+      [["param","keyword"],["(","plain"],["[string]","tag"],["$Percorso","variable"],[" = ","plain"],["\"C:\\Logs\"","quote"],[", ","plain"],["[int]","tag"],["$Giorni","variable"],[" = ","plain"],["30","number"],[")","plain"]],
+      [["Get-ChildItem","call"],[" ","plain"],["-Path","attribute"],[" ","plain"],["$Percorso","variable"],[" ","plain"],["-Recurse","attribute"],[" | ","plain"],["Where-Object","call"],[" { ","plain"],["$_","variable"],[".LastWriteTime ","plain"],["-lt","keyword"],[" (","plain"],["Get-Date","call"],[").","plain"],["AddDays","call"],["(-","plain"],["$Giorni","variable"],[") } | ","plain"],["Remove-Item","call"],[" ","plain"],["-WhatIf","attribute"]],
+      [["$env:PATH","variable"],["; ","plain"],["[System.IO.File]","tag"],["::","plain"],["Exists","call"],["(","plain"],["\"x`\"y\"","quote"],[")  ","plain"],["# fine","comment"]],
+      [["$testo","variable"],[" = ","plain"],["@\"","quote"]],
+      [["ciao $nome","quote"]],
+      [["\"@","quote"]],
+      [["if","keyword"],[" (","plain"],["$a","variable"],[" ","plain"],["-eq","keyword"],[" ","plain"],["5","number"],[" ","plain"],["-and","keyword"],[" ","plain"],["-not","keyword"],[" ","plain"],["$b","variable"],[") { ","plain"],["[string[]]","tag"],["$l","variable"],[" = @(","plain"],["'a'","quote"],[") }","plain"]]
+    ]
+  },
+  {
+    "language": "batch",
+    "guess": "batch",
+    "lines": [
+      "@echo off",
+      "REM backup notturno",
+      "setlocal enabledelayedexpansion",
+      "set /a conta=0",
+      "for %%f in (*.log) do (",
+      "  set /a conta+=1",
+      "  echo %%~nxf !conta! %DATE:~0,2% %1 %~dp0 100%",
+      ")",
+      ":: commento",
+      "if errorlevel 1 goto :errore",
+      ":errore",
+      "@rem fine"
+    ],
+    "spans": [
+      [["@","plain"],["echo","keyword"],[" ","plain"],["off","keyword"]],
+      [["REM backup notturno","comment"]],
+      [["setlocal","keyword"],[" ","plain"],["enabledelayedexpansion","keyword"]],
+      [["set","keyword"],[" /a conta=","plain"],["0","number"]],
+      [["for","keyword"],[" ","plain"],["%%f","variable"],[" ","plain"],["in","keyword"],[" (*.log) ","plain"],["do","keyword"],[" (","plain"]],
+      [["  ","plain"],["set","keyword"],[" /a conta+=","plain"],["1","number"]],
+      [["  ","plain"],["echo","keyword"],[" ","plain"],["%%~nxf","variable"],[" ","plain"],["!conta!","variable"],[" ","plain"],["%DATE:~0,2%","variable"],[" ","plain"],["%1","variable"],[" ","plain"],["%~dp0","variable"],[" ","plain"],["100","number"],["%","plain"]],
+      [[")","plain"]],
+      [[":: commento","comment"]],
+      [["if","keyword"],[" ","plain"],["errorlevel","keyword"],[" ","plain"],["1","number"],[" ","plain"],["goto","keyword"],[" ","plain"],[":errore","tag"]],
+      [[":errore","tag"]],
+      [["@","plain"],["rem fine","comment"]]
+    ]
+  },
+  {
+    "language": "json",
+    "guess": "json",
+    "lines": [
+      "{",
+      "  \"nome\": \"switch-01\",",
+      "  \"porte\": [1, 2, 48, -1.5e3],",
+      "  \"poe\": true, \"note\": null,",
+      "  \"url\": \"http://10.0.0.2/\" // commento",
+      "}"
+    ],
+    "spans": [
+      [["{","plain"]],
+      [["  ","plain"],["\"nome\"","attribute"],[": ","plain"],["\"switch-01\"","quote"],[",","plain"]],
+      [["  ","plain"],["\"porte\"","attribute"],[": [","plain"],["1","number"],[", ","plain"],["2","number"],[", ","plain"],["48","number"],[", -","plain"],["1.5e3","number"],["],","plain"]],
+      [["  ","plain"],["\"poe\"","attribute"],[": ","plain"],["true","keyword"],[", ","plain"],["\"note\"","attribute"],[": ","plain"],["null","keyword"],[",","plain"]],
+      [["  ","plain"],["\"url\"","attribute"],[": ","plain"],["\"http://10.0.0.2/\"","quote"],[" ","plain"],["// commento","comment"]],
+      [["}","plain"]]
+    ]
+  },
+  {
+    "language": "yaml",
+    "guess": "yaml",
+    "lines": [
+      "# docker compose",
+      "services:",
+      "  web:",
+      "    image: \"nginx:1.27\"",
+      "    ports:",
+      "      - \"8080:80\"",
+      "    environment:",
+      "      - DEBUG=false",
+      "    restart: unless-stopped  # sempre",
+      "base: &base",
+      "  enabled: yes",
+      "\"chiave citata\": 1",
+      "copia: *base",
+      "tag: !!str 123",
+      "url: http://example.local:8080/#frammento"
+    ],
+    "spans": [
+      [["# docker compose","comment"]],
+      [["services","attribute"],[":","plain"]],
+      [["  ","plain"],["web","attribute"],[":","plain"]],
+      [["    ","plain"],["image","attribute"],[": ","plain"],["\"nginx:1.27\"","quote"]],
+      [["    ","plain"],["ports","attribute"],[":","plain"]],
+      [["      - ","plain"],["\"8080:80\"","quote"]],
+      [["    ","plain"],["environment","attribute"],[":","plain"]],
+      [["      - DEBUG=","plain"],["false","keyword"]],
+      [["    ","plain"],["restart","attribute"],[": unless-stopped  ","plain"],["# sempre","comment"]],
+      [["base","attribute"],[": ","plain"],["&base","variable"]],
+      [["  ","plain"],["enabled","attribute"],[": ","plain"],["yes","keyword"]],
+      [["\"chiave citata\"","attribute"],[": ","plain"],["1","number"]],
+      [["copia","attribute"],[": ","plain"],["*base","variable"]],
+      [["tag","attribute"],[": ","plain"],["!!str","tag"],[" ","plain"],["123","number"]],
+      [["url","attribute"],[": http://example.local:","plain"],["8080","number"],["/#frammento","plain"]]
+    ]
+  },
+  {
+    "language": "xml",
+    "guess": "xml",
+    "lines": [
+      "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+      "<!-- impostazioni",
+      "     su due righe -->",
+      "<config xmlns:x=\"urn:esempio\">",
+      "  <host nome=\"router\"",
+      "        ip='10.0.0.1' x:attivo=\"true\"/>",
+      "  <nota>A &amp; B &#160; c < d</nota>",
+      "  <![CDATA[ <non> un tag",
+      "  ]]>",
+      "</config>"
+    ],
+    "spans": [
+      [["<?xml","tag"],[" ","plain"],["version","attribute"],["=","plain"],["\"1.0\"","quote"],[" ","plain"],["encoding","attribute"],["=","plain"],["\"utf-8\"","quote"],["?>","tag"]],
+      [["<!-- impostazioni","comment"]],
+      [["     su due righe -->","comment"]],
+      [["<config","tag"],[" ","plain"],["xmlns:x","attribute"],["=","plain"],["\"urn:esempio\"","quote"],[">","tag"]],
+      [["  ","plain"],["<host","tag"],[" ","plain"],["nome","attribute"],["=","plain"],["\"router\"","quote"]],
+      [["        ","plain"],["ip","attribute"],["=","plain"],["'10.0.0.1'","quote"],[" ","plain"],["x:attivo","attribute"],["=","plain"],["\"true\"","quote"],["/>","tag"]],
+      [["  ","plain"],["<nota>","tag"],["A ","plain"],["&amp;","keyword"],[" B ","plain"],["&#160;","keyword"],[" c < d","plain"],["</nota>","tag"]],
+      [["  ","plain"],["<![CDATA[ <non> un tag","quote"]],
+      [["  ]]>","quote"]],
+      [["</config>","tag"]]
+    ]
+  },
+  {
+    "language": "sql",
+    "guess": "sql",
+    "lines": [
+      "-- host attivi",
+      "SELECT h.nome, COUNT(*) AS porte, 'it''s' AS frase",
+      "FROM hosts h JOIN porte p ON p.host_id = h.id",
+      "WHERE h.ip LIKE '10.0.%' AND @@ROWCOUNT > 0 AND p.n = @n AND p.m = $1 /* filtro",
+      "   lungo */ GROUP BY h.nome ORDER BY porte DESC;"
+    ],
+    "spans": [
+      [["-- host attivi","comment"]],
+      [["SELECT","keyword"],[" h.nome, ","plain"],["COUNT","call"],["(*) ","plain"],["AS","keyword"],[" porte, ","plain"],["'it''s'","quote"],[" ","plain"],["AS","keyword"],[" frase","plain"]],
+      [["FROM","keyword"],[" hosts h ","plain"],["JOIN","keyword"],[" porte p ","plain"],["ON","keyword"],[" p.host_id = h.id","plain"]],
+      [["WHERE","keyword"],[" h.ip ","plain"],["LIKE","keyword"],[" ","plain"],["'10.0.%'","quote"],[" ","plain"],["AND","keyword"],[" ","plain"],["@@ROWCOUNT","variable"],[" > ","plain"],["0","number"],[" ","plain"],["AND","keyword"],[" p.n = ","plain"],["@n","variable"],[" ","plain"],["AND","keyword"],[" p.m = ","plain"],["$1","variable"],[" ","plain"],["/* filtro","comment"]],
+      [["   lungo */","comment"],[" ","plain"],["GROUP","keyword"],[" ","plain"],["BY","keyword"],[" h.nome ","plain"],["ORDER","keyword"],[" ","plain"],["BY","keyword"],[" porte ","plain"],["DESC","keyword"],[";","plain"]]
+    ]
+  },
+  {
+    "language": "css",
+    "guess": "css",
+    "lines": [
+      "/* tema */",
+      ":root { --accento: #ffa221; }",
+      ".scheda > h2:hover, #menu::before, my-element {",
+      "  color: var(--accento);",
+      "  margin: 0 -4px 1.5em; width: 100%;",
+      "  background: url(\"duck.png\") no-repeat !important;",
+      "  -webkit-transition: none;",
+      "}",
+      "@media (max-width: 600px) { .scheda { display: none } }"
+    ],
+    "spans": [
+      [["/* tema */","comment"]],
+      [[":root","keyword"],[" { ","plain"],["--accento","attribute"],[": ","plain"],["#ffa221","number"],["; }","plain"]],
+      [[".scheda","attribute"],[" > ","plain"],["h2","tag"],[":hover","keyword"],[", ","plain"],["#menu","attribute"],["::before","keyword"],[", ","plain"],["my-element","tag"],[" {","plain"]],
+      [["  ","plain"],["color","attribute"],[": ","plain"],["var","call"],["(","plain"],["--accento","variable"],[");","plain"]],
+      [["  ","plain"],["margin","attribute"],[": ","plain"],["0","number"],[" -","plain"],["4px","number"],[" ","plain"],["1.5em","number"],["; ","plain"],["width","attribute"],[": ","plain"],["100%","number"],[";","plain"]],
+      [["  ","plain"],["background","attribute"],[": ","plain"],["url","call"],["(","plain"],["\"duck.png\"","quote"],[") no-repeat ","plain"],["!important","keyword"],[";","plain"]],
+      [["  ","plain"],["-webkit-transition","attribute"],[": none;","plain"]],
+      [["}","plain"]],
+      [["@media","keyword"],[" (","plain"],["max-width","attribute"],[": ","plain"],["600px","number"],[") { ","plain"],[".scheda","attribute"],[" { ","plain"],["display","attribute"],[": none } }","plain"]]
+    ]
+  },
+  {
+    "language": "ini",
+    "guess": "text",
+    "lines": [
+      "; impostazioni",
+      "[rete]",
+      "gateway = 10.0.0.1",
+      "dns: 1.1.1.1",
+      "attivo = true",
+      "percorso=\"C:\\DuckNote\\\"",
+      "[[server]]",
+      "nome = 'nas' # commento in linea",
+      "  # commento rientrato",
+      "PATH=${HOME}/bin:$PATH",
+      "it's = fine"
+    ],
+    "spans": [
+      [["; impostazioni","comment"]],
+      [["[rete]","tag"]],
+      [["gateway","attribute"],[" = ","plain"],["10.0.0.1","number"]],
+      [["dns","attribute"],[": ","plain"],["1.1.1.1","number"]],
+      [["attivo","attribute"],[" = ","plain"],["true","keyword"]],
+      [["percorso","attribute"],["=","plain"],["\"C:\\DuckNote\\\"","quote"]],
+      [["[[server]]","tag"]],
+      [["nome","attribute"],[" = ","plain"],["'nas'","quote"],[" ","plain"],["# commento in linea","comment"]],
+      [["  ","plain"],["# commento rientrato","comment"]],
+      [["PATH","attribute"],["=","plain"],["${HOME}","variable"],["/bin:","plain"],["$PATH","variable"]],
+      [["it's","attribute"],[" = fine","plain"]]
+    ]
+  },
+  {
+    "language": "dockerfile",
+    "guess": "dockerfile",
+    "lines": [
+      "# immagine",
+      "FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build",
+      "WORKDIR /src",
+      "COPY . .",
+      "RUN dotnet publish -c Release -o /app \\",
+      "    && echo \"fatto $HOME\" && run from",
+      "ENV PORTA=8080",
+      "CMD [\"dotnet\", \"app.dll\"]"
+    ],
+    "spans": [
+      [["# immagine","comment"]],
+      [["FROM","keyword"],[" mcr.microsoft.com/dotnet/sdk:","plain"],["10.0","number"],[" ","plain"],["AS","keyword"],[" build","plain"]],
+      [["WORKDIR","keyword"],[" /src","plain"]],
+      [["COPY","keyword"],[" . .","plain"]],
+      [["RUN","keyword"],[" dotnet publish -c Release -o /app \\","plain"]],
+      [["    && echo ","plain"],["\"fatto $HOME\"","quote"],[" && run from","plain"]],
+      [["ENV","keyword"],[" PORTA=","plain"],["8080","number"]],
+      [["CMD","keyword"],[" [","plain"],["\"dotnet\"","quote"],[", ","plain"],["\"app.dll\"","quote"],["]","plain"]]
+    ]
+  },
+  {
+    "language": "rust",
+    "guess": "text",
+    "lines": [
+      "#[derive(Debug, Clone)]",
+      "struct Porta<'a> { nome: &'a str, numero: u16 }",
+      "fn main() {",
+      "    let c = 'x'; let n = '\\n'; let s: &'static str = \"ok\";",
+      "    println!(\"{}\", 0xFF_u8); // fine",
+      "    let v: Vec<i32> = vec![1, 2]; if v.len() != 2 { panic!(\"no\") }",
+      "}"
+    ],
+    "spans": [
+      [["#[derive(Debug, Clone)]","tag"]],
+      [["struct","keyword"],[" Porta<","plain"],["'a","keyword"],["> { nome: &","plain"],["'a","keyword"],[" str, numero: u16 }","plain"]],
+      [["fn","keyword"],[" ","plain"],["main","call"],["() {","plain"]],
+      [["    ","plain"],["let","keyword"],[" c = ","plain"],["'x'","quote"],["; ","plain"],["let","keyword"],[" n = ","plain"],["'\\n'","quote"],["; ","plain"],["let","keyword"],[" s: &","plain"],["'static","keyword"],[" str = ","plain"],["\"ok\"","quote"],[";","plain"]],
+      [["    ","plain"],["println!","call"],["(","plain"],["\"{}\"","quote"],[", ","plain"],["0xFF_u8","number"],["); ","plain"],["// fine","comment"]],
+      [["    ","plain"],["let","keyword"],[" v: Vec<i32> = ","plain"],["vec!","call"],["[","plain"],["1","number"],[", ","plain"],["2","number"],["]; ","plain"],["if","keyword"],[" v.","plain"],["len","call"],["() != ","plain"],["2","number"],[" { ","plain"],["panic!","call"],["(","plain"],["\"no\"","quote"],[") }","plain"]],
+      [["}","plain"]]
+    ]
+  },
+  {
+    "language": "go",
+    "guess": "go",
+    "lines": [
+      "package main",
+      "import (",
+      "\t\"fmt\"",
+      ")",
+      "func main() {",
+      "\ttesto := `grezzo \\",
+      "su due righe`",
+      "\tfmt.Println(testo, 42) // fine",
+      "}"
+    ],
+    "spans": [
+      [["package","keyword"],[" main","plain"]],
+      [["import","keyword"],[" (","plain"]],
+      [["\t","plain"],["\"fmt\"","quote"]],
+      [[")","plain"]],
+      [["func","keyword"],[" ","plain"],["main","call"],["() {","plain"]],
+      [["\ttesto := ","plain"],["`grezzo \\","quote"]],
+      [["su due righe`","quote"]],
+      [["\tfmt.","plain"],["Println","call"],["(testo, ","plain"],["42","number"],[") ","plain"],["// fine","comment"]],
+      [["}","plain"]]
+    ]
+  },
+  {
+    "language": "text",
+    "guess": "text",
+    "lines": [
+      "if x then \"y\" // niente colori",
+      "  def niente()"
+    ],
+    "spans": [
+      [["if x then \"y\" // niente colori","plain"]],
+      [["  def niente()","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "text",
+    "lines": [
+      "ciao \"mondo\" 42 chiama(x) // nota",
+      "#non un commento $x @y"
+    ],
+    "spans": [
+      [["ciao ","plain"],["\"mondo\"","quote"],[" ","plain"],["42","number"],[" ","plain"],["chiama","call"],["(x) ","plain"],["// nota","comment"]],
+      [["#non un commento $x @y","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "text",
+    "lines": [
+      "",
+      "  ",
+      ""
+    ],
+    "spans": [
+      [],
+      [["  ","plain"]],
+      []
+    ]
+  },
+  {
+    "language": "",
+    "guess": "json",
+    "lines": [
+      "[{\"a\": 1}, {\"b\": [true, null]}]"
+    ],
+    "spans": [
+      [["[{","plain"],["\"a\"","attribute"],[": ","plain"],["1","number"],["}, {","plain"],["\"b\"","attribute"],[": [","plain"],["true","keyword"],[", ","plain"],["null","keyword"],["]}]","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "batch",
+    "lines": [
+      "@echo off",
+      "set x=1",
+      "goto :fine"
+    ],
+    "spans": [
+      [["@","plain"],["echo","keyword"],[" ","plain"],["off","keyword"]],
+      [["set","keyword"],[" x=","plain"],["1","number"]],
+      [["goto","keyword"],[" ","plain"],[":fine","tag"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "yaml",
+    "lines": [
+      "apiVersion: v1",
+      "kind: Pod",
+      "metadata:",
+      "  name: duck"
+    ],
+    "spans": [
+      [["apiVersion","attribute"],[": v1","plain"]],
+      [["kind","attribute"],[": Pod","plain"]],
+      [["metadata","attribute"],[":","plain"]],
+      [["  ","plain"],["name","attribute"],[": duck","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "dockerfile",
+    "lines": [
+      "FROM alpine:3.20",
+      "RUN apk add curl",
+      "WORKDIR /app"
+    ],
+    "spans": [
+      [["FROM","keyword"],[" alpine:","plain"],["3.20","number"]],
+      [["RUN","keyword"],[" apk add curl","plain"]],
+      [["WORKDIR","keyword"],[" /app","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "css",
+    "lines": [
+      ".a { color: red; margin: 0 }"
+    ],
+    "spans": [
+      [[".a","attribute"],[" { ","plain"],["color","attribute"],[": red; ","plain"],["margin","attribute"],[": ","plain"],["0","number"],[" }","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "xml",
+    "lines": [
+      "<a href=\"x\">link</a>"
+    ],
+    "spans": [
+      [["<a","tag"],[" ","plain"],["href","attribute"],["=","plain"],["\"x\"","quote"],[">","tag"],["link","plain"],["</a>","tag"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "go",
+    "lines": [
+      "package main",
+      "func main() { defer fmt.Println(\"x\") }"
+    ],
+    "spans": [
+      [["package","keyword"],[" main","plain"]],
+      [["func","keyword"],[" ","plain"],["main","call"],["() { ","plain"],["defer","keyword"],[" fmt.","plain"],["Println","call"],["(","plain"],["\"x\"","quote"],[") }","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "typescript",
+    "lines": [
+      "interface A { n: number }",
+      "export const x: string = \"\";"
+    ],
+    "spans": [
+      [["interface","keyword"],[" A { n: ","plain"],["number","keyword"],[" }","plain"]],
+      [["export","keyword"],[" ","plain"],["const","keyword"],[" x: ","plain"],["string","keyword"],[" = ","plain"],["\"\"","quote"],[";","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "sql",
+    "lines": [
+      "SELECT * FROM t WHERE id = 1 ORDER BY n"
+    ],
+    "spans": [
+      [["SELECT","keyword"],[" * ","plain"],["FROM","keyword"],[" t ","plain"],["WHERE","keyword"],[" id = ","plain"],["1","number"],[" ","plain"],["ORDER","keyword"],[" ","plain"],["BY","keyword"],[" n","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "powershell",
+    "lines": [
+      "Get-Service | Where-Object Status -eq Running",
+      "$x = 1"
+    ],
+    "spans": [
+      [["Get-Service","call"],[" | ","plain"],["Where-Object","call"],[" Status ","plain"],["-eq","keyword"],[" Running","plain"]],
+      [["$x","variable"],[" = ","plain"],["1","number"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "rust",
+    "lines": [
+      "fn main() { let mut x = 5; }",
+      "impl Foo for Bar {}"
+    ],
+    "spans": [
+      [["fn","keyword"],[" ","plain"],["main","call"],["() { ","plain"],["let","keyword"],[" ","plain"],["mut","keyword"],[" x = ","plain"],["5","number"],["; }","plain"]],
+      [["impl","keyword"],[" Foo ","plain"],["for","keyword"],[" Bar {}","plain"]]
+    ]
+  },
+  {
+    "language": "",
+    "guess": "bash",
+    "lines": [
+      "echo \"ciao\"",
+      "sudo mkdir /opt/duck"
+    ],
+    "spans": [
+      [["echo ","plain"],["\"ciao\"","quote"]],
+      [["sudo mkdir /opt/duck","plain"]]
+    ]
+  },
+  {
+    "language": "css",
+    "guess": "css",
+    "lines": [
+      "@import url(\"base.css\");",
+      "@media screen and (prefers-color-scheme: dark) {",
+      "  .scheda,",
+      "  .altra:focus {",
+      "    background: #1e1e1e;",
+      "  }",
+      "}",
+      "@keyframes gira { from { opacity: 0 } 50% { opacity: .5 } }",
+      "@font-face { font-family: \"Duck\"; }"
+    ],
+    "spans": [
+      [["@import","keyword"],[" ","plain"],["url","call"],["(","plain"],["\"base.css\"","quote"],[");","plain"]],
+      [["@media","keyword"],[" screen ","plain"],["and","keyword"],[" (","plain"],["prefers-color-scheme","attribute"],[": dark) {","plain"]],
+      [["  ","plain"],[".scheda","attribute"],[",","plain"]],
+      [["  ","plain"],[".altra","attribute"],[":focus","keyword"],[" {","plain"]],
+      [["    ","plain"],["background","attribute"],[": ","plain"],["#1e1e1e","number"],[";","plain"]],
+      [["  }","plain"]],
+      [["}","plain"]],
+      [["@keyframes","keyword"],[" gira { ","plain"],["from","tag"],[" { ","plain"],["opacity","attribute"],[": ","plain"],["0","number"],[" } ","plain"],["50%","number"],[" { ","plain"],["opacity","attribute"],[": .","plain"],["5","number"],[" } }","plain"]],
+      [["@font-face","keyword"],[" { ","plain"],["font-family","attribute"],[": ","plain"],["\"Duck\"","quote"],["; }","plain"]]
+    ]
+  }
+]

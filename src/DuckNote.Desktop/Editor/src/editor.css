@@ -106,7 +106,7 @@ body {
 
 /* accanto a un riquadro le righe con un segno a sinistra (voce, numero, spunta, citazione,
    codice) si spostano tutte di fianco: altrimenti il segno resterebbe sotto al riquadro */
-.dn-bullet, .dn-number, .dn-todo, .dn-quote, pre.dn-code { display: flow-root; }
+.dn-bullet, .dn-number, .dn-todo, .dn-quote, pre.dn-code, .dn-codebox { display: flow-root; }
 
 .dn-bullet, .dn-number, .dn-todo {
   position: relative;
@@ -153,11 +153,94 @@ pre.dn-code {
 
 pre.dn-code code { font: inherit; background: none; padding: 0; color: inherit; }
 
+/* il blocco di codice con la sua barra: nome, lingua, chiudi/apri, Copia, Elimina (codeview.js) */
+.dn-codebox {
+  margin: 4px 0;
+  border-radius: 8px;
+  background: var(--c-CodeBg);
+  overflow: hidden;
+}
+
+.dn-codebox pre.dn-code { margin: 0; border-radius: 0; background: none; padding: 6px 12px 9px; }
+
+.dn-codebox.ProseMirror-selectednode { outline: 2px solid var(--c-AccentRing); outline-offset: 1px; }
+
+.dn-code-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 6px 2px 4px;
+  border-bottom: 1px solid var(--c-SeparatorSoft, var(--c-Separator));
+  color: var(--c-LabelSecondary);
+  font: 600 11px var(--font-text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dn-code-folded .dn-code-bar { border-bottom-color: transparent; }
+.dn-code-folded pre.dn-code, .dn-code-folded .dn-code-lang { display: none; }
+
+.dn-code-bar button, .dn-code-lang {
+  height: 20px;
+  min-width: 20px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--c-LabelSecondary);
+  font: 600 11px var(--font-text);
+  cursor: pointer;
+}
+
+.dn-code-bar button:hover, .dn-code-lang:hover { background-color: var(--c-BgHover); color: var(--c-Label); }
+.dn-code-bar button:focus-visible, .dn-code-lang:focus-visible, .dn-code-name:focus { outline: none; box-shadow: 0 0 0 2px var(--c-AccentRing); }
+.dn-code-bar button.dn-on { background-color: var(--c-AccentSoft); color: var(--c-AccentInk); }
+.dn-code-bar .dn-code-drop:hover { color: var(--c-Red); }
+
+.dn-code-fold { padding: 0 !important; width: 20px; font-size: 10px !important; color: var(--c-LabelTertiary) !important; }
+
+.dn-code-name {
+  flex: 1 1 auto;
+  min-width: 60px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-Label);
+  font: 600 12px var(--font-text);
+  text-overflow: ellipsis;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.dn-code-name::placeholder { color: var(--c-LabelTertiary); font-weight: 500; }
+.dn-code-name:hover { background: var(--c-BgHover); }
+.dn-code-folded .dn-code-name { flex: 0 1 auto; field-sizing: content; max-width: 60%; }
+
+.dn-code-count { color: var(--c-LabelTertiary); font-weight: 500; white-space: nowrap; }
+.dn-code-count:empty { display: none; }
+
+.dn-code-tools { display: flex; gap: 2px; align-items: center; margin-left: auto; }
+
+.dn-code-lang {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 18px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%238a8f98' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+}
+
 .dn-ink-keyword { color: var(--c-Purple); }
 .dn-ink-quote { color: var(--c-Green); }
 .dn-ink-number { color: var(--c-Orange); }
 .dn-ink-comment { color: var(--c-LabelTertiary); font-style: italic; }
 .dn-ink-call { color: var(--c-Blue); }
+.dn-ink-variable { color: var(--c-Teal); }
+.dn-ink-tag { color: var(--c-Red); }
+.dn-ink-attribute { color: var(--c-Indigo); }
 
 hr.dn-rule {
   clear: both;

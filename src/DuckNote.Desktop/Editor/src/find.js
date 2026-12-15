@@ -3,6 +3,7 @@
 // finestra puo' coprire il WebView).
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
+import { revealKey } from './codeview.js';
 
 export const findKey = new PluginKey('find');
 
@@ -174,11 +175,13 @@ export class FindBar {
     this.tally();
     if (state.current < 0) return;
     const hit = state.found[state.current];
+    // una parola dentro a un blocco di codice chiuso: il blocco si apre (vedi foldGuard), e solo
+    // dopo si misura dove sta
+    this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, hit.from, hit.to)).setMeta(revealKey, true));
     const coords = this.view.coordsAtPos(hit.from);
     const scroller = document.scrollingElement;
     const wanted = scroller.scrollTop + coords.top - window.innerHeight / 3;
     if (coords.top < 60 || coords.bottom > window.innerHeight - 40) scroller.scrollTo({ top: Math.max(0, wanted), behavior: 'smooth' });
-    this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, hit.from, hit.to)));
   }
 
   tally() {

@@ -15,9 +15,10 @@ import { hostsPlugin, hostKey, hostAt, typingHost, setSettleDelay } from './host
 import { codePlugin } from './code.js';
 import { findPlugin, FindBar } from './find.js';
 import { InsetView, setInsetData, forgetInsets } from './insets.js';
+import { CodeView, foldGuard } from './codeview.js';
 import {
   editorKeys, markdownRules, toolbarState, toggle, colour, link, linkRange, setLook, toggleCode, insertRule,
-  clearFormatting, insertTable, tableCommands, toggleTodo, tidyPlugin, withTrailingLine, insetSpot,
+  clearFormatting, insertTable, tableCommands, tableSpot, toggleTodo, tidyPlugin, withTrailingLine, insetSpot,
 } from './commands.js';
 
 // ------------------------------------------------------------------ verso la finestra
@@ -183,6 +184,7 @@ function plugins() {
     tableEditing(),
     hostsPlugin(),
     codePlugin(),
+    foldGuard(),
     findPlugin(),
     tidyPlugin(),
     watcher,
@@ -206,7 +208,10 @@ function create(doc) {
     state: makeState(doc),
     editable: () => !readonly,
     attributes: { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', 'aria-label': 'Testo della pagina', 'aria-multiline': 'true' },
-    nodeViews: { inset: (node, editorView, getPos) => new InsetView(node, editorView, getPos, send) },
+    nodeViews: {
+      inset: (node, editorView, getPos) => new InsetView(node, editorView, getPos, send),
+      code_block: (node, editorView, getPos) => new CodeView(node, editorView, getPos, send),
+    },
     handlePaste(editorView, event) {
       const data = event.clipboardData;
       if (!data) return false;
@@ -268,6 +273,7 @@ function create(doc) {
           link: at ? linkRange(editorView.state, at.pos)?.href ?? null : null,
           selection: !editorView.state.selection.empty,
           inTable: isInTable(editorView.state),
+          table: tableSpot(editorView.state),
           block,
         });
         return true;
@@ -289,7 +295,7 @@ function create(doc) {
 // L'ultimo blocco e' sempre una riga di testo (tidyPlugin), quindi il cursore ha dove stare.
 function endOfNote(event) {
   if (!view || readonly || event.button !== 0 || event.detail > 1) return false;
-  if (event.target.closest?.('.dn-header, .dn-overlay, .dn-inset, button, input, a, table')) return false;
+  if (event.target.closest?.('.dn-header, .dn-overlay, .dn-inset, .dn-code-bar, button, input, select, a, table')) return false;
   const last = view.dom.lastElementChild;
   if (!last || event.clientY <= last.getBoundingClientRect().bottom) return false;
   event.preventDefault();
@@ -398,9 +404,12 @@ const commands = {
   askLink: () => askLink(),
   table: () => insertTable(view.state, view.dispatch),
   addRow: () => tableCommands.addRowAfter(view.state, view.dispatch),
+  addRowAbove: () => tableCommands.addRowBefore(view.state, view.dispatch),
   removeRow: () => tableCommands.deleteRow(view.state, view.dispatch),
   addColumn: () => tableCommands.addColumnAfter(view.state, view.dispatch),
+  addColumnLeft: () => tableCommands.addColumnBefore(view.state, view.dispatch),
   removeColumn: () => tableCommands.deleteColumn(view.state, view.dispatch),
+  removeTable: () => tableCommands.deleteTable(view.state, view.dispatch),
   find: () => (findBar.isOpen ? findBar.close() : findBar.open(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, ' '))),
   dropBlock: (pos) => {
     const node = view.state.doc.nodeAt(pos);

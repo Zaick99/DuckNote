@@ -155,6 +155,28 @@
                   <MenuItem.Icon><TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Green}"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator x:Name="MenuHostSep"/>
+                <!-- nella tabella sotto al mouse: righe e colonne, come nel menu «Tabella» della barra.
+                     L'intestazione (la prima riga) resta: sopra non si aggiunge e non si toglie. -->
+                <MenuItem x:Name="MenuRowAbove" Header="Aggiungi riga sopra" Click="OnMenuRowAbove">
+                  <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="MenuRowBelow" Header="Aggiungi riga sotto" Click="OnMenuRowBelow">
+                  <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="MenuColumnLeft" Header="Aggiungi colonna a sinistra" Click="OnMenuColumnLeft">
+                  <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="MenuColumnRight" Header="Aggiungi colonna a destra" Click="OnMenuColumnRight">
+                  <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                </MenuItem>
+                <Separator x:Name="MenuTableSep"/>
+                <MenuItem x:Name="MenuRemoveRow" Header="Togli riga" Click="OnMenuRemoveRow">
+                  <MenuItem.Icon><TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="MenuRemoveColumn" Header="Togli colonna" Click="OnMenuRemoveColumn">
+                  <MenuItem.Icon><TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                </MenuItem>
+                <Separator x:Name="MenuTableEnd"/>
                 <MenuItem x:Name="MenuDropBlock" Click="OnMenuDropBlock">
                   <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Red}"/></MenuItem.Icon>
                 </MenuItem>
@@ -178,6 +200,11 @@
                      KeyDown="OnTitleKey" LostKeyboardFocus="OnTitleDone" ToolTip="Il nome della pagina: lo decidi tu"/>
             <TextBlock x:Name="Meta" Style="{StaticResource TxtCaption}" Margin="2,4,0,0" IsHitTestVisible="False"/>
           </StackPanel>
+
+          <!-- le barre dei blocchi di codice (nome, lingua, chiudi/apri, Copia, Elimina): stanno
+               sopra al testo, sullo spazio che ogni blocco lascia in cima (NotesPage.Code.cs).
+               Lo strato e' trasparente ai clic: li prendono solo le barre. -->
+          <Canvas x:Name="CodeLayer" ClipToBounds="True" Margin="1,1,3,1"/>
 
           <!-- la parola trovata dalla ricerca: un riquadro d'accento sopra al testo, che si vede
                anche mentre il fuoco e' nella casella di ricerca -->

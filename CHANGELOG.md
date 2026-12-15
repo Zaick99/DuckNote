@@ -2,6 +2,68 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.41] - 2026-12-15
+
+**Code blocks get a bar of their own — the name of the script, the language of
+the colours, a fold that leaves only the name, Copia in one click and Elimina,
+open or folded — and Enter leaves a block while Shift+Enter stays in it; a
+right-click on a table adds and removes rows and columns.**
+
+### Added
+
+- **A bar on every code block.** On Windows and on the Mac every block has a
+  bar on top: the arrow that folds it, the **name of the script**, written in
+  place (`Nome dello script` until it has one; one line, up to 120
+  characters), the language of the colours, **Copia** and **Elimina**.
+  **Copia** copies the whole code in one click, blank lines included, and says
+  **Copiato** for a moment, while the bottom line says `Codice copiato:
+  backup.sh (3 righe).` **Elimina** removes the block, open or folded, and
+  Ctrl+Z (⌘Z on the Mac) puts it back as it was; a right-click on the block
+  offers **Elimina il blocco di codice** as well.
+- **Colours by the language chosen.** The menu of the bar starts with
+  **Automatica**, which guesses the language from the text and says which
+  (`Automatica · PowerShell`), then Bash, PowerShell, Batch (CMD), Python, C#,
+  JavaScript, TypeScript, JSON, YAML, XML / HTML, SQL, CSS, INI / config,
+  Dockerfile, Rust and Go, and **Testo** for no colours. Keywords, strings,
+  numbers, comments, calls, variables, tags and attributes each take a colour
+  of the theme, light or dark, and Windows and the Mac colour the same code
+  the same way: the tests hold both to one list of examples. ` ``` ` and a
+  space at the start of a line still opens a block; ` ```powershell ` and a
+  space opens it already in PowerShell, and the usual short names (`ps1`,
+  `sh`, `py`, `yml`, `cs`, `js`...) work too.
+- **A folded block shows only its name.** The arrow folds the block down to
+  its bar: the name — or the language, or `Codice` —, how many lines (`3
+  righe`), **Copia** and **Elimina**; the arrow opens it again, with the
+  cursor at the start of the code. The cursor never goes inside a folded
+  block: the arrow keys step over it, Backspace on the line below or Delete on
+  the line above opens it rather than hiding the line in the code or pulling
+  the code out, and a search that finds a word inside opens it. The block
+  stays folded in the file.
+- **Right-click on a table: rows and columns.** For the cell under the mouse:
+  **Aggiungi riga sopra**, **Aggiungi riga sotto**, **Aggiungi colonna a
+  sinistra**, **Aggiungi colonna a destra**, **Togli riga**, **Togli
+  colonna**, then **Elimina la tabella**. The header stays the first row —
+  nothing goes above it and it is not removed — and the last column stays. The
+  **Tabella** menu of the bar has the same six commands; after **Togli riga**
+  or **Togli colonna** the cursor stays in the cell that took the place of its
+  own.
+
+### Changed
+
+- **Enter leaves a code block, Shift+Enter stays in it.** **Enter**, anywhere
+  in the code, leaves the block without splitting it and puts the cursor on a
+  normal line below, with the default formatting; **Shift+Enter** adds a line
+  to the block. Lines pasted into a block stay in that block, as plain code.
+- **Copied blocks keep their name and language.** A block copied and pasted in
+  DuckNote keeps its name, language and folded state; other programs get the
+  code itself, folded or not.
+- **Name, language and fold are saved in the sheet.** They travel in a link at
+  the start of the block (`ducknote://codice/?l=powershell&n=…`), the only
+  thing besides text that the XAML of a sheet keeps, so a note opens the same
+  on Windows and on the Mac; a block with none of them is written exactly as
+  before. An older DuckNote shows the name as the first line of the block,
+  with the code untouched.
+
 ## [0.0.40] - 2026-12-14
 
 **A device put on the map is cabled to its port by itself when a switch or an

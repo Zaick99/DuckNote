@@ -164,6 +164,172 @@
     </Setter>
   </Style>
 
+  <!-- ===== barra dei blocchi di codice (Editor/CodeBar.cs) =====
+       Sta sopra al codice, nello spazio che il blocco lascia in cima: pulsanti piccoli e quieti
+       come sul Mac, il nome scritto come un titolo che si modifica sul posto. I pulsanti non
+       prendono il fuoco: il cursore resta nel testo, dove era. -->
+  <Style x:Key="CodeBarBtn" TargetType="Button">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Height" Value="22"/>
+    <Setter Property="MinWidth" Value="22"/>
+    <Setter Property="Padding" Value="7,0"/>
+    <Setter Property="FontFamily" Value="{StaticResource FText}"/>
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="b" CornerRadius="{StaticResource RControl}" Background="{TemplateBinding Background}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource BgHover}"/>
+              <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource BgPressed}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Elimina: rosso solo sotto al mouse (i trigger dello stile vincono su quelli del modello) -->
+  <Style x:Key="CodeBarDrop" TargetType="Button" BasedOn="{StaticResource CodeBarBtn}">
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource Red}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Il nome dello script: testo semplice finche' non ci si passa sopra o lo si scrive -->
+  <Style x:Key="CodeBarName" TargetType="TextBox">
+    <Setter Property="FontFamily" Value="{StaticResource FText}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Height" Value="22"/>
+    <Setter Property="Padding" Value="4,0"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="AcceptsReturn" Value="False"/>
+    <Setter Property="TextWrapping" Value="NoWrap"/>
+    <Setter Property="SpellCheck.IsEnabled" Value="False"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="b" CornerRadius="{StaticResource RControl}" Background="{TemplateBinding Background}"
+                  BorderBrush="Transparent" BorderThickness="1.5">
+            <Grid>
+              <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="{DynamicResource LabelTertiary}"
+                         FontWeight="Medium" Margin="{TemplateBinding Padding}" Padding="2,0,0,0"
+                         VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"
+                         TextTrimming="CharacterEllipsis"/>
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Text" Value="">
+              <Setter TargetName="hint" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource BgHover}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource BgField}"/>
+              <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccentRing}"/>
+            </Trigger>
+            <Trigger Property="IsReadOnly" Value="True">
+              <Setter TargetName="b" Property="Background" Value="Transparent"/>
+              <Setter Property="Cursor" Value="Arrow"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="CodeBarLanguage" TargetType="ComboBoxItem" BasedOn="{StaticResource PopupItem}">
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="Padding" Value="10,5"/>
+  </Style>
+
+  <!-- La lingua dei colori: una scritta con la freccia, che si apre in un elenco -->
+  <Style x:Key="CodeBarCombo" TargetType="ComboBox">
+    <Setter Property="Height" Value="22"/>
+    <Setter Property="Padding" Value="7,0,19,0"/>
+    <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+    <Setter Property="FontFamily" Value="{StaticResource FText}"/>
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="ItemContainerStyle" Value="{StaticResource CodeBarLanguage}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <ToggleButton x:Name="tb" Focusable="False" ClickMode="Press"
+                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource RControl}">
+                    <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,1,7,0"
+                          Data="M 0 0 L 3.5 3.5 L 7 0" Stroke="{DynamicResource LabelTertiary}" StrokeThickness="1.3"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="bd" Property="Background" Value="{DynamicResource BgHover}"/>
+                    </Trigger>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="bd" Property="Background" Value="{DynamicResource BgPressed}"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}"
+                              Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                              HorizontalAlignment="Left" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                   IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
+              <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
+                      BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="3" Margin="0,4,0,8"
+                      MinWidth="{TemplateBinding ActualWidth}" MaxHeight="320">
+                <Border.Effect>
+                  <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.35" Color="Black"/>
+                </Border.Effect>
+                <ScrollViewer><ItemsPresenter/></ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- ===== righe della struttura e dell'elenco host ===== -->
   <Style x:Key="OutlineItem" TargetType="ListBoxItem">
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
