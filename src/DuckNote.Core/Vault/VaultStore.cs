@@ -411,6 +411,28 @@ public sealed class VaultStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// La copia di sicurezza rifatta adesso dal file com'e', senza aspettare il quarto d'ora: dopo
+    /// un cambio delle chiavi dei libri una copia vecchia non aprirebbe piu' la cartella.
+    /// </summary>
+    public void RefreshBackup()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        try
+        {
+            if (File.Exists(_path))
+            {
+                File.Copy(_path, BackupPath, overwrite: true);
+                SecureFile.PinTimestamps(BackupPath);
+                _lastBackup = DateTime.UtcNow;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private void Backup(TimeProvider? clock)
     {
         DateTime now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;

@@ -39,6 +39,9 @@
        richiesta non compare e ping, porte e nomi degli host della LAN falliscono in silenzio -->
   <key>NSLocalNetworkUsageDescription</key>
   <string>DuckNote controlla gli indirizzi scritti nella nota e analizza la rete locale: ping, porte aperte, nomi (DNS, NetBIOS, mDNS) e servizi degli host.</string>
+  <!-- i libri stanno in ~/Documents/DuckNote: macOS lo chiede una volta, con questa frase -->
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>DuckNote tiene i libri della nota nella cartella Documenti/DuckNote: un libro per cartella, una pagina per file.</string>
   <key>NSHumanReadableCopyright</key>
   <string>DuckNote</string>
 </dict>

@@ -37,9 +37,16 @@ public static partial class SheetXaml
     // ------------------------------------------------------------------ lettura
 
     /// <summary>Legge un foglio; un XAML illeggibile da' un foglio vuoto, mai un'eccezione.</summary>
-    public static SheetDoc Read(byte[] xaml)
+    public static SheetDoc Read(byte[] xaml) => Read(xaml, out _);
+
+    /// <summary>
+    /// Come <see cref="Read(byte[])"/>, e dice se l'XAML si leggeva: un file che non e' un foglio
+    /// (messo a mano nella cartella dei libri, rovinato) non deve tornare sul disco vuoto.
+    /// </summary>
+    public static SheetDoc Read(byte[] xaml, out bool readable)
     {
         SheetDoc doc = new();
+        readable = true;
 
         try
         {
@@ -54,6 +61,7 @@ public static partial class SheetXaml
         catch (XmlException)
         {
             // un foglio rovinato non ferma la nota: resta vuoto
+            readable = false;
         }
 
         if (doc.Blocks.Count == 0)

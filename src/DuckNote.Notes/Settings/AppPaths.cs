@@ -32,6 +32,33 @@ public static class AppPaths
     /// </summary>
     public static string WebEngine { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "duck", "DuckNote", "WebView2");
 
+    /// <summary>
+    /// La cartella dei libri: un libro per cartella, una pagina per file (vedi
+    /// DuckNote.Notes.Library.LibraryFolder). In Documenti\DuckNote (~/Documents/DuckNote su
+    /// macOS), dove la si trova e la si copia; con DUCKNOTE_HOME nella sua sottocartella Libri,
+    /// cosi' su una chiavetta sta tutto insieme.
+    /// </summary>
+    public static string Library { get; } = LibraryFolderFor(Documents(), Environment.GetEnvironmentVariable("DUCKNOTE_HOME"));
+
+    public static string LibraryFolderFor(string documents, string? home) =>
+        !string.IsNullOrWhiteSpace(home) ? Path.Combine(home, "Libri") : Path.Combine(documents, "DuckNote");
+
+    /// <summary>
+    /// Documenti: su Windows quella del sistema (anche se spostata, per esempio in OneDrive); su
+    /// macOS e Linux ~/Documents (.NET li' risponderebbe la cartella home).
+    /// </summary>
+    private static string Documents()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        if (OperatingSystem.IsWindows() && Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } documents)
+        {
+            return documents;
+        }
+
+        return Path.Combine(home, "Documents");
+    }
+
     public static void Ensure() => Directory.CreateDirectory(Folder);
 
     private static string Home() =>

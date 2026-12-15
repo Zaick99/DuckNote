@@ -23,8 +23,6 @@ namespace DuckNote.App;
 /// </summary>
 public sealed class Workspace
 {
-    private static readonly TimeSpan BackupEvery = TimeSpan.FromMinutes(15);
-
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer _fresh = new() { Interval = TimeSpan.FromMilliseconds(1600) };
     private readonly DispatcherTimer _monitor = new();
@@ -43,7 +41,7 @@ public sealed class Workspace
     private readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
 
     private DateTime _lastActivity = DateTime.UtcNow;
-    private DateTime _lastBackup = DateTime.MinValue;
+    private bool _treeWarned;
     private bool _dirty;
     private bool _wiped;
 
@@ -187,6 +185,11 @@ public sealed class Workspace
     public AppSettings Settings { get; }
 
     public VaultSession Vault { get; } = new();
+
+    /// <summary>Dove sta la nota: la cartella dei libri e la copia intera (vedi <see cref="NoteStore"/>).</summary>
+    public NoteStore Disk => _disk ??= new NoteStore(Vault);
+
+    private NoteStore? _disk;
 
     public ScanSession Session { get; } = new();
 
@@ -378,17 +381,20 @@ public sealed class Workspace
     {
         _io.Drain();
         byte[]? stored = Vault.IsOpen ? Vault.Note : ReadPlain(AppPaths.Note);
+        DuckNote.Notes.Library.LibraryOpened? opened = Vault.IsDamaged ? null : Disk.Open();
         bool fresh = false;
+        _treeWarned = Disk.TreeProblem is not null;
 
         if (Vault.IsDamaged)
         {
             Book = Book.Of(Welcome.Damaged());
             Say("Contenitore danneggiato: salvataggio sospeso.");
         }
-        else if (Book.Load(stored) is { } saved)
+        else if (Book.Load(opened?.Archive) is { } saved)
         {
             Book = saved;
-            Say(Vault.IsOpen ? "Nota aperta dalla cassaforte." : "Nota aperta.");
+            string said = Disk.Describe(opened!);
+            Say(said.Length > 0 ? said : Vault.IsOpen ? "Nota aperta dalla cassaforte." : "Nota aperta.");
         }
         else
         {
@@ -466,7 +472,7 @@ public sealed class Workspace
     /// tiene una copia di recupero, invece di perdere l'ultima modifica. Senza attesa l'esito
     /// arriva dopo (<see cref="Saved"/>, <see cref="Unsaved"/>, <see cref="SaveProblem"/>).
     /// </summary>
-    public bool SaveNote(bool force = false, bool wait = false)
+    public bool SaveNote(bool force = false, bool wait = false, bool full = false)
     {
         if ((!_dirty && !force) || IsLocked)
         {
@@ -501,35 +507,8 @@ public sealed class Workspace
         }
         _dirty = false;
         long revision = ++_revision;
-        bool backup = !sealedNote && DateTime.UtcNow - _lastBackup >= BackupEvery;
-
-        if (backup)
-        {
-            _lastBackup = DateTime.UtcNow;
-        }
-
         Saving?.Invoke();
-        Task<Exception?> done = _io.Post("nota", () =>
-        {
-            byte[] note = photo.Save();
-
-            if (sealedNote)
-            {
-                Vault.WriteNote(note);
-            }
-            else
-            {
-                AppPaths.Ensure();
-
-                // la copia di prima, rinfrescata al massimo ogni quarto d'ora: non a ogni tasto
-                if (backup && File.Exists(AppPaths.Note))
-                {
-                    File.Copy(AppPaths.Note, AppPaths.NoteBackup, overwrite: true);
-                }
-
-                DiskFile.WriteAtomically(AppPaths.Note, note);
-            }
-        });
+        Task<Exception?> done = _io.Post("nota", () => Disk.Write(photo, full));
 
         _lastWrite = done;
         done.ContinueWith(task => _ui.BeginInvoke(() => Settle(revision, task.Result)), TaskScheduler.Default);
@@ -573,6 +552,7 @@ public sealed class Workspace
             SaveProblem = null;
             LastSaved = DateTime.Now;
             Saved?.Invoke();
+            WarnTree();
             return;
         }
 
@@ -597,19 +577,39 @@ public sealed class Workspace
         }
     }
 
+    /// <summary>
+    /// La cartella dei libri non si scrive (la nota si', intera): lo si dice una volta, e di nuovo
+    /// solo dopo che e' tornata a scriversi e si e' fermata ancora.
+    /// </summary>
+    private void WarnTree()
+    {
+        if (Disk.TreeProblem is null)
+        {
+            _treeWarned = false;
+            return;
+        }
+
+        if (!_treeWarned && !IsLocked)
+        {
+            _treeWarned = true;
+            Say($"La cartella dei libri ({NoteStore.Shown(Disk.Root)}) non si scrive: la nota è salvata intera, come prima dei libri. "
+                + DuckNote.Notes.Status.SaveStatus.Why(Disk.TreeProblem, Settings.AutosaveEnabled));
+        }
+    }
+
     /// <summary>Perche' una scrittura non e' andata, detto a chi usa l'app.</summary>
     private string Unwritten(Exception problem) =>
         "Salvataggio non riuscito: " + DuckNote.Notes.Status.SaveStatus.Why(problem, Settings.AutosaveEnabled);
 
-    /// <summary>La nota in byte, subito: per cifrare, togliere la cifratura.</summary>
-    private byte[] Snapshot()
+    /// <summary>La nota fotografata subito, a scritture finite: per cifrare, togliere la cifratura, cambiare password.</summary>
+    private NoteArchive Photo()
     {
         _io.Drain();
         IsSaving = true;
 
         try
         {
-            return Book.Save();
+            return Book.Snapshot();
         }
         finally
         {
@@ -1219,7 +1219,9 @@ public sealed class Workspace
             throw new IOException("La nota non si è potuta salvare: la cifratura non si attiva finché il salvataggio non riesce.");
         }
 
-        Vault.Create(key, kdf, salt, Snapshot(), LastScanFile.Write(Session.Records()), HostList.Write(Session.Hidden), ReservedSettings.Take(Settings));
+        // prima la cartella dei libri cifrata, poi la cassaforte con le sue chiavi, poi via quella in chiaro
+        Disk.Seal(Photo(), (note, library) =>
+            Vault.Create(key, kdf, salt, note, LastScanFile.Write(Session.Records()), HostList.Write(Session.Hidden), ReservedSettings.Take(Settings), library));
         Settings.IgnoredHosts = string.Empty;
         Settings.SecurityPrompted = true;
         Settings.Save();
@@ -1419,7 +1421,7 @@ public sealed class Workspace
             return;
         }
 
-        bool saved = SaveNote(wait: true);
+        bool saved = SaveNote(wait: true, full: true);
         string? kept = null;
 
         if (!saved && Vault.SealedImage() is { } image)
@@ -1432,6 +1434,8 @@ public sealed class Workspace
         StopTimers();
         _io.Drain();
         Vault.Lock();
+        // le chiavi dei libri escono dalla memoria con la cassaforte
+        Disk.Close();
         // i valori riservati escono dalla memoria con la cassaforte
         ReservedSettings.Clear(Settings);
         _reservedWritten = string.Empty;
@@ -1476,7 +1480,7 @@ public sealed class Workspace
 
         string reserved = Vault.Reserved;
 
-        if (!Vault.Disable(Snapshot()))
+        if (!Disk.Unseal(Photo()))
         {
             return false;
         }
@@ -1496,8 +1500,8 @@ public sealed class Workspace
     /// </summary>
     public void ChangePassword(byte[] key, DuckNote.Core.Crypto.KdfParameters kdf, byte[] salt)
     {
-        _io.Drain();
-        Vault.ChangePassword(key, kdf, salt);
+        // anche la chiave dei libri cambia: ogni file della cartella passa alla nuova
+        Disk.ChangePassword(Photo(), () => Vault.ChangePassword(key, kdf, salt));
         VaultChanged?.Invoke();
     }
 
@@ -1561,7 +1565,8 @@ public sealed class Workspace
 
         StopTimers();
         Session.Stop();
-        bool saved = SaveNote(wait: true);
+        // alla chiusura anche la copia intera, quella che leggono le versioni di prima
+        bool saved = SaveNote(force: !IsLocked && !Vault.IsDamaged, wait: true, full: true);
 
         if (!saved)
         {
@@ -1569,6 +1574,7 @@ public sealed class Workspace
         }
 
         _io.Drain();
+        Disk.Dispose();
         Vault.Dispose();
         Settings.Save();
         return saved;

@@ -19,6 +19,9 @@ public sealed class Sheet(string id, FlowDocument document, string name = "")
     /// </summary>
     public string Name { get; set; } = PageIds.Clean(name);
 
+    /// <summary>Il libro in cui sta (vedi <see cref="Book.Volumes"/>).</summary>
+    public string VolumeId { get; set; } = string.Empty;
+
     public string Title => PageIds.Title(Name);
 
     /// <summary>
@@ -97,7 +100,18 @@ public sealed class Book
 {
     private readonly List<Sheet> _sheets = [];
 
+    /// <summary>Le pagine che questa versione non sa leggere: restano tali e quali, nel loro libro.</summary>
+    private readonly List<ArchivedPage> _kept = [];
+
     public IReadOnlyList<Sheet> Sheets => _sheets;
+
+    /// <summary>I libri, nell'ordine della barra laterale. Ce n'e' sempre almeno uno.</summary>
+    public List<NoteVolume> Volumes { get; } = [];
+
+    public NoteVolume? VolumeById(string id) => Volumes.FirstOrDefault(volume => volume.Id == id);
+
+    /// <summary>Le pagine di un libro, nell'ordine della nota.</summary>
+    public IEnumerable<Sheet> SheetsOf(NoteVolume volume) => _sheets.Where(sheet => sheet.VolumeId == volume.Id);
 
     /// <summary>Il file letto era di prima delle pagine, o portava margini vecchi: va riscritto.</summary>
     public bool NeedsRewrite { get; private set; }
@@ -117,45 +131,107 @@ public sealed class Book
     public static Book Of(FlowDocument first)
     {
         Book book = new();
-        book._sheets.Add(new Sheet(PageIds.Fresh(), first));
+        NoteVolume volume = NoteVolume.Fresh();
+        book.Volumes.Add(volume);
+        book._sheets.Add(new Sheet(PageIds.Fresh(), first) { VolumeId = volume.Id });
 
         return book;
     }
 
-    public Sheet Add()
+    /// <summary>Una pagina nuova, in fondo al libro dato (o al primo).</summary>
+    public Sheet Add(NoteVolume? volume = null)
     {
         FlowDocument document = Doc.Empty();
         document.Blocks.Add(Doc.Row());
-        Sheet sheet = new(PageIds.Fresh(), document);
-        _sheets.Add(sheet);
+        Sheet sheet = new(PageIds.Fresh(), document) { VolumeId = (volume ?? Volumes[0]).Id };
+        int last = _sheets.FindLastIndex(other => other.VolumeId == sheet.VolumeId);
+        _sheets.Insert(last < 0 ? _sheets.Count : last + 1, sheet);
 
         return sheet;
     }
 
-    public bool Remove(Sheet sheet) => _sheets.Count > 1 && _sheets.Remove(sheet);
+    /// <summary>Toglie una pagina. L'ultima di un libro resta: per toglierla si toglie il libro.</summary>
+    public bool Remove(Sheet sheet) => _sheets.Count(other => other.VolumeId == sheet.VolumeId) > 1 && _sheets.Remove(sheet);
+
+    /// <summary>Un libro nuovo, in fondo, con la sua prima pagina.</summary>
+    public (NoteVolume Volume, Sheet First) AddVolume(string name)
+    {
+        NoteVolume volume = NoteVolume.Fresh(name);
+        Volumes.Add(volume);
+        return (volume, Add(volume));
+    }
+
+    /// <summary>
+    /// Toglie un libro e le sue pagine. L'ultimo libro non si toglie: la nota ne ha sempre uno.
+    /// Torna le pagine tolte (per chi le mostrava).
+    /// </summary>
+    public IReadOnlyList<Sheet> RemoveVolume(NoteVolume volume)
+    {
+        if (Volumes.Count < 2 || !Volumes.Contains(volume))
+        {
+            return [];
+        }
+
+        List<Sheet> gone = [.. SheetsOf(volume)];
+        Volumes.Remove(volume);
+        _sheets.RemoveAll(gone.Contains);
+        _kept.RemoveAll(page => page.VolumeId == volume.Id);
+        return gone;
+    }
+
+    /// <summary>Sposta una pagina in fondo a un altro libro. L'ultima pagina di un libro resta: si toglie il libro.</summary>
+    public bool MoveTo(Sheet sheet, NoteVolume volume)
+    {
+        if (sheet.VolumeId == volume.Id || !Volumes.Contains(volume) || _sheets.Count(other => other.VolumeId == sheet.VolumeId) < 2)
+        {
+            return false;
+        }
+
+        _sheets.Remove(sheet);
+        sheet.VolumeId = volume.Id;
+        int last = _sheets.FindLastIndex(other => other.VolumeId == volume.Id);
+        _sheets.Insert(last < 0 ? _sheets.Count : last + 1, sheet);
+        return true;
+    }
 
     public Sheet? ById(string id) => _sheets.FirstOrDefault(sheet => sheet.Id == id);
 
-    public static Book? Load(byte[]? bytes)
+    public static Book? Load(byte[]? bytes) => Load(NoteArchive.Load(bytes));
+
+    /// <summary>
+    /// La nota da uno zip o dalla cartella dei libri. Le pagine si mettono in ordine di libro; un
+    /// libro senza pagine si salta. Una pagina che non si legge resta com'e' (vedi <see cref="_kept"/>).
+    /// </summary>
+    public static Book? Load(NoteArchive? archive)
     {
-        if (NoteArchive.Load(bytes) is not { } archive)
+        if (archive is null)
         {
             return null;
         }
 
+        archive.KeepInVolumes();
         Book book = new() { NeedsRewrite = archive.WasSingle };
 
-        foreach (ArchivedPage page in archive.Pages)
+        foreach (ArchivedVolume volume in archive.Volumes)
         {
-            if (Doc.FromXaml(page.Xaml) is not { } document)
+            foreach (ArchivedPage page in archive.Pages.Where(page => page.VolumeId == volume.Id))
             {
-                continue;
+                if (Doc.FromXaml(page.Xaml) is not { } document)
+                {
+                    book._kept.Add(page);
+                    continue;
+                }
+
+                InsetRafts.Unfold(document, address => archive.Insets.GetValueOrDefault(address.Entry));
+                book.NeedsRewrite |= Flatten(document);
+                Palette.Retint(document);
+                book._sheets.Add(new Sheet(page.Id, document, page.Name) { VolumeId = volume.Id });
             }
 
-            InsetRafts.Unfold(document, address => archive.Insets.GetValueOrDefault(address.Entry));
-            book.NeedsRewrite |= Flatten(document);
-            Palette.Retint(document);
-            book._sheets.Add(new Sheet(page.Id, document, page.Name));
+            if (book._sheets.Any(sheet => sheet.VolumeId == volume.Id) || book._kept.Any(page => page.VolumeId == volume.Id))
+            {
+                book.Volumes.Add(new NoteVolume(volume.Id, volume.Name));
+            }
         }
 
         book.Map = archive.Map;
@@ -167,7 +243,18 @@ public sealed class Book
             book.Extras[entry] = value;
         }
 
-        return book._sheets.Count > 0 ? book : null;
+        if (book._sheets.Count == 0)
+        {
+            if (book._kept.Count == 0)
+            {
+                return null;
+            }
+
+            // solo pagine che non si leggono: restano, e accanto c'e' una pagina dove scrivere
+            book.Add(book.Volumes[0]);
+        }
+
+        return book;
     }
 
     /// <summary>La nota pronta da scrivere, tutta nel thread dell'interfaccia (solo a chiusura, blocco, cifratura).</summary>
@@ -183,10 +270,13 @@ public sealed class Book
     {
         NoteArchive archive = new();
 
+        archive.Volumes.AddRange(Volumes.Select(volume => volume.Archived()));
+        archive.Pages.AddRange(_kept);
+
         foreach (Sheet sheet in _sheets)
         {
             (byte[] xaml, IReadOnlyList<Inset> insets) = sheet.Photograph();
-            archive.Pages.Add(new ArchivedPage(sheet.Id, sheet.Name, xaml));
+            archive.Pages.Add(new ArchivedPage(sheet.Id, sheet.Name, xaml, sheet.VolumeId));
 
             foreach (Inset inset in insets)
             {
@@ -233,6 +323,8 @@ public sealed class Book
         }
 
         Extras.Clear();
+        _kept.Clear();
+        Volumes.Clear();
         Map = null;
         Groups = null;
         Calendar = null;

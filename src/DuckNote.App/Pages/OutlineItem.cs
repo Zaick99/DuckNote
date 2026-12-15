@@ -23,16 +23,23 @@ public sealed class OutlineItem : Observable
 
     public string Title => Row.Title;
 
-    public double RowHeight => Row.IsPage ? 30 : 26;
-
-    /// <summary>Le pagine hanno il foglietto davanti, i titoli la loro sigla (H1, H2).</summary>
-    public Visibility IconVis => Row.IsPage ? Visibility.Visible : Visibility.Collapsed;
+    public double RowHeight => Row.IsVolume ? 32 : Row.IsPage ? 30 : 26;
 
     /// <summary>
-    /// Il colore della tessera del foglio: scelto dal suo identificativo, quindi diverso da un
-    /// foglio all'altro ma sempre lo stesso per lo stesso foglio, anche dopo un riavvio.
+    /// I libri hanno il libro davanti, le pagine il foglietto, i titoli la loro sigla (H1, H2).
     /// </summary>
-    public Brush? Tile => Application.Current?.TryFindResource(TileTokens[Stable(Row.PageId) % TileTokens.Length]) as Brush;
+    public Visibility IconVis => Row.IsPage || Row.IsVolume ? Visibility.Visible : Visibility.Collapsed;
+
+    public string Icon => Row.IsVolume ? "pack://application:,,,/Assets/book.png" : "pack://application:,,,/Assets/sheet.png";
+
+    /// <summary>
+    /// Il colore della tessera: scelto dall'identificativo del foglio (o del libro), quindi diverso
+    /// dall'uno all'altro ma sempre lo stesso, anche dopo un riavvio.
+    /// </summary>
+    public Brush? Tile => Application.Current?.TryFindResource(TileTokens[Stable(Row.IsVolume ? Row.VolumeId : Row.PageId) % TileTokens.Length]) as Brush;
+
+    /// <summary>Il suggerimento nella casella del nome.</summary>
+    public string Hint => Row.IsVolume ? "Nome del libro" : "Nome della pagina";
 
     private static readonly string[] TileTokens = ["Orange", "Blue", "Green", "Pink", "Purple", "Teal", "Red", "Indigo", "Yellow"];
 
@@ -48,23 +55,23 @@ public sealed class OutlineItem : Observable
         return (int)(hash % int.MaxValue);
     }
 
-    public Visibility LevelVis => Row.IsPage ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility LevelVis => Row.IsPage || Row.IsVolume ? Visibility.Collapsed : Visibility.Visible;
 
     public string LevelText => Row.Level == 1 ? "H1" : "H2";
 
-    public double Size => Row.IsPage ? 13 : 12.5;
+    public double Size => Row.IsVolume ? 13.5 : Row.IsPage ? 13 : 12.5;
 
-    public FontWeight Weight => Row.IsPage ? FontWeights.SemiBold : FontWeights.Normal;
+    public FontWeight Weight => Row.IsVolume ? FontWeights.Bold : Row.IsPage ? FontWeights.SemiBold : FontWeights.Normal;
 
     /// <summary>
-    /// Aprire una pagina e aprire una sezione non sono lo stesso gesto: la pagina ha il
-    /// triangolino pieno, la sezione la freccina sottile.
+    /// Aprire una pagina (o un libro) e aprire una sezione non sono lo stesso gesto: la pagina ha
+    /// il triangolino pieno, la sezione la freccina sottile.
     /// </summary>
-    public string Toggle => Row.IsPage
+    public string Toggle => Row.IsPage || Row.IsVolume
         ? Row.IsOpen ? "" : ""
         : Row.IsOpen ? "" : "";
 
-    public Visibility ToggleVis => Row.HasChildren ? Visibility.Visible : Row.IsPage ? Visibility.Hidden : Visibility.Collapsed;
+    public Visibility ToggleVis => Row.HasChildren ? Visibility.Visible : Row.IsPage || Row.IsVolume ? Visibility.Hidden : Visibility.Collapsed;
 
     public string Badge => Row.Hits.ToString(CultureInfo.CurrentCulture);
 

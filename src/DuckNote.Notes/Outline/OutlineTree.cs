@@ -8,16 +8,28 @@ public sealed record Heading(string Text, int Level, int Index);
 /// <summary>Quel che serve sapere di una pagina per metterla nella struttura.</summary>
 public sealed record OutlinePage(string Id, string Title, IReadOnlyList<Heading> Headings, string Body);
 
+/// <summary>Un libro, con le sue pagine nell'ordine della nota.</summary>
+public sealed record OutlineVolume(string Id, string Title, IReadOnlyList<OutlinePage> Pages);
+
 /// <summary>Una riga della struttura, gia' messa in fila per essere mostrata.</summary>
 public sealed record OutlineRow
 {
     public required string Key { get; init; }
+
+    /// <summary>La pagina della riga (vuoto per la riga di un libro).</summary>
     public required string PageId { get; init; }
+
     public required bool IsPage { get; init; }
+
+    /// <summary>La riga di un libro: sotto ha le sue pagine.</summary>
+    public bool IsVolume { get; init; }
+
+    /// <summary>Il libro in cui sta la riga (vuoto se la struttura e' fatta senza libri).</summary>
+    public string VolumeId { get; init; } = string.Empty;
     public required string Title { get; init; }
     public required int Depth { get; init; }
 
-    /// <summary>0 per la pagina, 1 o 2 per i titoli.</summary>
+    /// <summary>0 per il libro e la pagina, 1 o 2 per i titoli.</summary>
     public int Level { get; init; }
 
     /// <summary>Indice del titolo nella pagina (-1 per la pagina stessa).</summary>
@@ -36,7 +48,7 @@ public sealed record OutlineRow
 }
 
 /// <summary>
-/// La struttura delle pagine: sotto ogni pagina i suoi titoli di primo grado, sotto ognuno
+/// La struttura delle pagine (e, se ci sono, dei libri: sotto ogni libro le sue pagine). Sotto ogni pagina i suoi titoli di primo grado, sotto ognuno
 /// quelli di secondo grado che lo seguono. Un secondo grado senza un primo davanti sta sotto
 /// la pagina: nessun titolo sparisce per come e' scritta la nota. Il terzo grado e' dettaglio
 /// e resta fuori. Il filtro cerca nei nomi, nei titoli e nel testo; una pagina trovata solo nel
@@ -59,6 +71,59 @@ public static class OutlineTree
         foreach (OutlinePage page in pages)
         {
             if (Branch(page, currentPageId, wanted, open) is { } root)
+            {
+                roots.Add(root);
+            }
+        }
+
+        List<OutlineRow> rows = [];
+        Flatten(roots, rows, []);
+
+        return rows;
+    }
+
+    /// <summary>
+    /// La struttura per libri: ogni libro e' una riga, aperta finche' non la si chiude, con sotto
+    /// le sue pagine e i loro titoli. Col filtro restano i libri con qualcosa di trovato; un libro
+    /// trovato per nome mostra tutte le sue pagine.
+    /// </summary>
+    public static IReadOnlyList<OutlineRow> Build(
+        IEnumerable<OutlineVolume> volumes, string? currentPageId, string? filter, IReadOnlyDictionary<string, bool> open)
+    {
+        string wanted = (filter ?? string.Empty).Trim();
+        List<Node> roots = [];
+
+        foreach (OutlineVolume volume in volumes)
+        {
+            bool named = wanted.Length > 0 && Matches(wanted, volume.Title);
+            string inner = named ? string.Empty : wanted;
+            string key = $"v:{volume.Id}";
+
+            Node root = new()
+            {
+                Row = new OutlineRow
+                {
+                    Key = key,
+                    PageId = string.Empty,
+                    IsPage = false,
+                    IsVolume = true,
+                    VolumeId = volume.Id,
+                    Title = volume.Title.Length > 0 ? volume.Title : Library.LibraryNames.UntitledVolume,
+                    Depth = 0,
+                    IsOpen = !open.TryGetValue(key, out bool unfolded) || unfolded
+                }
+            };
+
+            foreach (OutlinePage page in volume.Pages)
+            {
+                if (Branch(page, currentPageId, inner, open) is { } branch)
+                {
+                    Tag(branch, volume.Id);
+                    root.Children.Add(branch);
+                }
+            }
+
+            if (wanted.Length == 0 || named || root.Children.Count > 0)
             {
                 roots.Add(root);
             }
@@ -114,6 +179,16 @@ public static class OutlineTree
         int hits = Count(page.Body, filter);
 
         return hits == 0 ? null : new Node { Row = root.Row with { Hits = hits } };
+    }
+
+    private static void Tag(Node node, string volumeId)
+    {
+        node.Row = node.Row with { VolumeId = volumeId };
+
+        foreach (Node child in node.Children)
+        {
+            Tag(child, volumeId);
+        }
     }
 
     private static Node Make(string key, string pageId, bool isPage, string title, int depth, int index,

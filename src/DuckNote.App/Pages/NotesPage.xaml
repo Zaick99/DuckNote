@@ -16,14 +16,18 @@
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
-          <TextBlock Text="Fogli" Style="{StaticResource TxtCaption}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <TextBlock Text="Libri" Style="{StaticResource TxtCaption}" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <TextBlock x:Name="OutlineFoot" Grid.Column="1" Style="{StaticResource TxtCaption}" Foreground="{DynamicResource LabelTertiary}"
                      VerticalAlignment="Center" Margin="6,0,0,0" TextTrimming="CharacterEllipsis"/>
           <ToggleButton x:Name="BtnFind" Grid.Column="2" Style="{StaticResource ToolToggle}" Click="OnFilterToggle" ToolTip="Cerca nei fogli (Ctrl+Maiusc+F)">
             <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="12"/>
           </ToggleButton>
-          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" Click="OnAddPage" ToolTip="Nuovo foglio" Margin="2,0,0,0">
+          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" Click="OnAddBook" ToolTip="Nuovo libro: una cartella con le sue pagine" Margin="2,0,0,0">
+            <TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" FontSize="12"/>
+          </Button>
+          <Button Grid.Column="4" Style="{StaticResource Toolbtn}" Click="OnAddPage" ToolTip="Nuovo foglio, nel libro scelto" Margin="2,0,0,0">
             <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
         </Grid>
@@ -33,15 +37,22 @@
                      ItemContainerStyle="{StaticResource OutlineItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      PreviewMouseLeftButtonUp="OnOutlineClick" MouseDoubleClick="OnOutlineDoubleClick">
               <ListBox.ContextMenu>
-                <ContextMenu>
+                <ContextMenu Opened="OnOutlineMenu">
                   <MenuItem Header="Nuova pagina" Click="OnAddPage">
                     <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                   </MenuItem>
-                  <MenuItem Header="Modifica titolo" Click="OnRenamePage">
-                    <MenuItem.Icon><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  <MenuItem Header="Nuovo libro" Click="OnAddBook">
+                    <MenuItem.Icon><TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                   </MenuItem>
                   <Separator/>
-                  <MenuItem Header="Elimina pagina" Click="OnDropPage">
+                  <MenuItem x:Name="MenuRename" Header="Modifica titolo" Click="OnRenamePage">
+                    <MenuItem.Icon><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem x:Name="MenuMove" Header="Sposta nel libro" ToolTipService.ShowOnDisabled="True">
+                    <MenuItem.Icon><TextBlock Text="&#xE8DE;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  </MenuItem>
+                  <Separator/>
+                  <MenuItem x:Name="MenuDrop" Header="Elimina pagina" Click="OnDropRow">
                     <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Red}"/></MenuItem.Icon>
                   </MenuItem>
                 </ContextMenu>
@@ -64,7 +75,7 @@
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Visibility="{Binding LabelVis}" VerticalAlignment="Center">
                       <Border Visibility="{Binding IconVis}" Background="{Binding Tile}" CornerRadius="6"
                               Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center">
-                        <Image Source="/Assets/sheet.png" Width="17" Height="17" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Image Source="{Binding Icon}" Width="17" Height="17" RenderOptions.BitmapScalingMode="HighQuality"/>
                       </Border>
                       <Border Visibility="{Binding LevelVis}" Background="{DynamicResource AccentSoft}" CornerRadius="4"
                               Width="22" Height="15" Margin="0,0,7,0" VerticalAlignment="Center">
@@ -75,7 +86,7 @@
                                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                     <TextBox x:Name="rename" Grid.Column="2" Text="{Binding Title, Mode=OneWay}" Visibility="{Binding EditVis}"
-                             Style="{StaticResource HintField}" Height="24" FontSize="12" Tag="Nome della pagina"
+                             Style="{StaticResource HintField}" Height="24" FontSize="12" Tag="{Binding Hint}"
                              KeyDown="OnRenameKey" LostKeyboardFocus="OnRenameDone"/>
                     <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                       <Border Style="{StaticResource Badge}" Visibility="{Binding BadgeVis}" Background="{DynamicResource AccentSoft}">

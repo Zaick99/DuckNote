@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-541-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-936-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -109,7 +109,7 @@ system, illustrations in the style of the duck.
 | top right | a dot that tells whether the note is saved (orange: changes waiting, green: on disk), the version, the **padlock** (lock now, or set up encryption), the **Impostazioni** gear (pressed again, it goes back to where you were), day/night |
 | sidebar, top | **DuckNote**, then the user: the account's full name, `user su computer`, a picture chosen among 26 dressed-up ducks by the first letter of the name, and the state of the vault. A click opens a menu: lock the note or quit — without encryption, it offers to set it up |
 | sidebar | **Rete** (Network), with the number of hosts down (red) and up (green); **Mappa** (Map), with the number of devices drawn; **Calendario** (Calendar), with the items of today and those late (red) |
-| sidebar, middle | **Fogli** (Sheets): the sheets, each on a tile of its own colour, with their H1/H2 titles always at hand; 🔍 searches them, + adds one |
+| sidebar, middle | **Libri** (Books): the books, each with its sheets, every sheet on a tile of its own colour with its H1/H2 titles always at hand; 🔍 searches them, the book button adds a book, + a sheet |
 | sidebar, bottom | the monitoring card, with the button that checks the hosts of the note |
 | the rest | the open sheet, or the **Rete**, **Mappa**, **Calendario** or **Impostazioni** page |
 
@@ -159,6 +159,19 @@ note is encrypted. Title and margins **scroll away with the text**, so two
 turns of the wheel leave the whole height to what you are writing. A click in
 the empty space under the last line puts the cursor at the end of the sheet,
 as on paper (`Shift`+click selects up to there).
+
+**Sheets live in books, and a book is a folder.** The sidebar holds the
+books, each with its sheets and, under every sheet, its H1 and H2 titles; a
+click opens or folds a book. On disk every book is a folder in
+`Documenti\DuckNote` (`~/Documents/DuckNote` on the Mac) and every sheet a
+`.xaml` file in it, named like the sheet, so a book can be browsed, copied or
+backed up like any folder. **Nuovo libro** adds a book with its first sheet,
+**Rinomina libro** renames its folder, **Sposta nel libro** ▸ moves a sheet
+and its file to another book, **Elimina libro…** asks before removing a book
+with all its sheets. A `.xaml` copied into a book by hand is a new sheet at
+the next start, and files DuckNote does not know are left alone. With
+encryption on, the folders and files get random names and their contents are
+encrypted, so not even the names of the books show.
 
 **The bar formats, the keyboard too.** Every command of the formatting bar is a
 row in one table, with its icon, name, shortcut and state:
@@ -908,11 +921,21 @@ aperta** (encrypted on disk, key in memory), **Bloccata**.
   page.
 - **Content**: AES-256-CBC with HMAC-SHA256, encrypt-then-MAC, fresh IV per
   write, MAC verified before decrypting, padded to 4 KiB steps.
-- **Everything in one container**, `store.bin`: the sheets, the maps, the
-  previous note, the last scan, the hosts set aside and the reserved settings
-  (last range, SNMP community, SNMPv3 user and passwords, the accesses with
-  their API keys and passwords, DNS server), which leave `settings.json`.
-  While it exists, nothing is written in the clear.
+- **Everything in one container**, `store.bin`: a whole copy of the note, the
+  maps, the previous note, the last scan, the hosts set aside, the key of the
+  books and the reserved settings (last range, SNMP community, SNMPv3 user and
+  passwords, the accesses with their API keys and passwords, DNS server),
+  which leave `settings.json`. While it exists, nothing is written in the
+  clear.
+- **Books with encrypted names.** In the books folder every book is a folder
+  and every sheet a `.dn` file with a random 16-character name; the real names
+  and the order are in the encrypted index `.ducknote\libri.dn`. Each file is
+  encrypted on its own like the container, with a random 256-bit key kept in
+  it, and bound to its place: a file swapped with another one does not open.
+  Turning encryption on writes and rereads the encrypted books before the
+  plain files are overwritten and removed; a new password re-encrypts every
+  file with a new key. What shows is how many folders and files there are and
+  roughly how large.
 - **Saving tells the truth**: the bar shows **Salvataggio…**, **Salvato alle
   11.39** or **Salvataggio non riuscito · Riprova**, which stays until a write
   succeeds and retries by itself. If the disk refuses the last edit when the
@@ -1001,7 +1024,7 @@ executable.
 
 | File | Contents |
 |---|---|
-| `note.xaml` | the note, when encryption is off: a zip with one entry per sheet, their order and names, the framed drawings, images and charts, the maps (`mappa.json`), the scan groups (`gruppi.json`) and the calendar (`calendario.json`) |
+| `note.xaml` | a whole copy of the note, when encryption is off, written every 15 minutes, at lock and at close: a zip with one entry per sheet, the books, their order and names, the framed drawings, images and charts, the maps (`mappa.json`), the scan groups (`gruppi.json`) and the calendar (`calendario.json`). Older versions of DuckNote open it, and if the books folder is missing it is rebuilt from it |
 | `note.xaml.bak` | the previous version, refreshed at most every 15 minutes |
 | `settings.json` | the settings |
 | `lastscan.json` | the last scan, so states are found again on reopening |
@@ -1009,10 +1032,23 @@ executable.
 | `store.bin.v2` | after the move to format 3: the vault as it was, readable by 0.0.26 and earlier |
 | `store.bin.recupero` | only after a failed write at lock time: the last edit, encrypted; it goes away at the next unlock |
 
+**The books** are in a folder of their own: `Documenti\DuckNote` on Windows,
+`~/Documents/DuckNote` on the Mac (macOS asks once for the Documents folder;
+without it the note is saved whole, as above), or `Libri` inside
+`DUCKNOTE_HOME`.
+
+| Path | Contents |
+|---|---|
+| `<Libro>\<Foglio>.xaml` | one folder per book, one file per sheet, named like them (made safe for the file system; a second sheet with the same name gets ` (2)`) |
+| `<Libro>\riquadri\` | the framed drawings, images and charts of the sheets of that book |
+| `.ducknote\libri.json` | the real names, the order and the ids of books and sheets; next to it `mappa.json`, `gruppi.json`, `calendario.json` (hidden on Windows) |
+| with encryption on | folders and `.dn` files with random names, the encrypted index `.ducknote\libri.dn` |
+
 On Windows the web engine of the map and of the calendar keeps its working files in
 `%LOCALAPPDATA%\duck\DuckNote\WebView2`. It runs in private mode: nothing of the
 note is written there. **Impostazioni › Sistema › Cancella tutto...** (delete
-everything) removes it together with the data.
+everything) removes it together with the data and the books (plain files are
+overwritten first; the books folder goes only if nothing else is left in it).
 
 Nothing leaves the computer. The only connections are towards the hosts you
 scan, the devices of the map read via SNMP or through their API (local
