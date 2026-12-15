@@ -147,6 +147,31 @@ public sealed class Notebook
         return true;
     }
 
+    /// <summary>
+    /// Sposta un libro al posto <paramref name="index"/> fra i libri (trascinato nella barra
+    /// laterale): le sue pagine lo seguono, nel loro ordine. Torna false se resta dov'era.
+    /// </summary>
+    public bool MoveVolume(NoteVolume volume, int index)
+    {
+        int from = Volumes.IndexOf(volume);
+        int to = Math.Clamp(index, 0, Volumes.Count - 1);
+
+        if (from < 0 || from == to)
+        {
+            return false;
+        }
+
+        Volumes.RemoveAt(from);
+        Volumes.Insert(to, volume);
+
+        // le pagine in ordine di libro, ognuna dov'era dentro al suo
+        List<Sheet> ordered = [.. Volumes.SelectMany(book => _sheets.Where(sheet => sheet.VolumeId == book.Id))];
+        ordered.AddRange(_sheets.Where(sheet => !ordered.Contains(sheet)));
+        _sheets.Clear();
+        _sheets.AddRange(ordered);
+        return true;
+    }
+
     public Sheet? ById(string id) => _sheets.FirstOrDefault(sheet => sheet.Id == id);
 
     public int IndexOf(Sheet sheet) => _sheets.IndexOf(sheet);

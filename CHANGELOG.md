@@ -2,6 +2,28 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.43] - 2026-12-15
+
+**Books can be put in another order by dragging them in the sidebar, on Windows
+and on the Mac.**
+
+### Added
+
+- **Drag a book to move it.** Pressed on its row and dragged up or down, a book
+  lifts off the list and follows the pointer, while its pages stay where they
+  are, faded, and an orange line shows where it will go: above the book under
+  the pointer when going up, below it when going down. Released, the book takes
+  that place with all its pages and their titles, and the bottom line says
+  where it ended (`Libro "Rete" spostato: ora è il 1° di 3.`). Near the top or
+  the bottom of the list it scrolls by itself; **Esc**, or letting go over the
+  book itself, leaves everything as it was. A click without dragging still
+  opens or folds the book, and with only one book there is nothing to drag.
+- **Only the order changes on disk.** The new order is written in the index of
+  the books, `.ducknote\libri.json` (the encrypted `.ducknote\libri.dn` with
+  encryption on): no folder or page file is renamed or moved. The order also
+  goes into the whole copy of the note, so an older DuckNote shows the pages in
+  the new order.
+
 ## [0.0.42] - 2026-12-15
 
 **The note becomes a shelf of books: every book is a folder in

@@ -142,6 +142,21 @@ public partial class NotesPage
     /// </summary>
     private void OnOutlineClick(object sender, MouseButtonEventArgs e)
     {
+        // lasciato dopo un trascinamento: il libro va al suo posto, non si apre ne' si chiude
+        if (_draggingBook || _dragCancelled)
+        {
+            if (_draggingBook)
+            {
+                DropDraggedBook();
+            }
+
+            _dragCancelled = false;
+            e.Handled = true;
+            return;
+        }
+
+        _pressedBook = null;
+
         if (Inside(e.OriginalSource as DependencyObject, "toggle", "rename")
             || Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not OutlineItem item)
         {

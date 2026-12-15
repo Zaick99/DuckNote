@@ -86,7 +86,9 @@ public sealed partial class NotesPage
         DockPanel.SetDock(_filter, Dock.Top);
         _navigator.Children.Add(head);
         _navigator.Children.Add(_filter);
-        _navigator.Children.Add(new ScrollViewer { Content = _rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        // sopra le righe la linea che dice dove andra' il libro trascinato
+        _outlineView.Content = new Panel { Children = { _rows, _dropLine } };
+        _navigator.Children.Add(_outlineView);
     }
 
     public void ShowFilter(bool on)
@@ -141,6 +143,7 @@ public sealed partial class NotesPage
         }
 
         _shown = signature.ToString();
+        StopBookDrag();
         _rows.Children.Clear();
 
         foreach (OutlineRow row in rows)
@@ -230,7 +233,7 @@ public sealed partial class NotesPage
         {
             Glyph mark = new() { Kind = row.IsOpen ? "down" : "right", Width = 9, Height = 9, Thickness = 1.8 };
             mark.Bind(Glyph.ForegroundProperty, mark.GetResourceObservable("LabelTertiary"));
-            Border chevron = new() { Child = mark, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Padding = new Thickness(2, 4) };
+            Border chevron = new() { Child = mark, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Padding = new Thickness(2, 4), Classes = { "chevron" } };
             chevron.PointerPressed += (_, e) =>
             {
                 _open[row.Key] = !row.IsOpen;
@@ -331,7 +334,19 @@ public sealed partial class NotesPage
             item.Bind(BackgroundProperty, item.GetResourceObservable("AccentSoft"));
         }
 
-        item.Click += (_, _) => OpenRow(row);
+        item.Click += (_, _) =>
+        {
+            // lasciato dopo un trascinamento: il libro va al suo posto, non si apre ne' si chiude
+            if (!_dragClick)
+            {
+                OpenRow(row);
+            }
+        };
+
+        if (row.IsVolume)
+        {
+            DragsBook(item, row);
+        }
         item.DoubleTapped += (_, _) =>
         {
             if (row.IsPage || row.IsVolume)

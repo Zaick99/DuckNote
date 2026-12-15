@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-936-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-939-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -109,7 +109,7 @@ system, illustrations in the style of the duck.
 | top right | a dot that tells whether the note is saved (orange: changes waiting, green: on disk), the version, the **padlock** (lock now, or set up encryption), the **Impostazioni** gear (pressed again, it goes back to where you were), day/night |
 | sidebar, top | **DuckNote**, then the user: the account's full name, `user su computer`, a picture chosen among 26 dressed-up ducks by the first letter of the name, and the state of the vault. A click opens a menu: lock the note or quit — without encryption, it offers to set it up |
 | sidebar | **Rete** (Network), with the number of hosts down (red) and up (green); **Mappa** (Map), with the number of devices drawn; **Calendario** (Calendar), with the items of today and those late (red) |
-| sidebar, middle | **Libri** (Books): the books, each with its sheets, every sheet on a tile of its own colour with its H1/H2 titles always at hand; 🔍 searches them, the book button adds a book, + a sheet |
+| sidebar, middle | **Libri** (Books): the books, each with its sheets, every sheet on a tile of its own colour with its H1/H2 titles always at hand; 🔍 searches them, the book button adds a book, + a sheet; a book dragged up or down changes place |
 | sidebar, bottom | the monitoring card, with the button that checks the hosts of the note |
 | the rest | the open sheet, or the **Rete**, **Mappa**, **Calendario** or **Impostazioni** page |
 
@@ -160,16 +160,17 @@ turns of the wheel leave the whole height to what you are writing. A click in
 the empty space under the last line puts the cursor at the end of the sheet,
 as on paper (`Shift`+click selects up to there).
 
-**Sheets live in books, and a book is a folder.** The sidebar holds the
-books, each with its sheets and, under every sheet, its H1 and H2 titles; a
-click opens or folds a book. On disk every book is a folder in
-`Documenti\DuckNote` (`~/Documents/DuckNote` on the Mac) and every sheet a
-`.xaml` file in it, named like the sheet, so a book can be browsed, copied or
-backed up like any folder. **Nuovo libro** adds a book with its first sheet,
-**Rinomina libro** renames its folder, **Sposta nel libro** ▸ moves a sheet
-and its file to another book, **Elimina libro…** asks before removing a book
-with all its sheets. A `.xaml` copied into a book by hand is a new sheet at
-the next start, and files DuckNote does not know are left alone. With
+**Sheets live in books, and a book is a folder.** The sidebar holds the books,
+each with its sheets and, under every sheet, its H1 and H2 titles; a click
+opens or folds a book, and a book dragged up or down takes another place (an
+orange line shows where; **Esc** leaves it where it was). On disk every book is
+a folder in `Documenti\DuckNote` (`~/Documents/DuckNote` on the Mac) and every
+sheet a `.xaml` file in it, named like the sheet, so a book can be browsed,
+copied or backed up like any folder. **Nuovo libro** adds a book with its first
+sheet, **Rinomina libro** renames its folder, **Sposta nel libro** ▸ moves a
+sheet and its file to another book, **Elimina libro…** asks before removing a
+book with all its sheets. A `.xaml` copied into a book by hand is a new sheet
+at the next start, and files DuckNote does not know are left alone. With
 encryption on, the folders and files get random names and their contents are
 encrypted, so not even the names of the books show.
 

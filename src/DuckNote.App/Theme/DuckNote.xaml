@@ -354,6 +354,17 @@
               <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
               <Setter Property="Foreground" Value="{DynamicResource Label}"/>
             </Trigger>
+            <!-- il libro preso e trascinato: una scheda sollevata, opaca, sopra le righe che attraversa -->
+            <Trigger Property="Tag" Value="lifted">
+              <Setter TargetName="b" Property="Background" Value="{DynamicResource BgElevated}"/>
+              <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Separator}"/>
+              <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+              <Setter TargetName="b" Property="Effect">
+                <Setter.Value>
+                  <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.22" Color="Black"/>
+                </Setter.Value>
+              </Setter>
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

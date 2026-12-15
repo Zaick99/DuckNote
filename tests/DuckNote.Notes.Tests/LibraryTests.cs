@@ -181,6 +181,26 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void Books_put_in_another_order_keep_their_folders_and_the_order()
+    {
+        foreach (LibraryFolder folder in new[] { new LibraryFolder(_root), new LibraryFolder(_root + "-cifrata", Seal(Keys())) })
+        {
+            folder.Write(Sample());
+            string[] before = [.. Directory.EnumerateFiles(folder.Root, "*", SearchOption.AllDirectories).Where(path => !path.Contains(".ducknote")).Order()];
+
+            NoteArchive swapped = Sample();
+            swapped.Volumes.Reverse();
+            folder.Write(swapped);
+
+            Assert.Equal(before, Directory.EnumerateFiles(folder.Root, "*", SearchOption.AllDirectories).Where(path => !path.Contains(".ducknote")).Order());
+            NoteArchive back = folder.Read().Archive!;
+            Assert.Equal(["Casa", "Lavoro"], back.Volumes.Select(volume => volume.Name));
+        }
+
+        Directory.Delete(_root + "-cifrata", recursive: true);
+    }
+
+    [Fact]
     public void A_page_moved_to_another_book_moves_its_file()
     {
         LibraryFolder folder = new(_root);

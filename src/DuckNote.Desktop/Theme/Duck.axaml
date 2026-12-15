@@ -188,6 +188,13 @@
     </Setter>
     <Style Selector="^:pointerover /template/ Border#bd"><Setter Property="Background" Value="{DynamicResource BgHover}"/></Style>
     <Style Selector="^:pressed /template/ Border#bd"><Setter Property="Background" Value="{DynamicResource BgPressed}"/></Style>
+    <!-- il libro preso e trascinato: una scheda sollevata, opaca, sopra le righe che attraversa -->
+    <Style Selector="^.lifted /template/ Border#bd">
+      <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Separator}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BoxShadow" Value="0 6 16 0 #2E000000"/>
+    </Style>
   </ControlTheme>
 
   <!-- segmento di un selettore a pillola (Tutti / Attivi / Spenti...) -->

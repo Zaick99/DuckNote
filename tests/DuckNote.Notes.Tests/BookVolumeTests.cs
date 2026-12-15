@@ -58,6 +58,40 @@ public sealed class MacNotebookTests
     }
 
     [Fact]
+    public void A_dragged_book_takes_its_pages_along()
+    {
+        MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
+        (NoteVolume third, Sheet lab) = book.AddVolume("Laboratorio");
+        Sheet router = book.Add(first);
+        Sheet[] firsts = [.. book.SheetsOf(first)];
+
+        Assert.True(book.MoveVolume(first, 2));
+        Assert.Equal([second, third, first], book.Volumes);
+        Assert.Equal([.. book.SheetsOf(second), lab, .. firsts], book.Sheets);
+        Assert.Same(router, book.Sheets[^1]);
+
+        Assert.True(book.MoveVolume(first, 0));
+        Assert.Equal([first, second, third], book.Volumes);
+        Assert.False(book.MoveVolume(first, 0));
+        Assert.True(book.MoveVolume(third, 0));
+        Assert.Equal([third, first, second], book.Volumes);
+        Assert.False(book.MoveVolume(second, 99));
+    }
+
+    [Fact]
+    public void The_order_of_the_books_survives_a_save()
+    {
+        MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
+        first.Name = "Rete";
+        book.MoveVolume(second, 0);
+
+        MacNotebook again = MacNotebook.Load(NoteArchive.Load(book.Save()))!;
+
+        Assert.Equal(["Casa", "Rete"], again.Volumes.Select(volume => volume.Title));
+        Assert.Equal(book.Sheets.Select(sheet => sheet.Id), again.Sheets.Select(sheet => sheet.Id));
+    }
+
+    [Fact]
     public void Books_and_their_pages_survive_a_save()
     {
         MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
