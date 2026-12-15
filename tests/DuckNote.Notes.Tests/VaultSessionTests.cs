@@ -12,6 +12,7 @@ namespace DuckNote.Notes.Tests;
 /// danneggiato, copia di recupero al blocco, cambio password con backup e copie, disattivazione
 /// verificata. Una classe sola: i test usano gli stessi file e vanno uno alla volta.
 /// </summary>
+[Collection(DataFolder.Name)]
 public sealed class VaultSessionTests : IDisposable
 {
     private static readonly KdfParameters Cheap = new(MemoryKib: 64, Passes: 1, Lanes: 1, Pbkdf2Iterations: 1000);

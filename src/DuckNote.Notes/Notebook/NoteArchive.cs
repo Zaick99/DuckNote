@@ -3,19 +3,32 @@ using System.Text;
 
 namespace DuckNote.Notes.Notebook;
 
-/// <summary>Una pagina come sta su disco: identificativo, nome dato a mano, XAML del documento.</summary>
-public sealed record ArchivedPage(string Id, string Name, byte[] Xaml);
+/// <summary>
+/// Una pagina come sta su disco: identificativo, nome dato a mano, XAML del documento e il libro
+/// in cui sta (<see cref="ArchivedVolume"/>; vuoto: nel primo).
+/// </summary>
+public sealed record ArchivedPage(string Id, string Name, byte[] Xaml, string VolumeId = "");
+
+/// <summary>Un libro: un nome e le sue pagine (quelle con il suo <see cref="Id"/>), nell'ordine della nota.</summary>
+public sealed record ArchivedVolume(string Id, string Name);
 
 /// <summary>
 /// Il file della nota: uno zip con una voce per pagina ("{id}.xaml"), i byte dei riquadri
 /// sotto "riquadri/", le mappe della rete in "mappa.json" e "pagine.txt" con ordine e nomi
-/// (id, tab, nome). Le note di prima delle pagine sono un XAML solo, non uno zip: si leggono
-/// come una pagina senza nome. Le voci che questa versione non conosce (scritte da una versione
-/// piu' nuova) si tengono e si riscrivono com'erano.
+/// (id, tab, nome), e "libri.txt" con i libri (id, tab, nome, tab, le pagine separate da virgole).
+/// Le note di prima delle pagine sono un XAML solo, non uno zip: si leggono come una pagina senza
+/// nome; quelle di prima dei libri hanno le pagine in un libro solo (<see cref="KeepInVolumes"/>).
+/// Le voci che questa versione non conosce (scritte da una versione piu' nuova) si tengono e si
+/// riscrivono com'erano.
 /// </summary>
 public sealed class NoteArchive
 {
     public const string IndexEntry = "pagine.txt";
+
+    public const string VolumesEntry = "libri.txt";
+
+    /// <summary>Il nome del libro in cui vanno le pagine di una nota di prima dei libri.</summary>
+    public const string FirstVolumeName = "Note";
 
     public const string MapEntry = "mappa.json";
 
@@ -27,6 +40,9 @@ public sealed class NoteArchive
     private static readonly string[] DataEntries = [MapEntry, GroupsEntry, CalendarEntry];
 
     public List<ArchivedPage> Pages { get; } = [];
+
+    /// <summary>I libri, nell'ordine della barra laterale.</summary>
+    public List<ArchivedVolume> Volumes { get; } = [];
 
     /// <summary>Byte dei riquadri, per nome di voce (vedi <see cref="InsetAddress.Entry"/>).</summary>
     public Dictionary<string, byte[]> Insets { get; } = new(StringComparer.Ordinal);
@@ -97,6 +113,19 @@ public sealed class NoteArchive
             }
 
             Write(zip, IndexEntry, Encoding.UTF8.GetBytes(index.ToString()));
+
+            if (Volumes.Count > 0)
+            {
+                StringBuilder volumes = new();
+
+                foreach (ArchivedVolume volume in Volumes)
+                {
+                    IEnumerable<string> pages = Pages.Where(page => page.VolumeId == volume.Id).Select(page => page.Id);
+                    volumes.Append(volume.Id).Append('\t').Append(PageIds.Clean(volume.Name)).Append('\t').AppendJoin(',', pages).Append('\n');
+                }
+
+                Write(zip, VolumesEntry, Encoding.UTF8.GetBytes(volumes.ToString()));
+            }
         }
 
         return stream.ToArray();
@@ -114,6 +143,7 @@ public sealed class NoteArchive
         {
             NoteArchive single = new() { WasSingle = true };
             single.Pages.Add(new ArchivedPage(PageIds.Fresh(), string.Empty, bytes));
+            single.KeepInVolumes();
             return single;
         }
 
@@ -143,6 +173,8 @@ public sealed class NoteArchive
                 archive.Data(entry, Read(zip, entry, budget));
             }
 
+            archive.ReadVolumes(Read(zip, VolumesEntry, budget));
+
             foreach (ZipArchiveEntry entry in zip.Entries)
             {
                 if (entry.FullName.StartsWith("riquadri/", StringComparison.Ordinal) && Read(zip, entry.FullName, budget) is { } inset)
@@ -155,7 +187,13 @@ public sealed class NoteArchive
                 }
             }
 
-            return archive.Pages.Count > 0 ? archive : null;
+            if (archive.Pages.Count == 0)
+            {
+                return null;
+            }
+
+            archive.KeepInVolumes();
+            return archive;
         }
         catch (Exception error) when (error is InvalidDataException or IOException)
         {
@@ -169,9 +207,107 @@ public sealed class NoteArchive
     /// </summary>
     private static bool IsKnown(string entry) =>
         entry == IndexEntry
+        || entry == VolumesEntry
         || DataEntries.Contains(entry)
         || entry.StartsWith("riquadri/", StringComparison.Ordinal)
         || (!entry.Contains('/') && entry.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Ogni pagina in un libro che c'e': senza libri (una nota di prima) se ne fa uno,
+    /// <see cref="FirstVolumeName"/>; una pagina senza libro, o con uno che non c'e', va nel primo.
+    /// I libri restano anche vuoti: un libro appena creato non ha ancora pagine.
+    /// </summary>
+    public void KeepInVolumes()
+    {
+        if (Volumes.Count == 0)
+        {
+            Volumes.Add(new ArchivedVolume(PageIds.Fresh(), FirstVolumeName));
+        }
+
+        HashSet<string> known = [.. Volumes.Select(volume => volume.Id)];
+        string first = Volumes[0].Id;
+
+        for (int i = 0; i < Pages.Count; i++)
+        {
+            if (!known.Contains(Pages[i].VolumeId))
+            {
+                Pages[i] = Pages[i] with { VolumeId = first };
+            }
+        }
+    }
+
+    /// <summary>I libri di "libri.txt": id, nome e le pagine; un id doppio o non valido si salta.</summary>
+    private void ReadVolumes(byte[]? written)
+    {
+        if (written is null)
+        {
+            return;
+        }
+
+        Dictionary<string, string> owner = new(StringComparer.Ordinal);
+
+        foreach (string line in Encoding.UTF8.GetString(written).Split('\n'))
+        {
+            string[] parts = line.Split('\t');
+            string id = parts[0].Trim();
+
+            if (!PageIds.IsValid(id) || Volumes.Any(volume => volume.Id == id))
+            {
+                continue;
+            }
+
+            Volumes.Add(new ArchivedVolume(id, parts.Length > 1 ? PageIds.Clean(parts[1]) : string.Empty));
+
+            foreach (string page in parts.Length > 2 ? parts[2].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : [])
+            {
+                owner.TryAdd(page, id);
+            }
+        }
+
+        for (int i = 0; i < Pages.Count; i++)
+        {
+            if (owner.TryGetValue(Pages[i].Id, out string? volume))
+            {
+                Pages[i] = Pages[i] with { VolumeId = volume };
+            }
+        }
+    }
+
+    /// <summary>Le voci di dati che la nota porta oltre ai fogli: mappa, gruppi, calendario.</summary>
+    public static IReadOnlyList<string> DataEntryNames => DataEntries;
+
+    public byte[]? DataOf(string entry) => Data(entry);
+
+    public void SetData(string entry, byte[]? bytes)
+    {
+        if (!DataEntries.Contains(entry))
+        {
+            throw new ArgumentException($"{entry}: non e' una voce di dati della nota.", nameof(entry));
+        }
+
+        Data(entry, bytes);
+    }
+
+    /// <summary>
+    /// Lo stesso contenuto, byte per byte: libri, pagine (ordine, nomi, libro, XAML), riquadri,
+    /// dati e voci sconosciute. Serve a controllare una copia appena scritta rileggendola.
+    /// </summary>
+    public bool SameContent(NoteArchive other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+
+        return Volumes.SequenceEqual(other.Volumes)
+            && Pages.Count == other.Pages.Count
+            && Pages.Zip(other.Pages).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name
+                && pair.First.VolumeId == pair.Second.VolumeId && pair.First.Xaml.AsSpan().SequenceEqual(pair.Second.Xaml))
+            && Same(Insets, other.Insets)
+            && Same(_data, other._data)
+            && Same(Extras, other.Extras);
+    }
+
+    private static bool Same(Dictionary<string, byte[]> mine, Dictionary<string, byte[]> theirs) =>
+        mine.Count == theirs.Count
+        && mine.All(pair => theirs.TryGetValue(pair.Key, out byte[]? bytes) && bytes.AsSpan().SequenceEqual(pair.Value));
 
     private byte[]? Data(string entry) => _data.GetValueOrDefault(entry);
 

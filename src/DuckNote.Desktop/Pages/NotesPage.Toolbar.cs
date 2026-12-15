@@ -77,7 +77,7 @@ public sealed partial class NotesPage
     [
         // con la barra laterale aperta, Nuovo foglio e la ricerca nei fogli stanno gia' li' (+ e lente):
         // nella barra del foglio compaiono quando la barra laterale e' nascosta
-        new("foglio", "Nuovo foglio", () => Icon("add"), AddSheet)
+        new("foglio", "Nuovo foglio", () => Icon("add"), () => AddSheet())
         {
             Keys = $"{Mod}N", CanRun = _ => !_ws.IsLocked && !_ws.IsDamaged, Shown = _ => !SidebarShown,
             Hint = "Un foglio vuoto in fondo alla nota, col cursore sul titolo."

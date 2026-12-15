@@ -74,6 +74,7 @@ public static class Icons
         ["calendar"] = "M2,3.5 H14 V14 H2 Z M2,6.5 H14 M5,1.8 V4.8 M11,1.8 V4.8 M5,9.2 h0.1 M8,9.2 h0.1 M11,9.2 h0.1 M5,11.8 h0.1 M8,11.8 h0.1",
         ["bell"] = "M4,11.2 V7 A4,4 0 0 1 12,7 V11.2 L13.5,12.5 H2.5 Z M6.6,14.3 A1.6,1.6 0 0 0 9.4,14.3",
         ["edit"] = "M2,14 L3,10.5 L11,2.5 L13.5,5 L5.5,13 Z M9.5,4 L12,6.5",
+        ["book"] = "M3,1.5 H13 V11.5 H3 Z M3,11.5 V14.5 H13 V11.5 M5.5,1.5 V11.5 M7.8,4.5 H10.8",
     };
 
     private static readonly Dictionary<string, Geometry> Parsed = new(StringComparer.Ordinal);

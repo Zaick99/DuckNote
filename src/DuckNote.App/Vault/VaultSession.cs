@@ -213,7 +213,7 @@ public sealed class VaultSession : IDisposable
     /// confrontato: solo allora le copie in chiaro si tolgono. Se qualcosa non va, il file mezzo
     /// fatto si toglie e la nota resta in chiaro com'era (l'errore arriva a chi ha chiesto).
     /// </summary>
-    public void Create(byte[] keyEncryptionKey, KdfParameters kdf, byte[] salt, byte[] note, string lastScan, string hidden, string reserved = "")
+    public void Create(byte[] keyEncryptionKey, KdfParameters kdf, byte[] salt, byte[] note, string lastScan, string hidden, string reserved = "", byte[]? library = null)
     {
         AppPaths.Ensure();
         VaultStore store = VaultStore.Create(AppPaths.Store, keyEncryptionKey, kdf, salt);
@@ -221,6 +221,7 @@ public sealed class VaultSession : IDisposable
         try
         {
             store.SetSection(VaultSectionId.Note, note);
+            store.SetSection(VaultSectionId.Library, library);
             store.SetSection(VaultSectionId.LastScan, Bytes(lastScan));
             store.SetSection(VaultSectionId.Private, Bytes(hidden));
             store.SetSection(VaultSectionId.Settings, Bytes(reserved));
@@ -258,6 +259,8 @@ public sealed class VaultSession : IDisposable
         }
 
         store.ChangePassword(keyEncryptionKey, kdf, salt);
+        // la copia di sicurezza ha le chiavi dei libri di adesso (sono cambiate con la password)
+        store.RefreshBackup();
         SecureFile.Shred(LegacyCopy);
         ForgetRescue();
     }
@@ -269,6 +272,16 @@ public sealed class VaultSession : IDisposable
     }
 
     public byte[]? Note => _store?.GetSection(VaultSectionId.Note);
+
+    /// <summary>
+    /// Le chiavi dei libri cifrati (vedi <see cref="LibraryKeys"/>), come sezione: si scrivono con
+    /// <see cref="Save"/>. Chi le legge cancella la copia quando ha finito.
+    /// </summary>
+    public byte[]? Library
+    {
+        get => _store?.GetSection(VaultSectionId.Library);
+        set => _store?.SetSection(VaultSectionId.Library, value);
+    }
 
     /// <summary>
     /// Scrive la nota nel contenitore. Se non si puo' (chiusa, danneggiata, disco) l'errore arriva

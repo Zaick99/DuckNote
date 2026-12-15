@@ -10,6 +10,7 @@ using DuckNote.App.Dialogs;
 using DuckNote.App.Editor;
 using DuckNote.App.Theme;
 using DuckNote.App.Ui;
+using DuckNote.Notes.Library;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Outline;
 
@@ -44,8 +45,7 @@ public partial class NotesPage
             return;
         }
 
-        IReadOnlyList<OutlineRow> rows = OutlineTree.Build(
-            _ws.Book.Sheets.Select(sheet => sheet.Outline()), _front ? _sheet?.Id : null, OutlineFilter.Text, _openBranches);
+        IReadOnlyList<OutlineRow> rows = OutlineTree.Build(Shelf(), _front ? _sheet?.Id : null, OutlineFilter.Text, _openBranches);
 
         HashSet<string> keys = [.. rows.Select(row => row.Key)];
 
@@ -75,7 +75,8 @@ public partial class NotesPage
         }
 
         int pages = _ws.Book.Sheets.Count;
-        string many = pages == 1 ? "1 foglio" : $"{pages} fogli";
+        int books = _ws.Book.Volumes.Count;
+        string many = $"{(books == 1 ? "1 libro" : $"{books} libri")} · {(pages == 1 ? "1 foglio" : $"{pages} fogli")}";
         OutlineFoot.Text = rows.Count == 0 ? $"{many}, niente che corrisponda" : many;
 
         // nell'indice e' evidenziato il foglio aperto (o un suo titolo), non quello di prima
@@ -85,6 +86,23 @@ public partial class NotesPage
             OutlineList.SelectedItem = open;
         }
     }
+
+    /// <summary>I libri con le loro pagine, nell'ordine della nota.</summary>
+    private IEnumerable<OutlineVolume> Shelf() =>
+        _ws.Book.Volumes.Select(volume => new OutlineVolume(volume.Id, volume.Title, [.. _ws.Book.SheetsOf(volume).Select(sheet => sheet.Outline())]));
+
+    /// <summary>
+    /// Il libro su cui si lavora: quello della riga scelta nella struttura (che di solito e' il
+    /// foglio aperto), se no quello del foglio aperto.
+    /// </summary>
+    private NoteVolume? ChosenVolume() =>
+        (OutlineList.SelectedItem as OutlineItem)?.Row.VolumeId is { Length: > 0 } id && _ws.Book.VolumeById(id) is { } chosen ? chosen
+        : _sheet is not null ? _ws.Book.VolumeById(_sheet.VolumeId) : null;
+
+    /// <summary>Il foglio della riga scelta (anche di un suo titolo); per la riga di un libro nessuno.</summary>
+    private Sheet? ChosenSheet() => OutlineList.SelectedItem is OutlineItem item
+        ? item.Row.IsVolume ? null : _ws.Book.ById(item.Row.PageId)
+        : _sheet;
 
     private void OnOutlineFilter(object sender, TextChangedEventArgs e) => RefreshOutline();
 
@@ -125,8 +143,23 @@ public partial class NotesPage
     private void OnOutlineClick(object sender, MouseButtonEventArgs e)
     {
         if (Inside(e.OriginalSource as DependencyObject, "toggle", "rename")
-            || Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not OutlineItem item
-            || _ws.Book.ById(item.Row.PageId) is not { } sheet)
+            || Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not OutlineItem item)
+        {
+            return;
+        }
+
+        // un libro si apre e si chiude come una cartella
+        if (item.Row.IsVolume)
+        {
+            if (item.Row.HasChildren)
+            {
+                Flip(item);
+            }
+
+            return;
+        }
+
+        if (_ws.Book.ById(item.Row.PageId) is not { } sheet)
         {
             return;
         }
@@ -222,6 +255,16 @@ public partial class NotesPage
         }
 
         e.Handled = true;
+        Flip(item);
+    }
+
+    private void Flip(OutlineItem item)
+    {
+        if (_folding)
+        {
+            return;
+        }
+
         bool opening = !item.Row.IsOpen;
 
         if (!opening)
@@ -366,11 +409,14 @@ public partial class NotesPage
         }
 
         Wanted?.Invoke();
-        Sheet sheet = _ws.Book.Add();
+        NoteVolume? volume = ChosenVolume();
+        Sheet sheet = _ws.Book.Add(volume);
+        _openBranches.Remove($"v:{sheet.VolumeId}");
         _ws.Touch();
         _ws.SaveNote();
         Show(sheet);
-        _ws.Say($"Foglio nuovo: scrivi il titolo, oppure doppio clic sul nome nella sidebar. {_ws.Book.Sheets.Count} fogli.");
+        string where = _ws.Book.Volumes.Count > 1 && _ws.Book.VolumeById(sheet.VolumeId) is { } book ? $" in \"{book.Title}\"" : string.Empty;
+        _ws.Say($"Foglio nuovo{where}: scrivi il titolo, oppure doppio clic sul nome nella sidebar. {_ws.Book.Sheets.Count} fogli.");
 
         if (_outline.FirstOrDefault(item => item.Row.IsPage && item.Row.PageId == sheet.Id) is { } fresh)
         {
@@ -388,17 +434,109 @@ public partial class NotesPage
         }
     }
 
+    /// <summary>
+    /// Un libro nuovo, in fondo, con la sua prima pagina; sul disco e' una cartella. Il nome si
+    /// scrive subito, nella riga del libro.
+    /// </summary>
+    private void OnAddBook(object sender, RoutedEventArgs e)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        Wanted?.Invoke();
+        (NoteVolume volume, Sheet first) = _ws.Book.AddVolume(NoteVolume.NextName(_ws.Book.Volumes));
+        _ws.Touch();
+        _ws.SaveNote();
+        Show(first);
+        _ws.Say($"Libro nuovo, con la sua prima pagina: scrivi il nome. {_ws.Book.Volumes.Count} libri.");
+
+        if (_outline.FirstOrDefault(item => item.Row.IsVolume && item.Row.VolumeId == volume.Id) is { } fresh)
+        {
+            OutlineList.SelectedItem = fresh;
+            OutlineList.ScrollIntoView(fresh);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!Motion.Still && OutlineList.ItemContainerGenerator.ContainerFromItem(fresh) is ListBoxItem row)
+                {
+                    Fx.Arrive(row);
+                }
+
+                Rename(fresh);
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    /// <summary>Il menu cambia con la riga: per un libro si rinomina e si elimina il libro, per una pagina la si sposta.</summary>
+    private void OnOutlineMenu(object sender, RoutedEventArgs e)
+    {
+        bool book = OutlineList.SelectedItem is OutlineItem { Row.IsVolume: true };
+        MenuRename.Header = book ? "Rinomina libro" : "Modifica titolo";
+        MenuDrop.Header = book ? "Elimina libro…" : "Elimina pagina";
+
+        Sheet? sheet = ChosenSheet();
+        NoteVolume? home = sheet is null ? null : _ws.Book.VolumeById(sheet.VolumeId);
+        List<NoteVolume> others = home is null ? [] : [.. _ws.Book.Volumes.Where(volume => volume != home)];
+        bool last = home is not null && _ws.Book.SheetsOf(home).Count() < 2;
+
+        MenuMove.Items.Clear();
+        MenuMove.Visibility = !book && others.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MenuMove.IsEnabled = !last;
+        MenuMove.ToolTip = last ? "È l'unica pagina del libro: per toglierla elimina il libro." : null;
+
+        foreach (NoteVolume volume in others)
+        {
+            // il nome come testo: un "_" nel nome non diventa una scorciatoia
+            MenuItem entry = new() { Header = new TextBlock { Text = volume.Title }, Tag = volume.Id };
+            entry.Click += OnMovePage;
+            MenuMove.Items.Add(entry);
+        }
+    }
+
+    /// <summary>La pagina va in fondo al libro scelto: sul disco il suo file passa nell'altra cartella.</summary>
+    private void OnMovePage(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string id } || _ws.Book.VolumeById(id) is not { } volume || ChosenSheet() is not { } sheet)
+        {
+            return;
+        }
+
+        if (!_ws.Book.MoveTo(sheet, volume))
+        {
+            _ws.Say("È l'unica pagina del libro: resta dov'è. Per toglierla elimina il libro.");
+            return;
+        }
+
+        _openBranches.Remove($"v:{volume.Id}");
+        _ws.Touch();
+        _ws.SaveNote();
+        RefreshOutline();
+        _ws.Say($"\"{sheet.Title}\" ora sta in \"{volume.Title}\".");
+    }
+
     private void OnRenamePage(object sender, RoutedEventArgs e)
     {
         OutlineItem? item = OutlineList.SelectedItem as OutlineItem
             ?? _outline.FirstOrDefault(row => row.Row.IsPage && row.Row.PageId == _sheet?.Id);
 
-        if (item is not { Row.IsPage: true })
+        // dal titolo di una sezione si rinomina la sua pagina
+        if (item is { Row.IsPage: false, Row.IsVolume: false })
         {
-            _ws.Say("Scegli una pagina nella struttura, poi modificane il titolo.");
+            item = _outline.FirstOrDefault(row => row.Row.IsPage && row.Row.PageId == item.Row.PageId);
+        }
+
+        if (item is null)
+        {
+            _ws.Say("Scegli una pagina o un libro nella struttura, poi modificane il nome.");
             return;
         }
 
+        Rename(item);
+    }
+
+    private void Rename(OutlineItem item)
+    {
         foreach (OutlineItem other in _outline)
         {
             other.Editing = false;
@@ -411,7 +549,9 @@ public partial class NotesPage
         {
             if (Field(item) is { } field)
             {
-                field.Text = _ws.Book.ById(item.Row.PageId)?.Name ?? string.Empty;
+                field.Text = item.Row.IsVolume
+                    ? _ws.Book.VolumeById(item.Row.VolumeId)?.Name ?? string.Empty
+                    : _ws.Book.ById(item.Row.PageId)?.Name ?? string.Empty;
                 field.Focus();
                 field.SelectAll();
             }
@@ -443,6 +583,22 @@ public partial class NotesPage
 
     private void Keep(TextBox? field)
     {
+        if (_renaming is { Row.IsVolume: true } && field is not null && _ws.Book.VolumeById(_renaming.Row.VolumeId) is { } volume)
+        {
+            string name = PageIds.Clean(field.Text);
+
+            if (name != volume.Name)
+            {
+                volume.Name = name;
+                _ws.Touch();
+                _ws.SaveNote();
+                _ws.Say(name.Length > 0 ? $"Libro: {name}." : $"Nome tolto: il libro torna \"{LibraryNames.UntitledVolume}\".");
+            }
+
+            StopRenaming();
+            return;
+        }
+
         if (_renaming is null || field is null || _ws.Book.ById(_renaming.Row.PageId) is not { } sheet)
         {
             StopRenaming();
@@ -482,6 +638,77 @@ public partial class NotesPage
         }
     }
 
+    /// <summary>«Elimina» del menu: il libro, se la riga e' un libro, se no la pagina.</summary>
+    private void OnDropRow(object sender, RoutedEventArgs e)
+    {
+        if (OutlineList.SelectedItem is OutlineItem { Row.IsVolume: true } item && _ws.Book.VolumeById(item.Row.VolumeId) is { } volume)
+        {
+            DropBook(volume);
+        }
+        else
+        {
+            OnDropPage(sender, e);
+        }
+    }
+
+    /// <summary>
+    /// Toglie un libro con tutte le sue pagine, dopo averlo chiesto: dal disco se ne va la sua
+    /// cartella (i file che DuckNote non conosce restano). L'ultimo libro resta.
+    /// </summary>
+    private void DropBook(NoteVolume volume)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        if (_ws.Book.Volumes.Count == 1)
+        {
+            _ws.Say("L'ultimo libro non si toglie: la nota ne ha sempre uno.");
+            return;
+        }
+
+        int pages = _ws.Book.SheetsOf(volume).Count();
+        string what = pages == 1 ? "la sua pagina" : $"le sue {pages} pagine";
+
+        if (!DuckDialog.Confirm(Window.GetWindow(this), "Eliminare il libro?",
+                $"\"{volume.Title}\" e {what} escono dalla nota, e la sua cartella dal disco. Restano solo nella copia di sicurezza fino al prossimo giro.",
+                "Elimina libro", danger: true))
+        {
+            return;
+        }
+
+        string title = volume.Title;
+
+        Leave(item => item.Row.VolumeId == volume.Id, () =>
+        {
+            bool showing = _sheet is not null && _sheet.VolumeId == volume.Id;
+            _ws.Book.RemoveVolume(volume);
+
+            if (_ws.Book.Volumes.Contains(volume))
+            {
+                RefreshOutline();
+                return;
+            }
+
+            _openBranches.Remove($"v:{volume.Id}");
+            _ws.Touch();
+            _ws.SaveNote();
+
+            if (showing)
+            {
+                Show(_ws.Book.Sheets[0]);
+            }
+            else
+            {
+                RefreshOutline();
+            }
+
+            _ws.SyncHosts(settled: true);
+            _ws.Say($"Libro \"{title}\" eliminato, con {what}.");
+        });
+    }
+
     private void OnDropPage(object sender, RoutedEventArgs e)
     {
         Sheet? sheet = OutlineList.SelectedItem is OutlineItem item ? _ws.Book.ById(item.Row.PageId) : _sheet;
@@ -491,9 +718,11 @@ public partial class NotesPage
             return;
         }
 
-        if (_ws.Book.Sheets.Count == 1)
+        if (_ws.Book.VolumeById(sheet.VolumeId) is { } home && _ws.Book.SheetsOf(home).Count() < 2)
         {
-            _ws.Say("L'ultima pagina non si toglie.");
+            _ws.Say(_ws.Book.Volumes.Count == 1
+                ? "L'ultima pagina non si toglie."
+                : $"È l'unica pagina di \"{home.Title}\": per toglierla elimina il libro.");
             return;
         }
 
@@ -507,9 +736,9 @@ public partial class NotesPage
         string title = sheet.Title;
 
         // prima l'animazione nell'elenco, poi la pagina se ne va davvero
-        Leave(sheet.Id, () =>
+        Leave(row => row.Row.PageId == sheet.Id, () =>
         {
-            if (_ws.Book.Sheets.Count == 1 || !_ws.Book.Remove(sheet))
+            if (!_ws.Book.Remove(sheet))
             {
                 RefreshOutline();
                 return;
@@ -533,17 +762,17 @@ public partial class NotesPage
     }
 
     /// <summary>
-    /// Le righe di una pagina che se ne va (la pagina e i suoi titoli): scivolano a sinistra
+    /// Le righe che se ne vanno (una pagina e i suoi titoli, o un libro intero): scivolano a sinistra
     /// sfumando, poi si chiudono e quelle sotto salgono al loro posto; alla fine done. Con le
     /// animazioni di Windows spente se ne vanno e basta.
     /// </summary>
-    private void Leave(string pageId, Action done)
+    private void Leave(Func<OutlineItem, bool> leaving, Action done)
     {
         List<ListBoxItem> going = [];
 
         foreach (OutlineItem item in _outline)
         {
-            if (item.Row.PageId == pageId && OutlineList.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row)
+            if (leaving(item) && OutlineList.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row)
             {
                 going.Add(row);
             }

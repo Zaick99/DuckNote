@@ -9,15 +9,16 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using DuckNote.Desktop.Notes;
 using DuckNote.Desktop.Ui;
+using DuckNote.Notes.Library;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Outline;
 
 namespace DuckNote.Desktop.Pages;
 
 /// <summary>
-/// L'indice dei fogli, nella sidebar: ogni foglio con la sua tessera colorata e, sotto, i suoi
-/// titoli H1 e H2 (che si aprono e chiudono), la ricerca nei fogli, un foglio nuovo, il nome che
-/// si cambia con un doppio clic. Le righe le mette in fila <see cref="OutlineTree"/>, lo stesso
+/// L'indice della nota, nella sidebar: i libri (ognuno una cartella sul disco), dentro i loro
+/// fogli con la tessera colorata e, sotto, i titoli H1 e H2 (che si aprono e chiudono); la ricerca
+/// nei fogli, un libro o un foglio nuovo, il nome che si cambia con un doppio clic. Le righe le mette in fila <see cref="OutlineTree"/>, lo stesso
 /// della versione WPF.
 /// </summary>
 public sealed partial class NotesPage
@@ -33,6 +34,8 @@ public sealed partial class NotesPage
     private readonly ToggleButton _findSheets = new() { Width = 26, Height = 26 };
     private readonly Dictionary<string, bool> _open = new(StringComparer.Ordinal);
     private string _shown = string.Empty;
+
+    /// <summary>La riga di cui si sta cambiando il nome (la sua chiave: "p:" un foglio, "v:" un libro).</summary>
     private string? _renaming;
 
     /// <summary>L'indice dei fogli: la finestra lo mette al centro della sidebar.</summary>
@@ -40,8 +43,8 @@ public sealed partial class NotesPage
 
     private void BuildOutline()
     {
-        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), Margin = new Thickness(20, 10, 12, 2) };
-        TextBlock title = new() { Text = "Fogli", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), Margin = new Thickness(20, 10, 12, 2) };
+        TextBlock title = new() { Text = "Libri", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("LabelTertiary"));
         _count.Bind(TextBlock.ForegroundProperty, _count.GetResourceObservable("LabelTertiary"));
 
@@ -51,15 +54,21 @@ public sealed partial class NotesPage
         _findSheets.Click += (_, _) => ShowFilter(_findSheets.IsChecked == true);
 
         Button add = new() { Width = 26, Height = 26, Theme = Find("Tool"), Content = new Glyph { Kind = "add", Width = 12, Height = 12 }, Margin = new Thickness(2, 0, 0, 0) };
-        ToolTip.SetTip(add, "Nuovo foglio");
+        ToolTip.SetTip(add, "Nuovo foglio, nel libro aperto");
         add.Click += (_, _) => AddSheet();
+
+        Button book = new() { Width = 26, Height = 26, Theme = Find("Tool"), Content = new Glyph { Kind = "book", Width = 12, Height = 12 }, Margin = new Thickness(2, 0, 0, 0) };
+        ToolTip.SetTip(book, "Nuovo libro: una cartella con i suoi fogli");
+        book.Click += (_, _) => AddBook();
 
         Grid.SetColumn(_count, 1);
         Grid.SetColumn(_findSheets, 2);
-        Grid.SetColumn(add, 3);
+        Grid.SetColumn(book, 3);
+        Grid.SetColumn(add, 4);
         head.Children.Add(title);
         head.Children.Add(_count);
         head.Children.Add(_findSheets);
+        head.Children.Add(book);
         head.Children.Add(add);
 
         _filter.TextChanged += (_, _) => RefreshOutline();
@@ -109,10 +118,11 @@ public sealed partial class NotesPage
     private void RefreshOutline()
     {
         string wanted = _filter.Text ?? string.Empty;
-        IReadOnlyList<OutlineRow> rows = _ws.IsLocked ? [] : OutlineTree.Build(_ws.Book.Sheets.Select(sheet => sheet.Outline()), _front ? _sheet?.Id : null, wanted, _open);
+        IReadOnlyList<OutlineRow> rows = _ws.IsLocked ? [] : OutlineTree.Build(Shelf(), _front ? _sheet?.Id : null, wanted, _open);
 
         int pages = _ws.Book.Sheets.Count;
-        string many = pages == 1 ? "1 foglio" : string.Create(CultureInfo.CurrentCulture, $"{pages} fogli");
+        int books = _ws.Book.Volumes.Count;
+        string many = string.Create(CultureInfo.CurrentCulture, $"{(books == 1 ? "1 libro" : $"{books} libri")} · {(pages == 1 ? "1 foglio" : $"{pages} fogli")}");
         _count.Text = rows.Count == 0 && wanted.Length > 0 ? $"{many}, niente che corrisponda" : many;
 
         StringBuilder signature = new();
@@ -138,29 +148,36 @@ public sealed partial class NotesPage
             _rows.Children.Add(Row(row));
         }
 
-        // un foglio appena creato entra scivolando, come le righe di un elenco nuovo
+        // un foglio (o un libro) appena creato entra scivolando, come le righe di un elenco nuovo
         if (_arriving is { } fresh)
         {
             _arriving = null;
 
-            foreach (Control child in _rows.Children.Where(child => Equals(child.Tag, fresh)))
+            foreach (Control child in _rows.Children.Where(child => child.Tag is OutlineRow shown && fresh(shown)))
             {
                 Motion.Arrive(child, ms: 320, slide: 18);
             }
         }
     }
 
-    /// <summary>Il foglio appena creato: alla prossima costruzione dell'elenco la sua riga entra animata.</summary>
-    private string? _arriving;
+    /// <summary>I libri con i loro fogli, nell'ordine della nota.</summary>
+    private IEnumerable<OutlineVolume> Shelf() =>
+        _ws.Book.Volumes.Select(volume => new OutlineVolume(volume.Id, volume.Title, [.. _ws.Book.SheetsOf(volume).Select(sheet => sheet.Outline())]));
+
+    /// <summary>Il libro del foglio aperto (o il primo).</summary>
+    private NoteVolume? OpenVolume() => (_sheet is null ? null : _ws.Book.VolumeById(_sheet.VolumeId)) ?? _ws.Book.Volumes.FirstOrDefault();
+
+    /// <summary>Le righe appena create: alla prossima costruzione dell'elenco entrano animate.</summary>
+    private Func<OutlineRow, bool>? _arriving;
 
     /// <summary>
-    /// Le righe di un foglio che se ne va (il foglio e i suoi titoli): scivolano a sinistra
+    /// Le righe che se ne vanno (un foglio e i suoi titoli, o un libro intero): scivolano a sinistra
     /// sfumando, poi si chiudono e quelle sotto salgono al loro posto. Con il movimento ridotto
     /// del sistema se ne vanno e basta.
     /// </summary>
-    private Task Leave(string pageId)
+    private Task Leave(Func<OutlineRow, bool> leaving)
     {
-        Control[] going = [.. _rows.Children.Where(child => Equals(child.Tag, pageId))];
+        Control[] going = [.. _rows.Children.Where(child => child.Tag is OutlineRow shown && leaving(shown))];
 
         if (going.Length == 0 || Motion.Still)
         {
@@ -201,7 +218,7 @@ public sealed partial class NotesPage
 
     private Control Row(OutlineRow row)
     {
-        double height = row.IsPage ? 30 : 26;
+        double height = row.IsVolume ? 32 : row.IsPage ? 30 : 26;
         Grid line = new() { Height = height, ColumnDefinitions = new ColumnDefinitions("Auto,14,*,Auto"), Background = Brushes.Transparent };
 
         // i binari dell'albero
@@ -226,11 +243,11 @@ public sealed partial class NotesPage
 
         StackPanel label = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-        if (row.IsPage)
+        if (row.IsPage || row.IsVolume)
         {
             Border tile = new() { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(TileTokens[Stable(row.PageId) % TileTokens.Length]));
-            tile.Child = new Image { Source = SheetIcon, Width = 17, Height = 17 };
+            tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(TileTokens[Stable(row.IsVolume ? row.VolumeId : row.PageId) % TileTokens.Length]));
+            tile.Child = new Image { Source = row.IsVolume ? BookIcon : SheetIcon, Width = 17, Height = 17 };
             label.Children.Add(tile);
         }
         else
@@ -245,9 +262,10 @@ public sealed partial class NotesPage
 
         Control name;
 
-        if (row.IsPage && _renaming == row.PageId)
+        if ((row.IsPage || row.IsVolume) && _renaming == row.Key)
         {
-            TextBox box = new() { Text = _ws.Book.ById(row.PageId)?.Name ?? string.Empty, PlaceholderText = "Nome del foglio", Height = 24, MinHeight = 24, FontSize = 12, Width = 150, Padding = new Thickness(6, 0) };
+            string now = row.IsVolume ? _ws.Book.VolumeById(row.VolumeId)?.Name ?? string.Empty : _ws.Book.ById(row.PageId)?.Name ?? string.Empty;
+            TextBox box = new() { Text = now, PlaceholderText = row.IsVolume ? "Nome del libro" : "Nome del foglio", Height = 24, MinHeight = 24, FontSize = 12, Width = 150, Padding = new Thickness(6, 0) };
             box.AttachedToVisualTree += (_, _) =>
             {
                 box.Focus();
@@ -257,11 +275,11 @@ public sealed partial class NotesPage
             {
                 if (e.Key is Key.Enter or Key.Escape)
                 {
-                    StopRenaming(row.PageId, e.Key == Key.Enter ? box.Text : null);
+                    StopRenaming(row.Key, e.Key == Key.Enter ? box.Text : null);
                     e.Handled = true;
                 }
             };
-            box.LostFocus += (_, _) => StopRenaming(row.PageId, box.Text);
+            box.LostFocus += (_, _) => StopRenaming(row.Key, box.Text);
             name = box;
         }
         else
@@ -269,12 +287,12 @@ public sealed partial class NotesPage
             TextBlock text = new()
             {
                 Text = row.Title,
-                FontSize = row.IsPage ? 13 : 12.5,
-                FontWeight = row.IsPage ? FontWeight.SemiBold : FontWeight.Normal,
+                FontSize = row.IsVolume ? 13.5 : row.IsPage ? 13 : 12.5,
+                FontWeight = row.IsVolume ? FontWeight.Bold : row.IsPage ? FontWeight.SemiBold : FontWeight.Normal,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable(row.IsPage || row.IsCurrent ? "Label" : "LabelSecondary"));
+            text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable(row.IsPage || row.IsVolume || row.IsCurrent ? "Label" : "LabelSecondary"));
             name = text;
         }
 
@@ -304,8 +322,8 @@ public sealed partial class NotesPage
         Grid.SetColumn(right, 3);
         line.Children.Add(right);
 
-        // Tag: il foglio della riga (anche per i suoi titoli), per farla uscire o entrare con garbo
-        Button item = new() { Content = line, Theme = Find("MenuRow"), Padding = new Thickness(6, 0), Margin = new Thickness(0, 0, 0, 1), HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = row.PageId };
+        // Tag: la riga (il suo libro e il suo foglio), per farla uscire o entrare con garbo
+        Button item = new() { Content = line, Theme = Find("MenuRow"), Padding = new Thickness(6, 0), Margin = new Thickness(0, 0, 0, 1), HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = row };
 
         if (row.IsCurrent && row.IsPage && _front)
         {
@@ -316,29 +334,81 @@ public sealed partial class NotesPage
         item.Click += (_, _) => OpenRow(row);
         item.DoubleTapped += (_, _) =>
         {
-            if (row.IsPage)
+            if (row.IsPage || row.IsVolume)
             {
-                StartRenaming(row.PageId);
+                StartRenaming(row.Key);
             }
         };
 
-        if (row.IsPage)
+        if (row.IsPage || row.IsVolume)
         {
-            ContextMenu menu = new();
-            MenuItem add = new() { Header = "Nuovo foglio", Icon = new Glyph { Kind = "add" } };
-            add.Click += (_, _) => AddSheet();
-            MenuItem rename = new() { Header = "Cambia nome", Icon = new Glyph { Kind = "note" } };
-            rename.Click += (_, _) => StartRenaming(row.PageId);
-            MenuItem drop = new() { Header = "Elimina foglio", Icon = new Glyph { Kind = "trash" }, IsEnabled = _ws.Book.Sheets.Count > 1 };
-            drop.Click += (_, _) => DropSheet(row.PageId);
-            menu.Items.Add(add);
-            menu.Items.Add(rename);
-            menu.Items.Add(new Separator());
-            menu.Items.Add(drop);
-            item.ContextMenu = menu;
+            item.ContextMenu = Menu(row);
         }
 
         return item;
+    }
+
+    /// <summary>
+    /// Il menu di una riga: su un libro si aggiunge un foglio, si rinomina o si elimina il libro;
+    /// su un foglio si rinomina, si sposta in un altro libro o si elimina.
+    /// </summary>
+    private ContextMenu Menu(OutlineRow row)
+    {
+        ContextMenu menu = new();
+        NoteVolume? home = _ws.Book.VolumeById(row.VolumeId);
+        int pages = home is null ? 0 : _ws.Book.SheetsOf(home).Count();
+
+        MenuItem add = new() { Header = "Nuovo foglio", Icon = new Glyph { Kind = "add" } };
+        add.Click += (_, _) => AddSheet(home);
+        MenuItem book = new() { Header = "Nuovo libro", Icon = new Glyph { Kind = "book" } };
+        book.Click += (_, _) => AddBook();
+        menu.Items.Add(add);
+        menu.Items.Add(book);
+        menu.Items.Add(new Separator());
+
+        if (row.IsVolume)
+        {
+            MenuItem rename = new() { Header = "Rinomina libro", Icon = new Glyph { Kind = "note" } };
+            rename.Click += (_, _) => StartRenaming(row.Key);
+            MenuItem drop = new() { Header = "Elimina libro…", Icon = new Glyph { Kind = "trash" }, IsEnabled = _ws.Book.Volumes.Count > 1 };
+            drop.Click += (_, _) => DropBook(row.VolumeId);
+            menu.Items.Add(rename);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(drop);
+            return menu;
+        }
+
+        MenuItem name = new() { Header = "Cambia nome", Icon = new Glyph { Kind = "note" } };
+        name.Click += (_, _) => StartRenaming(row.Key);
+        menu.Items.Add(name);
+
+        List<NoteVolume> others = [.. _ws.Book.Volumes.Where(volume => volume != home)];
+
+        if (others.Count > 0)
+        {
+            MenuItem move = new() { Header = "Sposta nel libro", Icon = new Glyph { Kind = "folder" }, IsEnabled = pages > 1 };
+
+            if (pages < 2)
+            {
+                ToolTip.SetTip(move, "È l'unico foglio del libro: per toglierlo elimina il libro.");
+            }
+
+            foreach (NoteVolume volume in others)
+            {
+                // il nome come testo: un "_" nel nome non diventa una scorciatoia
+                MenuItem entry = new() { Header = new TextBlock { Text = volume.Title } };
+                entry.Click += (_, _) => MoveSheet(row.PageId, volume.Id);
+                move.Items.Add(entry);
+            }
+
+            menu.Items.Add(move);
+        }
+
+        MenuItem remove = new() { Header = "Elimina foglio", Icon = new Glyph { Kind = "trash" }, IsEnabled = pages > 1 };
+        remove.Click += (_, _) => DropSheet(row.PageId);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(remove);
+        return menu;
     }
 
     private static readonly Lazy<Avalonia.Media.Imaging.Bitmap?> SheetBitmap = new(() =>
@@ -355,9 +425,37 @@ public sealed partial class NotesPage
 
     private static Avalonia.Media.Imaging.Bitmap? SheetIcon => SheetBitmap.Value;
 
-    /// <summary>Un foglio porta in cima a se'; un titolo porta alla sua riga, scorrendo.</summary>
+    private static readonly Lazy<Avalonia.Media.Imaging.Bitmap?> BookBitmap = new(() =>
+    {
+        try
+        {
+            return new Avalonia.Media.Imaging.Bitmap(Avalonia.Platform.AssetLoader.Open(new Uri("avares://DuckNote/Assets/book.png")));
+        }
+        catch (Exception problem) when (problem is IOException or FileNotFoundException)
+        {
+            return null;
+        }
+    });
+
+    private static Avalonia.Media.Imaging.Bitmap? BookIcon => BookBitmap.Value;
+
+    /// <summary>
+    /// Un libro si apre e si chiude come una cartella; un foglio porta in cima a se'; un titolo
+    /// porta alla sua riga, scorrendo.
+    /// </summary>
     private void OpenRow(OutlineRow row)
     {
+        if (row.IsVolume)
+        {
+            if (row.HasChildren)
+            {
+                _open[row.Key] = !row.IsOpen;
+                RefreshOutline();
+            }
+
+            return;
+        }
+
         if (_ws.Book.ById(row.PageId) is not { } sheet)
         {
             return;
@@ -387,37 +485,102 @@ public sealed partial class NotesPage
         RefreshOutline();
     }
 
-    private void AddSheet()
+    /// <summary>Un foglio nuovo, in fondo al libro dato (se no a quello del foglio aperto).</summary>
+    private void AddSheet(NoteVolume? volume = null)
     {
         if (_ws.IsLocked)
         {
             return;
         }
 
-        Sheet sheet = _ws.Book.Add();
+        Sheet sheet = _ws.Book.Add(volume ?? OpenVolume());
+        _open.Remove($"v:{sheet.VolumeId}");
         _ws.Touch();
         Wanted?.Invoke();
-        _arriving = sheet.Id;
+        _arriving = row => row.PageId == sheet.Id;
         Show(sheet);
         GiveKeyboard();
         Call("dn.focusTitle()");
-        _ws.Say(string.Create(CultureInfo.CurrentCulture, $"Foglio nuovo: scrivi il titolo, oppure doppio clic sul nome nella sidebar. {_ws.Book.Sheets.Count} fogli."));
+        string where = _ws.Book.Volumes.Count > 1 && _ws.Book.VolumeById(sheet.VolumeId) is { } book ? $" in \"{book.Title}\"" : string.Empty;
+        _ws.Say(string.Create(CultureInfo.CurrentCulture, $"Foglio nuovo{where}: scrivi il titolo, oppure doppio clic sul nome nella sidebar. {_ws.Book.Sheets.Count} fogli."));
     }
 
-    private void StartRenaming(string id)
+    /// <summary>Un libro nuovo, in fondo, con il suo primo foglio; sul disco e' una cartella. Il nome si scrive subito.</summary>
+    private void AddBook()
     {
-        _renaming = id;
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        (NoteVolume volume, Sheet first) = _ws.Book.AddVolume(NoteVolume.NextName(_ws.Book.Volumes));
+        _ws.Touch();
+        Wanted?.Invoke();
+        _arriving = row => row.VolumeId == volume.Id;
+        Load(first, focus: false);
+        _ws.Say(string.Create(CultureInfo.CurrentCulture, $"Libro nuovo, con il suo primo foglio: scrivi il nome. {_ws.Book.Volumes.Count} libri."));
+
+        // il nome si scrive nella sidebar: la tastiera esce dal foglio (vedi ShowFilter)
+        Call("dn.blur && dn.blur()");
+        NativeFocus.Take(TopLevel.GetTopLevel(this));
+        StartRenaming($"v:{volume.Id}");
+    }
+
+    /// <summary>Il foglio va in fondo all'altro libro: sul disco il suo file passa nell'altra cartella.</summary>
+    private void MoveSheet(string pageId, string volumeId)
+    {
+        if (_ws.Book.ById(pageId) is not { } sheet || _ws.Book.VolumeById(volumeId) is not { } volume)
+        {
+            return;
+        }
+
+        if (!_ws.Book.MoveTo(sheet, volume))
+        {
+            _ws.Say("È l'unico foglio del libro: resta dov'è. Per toglierlo elimina il libro.");
+            return;
+        }
+
+        _open.Remove($"v:{volume.Id}");
+        _ws.Touch();
+        RefreshOutline();
+        _ws.Say($"\"{sheet.Title}\" ora sta in \"{volume.Title}\".");
+    }
+
+    private void StartRenaming(string key)
+    {
+        _renaming = key;
         RefreshOutline();
     }
 
-    private void StopRenaming(string id, string? wanted)
+    private void StopRenaming(string key, string? wanted)
     {
-        if (_renaming != id)
+        if (_renaming != key)
         {
             return;
         }
 
         _renaming = null;
+
+        if (key.StartsWith("v:", StringComparison.Ordinal))
+        {
+            if (wanted is not null && _ws.Book.VolumeById(key[2..]) is { } volume)
+            {
+                string name = PageIds.Clean(wanted);
+
+                if (name != volume.Name)
+                {
+                    volume.Name = name;
+                    _ws.Touch();
+                    _ws.Say(name.Length > 0 ? $"Libro: {name}." : $"Nome tolto: il libro torna \"{LibraryNames.UntitledVolume}\".");
+                }
+            }
+
+            RefreshOutline();
+            FocusText();
+            return;
+        }
+
+        string id = key.StartsWith("p:", StringComparison.Ordinal) ? key[2..] : key;
 
         if (wanted is not null && _ws.Book.ById(id) is { } sheet)
         {
@@ -447,9 +610,11 @@ public sealed partial class NotesPage
             return;
         }
 
-        if (_ws.Book.Sheets.Count < 2)
+        if (_ws.Book.VolumeById(sheet.VolumeId) is { } home && _ws.Book.SheetsOf(home).Count() < 2)
         {
-            _ws.Say("L'ultimo foglio non si toglie.");
+            _ws.Say(_ws.Book.Volumes.Count == 1
+                ? "L'ultimo foglio non si toglie."
+                : $"È l'unico foglio di \"{home.Title}\": per toglierlo elimina il libro.");
             return;
         }
 
@@ -462,16 +627,16 @@ public sealed partial class NotesPage
         }
 
         // prima l'animazione nell'elenco, poi il foglio se ne va davvero
-        await Leave(id);
+        await Leave(row => row.PageId == id);
 
-        if (_ws.Book.Sheets.Count < 2 || _ws.Book.ById(id) is null)
+        int at = _ws.Book.IndexOf(sheet);
+
+        if (at < 0 || !_ws.Book.Remove(sheet))
         {
             RefreshOutline();
             return;
         }
 
-        int at = _ws.Book.IndexOf(sheet);
-        _ws.Book.Remove(sheet);
         _ws.Touch();
         _ws.SyncHosts();
 
@@ -482,6 +647,57 @@ public sealed partial class NotesPage
 
         RefreshOutline();
         _ws.Say($"Foglio \"{sheet.Title}\" eliminato.");
+    }
+
+    /// <summary>
+    /// Toglie un libro con tutti i suoi fogli, dopo averlo chiesto: dal disco se ne va la sua
+    /// cartella (i file che DuckNote non conosce restano). L'ultimo libro resta.
+    /// </summary>
+    private async void DropBook(string volumeId)
+    {
+        if (_ws.IsLocked || _ws.Book.VolumeById(volumeId) is not { } volume)
+        {
+            return;
+        }
+
+        if (_ws.Book.Volumes.Count < 2)
+        {
+            _ws.Say("L'ultimo libro non si toglie: la nota ne ha sempre uno.");
+            return;
+        }
+
+        int pages = _ws.Book.SheetsOf(volume).Count();
+        string what = pages == 1 ? "il suo foglio" : string.Create(CultureInfo.CurrentCulture, $"i suoi {pages} fogli");
+        bool sure = await Views.Message.Ask(TopLevel.GetTopLevel(this) as Window, "Eliminare il libro?",
+            $"\"{volume.Title}\" e {what} se ne vanno dalla nota, e la sua cartella dal disco.", "Elimina libro", danger: true);
+
+        if (!sure)
+        {
+            return;
+        }
+
+        await Leave(row => row.VolumeId == volume.Id);
+
+        bool showing = _sheet is not null && _sheet.VolumeId == volume.Id;
+        _ws.Book.RemoveVolume(volume);
+
+        if (_ws.Book.Volumes.Contains(volume))
+        {
+            RefreshOutline();
+            return;
+        }
+
+        _open.Remove($"v:{volume.Id}");
+        _ws.Touch();
+        _ws.SyncHosts();
+
+        if (showing)
+        {
+            Show(_ws.Book.Sheets[0]);
+        }
+
+        RefreshOutline();
+        _ws.Say($"Libro \"{volume.Title}\" eliminato, con {what}.");
     }
 
     private static int Stable(string text)
