@@ -21,9 +21,16 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
 
     private sealed record Spot(Table Table, TableRowGroup Group, TableRow Row, TableCell Cell);
 
+    /// <summary>
+    /// La tabella va dov'e' il cursore: al posto di una riga vuota, sopra la riga se il cursore e'
+    /// all'inizio, sotto se e' alla fine, e a meta' riga la riga si divide e la tabella va in
+    /// mezzo. Righe di barre verticali sotto al cursore diventano la tabella.
+    /// </summary>
     public void Insert()
     {
-        if (editor.CaretPosition?.Paragraph is not { } here || Doc.Siblings(here) is not { } where)
+        TextPointer? caret = editor.Selection?.Start ?? editor.CaretPosition;
+
+        if (caret?.Paragraph is not { } here || Doc.Siblings(here) is not { } where)
         {
             return;
         }
@@ -40,16 +47,32 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
         commands.Change(() =>
         {
             Table table = written is null ? Fresh() : Converted(written);
-            where.InsertBefore(written?[0] ?? here, table);
 
-            foreach (Paragraph row in written ?? [])
+            if (written is not null)
             {
-                where.Remove(row);
+                where.InsertBefore(written[0], table);
+
+                foreach (Paragraph row in written)
+                {
+                    where.Remove(row);
+                }
             }
-
-            if (written is null && Doc.LineOf(here).Trim().Length == 0)
+            else if (Nothing(here.ContentStart, here.ContentEnd))
             {
+                where.InsertBefore(here, table);
                 where.Remove(here);
+            }
+            else if (Nothing(here.ContentStart, caret))
+            {
+                where.InsertBefore(here, table);
+            }
+            else if (Nothing(caret, here.ContentEnd))
+            {
+                where.InsertAfter(here, table);
+            }
+            else
+            {
+                Split(here, caret, table);
             }
 
             if (table.NextBlock is null)
@@ -295,6 +318,50 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
     /// </summary>
     private static bool IsHeader(Spot spot) =>
         ReferenceEquals(spot.Group, spot.Table.RowGroups.FirstOrDefault()) && spot.Group.Rows.IndexOf(spot.Row) == 0;
+
+    /// <summary>A meta' riga: quel che sta dopo il cursore va in una riga sua, la tabella fra le due.</summary>
+    private static void Split(Paragraph here, TextPointer caret, Table table)
+    {
+        try
+        {
+            if (caret.InsertParagraphBreak()?.Paragraph is { } rest && Doc.Siblings(rest) is { } around)
+            {
+                around.InsertBefore(rest, table);
+                return;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // un punto che non si divide (dentro un collegamento): la tabella va sotto la riga
+        }
+
+        Doc.Siblings(here)?.InsertAfter(here, table);
+    }
+
+    /// <summary>Fra i due punti non c'e' niente: ne' testo (a parte gli spazi) ne' un riquadro.</summary>
+    private static bool Nothing(TextPointer from, TextPointer to)
+    {
+        for (TextPointer? at = from; at is not null && at.CompareTo(to) < 0; at = at.GetNextContextPosition(LogicalDirection.Forward))
+        {
+            switch (at.GetPointerContext(LogicalDirection.Forward))
+            {
+                case TextPointerContext.EmbeddedElement:
+                    return false;
+                case TextPointerContext.Text:
+                    string run = at.GetTextInRun(LogicalDirection.Forward);
+                    int length = Math.Max(0, Math.Min(run.Length, at.GetOffsetToPosition(to)));
+
+                    if (run[..length].Trim().Length > 0)
+                    {
+                        return false;
+                    }
+
+                    break;
+            }
+        }
+
+        return true;
+    }
 
     private static Paragraph? Opening(Table table)
     {

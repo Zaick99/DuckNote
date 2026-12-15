@@ -217,11 +217,11 @@ line of code and **Enter** leaves it for a normal line.
 </div>
 
 **Also in the note**: text colours from the theme, highlight, inline code,
-links (http, https, mailto; Ctrl+click opens them), real tables — right-click
-a cell to add or remove rows and columns —, separators, find and replace, and
-framed **drawings, images and charts** the text wraps around. Right-click on a
-table, a separator, a code block or a quote deletes it (Ctrl+Z brings it
-back).
+links (http, https, mailto; Ctrl+click opens them), real tables — put where the
+cursor is, splitting the line when it is in the middle; right-click a cell to
+add or remove rows and columns —, separators, find and replace, and framed
+**drawings, images and charts** the text wraps around. Right-click on a table,
+a separator, a code block or a quote deletes it (Ctrl+Z brings it back).
 
 **Addresses live in the text.** IPv4, IPv6 and domain names are collected from
 the whole note, mid-sentence included, set in monospace and **coloured by

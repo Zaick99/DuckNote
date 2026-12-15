@@ -4,8 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.0.43] - 2026-12-15
 
-**Books can be put in another order by dragging them in the sidebar, on Windows
-and on the Mac.**
+**Books can be put in another order by dragging them in the sidebar, and a new
+table goes where the cursor is — on Windows and on the Mac.**
 
 ### Added
 
@@ -23,6 +23,18 @@ and on the Mac.**
   encryption on): no folder or page file is renamed or moved. The order also
   goes into the whole copy of the note, so an older DuckNote shows the pages in
   the new order.
+
+### Fixed
+
+- **A new table goes where the cursor is.** On Windows **Inserisci** ▸
+  **Tabella** put the table above the line of the cursor, on the Mac below the
+  whole line. Now, on both: on an empty line the table takes its place, with
+  the cursor at the start of a line it goes above the line, at the end below
+  it, and in the middle of a line the line is split and the table goes between
+  the two halves. A line that holds only a drawing, an image or a chart no
+  longer counts as empty, so the frame is not replaced. The cursor lands in the
+  first cell, as before, and the command works the same after the menu has
+  taken the focus from the sheet.
 
 ## [0.0.42] - 2026-12-15
 

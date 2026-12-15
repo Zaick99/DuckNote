@@ -226,6 +226,45 @@ await check('tabella: Tab passa alla cella dopo', async () => {
   assert(JSON.stringify(cells) === JSON.stringify(['a', 'b', '']), JSON.stringify(cells));
 });
 
+// la tabella va dov'e' il cursore, anche se intanto il menu Inserisci ha preso il fuoco
+const lines3 = { type: 'doc', content: ['prima riga', 'seconda riga', 'terza riga'].map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) };
+// pos: 13 inizio della seconda riga, 20 dopo "seconda", 25 la sua fine, 37 la fine del foglio
+async function tableAt(pos) {
+  await reset(lines3);
+  await page.evaluate((at) => {
+    const { state } = dn.view;
+    dn.view.dispatch(state.tr.setSelection(state.selection.constructor.create(state.doc, at)));
+    dn.blur();
+    dn.cmd('table');
+  }, pos);
+  await page.keyboard.type('x');
+  const d = await doc();
+  const at = d.content.findIndex((b) => b.type === 'table');
+  const typed = d.content[at]?.content?.[1]?.content?.[0]?.content?.[0]?.content?.[0]?.text;
+  assert(typed === 'x', `il cursore non e' nella prima cella: ${JSON.stringify(d.content[at])}`);
+  return (await texts()).map((t, i) => (i === at ? '[tabella]' : t));
+}
+
+await check('tabella: col cursore a fine riga va sotto la riga', async () => {
+  const t = await tableAt(25);
+  assert(JSON.stringify(t) === JSON.stringify(['prima riga', 'seconda riga', '[tabella]', 'terza riga']), JSON.stringify(t));
+});
+
+await check('tabella: col cursore a inizio riga va sopra la riga', async () => {
+  const t = await tableAt(13);
+  assert(JSON.stringify(t) === JSON.stringify(['prima riga', '[tabella]', 'seconda riga', 'terza riga']), JSON.stringify(t));
+});
+
+await check('tabella: a meta riga la riga si divide e la tabella va in mezzo', async () => {
+  const t = await tableAt(20);
+  assert(JSON.stringify(t) === JSON.stringify(['prima riga', 'seconda', '[tabella]', ' riga', 'terza riga']), JSON.stringify(t));
+});
+
+await check('tabella: in fondo al foglio lascia una riga per scrivere dopo', async () => {
+  const t = await tableAt(37);
+  assert(JSON.stringify(t) === JSON.stringify(['prima riga', 'seconda riga', 'terza riga', '[tabella]', '']), JSON.stringify(t));
+});
+
 await check('cerca: Ctrl+F apre, conta e segna la corrente', async () => {
   await reset();
   await page.keyboard.type('gatto cane gatto topo gatto');
