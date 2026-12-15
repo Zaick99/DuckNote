@@ -67,6 +67,7 @@ public partial class NotesPage : ISlidingPage
         }
 
         PlaceHeader();
+        SyncBarsLater();
     }
 
     /// <summary>Il titolo segue lo scorrimento del testo; uscito dal foglio non si disegna (ne' prende il fuoco).</summary>

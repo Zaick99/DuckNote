@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Windows.Documents;
+using DuckNote.Notes.Code;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Outline;
 
@@ -54,6 +55,13 @@ public sealed class Sheet(string id, FlowDocument document, string name = "")
         using InsetRafts.Folding folded = InsetRafts.Fold(Document);
         byte[] xaml = Doc.ToXaml(Document);
         IReadOnlyList<Inset> insets = folded.Insets;
+
+        // i blocchi di codice: la testa (nome, lingua, chiuso) nel file, il vestito di sempre
+        if (CodeBlocks.In(Document) is { Length: > 0 } code)
+        {
+            xaml = CodeXaml.Wrap(xaml, [.. code.Select(CodeBlocks.HeadOf)]);
+        }
+
         _photo = (Version, xaml, insets);
 
         return (xaml, insets);

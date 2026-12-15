@@ -64,6 +64,13 @@ public partial class NotesPage : UserControl, IDuckPage
             _ws.SyncHosts(settled);
             RefreshOutline();
             ShowCounts();
+            SyncBarsLater();
+
+            // una modifica fatta a blocchi (incolla, elimina) puo' aver lasciato il cursore in un codice chiuso
+            if (!Editor.IsReadOnly)
+            {
+                Steer(KeepOutOfFolds);
+            }
         };
 
         // si smette di scrivere: la parola a meta' e' un indirizzo finito
@@ -76,6 +83,7 @@ public partial class NotesPage : UserControl, IDuckPage
 
         WireEditor();
         WirePage();
+        WireCode();
         BuildToolbar();
         Zoom(ws.Settings.EditorZoom);
 
@@ -155,6 +163,9 @@ public partial class NotesPage : UserControl, IDuckPage
             return;
         }
 
+        // un nome di script scritto da meno di un attimo va nel foglio che si lascia
+        CommitBars();
+
         _sheet = sheet;
         _ws.CurrentSheet = sheet;
         _swapping = true;
@@ -176,6 +187,12 @@ public partial class NotesPage : UserControl, IDuckPage
         Unmark();
         _anchor = null;
         PlacePage();
+
+        // il foglio puo' cominciare con un blocco chiuso: si scrive sotto, non dentro
+        if (!Editor.IsReadOnly)
+        {
+            Steer(KeepOutOfFolds);
+        }
         RefreshOutline();
         ShowCounts();
     }

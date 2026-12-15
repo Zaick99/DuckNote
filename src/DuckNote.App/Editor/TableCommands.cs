@@ -63,7 +63,12 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
         Land(landing);
     }
 
-    public void AddRow()
+    public void AddRow() => AddRow(below: true);
+
+    /// <summary>Una riga sopra a quella del cursore. Non sopra l'intestazione: la prima riga resta lei.</summary>
+    public void AddRowAbove() => AddRow(below: false);
+
+    private void AddRow(bool below)
     {
         if (Inside() is not { } spot)
         {
@@ -71,10 +76,36 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
             return;
         }
 
+        int at = spot.Group.Rows.IndexOf(spot.Row);
+
+        if (!below && at == 0 && IsHeader(spot))
+        {
+            Refused?.Invoke("L'intestazione resta la prima riga: sopra non si aggiunge.");
+            return;
+        }
+
         TableRow fresh = Row(Enumerable.Repeat(string.Empty, spot.Row.Cells.Count), header: false);
-        commands.Change(() => spot.Group.Rows.Insert(spot.Group.Rows.IndexOf(spot.Row) + 1, fresh));
+        commands.Change(() => spot.Group.Rows.Insert(below ? at + 1 : at, fresh));
         Land(Opening(fresh));
     }
+
+    /// <summary>Dove sta un punto in una tabella: la riga (0 e' l'intestazione), quante righe e quante colonne.</summary>
+    public sealed record Place(int Row, int Rows, int Columns, bool Header);
+
+    /// <summary>La riga e la tabella del punto, o null fuori dalle tabelle.</summary>
+    public static Place? At(TextPointer? point)
+    {
+        if (Spotted(point) is not { } spot)
+        {
+            return null;
+        }
+
+        int row = spot.Group.Rows.IndexOf(spot.Row);
+        return new Place(row, spot.Group.Rows.Count, spot.Row.Cells.Count, row == 0 && IsHeader(spot));
+    }
+
+    /// <summary>Il cursore e' nell'intestazione (la prima riga, scritta in grassetto su fondo suo).</summary>
+    public bool InHeader() => At(editor.CaretPosition) is { Header: true };
 
     public void RemoveRow()
     {
@@ -92,12 +123,20 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
             return;
         }
 
-        TableRow previous = spot.Group.Rows[at - 1];
+        int column = spot.Row.Cells.IndexOf(spot.Cell);
         commands.Change(() => spot.Group.Rows.Remove(spot.Row));
-        Land(Opening(previous));
+
+        // il cursore resta nella stessa colonna, nella riga che ha preso il posto (o in quella prima,
+        // se era l'ultima): come sul Mac
+        Land(CellAt(spot.Group.Rows[Math.Min(at, spot.Group.Rows.Count - 1)], column));
     }
 
-    public void AddColumn()
+    public void AddColumn() => AddColumn(right: true);
+
+    /// <summary>Una colonna a sinistra di quella del cursore (che resta nella sua cella).</summary>
+    public void AddColumnLeft() => AddColumn(right: false);
+
+    private void AddColumn(bool right)
     {
         if (Inside() is not { } spot)
         {
@@ -105,7 +144,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
             return;
         }
 
-        int at = spot.Row.Cells.IndexOf(spot.Cell) + 1;
+        int at = spot.Row.Cells.IndexOf(spot.Cell) + (right ? 1 : 0);
         TableRow header = spot.Group.Rows[0];
 
         commands.Change(() =>
@@ -148,7 +187,15 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
 
             spot.Table.Columns.RemoveAt(spot.Table.Columns.Count - 1);
         });
+
+        // il cursore era nella colonna tolta: resta nella stessa riga, nella cella che ha preso il posto
+        // (o in quella prima, se era l'ultima)
+        Land(CellAt(spot.Row, at));
     }
+
+    /// <summary>La prima riga di testo della cella <paramref name="column"/> (tenuta dentro la riga).</summary>
+    private static Paragraph? CellAt(TableRow row, int column) =>
+        row.Cells.Count == 0 ? null : row.Cells[Math.Clamp(column, 0, row.Cells.Count - 1)].Blocks.FirstBlock as Paragraph;
 
     /// <summary>Una tabella costruita da righe di testo (per mandare in nota i risultati di una scansione).</summary>
     public Table Build(IReadOnlyList<string> header, IEnumerable<IReadOnlyList<string>> rows)
@@ -235,10 +282,19 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
         FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal
     };
 
-    private Spot? Inside() =>
-        editor.CaretPosition?.Paragraph is { Parent: TableCell { Parent: TableRow { Parent: TableRowGroup { Parent: Table table } group } row } cell }
+    private Spot? Inside() => Spotted(editor.CaretPosition);
+
+    private static Spot? Spotted(TextPointer? point) =>
+        point?.Paragraph is { Parent: TableCell { Parent: TableRow { Parent: TableRowGroup { Parent: Table table } group } row } cell }
             ? new Spot(table, group, row, cell)
             : null;
+
+    /// <summary>
+    /// La prima riga del primo gruppo e' l'intestazione (cosi' la scrive anche il Mac, SheetJson.cs):
+    /// lo e' sempre, anche se qualcuno le ha tolto il grassetto.
+    /// </summary>
+    private static bool IsHeader(Spot spot) =>
+        ReferenceEquals(spot.Group, spot.Table.RowGroups.FirstOrDefault()) && spot.Group.Rows.IndexOf(spot.Row) == 0;
 
     private static Paragraph? Opening(Table table)
     {

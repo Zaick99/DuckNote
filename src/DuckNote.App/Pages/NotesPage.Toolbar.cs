@@ -115,19 +115,21 @@ public partial class NotesPage
         LookTool("Titolo 3", () => Letters("H3", 10.5), Look.Heading3, new(Key.D3, Ctrl | Alt), "Oppure scrivi ### e uno spazio a inizio riga."),
         LookTool("Citazione", () => Drawn("M2,1 V13 M6,3 H14 M6,7 H14 M6,11 H11"), Look.Quote, new(Key.Q, Ctrl | Shift),
             "Oppure scrivi > e uno spazio a inizio riga."),
-        new("stile", "Blocco di codice", () => Glyph("\uE943"), Do(_commands.ToggleCode))
+        new("stile", "Blocco di codice", () => Glyph("\uE943"), Do(() => _commands.ToggleCode()))
         {
             Under = "Stile", Shown = () => !InTable(), Keys = new(Key.C, Ctrl | Alt), IsOn = () => _commands.CurrentLook() == Look.Code,
-            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio."
+            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio (```powershell e uno spazio sceglie anche la lingua dei colori)."
         },
         new("stile", "Togli la formattazione", () => Drawn("M3,13 H13 M4,9 L10,2 L14,6 L9,12 M4,9 L7,12 L9,12"), Do(_commands.ClearFormatting))
         {
             Under = "Stile", Shown = () => !InTable(), Keys = new(Key.Space, Ctrl), Hint = "Toglie segni e tipo di riga dalla selezione."
         },
         // nelle celle ci sono solo righe di testo: li' al posto di «Stile» c'e' «Tabella»
+        TableTool("Aggiungi riga sopra", _tables.AddRowAbove, outsideHeader: true),
         TableTool("Aggiungi riga sotto", _tables.AddRow),
-        TableTool("Togli riga", _tables.RemoveRow),
+        TableTool("Aggiungi colonna a sinistra", _tables.AddColumnLeft),
         TableTool("Aggiungi colonna a destra", _tables.AddColumn),
+        TableTool("Togli riga", _tables.RemoveRow, outsideHeader: true),
         TableTool("Togli colonna", _tables.RemoveColumn),
 
         MarkTool("Grassetto", () => Glyph("\uE8DD"), Mark.Bold, new(Key.B, Ctrl)),
@@ -167,10 +169,14 @@ public partial class NotesPage
         }
     ];
 
-    private Tool TableTool(string name, Action work) =>
+    /// <summary>
+    /// Una voce del menu «Tabella». <paramref name="outsideHeader"/>: non nell'intestazione (la
+    /// prima riga resta la prima: sopra non si aggiunge, e non si toglie).
+    /// </summary>
+    private Tool TableTool(string name, Action work, bool outsideHeader = false) =>
         new("stile", name, () => Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13"), Do(work))
         {
-            Under = "Tabella", Shown = InTable, CanRun = InTable
+            Under = "Tabella", Shown = InTable, CanRun = () => InTable() && !(outsideHeader && _tables.InHeader())
         };
 
     /// <summary>Il nome breve dello stile della riga, sul pulsante «Stile».</summary>
@@ -667,6 +673,15 @@ public partial class NotesPage
             return false;
         }
 
+        // "```powershell" e spazio: blocco di codice con la lingua dei colori (una sconosciuta: Automatica)
+        if (Fence(typed) is { } language)
+        {
+            new TextRange(row.ContentStart, caret).Text = string.Empty;
+            _commands.ToggleCode(language);
+            RefreshTools();
+            return true;
+        }
+
         if (Typed.FirstOrDefault(pair => pair.Mark == typed) is not { Mark: not null } hit)
         {
             return false;
@@ -685,6 +700,27 @@ public partial class NotesPage
 
         RefreshTools();
         return true;
+    }
+
+    /// <summary>
+    /// "```" seguito da un nome di lingua (lettere, cifre, # + . _ -), come la regola del Mac:
+    /// l'id della lingua, vuoto se non la si conosce; null se non e' un recinto con la lingua.
+    /// </summary>
+    private static string? Fence(string typed)
+    {
+        if (typed.Length <= 3 || !typed.StartsWith("```", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string name = typed[3..];
+
+        if (!name.All(c => char.IsAsciiLetterOrDigit(c) || c is '#' or '+' or '.' or '_' or '-'))
+        {
+            return null;
+        }
+
+        return Notes.Code.CodeLanguages.FromId(name) is { } language ? Notes.Code.CodeLanguages.Id(language) : string.Empty;
     }
 
     /// <summary>Alt+F10, come in Word e negli editor web: il primo pulsante attivo prende il fuoco.</summary>

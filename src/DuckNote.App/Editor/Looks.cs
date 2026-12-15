@@ -35,7 +35,8 @@ public static class Looks
 
     public static readonly Thickness ListIndent = new(14, 0, 0, 0);
     public static readonly Thickness QuoteIndent = new(12, 0, 0, 0);
-    public static readonly Thickness CodePadding = new(12, 8, 12, 8);
+    /// <summary>Il margine di un blocco di codice aperto: in cima c'e' lo spazio per la sua barra (CodeBlocks).</summary>
+    public static Thickness CodePadding => CodeBlocks.OpenPadding;
 
     public static string Counted(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." + Gap;
 

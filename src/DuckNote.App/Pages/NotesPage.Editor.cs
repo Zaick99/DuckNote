@@ -109,6 +109,11 @@ public partial class NotesPage
         {
             _undoing = false;
         }
+
+        if (!Editor.IsReadOnly)
+        {
+            Steer(KeepOutOfFolds);
+        }
     }
 
     /// <summary>Ripete l'ultima cosa annullata, e la pittura che la seguiva.</summary>
@@ -129,6 +134,11 @@ public partial class NotesPage
         finally
         {
             _undoing = false;
+        }
+
+        if (!Editor.IsReadOnly)
+        {
+            Steer(KeepOutOfFolds);
         }
     }
 
@@ -182,6 +192,7 @@ public partial class NotesPage
         _format.Start();
         _settle.Stop();
         _settle.Start();
+        SyncBarsLater();
     }
 
     /// <summary>
@@ -200,6 +211,7 @@ public partial class NotesPage
             try
             {
                 _commands.KeepOutOfMark();
+                KeepOutOfFolds();
             }
             finally
             {
@@ -243,6 +255,17 @@ public partial class NotesPage
 
         if (RunShortcut(e) || AutoFormat(e) || Foreign(e.Key, mods))
         {
+            e.Handled = true;
+            return;
+        }
+
+        // Accanto a un blocco di codice chiuso, Backspace a inizio riga e Canc in fondo alla riga
+        // lo aprono: fondere la riga col blocco la nasconderebbe dentro il codice (o rovescerebbe
+        // il codice nella riga). Il tasto dopo, con il blocco aperto, fa quello di sempre.
+        if (e.Key is Key.Back or Key.Delete && (mods == ModifierKeys.None || mods == ModifierKeys.Control)
+            && !Editor.IsReadOnly && FoldedNeighbour(e.Key == Key.Back) is { } folded)
+        {
+            Unfold(folded);
             e.Handled = true;
             return;
         }
@@ -494,6 +517,9 @@ public partial class NotesPage
             ? Visibility.Visible
             : Visibility.Collapsed;
 
+        // nella tabella sotto il mouse: aggiungi o togli righe e colonne
+        DressTableMenu();
+
         // tabella, separazione, blocco di codice o citazione sotto il mouse: si possono eliminare
         _blockInSight = BlockUnderMouse();
         MenuDropBlock.Visibility = MenuBlockSep.Visibility = _blockInSight is null ? Visibility.Collapsed : Visibility.Visible;
@@ -534,9 +560,78 @@ public partial class NotesPage
         MenuHiddenList.Visibility = MenuHiddenList.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // ------------------------------------------------------------------ tabella sotto il mouse
+
+    /// <summary>Il punto della cella dove si e' aperto il menu: i comandi della tabella lavorano li'.</summary>
+    private TextPointer? _cellInSight;
+
+    private void DressTableMenu()
+    {
+        TextPointer? point = Editor.IsReadOnly ? null : Editor.GetPositionFromPoint(Mouse.GetPosition(Editor), snapToText: true);
+        TableCommands.Place? place = TableCommands.At(point);
+        _cellInSight = place is null ? null : point;
+
+        Visibility shown = place is null ? Visibility.Collapsed : Visibility.Visible;
+
+        foreach (FrameworkElement item in (FrameworkElement[])
+                 [MenuRowAbove, MenuRowBelow, MenuColumnLeft, MenuColumnRight, MenuTableSep, MenuRemoveRow, MenuRemoveColumn, MenuTableEnd])
+        {
+            item.Visibility = shown;
+        }
+
+        if (place is null)
+        {
+            return;
+        }
+
+        // come i comandi stessi: l'intestazione resta la prima riga, e resta almeno una colonna
+        MenuRowAbove.IsEnabled = !place.Header;
+        MenuRemoveRow.IsEnabled = place.Row > 0;
+        MenuRemoveColumn.IsEnabled = place.Columns > 1;
+    }
+
+    private void OnMenuRowAbove(object sender, RoutedEventArgs e) => InCellInSight(_tables.AddRowAbove);
+
+    private void OnMenuRowBelow(object sender, RoutedEventArgs e) => InCellInSight(_tables.AddRow);
+
+    private void OnMenuColumnLeft(object sender, RoutedEventArgs e) => InCellInSight(_tables.AddColumnLeft);
+
+    private void OnMenuColumnRight(object sender, RoutedEventArgs e) => InCellInSight(_tables.AddColumn);
+
+    private void OnMenuRemoveRow(object sender, RoutedEventArgs e) => InCellInSight(_tables.RemoveRow);
+
+    private void OnMenuRemoveColumn(object sender, RoutedEventArgs e) => InCellInSight(_tables.RemoveColumn);
+
+    /// <summary>
+    /// Il comando vale per la cella cliccata col destro, non per quella dove era rimasto il cursore:
+    /// se sono diverse, prima il cursore va nella cella cliccata.
+    /// </summary>
+    private void InCellInSight(Action work)
+    {
+        TextPointer? point = _cellInSight;
+        _cellInSight = null;
+
+        if (Editor.IsReadOnly)
+        {
+            return;
+        }
+
+        if (point is not null
+            && point.IsInSameDocument(Editor.Document.ContentStart)
+            && point.Paragraph?.Parent is TableCell cell
+            && !ReferenceEquals(Editor.CaretPosition?.Paragraph?.Parent, cell))
+        {
+            Editor.Selection.Select(point, point);
+        }
+
+        work();
+        Editor.Focus();
+    }
+
     // ------------------------------------------------------------------ blocchi da eliminare
 
-    private sealed record BlockInSight(Block Block, string What);
+    /// <summary>Il blocco sotto al mouse, come si chiama nel menu e cosa si dice dopo averlo tolto.</summary>
+    private sealed record BlockInSight(Block Block, string What, string Done);
 
     private BlockInSight? _blockInSight;
 
@@ -552,43 +647,28 @@ public partial class NotesPage
         {
             if (up is Table table)
             {
-                return new BlockInSight(table, "la tabella");
+                return new BlockInSight(table, "la tabella", "La tabella è stata eliminata. Ctrl+Z la rimette.");
             }
         }
 
         return Looks.Of(row) switch
         {
-            Look.Rule => new BlockInSight(row, "la separazione"),
-            Look.Code => new BlockInSight(row, "il blocco di codice"),
-            Look.Quote => new BlockInSight(row, "la citazione"),
+            Look.Rule => new BlockInSight(row, "la separazione", "La separazione è stata eliminata. Ctrl+Z la rimette."),
+            Look.Code => new BlockInSight(row, "il blocco di codice", "Il blocco di codice è stato eliminato. Ctrl+Z lo rimette."),
+            Look.Quote => new BlockInSight(row, "la citazione", "La citazione è stata eliminata. Ctrl+Z la rimette."),
             _ => null
         };
     }
 
     private void OnMenuDropBlock(object sender, RoutedEventArgs e)
     {
-        if (_blockInSight is not { } target || Doc.Siblings(target.Block) is not { } where)
+        if (_blockInSight is not { } target)
         {
             return;
         }
 
-        _commands.Change(() =>
-        {
-            Block? next = target.Block.NextBlock ?? target.Block.PreviousBlock;
-            where.Remove(target.Block);
-
-            // il foglio non resta mai senza una riga dove scrivere
-            if (Editor.Document.Blocks.Count == 0)
-            {
-                Editor.Document.Blocks.Add(Doc.Row());
-            }
-
-            Editor.CaretPosition = (next is { Parent: not null } ? next : Editor.Document.Blocks.FirstBlock).ContentStart;
-        });
-
-        _ws.Touch();
-        _ws.Say($"{char.ToUpperInvariant(target.What[0])}{target.What[1..]} è stata eliminata. Ctrl+Z la rimette.");
         _blockInSight = null;
+        DropBlock(target.Block, target.Done);
     }
 
     private string? HostUnderMouse()
@@ -674,6 +754,12 @@ public partial class NotesPage
             if (Clipboard.GetText() is { Length: > 0 } text)
             {
                 _settleNext = true;
+
+                if (_commands.PasteIntoCode(text))
+                {
+                    return;
+                }
+
                 Editor.Selection.Text = text;
                 Editor.CaretPosition = Editor.Selection.End;
             }
@@ -852,6 +938,15 @@ public partial class NotesPage
     {
         // quello che si incolla e' finito: i suoi indirizzi si colorano subito, anche l'ultimo
         _settleNext = true;
+
+        // dentro un blocco di codice si incolla il testo, e le sue righe restano righe del blocco
+        if (e.SourceDataObject.GetDataPresent(DataFormats.UnicodeText, autoConvert: true)
+            && e.SourceDataObject.GetData(DataFormats.UnicodeText, autoConvert: true) is string code
+            && _commands.PasteIntoCode(code))
+        {
+            e.CancelCommand();
+            return;
+        }
 
         if (!e.SourceDataObject.GetDataPresent(DataFormats.Bitmap, autoConvert: true) || ClipboardPng() is not { } bytes)
         {

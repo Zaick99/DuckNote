@@ -279,8 +279,11 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
         }
     }
 
-    /// <summary>Le righe scelte diventano un blocco di codice; un blocco scelto torna righe.</summary>
-    public void ToggleCode()
+    /// <summary>
+    /// Le righe scelte diventano un blocco di codice (con la lingua dei colori, se si sa: "```ps1"
+    /// e spazio); un blocco scelto torna righe.
+    /// </summary>
+    public void ToggleCode(string language = "")
     {
         Paragraph[] rows = Chosen();
 
@@ -310,6 +313,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
             }
 
             Paragraph block = Styler.CodeBlock(rows.Select(Doc.LineOf));
+            CodeBlocks.SetHead(block, new Notes.Code.CodeHead(language));
             where.InsertBefore(rows[0], block);
 
             foreach (Paragraph row in rows)
@@ -390,14 +394,20 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
 
     /// <summary>
     /// Invio: a capo su una riga pulita, sempre. Il testo dopo il cursore scende sulla riga nuova
-    /// con i suoi segni, ma la riga non e' piu' titolo, elenco, citazione o codice; se e' vuota
-    /// non porta nemmeno grassetto, colore o altro: si riparte da testo normale.
+    /// con i suoi segni, ma la riga non e' piu' titolo, elenco o citazione; se e' vuota non porta
+    /// nemmeno grassetto, colore o altro: si riparte da testo normale. Da un blocco di codice si
+    /// esce senza spezzarlo (<see cref="LeaveCode"/>).
     /// </summary>
     public bool PlainEnter()
     {
         if (editor.Selection.Start is not { Paragraph: { } } || editor.IsReadOnly)
         {
             return false;
+        }
+
+        if (watcher.CaretRow is { } code && CodeBlocks.IsCode(code))
+        {
+            return LeaveCode(code);
         }
 
         Paragraph? clean = null;
@@ -509,9 +519,9 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
     }
 
     /// <summary>
-    /// Invio sa dove si trova. In un blocco di codice aggiunge una riga al blocco, e su una riga
-    /// vuota in fondo lo chiude. Su una voce d'elenco ne apre un'altra, su una voce vuota chiude
-    /// l'elenco; dopo un titolo si torna a scrivere normale. Torna false se Invio fa da se'.
+    /// Invio (con Maiusc) sa dove si trova. In un blocco di codice aggiunge una riga al blocco. Su
+    /// una voce d'elenco ne apre un'altra, su una voce vuota chiude l'elenco; dopo un titolo si
+    /// torna a scrivere normale. Torna false se Invio fa da se'.
     /// </summary>
     public bool Enter()
     {
@@ -524,7 +534,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
 
         if (look == Look.Code)
         {
-            return CodeEnter(row, caret, where);
+            return CodeEnter();
         }
 
         if (look == Look.Text || Rest(caret, row).Length > 0)
@@ -558,41 +568,97 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
         return true;
     }
 
-    private bool CodeEnter(Paragraph block, TextPointer caret, BlockCollection where)
+    /// <summary>Maiusc+Invio nel codice: una riga in piu' nel blocco, sempre (anche in fondo, anche dopo una riga vuota).</summary>
+    private bool CodeEnter()
     {
-        string[] lines = [.. Styler.CodeLines(block)];
-        bool atEnd = Rest(caret, block).Length == 0;
-
-        if (atEnd && lines.Length > 0 && lines[^1].Trim().Length == 0)
+        if (editor.IsReadOnly)
         {
-            Paragraph after = Doc.Row();
+            return false;
+        }
 
-            Change(() =>
+        TextPointer? landed = null;
+
+        Change(() =>
+        {
+            if (!editor.Selection.IsEmpty)
             {
-                while (block.Inlines.LastInline is Run { Text.Length: 0 } empty)
-                {
-                    block.Inlines.Remove(empty);
-                }
+                editor.Selection.Text = string.Empty;
+            }
 
-                if (block.Inlines.LastInline is LineBreak tail)
-                {
-                    block.Inlines.Remove(tail);
-                }
+            landed = editor.Selection.Start.InsertLineBreak();
+        });
 
-                where.InsertAfter(block, after);
+        if (landed is not null)
+        {
+            editor.CaretPosition = landed;
+        }
 
-                // un blocco svuotato non resta a fare da cornice vuota
-                if (Doc.LineOf(block).Trim().Length == 0)
-                {
-                    where.Remove(block);
-                }
-            });
+        return true;
+    }
 
-            editor.CaretPosition = after.ContentStart;
+    /// <summary>
+    /// Invio nel codice: si esce dal blocco, senza spezzarlo, e si scrive testo normale sulla riga
+    /// sotto (quella vuota che c'e' gia', o una nuova). Come sul Mac.
+    /// </summary>
+    /// <summary>
+    /// Testo incollato (o trascinato) dentro un blocco di codice: le sue righe diventano righe del
+    /// blocco, a capo nella stessa casella. Incollato come al solito ogni riga sarebbe un paragrafo,
+    /// e il blocco si spezzerebbe in tanti blocchi. Arriva sempre come testo: nel codice non ci sono
+    /// formati. Torna false (senza toccare niente) se la selezione non sta tutta in un blocco.
+    /// </summary>
+    public bool PasteIntoCode(string text)
+    {
+        TextSelection selection = editor.Selection;
+
+        if (editor.IsReadOnly || selection.Start.Paragraph is not { } block || !CodeBlocks.IsCode(block)
+            || !ReferenceEquals(selection.End.Paragraph, block))
+        {
+            return false;
+        }
+
+        string before = Lines(new TextRange(block.ContentStart, selection.Start).Text);
+        string after = Lines(new TextRange(selection.End, block.ContentEnd).Text);
+        string[] upTo = (before + Lines(text)).Split('\n');
+        string[] all = (before + Lines(text) + after).Split('\n');
+        TextPointer? caret = null;
+
+        Change(() => caret = CodeBlocks.Write(block, all, upTo.Length - 1, upTo[^1].Length));
+
+        if (caret is not null)
+        {
+            editor.CaretPosition = caret;
+        }
+
+        watcher.Touch(block);
+        return true;
+
+        static string Lines(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+    }
+
+    public bool LeaveCode(Paragraph block)
+    {
+        if (editor.IsReadOnly || Doc.Siblings(block) is not { } where)
+        {
+            return false;
+        }
+
+        Paragraph? below = block.NextBlock as Paragraph;
+
+        if (below is null || Looks.Of(below) != Look.Text || Doc.LineOf(below).Length > 0 || below.Inlines.OfType<Floater>().Any())
+        {
+            Paragraph fresh = Doc.Row();
+            Change(() => where.InsertAfter(block, fresh));
+            below = fresh;
+        }
+
+        if (below.Parent is null)
+        {
             return true;
         }
 
-        editor.CaretPosition = caret.InsertLineBreak();
+        editor.CaretPosition = below.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+        watcher.Touch(block);
+        watcher.Flush();
         return true;
     }
 

@@ -1,4 +1,5 @@
 using System.Text;
+using DuckNote.Notes.Code;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Outline;
 
@@ -54,8 +55,11 @@ public sealed record InsetPiece(InsetAddress Address) : Piece;
 
 public abstract record SheetBlock;
 
-/// <summary>Una riga: il suo tipo, i suoi pezzi e, per una spunta, se e' fatta.</summary>
-public sealed record SheetLine(LineKind Kind, IReadOnlyList<Piece> Pieces, bool Done = false) : SheetBlock
+/// <summary>
+/// Una riga: il suo tipo, i suoi pezzi e, per una spunta, se e' fatta. Un blocco di codice ha
+/// anche la sua testa (<see cref="Code"/>: lingua scelta, nome, chiuso); null se non ne ha una.
+/// </summary>
+public sealed record SheetLine(LineKind Kind, IReadOnlyList<Piece> Pieces, bool Done = false, CodeHead? Code = null) : SheetBlock
 {
     public static SheetLine Empty(LineKind kind = LineKind.Text) => new(kind, []);
 

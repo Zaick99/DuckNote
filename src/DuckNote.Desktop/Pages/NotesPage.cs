@@ -454,6 +454,14 @@ public sealed partial class NotesPage : UserControl, IDuckPage
             case "activity":
                 _ws.Activity();
                 break;
+
+            case "copy":
+                CopyCode(message["text"]?.GetValue<string>() ?? string.Empty, message["label"]?.GetValue<string>());
+                break;
+
+            case "codeDropped":
+                _ws.Say($"Il blocco di codice è stato eliminato. {Mod}Z lo rimette.");
+                break;
         }
     }
 

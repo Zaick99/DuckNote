@@ -184,6 +184,15 @@ public partial class NotesPage
 
     private void Reveal(TextRange hit)
     {
+        // la parola sta in un blocco di codice chiuso: il blocco si apre per mostrarla
+        foreach (Paragraph? row in (Paragraph?[])[hit.Start.Paragraph, hit.End.Paragraph])
+        {
+            if (row is not null && CodeBlocks.IsFolded(row))
+            {
+                Unfold(row);
+            }
+        }
+
         Editor.Selection.Select(hit.Start, hit.End);
         _found = hit;
 
