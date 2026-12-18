@@ -33,27 +33,15 @@ public sealed class OutlineItem : Observable
     public string Icon => Row.IsVolume ? "pack://application:,,,/Assets/book.png" : "pack://application:,,,/Assets/sheet.png";
 
     /// <summary>
-    /// Il colore della tessera: scelto dall'identificativo del foglio (o del libro), quindi diverso
-    /// dall'uno all'altro ma sempre lo stesso, anche dopo un riavvio.
+    /// Il colore della tessera: ogni libro il suo, diverso dagli altri e sempre lo stesso anche
+    /// dopo un riavvio; le pagine quello del loro libro (<see cref="OutlineTree.Colours"/>).
     /// </summary>
-    public Brush? Tile => Application.Current?.TryFindResource(TileTokens[Stable(Row.IsVolume ? Row.VolumeId : Row.PageId) % TileTokens.Length]) as Brush;
+    public Brush? Tile => Application.Current?.TryFindResource(TileTokens[Row.Colour % TileTokens.Length]) as Brush;
 
     /// <summary>Il suggerimento nella casella del nome.</summary>
     public string Hint => Row.IsVolume ? "Nome del libro" : "Nome della pagina";
 
     private static readonly string[] TileTokens = ["Orange", "Blue", "Green", "Pink", "Purple", "Teal", "Red", "Indigo", "Yellow"];
-
-    private static int Stable(string text)
-    {
-        uint hash = 2166136261;
-
-        foreach (char ch in text)
-        {
-            hash = (hash ^ ch) * 16777619;
-        }
-
-        return (int)(hash % int.MaxValue);
-    }
 
     public Visibility LevelVis => Row.IsPage || Row.IsVolume ? Visibility.Collapsed : Visibility.Visible;
 
@@ -76,8 +64,6 @@ public sealed class OutlineItem : Observable
     public string Badge => Row.Hits.ToString(CultureInfo.CurrentCulture);
 
     public Visibility BadgeVis => Row.Hits > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-    public Visibility HereVis => Row.IsCurrent ? Visibility.Visible : Visibility.Collapsed;
 
     public bool Editing
     {

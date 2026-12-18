@@ -8,6 +8,31 @@ import { chartSvg } from './chart.js';
 const data = new Map();
 const views = new Set();
 
+// Il disegno su cui si sta lavorando: in modo Disegna e toccato per ultimo. Finche' c'e',
+// Annulla e Ripeti (Cmd/Ctrl+Z, Cmd/Ctrl+Y, il menu Modifica) vanno ai suoi tratti.
+let live = null;
+
+export function liveDrawing() {
+  return live && live.drawing && views.has(live) ? live : null;
+}
+
+/** Si torna al testo: Annulla e Ripeti tornano alla nota. */
+export function leaveDrawing() { live = null; }
+
+// le icone dei tasti del disegno, disegnate come le altre della barra (tratto, colore del testo)
+const icon = (body) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const icons = {
+  marker: icon('<path d="M3 13h5"/><path d="M5.5 10.5 11 5l2 2-5.5 5.5H5.5z"/><path d="m10 6 2 2"/>'),
+  eraser: icon('<path d="M6 13h7"/><path d="m2.8 9.7 6-6a1.4 1.4 0 0 1 2 0l2.5 2.5a1.4 1.4 0 0 1 0 2L9.5 12.4 6 13H5L2.8 10.8a.8.8 0 0 1 0-1.1z"/><path d="m6.5 6 4 4"/>'),
+  undo: icon('<path d="M5.5 4 2.5 7l3 3"/><path d="M2.5 7h7a3.5 3.5 0 0 1 0 7H7"/>'),
+  redo: icon('<path d="m10.5 4 3 3-3 3"/><path d="M13.5 7h-7a3.5 3.5 0 0 0 0 7H9"/>'),
+  wipe: icon('<path d="M3 4.5h10"/><path d="M6.5 4.5V3h3v1.5"/><path d="M4.5 4.5 5 13.5h6l.5-9"/>'),
+  drop: icon('<path d="m4.5 4.5 7 7"/><path d="m11.5 4.5-7 7"/>'),
+};
+const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
+const undoKeys = apple ? '⌘Z' : 'Ctrl+Z';
+const redoKeys = apple ? '⇧⌘Z' : 'Ctrl+Y';
+
 export function setInsetData(id, value) {
   data.set(id, value);
   for (const view of views) if (view.node.attrs.id === id) view.render();
@@ -82,6 +107,7 @@ export class InsetView {
     this.nib = 0;
     this.tool = 'pen';
     this.history = [];
+    this.future = [];
     this.dom = document.createElement('span');
     this.dom.className = 'dn-inset';
     this.dom.contentEditable = 'false';
@@ -97,6 +123,8 @@ export class InsetView {
     this.body = this.dom.querySelector('.dn-inset-body');
     this.tools = this.dom.querySelector('.dn-inset-tools');
     this.dom.addEventListener('pointerdown', (e) => this.pointerDown(e));
+    // i tasti non prendono il fuoco: resta all'editor, e con lui Cmd/Ctrl+Z e Cmd/Ctrl+Y
+    this.dom.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
     this.dom.addEventListener('click', (e) => this.click(e));
     this.dom.addEventListener('dblclick', (e) => { if (this.node.attrs.kind === 'chart') { e.preventDefault(); this.send({ t: 'insetEdit', id: this.node.attrs.id }); } });
     views.add(this);
@@ -155,13 +183,15 @@ export class InsetView {
           buttons.push(`<button data-act="ink" data-ink="${ink}" class="dn-ink ${pen && this.pen === ink ? 'dn-on' : ''}" style="--ink: var(--c-${ink})" title="Penna" aria-label="Penna ${ink}"></button>`);
         }
         buttons.push(`<button data-act="nib" class="dn-nib" title="Spessore: ${nibNames[this.nib]}" aria-label="Spessore della penna: ${nibNames[this.nib]}"><span style="--nib:${Math.max(2, nibs[this.nib])}px"></span></button>`);
-        buttons.push(`<button data-act="marker" class="dn-tool ${this.tool === 'marker' ? 'dn-on' : ''}" title="Evidenziatore" aria-label="Evidenziatore">▌</button>`);
-        buttons.push(`<button data-act="eraser" class="dn-tool ${this.tool === 'eraser' ? 'dn-on' : ''}" title="Gomma: tocca un tratto per toglierlo" aria-label="Gomma">⌫</button>`);
-        buttons.push(`<button data-act="undo" class="dn-tool" title="Annulla l'ultimo tratto" aria-label="Annulla l'ultimo tratto" ${this.history.length ? '' : 'disabled'}>↶</button>`);
-        buttons.push(`<button data-act="wipe" class="dn-tool" title="Svuota il disegno (si può annullare)" aria-label="Svuota il disegno" ${(this.strokes ?? []).length ? '' : 'disabled'}>⌧</button>`);
+        buttons.push(`<button data-act="marker" class="dn-tool ${this.tool === 'marker' ? 'dn-on' : ''}" title="Evidenziatore (di nuovo: torna la penna)" aria-label="Evidenziatore" aria-pressed="${this.tool === 'marker'}">${icons.marker}</button>`);
+        buttons.push(`<button data-act="eraser" class="dn-tool ${this.tool === 'eraser' ? 'dn-on' : ''}" title="Gomma: tocca un tratto per toglierlo (di nuovo: torna la penna)" aria-label="Gomma" aria-pressed="${this.tool === 'eraser'}">${icons.eraser}</button>`);
+        buttons.push('<span class="dn-tool-gap" aria-hidden="true"></span>');
+        buttons.push(`<button data-act="undo" class="dn-tool" title="Annulla (${undoKeys})" aria-label="Annulla l'ultimo tratto" ${this.history.length ? '' : 'disabled'}>${icons.undo}</button>`);
+        buttons.push(`<button data-act="redo" class="dn-tool" title="Ripeti (${redoKeys})" aria-label="Ripeti il tratto annullato" ${this.future.length ? '' : 'disabled'}>${icons.redo}</button>`);
+        buttons.push(`<button data-act="wipe" class="dn-tool" title="Svuota il disegno (si può annullare)" aria-label="Svuota il disegno" ${(this.strokes ?? []).length ? '' : 'disabled'}>${icons.wipe}</button>`);
       }
     }
-    buttons.push('<button data-act="drop" class="dn-inset-drop" title="Togli dalla nota (Ctrl+Z lo rimette)">✕</button>');
+    buttons.push(`<button data-act="drop" class="dn-tool dn-inset-drop" title="Togli dalla nota (${undoKeys} lo rimette)" aria-label="Togli dalla nota">${icons.drop}</button>`);
     this.tools.innerHTML = buttons.join('');
 
     if (!value) {
@@ -195,10 +225,30 @@ export class InsetView {
     this.body.innerHTML = `<svg class="dn-drawing ${this.drawing ? 'dn-drawing-live' : ''} ${this.tool === 'eraser' ? 'dn-erasing' : ''}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Disegno, ${(this.strokes ?? []).length} tratti">${paths.join('')}</svg>`;
   }
 
-  /** Prima di cambiare i tratti: la fotografia per «Annulla tratto». */
+  /** Prima di cambiare i tratti: la fotografia per «Annulla»; quel che era annullato non torna piu'. */
   remember() {
-    this.history.push((this.strokes ?? []).map((s) => ({ ...s, p: [...s.p] })));
+    this.history.push(this.snapshot());
     if (this.history.length > 100) this.history.shift();
+    this.future = [];
+  }
+
+  snapshot() { return (this.strokes ?? []).map((s) => ({ ...s, p: [...s.p] })); }
+
+  /** Toglie l'ultima modifica ai tratti (un tratto, la gomma, lo svuotamento). */
+  undo() { return this.step(this.history, this.future); }
+
+  /** Rimette l'ultima modifica annullata. */
+  redo() { return this.step(this.future, this.history); }
+
+  step(from, to) {
+    if (!from.length) return false;
+    to.push(this.snapshot());
+    if (to.length > 100) to.shift();
+    this.strokes = from.pop();
+    this.drawSvg();
+    this.saveDrawing();
+    this.render();
+    return true;
   }
 
   saveDrawing() {
@@ -216,6 +266,7 @@ export class InsetView {
     }
     e.preventDefault();
     const act = button.dataset.act;
+    if (this.drawing) live = this;
     if (act === 'edit') this.send({ t: 'insetEdit', id: this.node.attrs.id });
     else if (act === 'drop') {
       const pos = this.getPos();
@@ -224,6 +275,8 @@ export class InsetView {
     } else if (act === 'draw') {
       this.drawing = !this.drawing;
       this.dom.classList.toggle('dn-inset-live', this.drawing);
+      if (this.drawing) live = this;
+      else if (live === this) live = null;
       this.render();
     } else if (act === 'ink') {
       this.pen = button.dataset.ink;
@@ -237,11 +290,9 @@ export class InsetView {
       this.tool = this.tool === act ? 'pen' : act;
       this.render();
     } else if (act === 'undo') {
-      if (!this.history.length) return;
-      this.strokes = this.history.pop();
-      this.drawSvg();
-      this.saveDrawing();
-      this.render();
+      this.undo();
+    } else if (act === 'redo') {
+      this.redo();
     } else if (act === 'wipe') {
       if (!(this.strokes ?? []).length) return;
       this.remember();
@@ -255,6 +306,7 @@ export class InsetView {
   pointerDown(e) {
     const grip = e.target.closest('[data-grip]')?.dataset.grip;
     if (grip) { this.resize(e, grip); return; }
+    if (this.drawing) live = this;
     if (!this.drawing || !e.target.closest('.dn-drawing')) return;
     if (this.tool === 'eraser') { this.erase(e); return; }
     this.stroke(e);
@@ -391,5 +443,6 @@ export class InsetView {
   destroy() {
     this.observer?.disconnect();
     views.delete(this);
+    if (live === this) live = null;
   }
 }

@@ -58,7 +58,11 @@ public partial class MainWindow : Window
         WireSidebar();
 
         ThemeManager.TranslucentChanged += _ => ApplyGlass();
-        SourceInitialized += (_, _) => ApplyGlass();
+        SourceInitialized += (_, _) =>
+        {
+            WorkArea.Attach(this);
+            ApplyGlass();
+        };
         Loaded += (_, _) =>
         {
             RebuildDucks();
@@ -430,9 +434,11 @@ public partial class MainWindow : Window
     protected override void OnStateChanged(EventArgs e)
     {
         base.OnStateChanged(e);
-        // massimizzata senza bordo: Windows sborda di ~6 px, angoli dritti
+        // massimizzata: occupa l'area di lavoro esatta (WorkArea), angoli dritti e niente filo attorno
+        bool full = WindowState == WindowState.Maximized;
         RootBorder.CornerRadius = Corners;
         Lock.Corners = new CornerRadius(Math.Max(0, Corners.TopLeft - 1));
-        RootBorder.Margin = WindowState == WindowState.Maximized ? new Thickness(6) : new Thickness(0);
+        RootBorder.Margin = new Thickness(0);
+        RootBorder.BorderThickness = new Thickness(full ? 0 : 1);
     }
 }

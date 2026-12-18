@@ -45,7 +45,9 @@ public partial class NotesPage
             return;
         }
 
-        IReadOnlyList<OutlineRow> rows = OutlineTree.Build(Shelf(), _front ? _sheet?.Id : null, OutlineFilter.Text, _openBranches);
+        OutlineVolume[] shelf = [.. Shelf()];
+        IReadOnlyList<OutlineRow> rows = OutlineTree.Build(shelf, _front ? _sheet?.Id : null, OutlineFilter.Text, _openBranches);
+        RememberFolds(shelf);
 
         HashSet<string> keys = [.. rows.Select(row => row.Key)];
 
@@ -88,6 +90,29 @@ public partial class NotesPage
     }
 
     /// <summary>I libri con le loro pagine, nell'ordine della nota.</summary>
+    /// <summary>
+    /// I rami chiusi vanno nelle impostazioni, solo quando cambiano: al riavvio libri e pagine si
+    /// ritrovano come li si era lasciati. Con la nota bloccata o danneggiata l'albero e' vuoto, e
+    /// non deve cancellare quello che si ricordava.
+    /// </summary>
+    private void RememberFolds(IEnumerable<OutlineVolume> shelf)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        List<string> closed = OutlineTree.Closed(_openBranches, shelf);
+
+        if (closed.SequenceEqual(_ws.Settings.ClosedOutline, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        _ws.Settings.ClosedOutline = closed;
+        _ws.Settings.Save();
+    }
+
     private IEnumerable<OutlineVolume> Shelf() =>
         _ws.Book.Volumes.Select(volume => new OutlineVolume(volume.Id, volume.Title, [.. _ws.Book.SheetsOf(volume).Select(sheet => sheet.Outline())]));
 

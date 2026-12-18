@@ -265,6 +265,114 @@ await check('tabella: in fondo al foglio lascia una riga per scrivere dopo', asy
   assert(JSON.stringify(t) === JSON.stringify(['prima riga', 'seconda riga', 'terza riga', '[tabella]', '']), JSON.stringify(t));
 });
 
+await check('tabella dalla Rete: va al cursore, piena, e Ctrl+Z la toglie', async () => {
+  await reset(lines3);
+  await page.evaluate(() => {
+    const { state } = dn.view;
+    dn.view.dispatch(state.tr.setSelection(state.selection.constructor.create(state.doc, 25)));
+    dn.blur();
+    dn.insertRows(['Host', 'Stato'], [['10.0.0.1', 'attivo'], ['10.0.0.2', '']]);
+  });
+  let d = await doc();
+  const at = d.content.findIndex((b) => b.type === 'table');
+  assert(at === 2, JSON.stringify((await texts())));
+  const cells = d.content[at].content.map((row) => row.content.map((c) => c.content[0].content?.[0]?.text ?? ''));
+  assert(JSON.stringify(cells) === JSON.stringify([['Host', 'Stato'], ['10.0.0.1', 'attivo'], ['10.0.0.2', '']]), JSON.stringify(cells));
+  await page.evaluate(() => dn.view.focus());
+  await page.keyboard.press(`${mod}+z`);
+  d = await doc();
+  assert(!d.content.some((b) => b.type === 'table'), 'Ctrl+Z non ha tolto la tabella');
+  assert(JSON.stringify(await texts()) === JSON.stringify(['prima riga', 'seconda riga', 'terza riga']), JSON.stringify(await texts()));
+});
+
+await check('Ctrl+Z annulla tabella e grassetto, uno alla volta', async () => {
+  await reset();
+  await page.keyboard.type('parola');
+  await page.keyboard.press(`${mod}+a`);
+  await page.evaluate(() => dn.cmd('bold'));
+  await page.keyboard.press('End');
+  await page.waitForTimeout(700);
+  await page.evaluate(() => dn.cmd('table'));
+  await page.keyboard.press(`${mod}+z`);
+  let d = await doc();
+  assert(!d.content.some((b) => b.type === 'table'), 'tabella ancora li');
+  assert(d.content[0].content?.[0]?.marks?.[0]?.type === 'bold', 'il grassetto doveva restare');
+  await page.keyboard.press(`${mod}+z`);
+  d = await doc();
+  assert(!(d.content[0].content?.[0]?.marks ?? []).length, 'il grassetto doveva andare via');
+  assert(d.content[0].content?.[0]?.text === 'parola', JSON.stringify(d.content[0]));
+});
+
+await check('disegno: Ctrl+Z e Ctrl+Y sui tratti, poi di nuovo sul testo', async () => {
+  await reset();
+  await page.keyboard.type('testo');
+  await page.evaluate(() => {
+    dn.insertInset({ id: 'abc123', kind: 'drawing', width: 320, height: 200 });
+    dn.insetData('abc123', { text: '' });
+  });
+  await page.click('.dn-inset button[data-act="draw"]');
+  const icons = await page.$$eval('.dn-inset-tools button.dn-tool', (all) => all.map((b) => `${b.dataset.act}:${b.querySelector('svg') ? 'svg' : b.textContent}`));
+  for (const act of ['marker', 'eraser', 'undo', 'redo', 'wipe', 'drop']) {
+    assert(icons.includes(`${act}:svg`), `manca l'icona ${act}: ${icons.join(' ')}`);
+  }
+  const box = await (await page.$('.dn-drawing')).boundingBox();
+  const line = async (y) => {
+    await page.mouse.move(box.x + 30, box.y + y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 120, box.y + y + 10, { steps: 4 });
+    await page.mouse.up();
+  };
+  await line(40);
+  await line(90);
+  const strokes = () => page.$$eval('.dn-drawing [data-stroke]', (all) => all.length);
+  assert(await strokes() === 2, `tratti: ${await strokes()}`);
+  await page.keyboard.press(`${mod}+z`);
+  assert(await strokes() === 1, `dopo Ctrl+Z: ${await strokes()}`);
+  assert(await page.$eval('.dn-inset button[data-act="redo"]', (b) => !b.disabled), 'Ripeti doveva accendersi');
+  await page.keyboard.press(`${mod}+y`);
+  assert(await strokes() === 2, `dopo Ctrl+Y: ${await strokes()}`);
+  await page.click('.dn-inset button[data-act="undo"]');
+  await page.click('.dn-inset button[data-act="undo"]');
+  assert(await strokes() === 0, `dopo due Annulla: ${await strokes()}`);
+  // finiti i tratti, Ctrl+Z non scappa al testo
+  await page.keyboard.press(`${mod}+z`);
+  assert((await doc()).content.some((b) => (b.content ?? []).some((i) => i.type === 'inset')), 'il disegno doveva restare nella nota');
+  assert((await texts())[0].startsWith('testo'), JSON.stringify(await texts()));
+  // un clic nel testo: Ctrl+Z torna alla nota
+  await page.click('.ProseMirror p');
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await page.keyboard.press(`${mod}+z`);
+  assert(!(await texts()).join('').includes('!'), JSON.stringify(await texts()));
+});
+
+await check('il cursore non salta in cima quando la pagina riprende la tastiera', async () => {
+  const caret = () => page.evaluate(() => {
+    const { selection } = dn.view.state;
+    return { from: selection.from, text: selection.$from.parent.textContent, offset: selection.$from.parentOffset };
+  });
+  await reset({ type: 'doc', content: ['primo', 'secondo', 'terzo paragrafo'].map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })) });
+  await page.click('.ProseMirror p:nth-child(3)');
+  await page.keyboard.press('End');
+  const before = await caret();
+  assert(before.text === 'terzo paragrafo' && before.offset === 15, JSON.stringify(before));
+  // un clic sulla barra dell'app: passa un attimo, la pagina perde la tastiera e WebKit cancella
+  // la selezione; tornando la rimette all'inizio del foglio, senza clic ne' tasti nella pagina
+  await page.waitForTimeout(700);
+  await page.evaluate(() => document.getSelection().removeAllRanges());
+  await page.waitForTimeout(30);
+  await page.evaluate(() => document.getSelection().collapse(document.querySelector('.ProseMirror'), 0));
+  await page.waitForTimeout(60);
+  const after = await caret();
+  assert(after.from === before.from && after.text === 'terzo paragrafo', `il cursore e' saltato: ${JSON.stringify(after)}`);
+  await page.keyboard.type('!');
+  assert((await texts())[2] === 'terzo paragrafo!', JSON.stringify(await texts()));
+  // chi scrive invece ci va davvero: Ctrl+Home (Cmd+Freccia su sul Mac) porta in cima
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
+  await page.waitForTimeout(60);
+  assert((await caret()).from === 1, `Ctrl+Home doveva portare in cima: ${JSON.stringify(await caret())}`);
+});
+
 await check('cerca: Ctrl+F apre, conta e segna la corrente', async () => {
   await reset();
   await page.keyboard.type('gatto cane gatto topo gatto');

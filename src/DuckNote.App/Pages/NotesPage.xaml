@@ -96,7 +96,6 @@
                         <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
-                      <Ellipse Width="6" Height="6" Margin="6,0,4,0" Fill="{DynamicResource Accent}" Visibility="{Binding HereVis}"/>
                     </StackPanel>
                   </Grid>
                 </DataTemplate>

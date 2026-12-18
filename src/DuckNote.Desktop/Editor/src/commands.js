@@ -15,6 +15,7 @@ import {
 import { Fragment } from 'prosemirror-model';
 import { schema, looks, lookOf } from './schema.js';
 import { tidyLanguage } from './lexer.js';
+import { liveDrawing } from './insets.js';
 
 const n = schema.nodes;
 const m = schema.marks;
@@ -452,39 +453,71 @@ export function clearFormatting(state, dispatch) {
   return true;
 }
 
+// Mentre si disegna (modo Disegna, ultimo riquadro toccato) Annulla e Ripeti sono dei tratti, e
+// non scappano al testo quando i tratti finiscono: per tornare al testo basta un clic li'.
+export function historyUndo(state, dispatch) {
+  const pad = liveDrawing();
+  if (pad) { pad.undo(); return true; }
+  return undo(state, dispatch);
+}
+
+export function historyRedo(state, dispatch) {
+  const pad = liveDrawing();
+  if (pad) { pad.redo(); return true; }
+  return redo(state, dispatch);
+}
+
 // ------------------------------------------------------------------ tabelle
 
 export function insertTable(state, dispatch, columns = 3, rows = 2) {
-  const { $from } = state.selection;
   if (isInTable(state)) return false;
   if (dispatch) {
     const header = Array.from({ length: columns }, (_, i) => n.table_header.create(null, n.paragraph.create(null, schema.text(`Colonna ${i + 1}`))));
     const body = Array.from({ length: rows - 1 }, () =>
       n.table_row.create(null, Array.from({ length: columns }, () => n.table_cell.create(null, n.paragraph.create()))));
-    const table = n.table.create(null, [n.table_row.create(null, header), ...body]);
-    const spot = caretSpot(state);
-    const tr = state.tr;
-    let after = spot.from;
-    if (spot.split != null) {
-      // a meta' riga: quel che sta dopo il cursore va in una riga sua, la tabella fra le due
-      tr.split(spot.split);
-      after = spot.split + 1;
-      tr.insert(after, table);
-    } else {
-      tr.replaceWith(spot.from, spot.to, table);
-    }
-    // dopo una tabella in fondo al foglio ci si deve poter scrivere
-    if (after + table.nodeSize >= tr.doc.content.size) tr.insert(after + table.nodeSize, n.paragraph.create());
-    // il cursore nella prima cella del corpo (o dell'intestazione)
-    let target = null;
-    tr.doc.nodesBetween(after, after + table.nodeSize, (node, pos) => {
-      if (target == null && node.type === n.table_cell) target = pos + 2;
-      return target == null;
-    });
-    tr.setSelection(TextSelection.create(tr.doc, target ?? after + 4));
-    dispatch(tr.scrollIntoView());
+    placeTable(state, dispatch, n.table.create(null, [n.table_row.create(null, header), ...body]));
   }
   return true;
+}
+
+// Una tabella gia' piena (i risultati della Rete), dove sta il cursore come le altre: un passo
+// di Annulla come tutti, non un foglio ricaricato. Dentro una tabella va sotto a quella.
+export function insertFilledTable(state, dispatch, header, rows) {
+  if (!Array.isArray(header) || header.length === 0) return false;
+  if (dispatch) {
+    const cell = (type, value) => {
+      const text = String(value ?? '').replace(/[\r\n]+/g, ' ');
+      return type.create(null, n.paragraph.create(null, text ? schema.text(text) : null));
+    };
+    const head = n.table_row.create(null, header.map((name) => cell(n.table_header, name)));
+    const body = (rows ?? []).map((row) => n.table_row.create(null, header.map((_, i) => cell(n.table_cell, row?.[i]))));
+    placeTable(state, dispatch, n.table.create(null, [head, ...body]));
+  }
+  return true;
+}
+
+function placeTable(state, dispatch, table) {
+  const spot = caretSpot(state);
+  const tr = state.tr;
+  let after = spot.from;
+  if (spot.split != null) {
+    // a meta' riga: quel che sta dopo il cursore va in una riga sua, la tabella fra le due
+    tr.split(spot.split);
+    after = spot.split + 1;
+    tr.insert(after, table);
+  } else {
+    tr.replaceWith(spot.from, spot.to, table);
+  }
+  // dopo una tabella in fondo al foglio ci si deve poter scrivere
+  if (after + table.nodeSize >= tr.doc.content.size) tr.insert(after + table.nodeSize, n.paragraph.create());
+  // il cursore nella prima cella del corpo (o dell'intestazione)
+  let target = null;
+  tr.doc.nodesBetween(after, after + table.nodeSize, (node, pos) => {
+    if (target == null && node.type === n.table_cell) target = pos + 2;
+    return target == null;
+  });
+  tr.setSelection(TextSelection.create(tr.doc, target ?? after + 4));
+  dispatch(tr.scrollIntoView());
 }
 
 // La prima riga di una tabella e' l'intestazione (anche nel file, SheetJson.cs): sopra non si
@@ -590,9 +623,9 @@ export function editorKeys(actions) {
     'Shift-Tab': (state, dispatch) => (isInTable(state) ? goToNextCell(-1)(state, dispatch) : false),
     'Mod-Enter': exitCode,
 
-    [`${mod}z`]: undo,
-    [`${mod}y`]: redo,
-    [`${mod}Shift-z`]: redo,
+    [`${mod}z`]: historyUndo,
+    [`${mod}y`]: historyRedo,
+    [`${mod}Shift-z`]: historyRedo,
 
     [`${mod}b`]: toggle(m.bold),
     [`${mod}i`]: toggle(m.italic),

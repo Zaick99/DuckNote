@@ -5,7 +5,7 @@ import { EditorState, Plugin, NodeSelection, TextSelection, Selection } from 'pr
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap } from 'prosemirror-commands';
-import { history, undo, redo } from 'prosemirror-history';
+import { history } from 'prosemirror-history';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { tableEditing, isInTable } from 'prosemirror-tables';
@@ -14,11 +14,11 @@ import { schema, isMac } from './schema.js';
 import { hostsPlugin, hostKey, hostAt, typingHost, setSettleDelay } from './hosts.js';
 import { codePlugin } from './code.js';
 import { findPlugin, FindBar } from './find.js';
-import { InsetView, setInsetData, forgetInsets } from './insets.js';
+import { InsetView, setInsetData, forgetInsets, leaveDrawing, liveDrawing } from './insets.js';
 import { CodeView, foldGuard } from './codeview.js';
 import {
   editorKeys, markdownRules, toolbarState, toggle, colour, link, linkRange, setLook, toggleCode, insertRule,
-  clearFormatting, insertTable, tableCommands, tableSpot, toggleTodo, tidyPlugin, withTrailingLine, insetSpot,
+  clearFormatting, insertTable, insertFilledTable, historyUndo, historyRedo, tableCommands, tableSpot, toggleTodo, tidyPlugin, withTrailingLine, insetSpot,
 } from './commands.js';
 
 // ------------------------------------------------------------------ verso la finestra
@@ -203,7 +203,44 @@ function askLink() {
   send({ t: 'askLink', href: found?.href ?? '', text });
 }
 
+// ------------------------------------------------------------------ il cursore resta dov'e'
+
+// Sul Mac, quando il WKWebView cede la tastiera (un clic sulla barra dell'app, un suo menu)
+// WebKit cancella la selezione; quando la riprende la "ripristina" mettendo il cursore
+// all'inizio del foglio, e ProseMirror lo seguiva: il cursore saltava in cima. Un cursore che
+// finisce all'inizio senza un clic o un tasto di chi scrive torna dove l'editor lo aveva.
+let lastTouch = 0;
+const touchEvents = ['pointerdown', 'mousedown', 'touchstart', 'keydown'];
+const TOUCH_MS = 600;
+
+function keepCaret() {
+  if (!view || view.composing || Date.now() - lastTouch < TOUCH_MS) return;
+  const kept = view.state.selection;
+  const start = Selection.atStart(view.state.doc).from;
+  if (kept.from <= start) return;
+  const dom = document.getSelection();
+  if (!dom || dom.rangeCount === 0 || !dom.isCollapsed || !view.dom.contains(dom.anchorNode)) return;
+  let at;
+  try {
+    at = view.posAtDOM(dom.anchorNode, dom.anchorOffset);
+  } catch {
+    return;
+  }
+  // focus() rimette nella pagina la selezione che l'editor ha: ProseMirror, che ascolta dopo, la
+  // ritrova uguale e non cambia nulla
+  if (at <= start) view.focus();
+}
+
 function create(doc) {
+  for (const name of touchEvents) window.addEventListener(name, () => { lastTouch = Date.now(); }, true);
+  // prima dell'editor: chi ascolta per primo rimette a posto il cursore prima che ProseMirror lo legga
+  document.addEventListener('selectionchange', keepCaret);
+  // un clic nel testo, o un tasto che non e' Annulla o Ripeti: si torna dal disegno al testo
+  mount.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('.dn-inset')) leaveDrawing(); }, true);
+  mount.addEventListener('keydown', (e) => {
+    const history = (e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key);
+    if (!history && !['Shift', 'Control', 'Meta', 'Alt'].includes(e.key)) leaveDrawing();
+  }, true);
   view = new EditorView(mount, {
     state: makeState(doc),
     editable: () => !readonly,
@@ -354,6 +391,14 @@ window.addEventListener('keydown', (event) => {
   // i tasti premuti fuori dall'editor (nel titolo, nella ricerca) valgono lo stesso
   if (view && !view.dom.contains(event.target)) {
     activity();
+    // fuori dall'editor (il fuoco su un tasto del disegno): Annulla e Ripeti restano del disegno
+    const mod = isMac() ? event.metaKey : event.ctrlKey;
+    if (mod && liveDrawing() && /^[zy]$/i.test(event.key) && event.target !== titleBox) {
+      event.preventDefault();
+      if (event.key.toLowerCase() === 'y' || event.shiftKey) historyRedo(view.state, view.dispatch);
+      else historyUndo(view.state, view.dispatch);
+      return;
+    }
     if (event.target !== titleBox || !['Enter', 'Escape'].includes(event.key)) appKey(event);
   }
 }, false);
@@ -387,8 +432,8 @@ titleBox.addEventListener('blur', () => {
 // ------------------------------------------------------------------ cosa chiede la finestra
 
 const commands = {
-  undo: () => undo(view.state, view.dispatch),
-  redo: () => redo(view.state, view.dispatch),
+  undo: () => historyUndo(view.state, view.dispatch),
+  redo: () => historyRedo(view.state, view.dispatch),
   bold: () => toggle(schema.marks.bold)(view.state, view.dispatch),
   italic: () => toggle(schema.marks.italic)(view.state, view.dispatch),
   underline: () => toggle(schema.marks.underline)(view.state, view.dispatch),
@@ -506,6 +551,13 @@ window.dn = {
     view.dispatch(tr.scrollIntoView());
     view.focus();
     return true;
+  },
+
+  // una tabella di risultati (dalla Rete) dove sta il cursore, annullabile come le altre; la
+  // pagina della nota puo' non essere in primo piano, quindi niente fuoco
+  insertRows(header, rows) {
+    if (!view || readonly) return false;
+    return insertFilledTable(view.state, view.dispatch, header, rows);
   },
 
   cmd(name, arg) {

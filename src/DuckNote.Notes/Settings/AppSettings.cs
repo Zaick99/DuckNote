@@ -82,6 +82,12 @@ public sealed class AppSettings
 
     public int SidebarWidth { get; set; } = 232;
 
+    /// <summary>
+    /// I libri, le pagine e i titoli chiusi nella barra laterale (le chiavi di
+    /// <see cref="Outline.OutlineTree"/>, fatte solo di identificativi): al riavvio si ritrovano chiusi.
+    /// </summary>
+    public List<string> ClosedOutline { get; set; } = [];
+
     /// <summary>La barra laterale e' nascosta: tutta la finestra e' del foglio (F9 la riporta).</summary>
     public bool SidebarHidden { get; set; }
     public int InspectorWidth { get; set; } = 330;
@@ -201,6 +207,7 @@ public sealed class AppSettings
         Ports ??= string.Empty;
         LastRange ??= string.Empty;
         IgnoredHosts ??= string.Empty;
+        ClosedOutline = [.. (ClosedOutline ?? []).OfType<string>().Where(key => key.Length is > 2 and <= 80).Distinct(StringComparer.Ordinal).Take(Outline.OutlineTree.MostClosed)];
 
         return this;
     }

@@ -253,7 +253,8 @@ public sealed class InsetFrame : Border
             {
                 if (!wasFull)
                 {
-                    InsetRafts.Fill(raft);
+                    // la misura di un riquadro non entra nella cronologia, come la sua altezza
+                    Unrecorded.Run(raft, () => InsetRafts.Fill(raft));
                     FitPicture(line);
                     Changed?.Invoke();
                 }
@@ -265,7 +266,7 @@ public sealed class InsetFrame : Border
 
             if (wasFull || Math.Abs(narrow - now) >= 0.5)
             {
-                InsetRafts.Float(raft, narrow);
+                Unrecorded.Run(raft, () => InsetRafts.Float(raft, narrow));
 
                 if (wasFull && _fitted)
                 {

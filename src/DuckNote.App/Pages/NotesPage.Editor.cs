@@ -35,6 +35,7 @@ public partial class NotesPage
         Editor.PreviewKeyDown += OnEditorKey;
         Editor.PreviewMouseLeftButtonDown += OnEditorClick;
         Editor.PreviewMouseWheel += OnEditorWheel;
+        Editor.PreviewTextInput += (_, _) => SketchPad.Leave();
         Editor.SelectionChanged += (_, _) =>
         {
             OnCaretMoved();
@@ -93,6 +94,13 @@ public partial class NotesPage
     /// <summary>Annulla l'ultima cosa fatta da chi scrive, con la pittura che le stava sopra.</summary>
     private void UndoStep()
     {
+        // nel disegno su cui si sta lavorando, Annulla toglie il suo ultimo tratto
+        if (SketchPad.Active is { } pad)
+        {
+            pad.Undo();
+            return;
+        }
+
         Typing.Flush(Editor);
         _undoing = true;
 
@@ -119,6 +127,12 @@ public partial class NotesPage
     /// <summary>Ripete l'ultima cosa annullata, e la pittura che la seguiva.</summary>
     private void RedoStep()
     {
+        if (SketchPad.Active is { } pad)
+        {
+            pad.Redo();
+            return;
+        }
+
         Typing.Flush(Editor);
         _undoing = true;
 
@@ -151,7 +165,8 @@ public partial class NotesPage
 
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
-        if (ReferenceEquals(Editor.Document, _sheet?.Document))
+        // le modifiche fuori cronologia (Unrecorded) non ci sono per l'editor: neanche per lo specchio
+        if (ReferenceEquals(Editor.Document, _sheet?.Document) && !Unrecorded.Active)
         {
             TrackUndo(e.UndoAction);
         }
@@ -244,6 +259,14 @@ public partial class NotesPage
     private void OnEditorKey(object sender, KeyEventArgs e)
     {
         ModifierKeys mods = Keyboard.Modifiers;
+        Key pressed = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        // dopo un disegno, un tasto che non e' Annulla o Ripeti riporta al testo
+        if (SketchPad.Active is not null && !(mods.HasFlag(ModifierKeys.Control) && pressed is Key.Z or Key.Y)
+            && pressed is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin))
+        {
+            SketchPad.Leave();
+        }
 
         // Invio, Spazio e le scorciatoie lavorano sul documento: prima ci devono essere dentro
         // tutte le lettere gia' battute (vedi Typing), o l'a capo arriva a meta' parola
@@ -384,6 +407,12 @@ public partial class NotesPage
     /// <summary>Un clic sul quadratino di una spunta la segna fatta (o la riapre).</summary>
     private void OnEditorClick(object sender, MouseButtonEventArgs e)
     {
+        // un clic nel testo (non in un disegno): Annulla e Ripeti tornano alla nota
+        if (SketchPad.Owning(e.OriginalSource as DependencyObject) is null)
+        {
+            SketchPad.Leave();
+        }
+
         if (EndOfNote(e))
         {
             return;

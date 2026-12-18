@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using DuckNote.App.Theme;
 using DuckNote.Notes.Notebook;
 
@@ -21,9 +22,22 @@ public sealed class SketchPad : Grid
 {
     private static readonly string[] Inks = ["Label", "Blue", "Green", "Red", "Orange", "Purple"];
 
+    private const int Depth = 100;
+    private static readonly string[] NibNames = ["fine", "medio", "grosso"];
+
     private readonly InkCanvas _sheet = new() { EditingMode = InkCanvasEditingMode.Ink };
-    private readonly Stack<StrokeCollection> _undo = new();
+    private readonly List<StrokeCollection> _undo = [];
+    private readonly List<StrokeCollection> _redo = [];
+    private readonly List<(Border Dot, Color Colour)> _swatches = [];
     private readonly byte[] _original;
+    private StrokeCollection _last = [];
+    private Button? _nibChip;
+    private Ellipse? _nibDot;
+    private Button? _markerChip;
+    private Button? _eraserChip;
+    private Button? _undoChip;
+    private Button? _redoChip;
+    private Button? _wipeChip;
     private readonly bool _readable;
     private bool _touched;
     private bool _restoring;
@@ -42,6 +56,7 @@ public sealed class SketchPad : Grid
         Pen();
 
         _readable = Load(bytes);
+        _last = _sheet.Strokes.Clone();
         _sheet.Strokes.StrokesChanged += OnStrokes;
 
         StackPanel tools = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 8, 4) };
@@ -53,11 +68,25 @@ public sealed class SketchPad : Grid
                 tools.Children.Add(Swatch(Fixed(ink)));
             }
 
-            tools.Children.Add(Chips.Icon("\uE76F", "Spessore del tratto: fine, medio, grosso", Thicker));
-            tools.Children.Add(Chips.Icon("\uE7E6", "Evidenziatore", Marker));
-            tools.Children.Add(Chips.Icon("\uE75C", "Gomma: tocca un tratto per toglierlo", Erase));
-            tools.Children.Add(Chips.Icon("\uE7A7", "Annulla l'ultimo tratto", Undo));
-            tools.Children.Add(Chips.Icon("\uE74D", "Svuota il foglio", Wipe));
+            tools.Children.Add(Gap());
+            tools.Children.Add(_nibChip = NibChip());
+            tools.Children.Add(_markerChip = Chips.Icon("\uE7E6", "Evidenziatore (di nuovo: torna la penna)", Marker));
+            tools.Children.Add(_eraserChip = Chips.Icon("\uE75C", "Gomma: tocca un tratto per toglierlo (di nuovo: torna la penna)", Erase));
+            tools.Children.Add(Gap());
+            tools.Children.Add(_undoChip = Chips.Icon("\uE7A7", "Annulla (Ctrl+Z)", Undo));
+            tools.Children.Add(_redoChip = Chips.Icon("\uE7A6", "Ripeti (Ctrl+Y)", Redo));
+            tools.Children.Add(_wipeChip = Chips.Icon("\uE74D", "Svuota il disegno (si può annullare)", Wipe));
+            ShowTools();
+
+            // un clic nel disegno (o sui suoi tasti) e Ctrl+Z / Ctrl+Y vanno ai suoi tratti
+            PreviewMouseDown += (_, _) => Active = this;
+            Unloaded += (_, _) =>
+            {
+                if (ReferenceEquals(Active, this))
+                {
+                    Active = null;
+                }
+            };
         }
         else
         {
@@ -79,6 +108,33 @@ public sealed class SketchPad : Grid
     }
 
     public event Action? Changed;
+
+    /// <summary>
+    /// Il disegno su cui si sta lavorando: l'ultimo toccato col mouse, finche' non si torna al
+    /// testo (un clic fuori, o si scrive). Annulla e Ripeti della nota vanno ai suoi tratti.
+    /// </summary>
+    public static SketchPad? Active { get; private set; }
+
+    /// <summary>Si torna al testo: Annulla e Ripeti tornano alla nota.</summary>
+    public static void Leave() => Active = null;
+
+    /// <summary>Il disegno che contiene questo elemento (un clic, un tasto), se c'e'.</summary>
+    public static SketchPad? Owning(DependencyObject? element)
+    {
+        for (DependencyObject? at = element; at is not null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+        {
+            if (at is SketchPad pad)
+            {
+                return pad;
+            }
+        }
+
+        return null;
+    }
+
+    public bool CanUndo => _undo.Count > 0;
+
+    public bool CanRedo => _redo.Count > 0;
 
     /// <summary>
     /// I byte del disegno: quelli di prima se non e' stato toccato (anche un ISF o un formato che
@@ -162,48 +218,58 @@ public sealed class SketchPad : Grid
             return;
         }
 
-        // ogni modifica si puo' annullare: si tiene la fotografia di prima
-        StrokeCollection before = _sheet.Strokes.Clone();
-
-        foreach (Stroke added in e.Added)
-        {
-            if (before.FirstOrDefault(stroke => stroke.StylusPoints.SequenceEqual(added.StylusPoints)) is { } copy)
-            {
-                before.Remove(copy);
-            }
-        }
-
-        foreach (Stroke removed in e.Removed)
-        {
-            before.Add(removed.Clone());
-        }
-
-        _undo.Push(before);
+        // ogni modifica si puo' annullare: si tiene la fotografia di prima (nell'ordine di prima,
+        // cosi' un tratto annullato torna sopra o sotto agli altri com'era)
+        Push(_undo, _last);
+        _redo.Clear();
+        _last = _sheet.Strokes.Clone();
         _touched = true;
+        ShowTools();
         Changed?.Invoke();
     }
 
-    private void Undo()
+    /// <summary>Toglie l'ultima modifica ai tratti (un tratto, una gomma, lo svuotamento).</summary>
+    public void Undo() => Step(_undo, _redo);
+
+    /// <summary>Rimette l'ultima modifica annullata.</summary>
+    public void Redo() => Step(_redo, _undo);
+
+    private void Step(List<StrokeCollection> from, List<StrokeCollection> to)
     {
-        if (_undo.Count == 0)
+        if (from.Count == 0)
         {
             return;
         }
 
+        StrokeCollection target = from[^1];
+        from.RemoveAt(from.Count - 1);
+        Push(to, _last);
         _restoring = true;
 
         try
         {
             _sheet.Strokes.Clear();
-            _sheet.Strokes.Add(_undo.Pop());
+            _sheet.Strokes.Add(target.Clone());
         }
         finally
         {
             _restoring = false;
         }
 
+        _last = _sheet.Strokes.Clone();
         _touched = true;
+        ShowTools();
         Changed?.Invoke();
+    }
+
+    private static void Push(List<StrokeCollection> stack, StrokeCollection shot)
+    {
+        stack.Add(shot);
+
+        if (stack.Count > Depth)
+        {
+            stack.RemoveAt(0);
+        }
     }
 
     private void Wipe()
@@ -212,6 +278,93 @@ public sealed class SketchPad : Grid
         {
             _sheet.Strokes.Clear();
         }
+    }
+
+    /// <summary>I tasti dicono lo stato: colore e strumento scelti accesi, Annulla e Ripeti quando servono.</summary>
+    private void ShowTools()
+    {
+        bool erasing = _sheet.EditingMode == InkCanvasEditingMode.EraseByStroke;
+
+        foreach ((Border dot, Color colour) in _swatches)
+        {
+            bool chosen = !erasing && !_marker && colour == _ink;
+            dot.BorderThickness = new Thickness(chosen ? 2 : 1);
+            dot.SetResourceReference(Border.BorderBrushProperty, chosen ? "Accent" : "BorderControl");
+        }
+
+        Light(_markerChip, _marker && !erasing);
+        Light(_eraserChip, erasing);
+
+        if (_nibChip is not null && _nibDot is not null)
+        {
+            double size = Math.Max(3, DrawingDoc.Nibs[_nib] + 2);
+            _nibDot.Width = size;
+            _nibDot.Height = size;
+            _nibChip.ToolTip = $"Spessore della penna: {NibNames[Math.Min(_nib, NibNames.Length - 1)]} (clic: il prossimo)";
+        }
+
+        if (_undoChip is not null)
+        {
+            _undoChip.IsEnabled = CanUndo;
+        }
+
+        if (_redoChip is not null)
+        {
+            _redoChip.IsEnabled = CanRedo;
+        }
+
+        if (_wipeChip is not null)
+        {
+            _wipeChip.IsEnabled = _sheet.Strokes.Count > 0;
+        }
+    }
+
+    private static void Light(Button? chip, bool on)
+    {
+        if (chip is null)
+        {
+            return;
+        }
+
+        if (on)
+        {
+            chip.SetResourceReference(Control.BackgroundProperty, "AccentSoft");
+            chip.SetResourceReference(Control.ForegroundProperty, "AccentInk");
+        }
+        else
+        {
+            chip.ClearValue(Control.BackgroundProperty);
+            chip.ClearValue(Control.ForegroundProperty);
+        }
+
+        if (chip.Content is TextBlock glyph)
+        {
+            if (on)
+            {
+                glyph.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
+            }
+            else
+            {
+                glyph.ClearValue(TextBlock.ForegroundProperty);
+            }
+        }
+    }
+
+    /// <summary>Lo spessore si vede: un punto grande quanto il tratto.</summary>
+    private Button NibChip()
+    {
+        Button chip = Chips.Icon(string.Empty, "Spessore della penna", Thicker);
+        _nibDot = new Ellipse { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        _nibDot.SetResourceReference(Shape.FillProperty, "Label");
+        chip.Content = _nibDot;
+        return chip;
+    }
+
+    private static Border Gap()
+    {
+        Border line = new() { Width = 1, Height = 14, Margin = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        line.SetResourceReference(Border.BackgroundProperty, "Separator");
+        return line;
     }
 
     private static Color Fixed(string token) => ThemeTokens.Parse(ThemeTokens.Colour("light", token));
@@ -230,6 +383,7 @@ public sealed class SketchPad : Grid
     {
         _sheet.EditingMode = InkCanvasEditingMode.Ink;
         _sheet.DefaultDrawingAttributes = Attributes(_ink, _marker ? DrawingDoc.HighlighterWidth : DrawingDoc.Nibs[_nib], _marker);
+        ShowTools();
     }
 
     private void Thicker()
@@ -245,10 +399,13 @@ public sealed class SketchPad : Grid
         Pen();
     }
 
-    private void Erase() =>
+    private void Erase()
+    {
         _sheet.EditingMode = _sheet.EditingMode == InkCanvasEditingMode.EraseByStroke
             ? InkCanvasEditingMode.Ink
             : InkCanvasEditingMode.EraseByStroke;
+        ShowTools();
+    }
 
     private Border Swatch(Color colour)
     {
@@ -266,6 +423,7 @@ public sealed class SketchPad : Grid
 
         dot.SetResourceReference(Border.BorderBrushProperty, "BorderControl");
         dot.BorderThickness = new Thickness(1);
+        _swatches.Add((dot, colour));
         dot.MouseLeftButtonUp += (_, _) =>
         {
             _ink = colour;
