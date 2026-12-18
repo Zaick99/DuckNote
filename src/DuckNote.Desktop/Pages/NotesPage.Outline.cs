@@ -120,7 +120,9 @@ public sealed partial class NotesPage
     private void RefreshOutline()
     {
         string wanted = _filter.Text ?? string.Empty;
-        IReadOnlyList<OutlineRow> rows = _ws.IsLocked ? [] : OutlineTree.Build(Shelf(), _front ? _sheet?.Id : null, wanted, _open);
+        OutlineVolume[] shelf = _ws.IsLocked ? [] : [.. Shelf()];
+        IReadOnlyList<OutlineRow> rows = _ws.IsLocked ? [] : OutlineTree.Build(shelf, _front ? _sheet?.Id : null, wanted, _open);
+        RememberFolds(shelf);
 
         int pages = _ws.Book.Sheets.Count;
         int books = _ws.Book.Volumes.Count;
@@ -132,7 +134,7 @@ public sealed partial class NotesPage
         foreach (OutlineRow row in rows)
         {
             signature.Append(row.Key).Append('|').Append(row.Title).Append('|').Append(row.IsOpen).Append(row.IsCurrent)
-                .Append(row.Hits).Append(row.Depth).Append(row.IsLast).Append(row.HasChildren).Append('\n');
+                .Append(row.Hits).Append(row.Depth).Append(row.IsLast).Append(row.HasChildren).Append(row.Colour).Append('\n');
         }
 
         signature.Append(_renaming).Append(_front);
@@ -161,6 +163,29 @@ public sealed partial class NotesPage
                 Motion.Arrive(child, ms: 320, slide: 18);
             }
         }
+    }
+
+    /// <summary>
+    /// I rami chiusi vanno nelle impostazioni, solo quando cambiano: al riavvio libri e pagine si
+    /// ritrovano come li si era lasciati. Con la nota bloccata o danneggiata l'albero e' vuoto, e
+    /// non deve cancellare quello che si ricordava.
+    /// </summary>
+    private void RememberFolds(IEnumerable<OutlineVolume> shelf)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        List<string> closed = OutlineTree.Closed(_open, shelf);
+
+        if (closed.SequenceEqual(_ws.Settings.ClosedOutline, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        _ws.Settings.ClosedOutline = closed;
+        _ws.Settings.Save();
     }
 
     /// <summary>I libri con i loro fogli, nell'ordine della nota.</summary>
@@ -249,7 +274,7 @@ public sealed partial class NotesPage
         if (row.IsPage || row.IsVolume)
         {
             Border tile = new() { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(TileTokens[Stable(row.IsVolume ? row.VolumeId : row.PageId) % TileTokens.Length]));
+            tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(TileTokens[row.Colour % TileTokens.Length]));
             tile.Child = new Image { Source = row.IsVolume ? BookIcon : SheetIcon, Width = 17, Height = 17 };
             label.Children.Add(tile);
         }
@@ -313,13 +338,6 @@ public sealed partial class NotesPage
             hits.Bind(TextBlock.ForegroundProperty, hits.GetResourceObservable("AccentInk"));
             badge.Child = hits;
             right.Children.Add(badge);
-        }
-
-        if (row.IsCurrent)
-        {
-            Ellipse here = new() { Width = 6, Height = 6, Margin = new Thickness(6, 0, 4, 0) };
-            here.Bind(Shape.FillProperty, here.GetResourceObservable("Accent"));
-            right.Children.Add(here);
         }
 
         Grid.SetColumn(right, 3);
@@ -713,18 +731,6 @@ public sealed partial class NotesPage
 
         RefreshOutline();
         _ws.Say($"Libro \"{volume.Title}\" eliminato, con {what}.");
-    }
-
-    private static int Stable(string text)
-    {
-        uint hash = 2166136261;
-
-        foreach (char ch in text)
-        {
-            hash = (hash ^ ch) * 16777619;
-        }
-
-        return (int)(hash % int.MaxValue);
     }
 
     /// <summary>I binari: una verticale per ogni ramo che continua sotto, un gomito verso questa riga.</summary>

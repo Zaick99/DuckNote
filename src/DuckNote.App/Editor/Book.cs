@@ -55,9 +55,13 @@ public sealed class Sheet(string id, FlowDocument document, string name = "")
             return (kept.Xaml, kept.Insets);
         }
 
-        using InsetRafts.Folding folded = InsetRafts.Fold(Document);
-        byte[] xaml = Doc.ToXaml(Document);
-        IReadOnlyList<Inset> insets = folded.Insets;
+        // segnaposti dentro e cornici di nuovo fuori, a cronologia ferma: per chi scrive non e'
+        // successo niente, e Annulla non deve trovarselo davanti (ne' rimettere copie vuote)
+        (byte[] xaml, IReadOnlyList<Inset> insets) = Unrecorded.Run(Document, () =>
+        {
+            using InsetRafts.Folding folded = InsetRafts.Fold(Document);
+            return (Doc.ToXaml(Document), folded.Insets);
+        });
 
         // i blocchi di codice: la testa (nome, lingua, chiuso) nel file, il vestito di sempre
         if (CodeBlocks.In(Document) is { Length: > 0 } code)

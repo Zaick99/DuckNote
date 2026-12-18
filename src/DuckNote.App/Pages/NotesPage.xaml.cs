@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using DuckNote.App.Editor;
 using DuckNote.App.Theme;
 using DuckNote.App.Ui;
+using DuckNote.Notes.Outline;
 
 namespace DuckNote.App.Pages;
 
@@ -42,12 +43,14 @@ public partial class NotesPage : UserControl, IDuckPage
 
         HostPainter hosts = new(ws.StateOf, ws.Session.IsHidden);
         _watcher = new RowWatcher(Editor, hosts, new CodePainter(Editor));
+        Unrecorded.Editor = Editor;
         _commands = new TextCommands(Editor, _watcher) { AskForLink = AskForLink };
         _commands.Refused += ws.Say;
         _tables = new TableCommands(Editor, _commands);
         _tables.Refused += ws.Say;
         _finder = new Finder(Editor);
 
+        OutlineTree.Restore(ws.Settings.ClosedOutline, _openBranches);
         ws.Caret = () => _watcher.CaretRow is { } row ? (row, Doc.OffsetOf(row, Editor.CaretPosition)) : (null, -1);
         ws.NoteReplaced += OnNoteReplaced;
         ws.HostsChanged += OnHostsChanged;
@@ -150,7 +153,7 @@ public partial class NotesPage : UserControl, IDuckPage
         }
 
         _hiddenSeen = string.Join('\n', _ws.Session.Hidden);
-        _openBranches.Clear();
+        OutlineTree.Restore(_ws.Settings.ClosedOutline, _openBranches);
         Show(_ws.Book.Sheets.FirstOrDefault());
         Editor.IsReadOnly = _ws.IsDamaged || _ws.IsLocked;
         RefreshTools();
@@ -158,6 +161,8 @@ public partial class NotesPage : UserControl, IDuckPage
 
     private void Show(Sheet? sheet)
     {
+        SketchPad.Leave();
+
         if (sheet is null)
         {
             return;
@@ -244,7 +249,8 @@ public partial class NotesPage : UserControl, IDuckPage
         {
             foreach (Sheet sheet in _ws.Book.Sheets)
             {
-                Palette.Retint(sheet.Document);
+                // i colori riallacciati al tema non sono un passo da annullare
+                Unrecorded.Run(sheet.Document, () => Palette.Retint(sheet.Document));
             }
         }
         finally

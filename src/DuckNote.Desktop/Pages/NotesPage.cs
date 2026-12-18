@@ -13,6 +13,7 @@ using Avalonia.Threading;
 using DuckNote.Desktop.Notes;
 using DuckNote.Desktop.Theme;
 using DuckNote.Desktop.Ui;
+using DuckNote.Notes.Outline;
 using DuckNote.Notes.Sheets;
 
 namespace DuckNote.Desktop.Pages;
@@ -69,6 +70,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
             _ws.SyncHosts(_typing);
         };
 
+        OutlineTree.Restore(ws.Settings.ClosedOutline, _open);
         ws.NoteReplaced += OnNoteReplaced;
         ws.HostsChanged += PushHosts;
         ws.Saved += ShowMeta;
@@ -300,6 +302,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
     private void OnNoteReplaced()
     {
+        OutlineTree.Restore(_ws.Settings.ClosedOutline, _open);
         Load(_ws.IsLocked ? null : _ws.Book.Sheets.FirstOrDefault(), focus: false);
 
         if (_ws.IsLocked)
@@ -553,6 +556,14 @@ public sealed partial class NotesPage : UserControl, IDuckPage
     {
         if (_sheet is not { } sheet || _ws.IsLocked)
         {
+            return;
+        }
+
+        // con l'editor pronto la tabella la mette lui: un passo di Annulla, niente foglio ricaricato
+        if (_ready && ReferenceEquals(sheet, _ws.CurrentSheet))
+        {
+            Call($"dn.insertRows({Js(header)},{Js(rows)})");
+            _ws.Say(string.Create(CultureInfo.CurrentCulture, $"Tabella di {rows.Count} host aggiunta alla pagina \"{sheet.Title}\"."));
             return;
         }
 

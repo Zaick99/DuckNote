@@ -45,6 +45,12 @@ public sealed record OutlineRow
 
     /// <summary>Per ogni livello sopra questo: la linea verticale prosegue sotto?</summary>
     public IReadOnlyList<bool> Continues { get; init; } = [];
+
+    /// <summary>
+    /// Il colore della tessera, fra i <see cref="OutlineTree.Palette"/> della barra laterale: ogni
+    /// libro il suo, e le pagine (con i loro titoli) quello del loro libro.
+    /// </summary>
+    public int Colour { get; init; }
 }
 
 /// <summary>
@@ -56,6 +62,9 @@ public sealed record OutlineRow
 /// </summary>
 public static class OutlineTree
 {
+    /// <summary>Quanti colori hanno le tessere: arancio, blu, verde, rosa, viola, verde acqua, rosso, indaco, giallo.</summary>
+    public const int Palette = 9;
+
     private sealed class Node
     {
         public required OutlineRow Row;
@@ -72,6 +81,7 @@ public static class OutlineTree
         {
             if (Branch(page, currentPageId, wanted, open) is { } root)
             {
+                Tag(root, string.Empty, Stable(page.Id) % Palette);
                 roots.Add(root);
             }
         }
@@ -92,8 +102,10 @@ public static class OutlineTree
     {
         string wanted = (filter ?? string.Empty).Trim();
         List<Node> roots = [];
+        OutlineVolume[] shelf = [.. volumes];
+        IReadOnlyDictionary<string, int> colours = Colours(shelf.Select(volume => volume.Id));
 
-        foreach (OutlineVolume volume in volumes)
+        foreach (OutlineVolume volume in shelf)
         {
             bool named = wanted.Length > 0 && Matches(wanted, volume.Title);
             string inner = named ? string.Empty : wanted;
@@ -110,7 +122,8 @@ public static class OutlineTree
                     VolumeId = volume.Id,
                     Title = volume.Title.Length > 0 ? volume.Title : Library.LibraryNames.UntitledVolume,
                     Depth = 0,
-                    IsOpen = !open.TryGetValue(key, out bool unfolded) || unfolded
+                    IsOpen = !open.TryGetValue(key, out bool unfolded) || unfolded,
+                    Colour = colours[volume.Id]
                 }
             };
 
@@ -118,7 +131,7 @@ public static class OutlineTree
             {
                 if (Branch(page, currentPageId, inner, open) is { } branch)
                 {
-                    Tag(branch, volume.Id);
+                    Tag(branch, volume.Id, colours[volume.Id]);
                     root.Children.Add(branch);
                 }
             }
@@ -137,6 +150,78 @@ public static class OutlineTree
 
     public static bool Matches(string filter, string text) =>
         filter.Length == 0 || text.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Al massimo tante chiavi chiuse da ricordare: un settings.json scritto a mano non cresce senza fine.</summary>
+    public const int MostClosed = 2000;
+
+    /// <summary>
+    /// I rami chiusi da ricordare al prossimo avvio: solo le chiavi di libri e pagine che ci sono
+    /// ancora, in ordine, cosi' un confronto basta per sapere se c'e' da salvare. Le chiavi hanno
+    /// solo gli identificativi (casuali), mai un titolo: stanno bene anche nelle impostazioni in chiaro.
+    /// </summary>
+    public static List<string> Closed(IReadOnlyDictionary<string, bool> open, IEnumerable<OutlineVolume> volumes)
+    {
+        HashSet<string> books = new(StringComparer.Ordinal);
+        HashSet<string> pages = new(StringComparer.Ordinal);
+
+        foreach (OutlineVolume volume in volumes)
+        {
+            books.Add(volume.Id);
+
+            foreach (OutlinePage page in volume.Pages)
+            {
+                pages.Add(page.Id);
+            }
+        }
+
+        List<string> closed = [];
+
+        foreach ((string key, bool isOpen) in open)
+        {
+            if (!isOpen && Exists(key, books, pages))
+            {
+                closed.Add(key);
+            }
+        }
+
+        closed.Sort(StringComparer.Ordinal);
+        return closed.Count > MostClosed ? closed[..MostClosed] : closed;
+    }
+
+    /// <summary>Riporta i rami chiusi salvati: tutto il resto torna aperto, com'e' di partenza.</summary>
+    public static void Restore(IEnumerable<string>? closed, IDictionary<string, bool> open)
+    {
+        open.Clear();
+
+        foreach (string key in (closed ?? []).Take(MostClosed))
+        {
+            if (key is { Length: > 2 and <= 80 })
+            {
+                open[key] = false;
+            }
+        }
+    }
+
+    private static bool Exists(string key, HashSet<string> books, HashSet<string> pages)
+    {
+        if (key.StartsWith("v:", StringComparison.Ordinal))
+        {
+            return books.Contains(key[2..]);
+        }
+
+        if (key.StartsWith("p:", StringComparison.Ordinal))
+        {
+            return pages.Contains(key[2..]);
+        }
+
+        // h:{pagina}:{indice}
+        if (key.StartsWith("h:", StringComparison.Ordinal) && key.IndexOf(':', 2) is > 2 and int colon)
+        {
+            return pages.Contains(key[2..colon]);
+        }
+
+        return false;
+    }
 
     public static int Count(string text, string word) =>
         word.Length == 0 ? 0 : Regex.Matches(text, Regex.Escape(word), RegexOptions.IgnoreCase).Count;
@@ -181,14 +266,63 @@ public static class OutlineTree
         return hits == 0 ? null : new Node { Row = root.Row with { Hits = hits } };
     }
 
-    private static void Tag(Node node, string volumeId)
+    private static void Tag(Node node, string volumeId, int colour)
     {
-        node.Row = node.Row with { VolumeId = volumeId };
+        node.Row = node.Row with { VolumeId = volumeId, Colour = colour };
 
         foreach (Node child in node.Children)
         {
-            Tag(child, volumeId);
+            Tag(child, volumeId, colour);
         }
+    }
+
+    /// <summary>
+    /// I colori dei libri, nell'ordine dello scaffale: ognuno prende quello che gli viene dal suo
+    /// identificativo (sempre lo stesso, anche dopo un riavvio), e se e' gia' di un libro prima
+    /// di lui il primo libero dopo. Finche' i libri sono al massimo <see cref="Palette"/> non ce
+    /// ne sono due uguali; oltre, i colori ricominciano.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> Colours(IEnumerable<string> volumeIds)
+    {
+        Dictionary<string, int> colours = new(StringComparer.Ordinal);
+        HashSet<int> taken = [];
+
+        foreach (string id in volumeIds)
+        {
+            if (colours.ContainsKey(id))
+            {
+                continue;
+            }
+
+            if (taken.Count == Palette)
+            {
+                taken.Clear();
+            }
+
+            int colour = Stable(id) % Palette;
+
+            while (!taken.Add(colour))
+            {
+                colour = (colour + 1) % Palette;
+            }
+
+            colours[id] = colour;
+        }
+
+        return colours;
+    }
+
+    /// <summary>Un numero dal testo, uguale a ogni avvio (FNV-1a), per scegliere un colore.</summary>
+    public static int Stable(string text)
+    {
+        uint hash = 2166136261;
+
+        foreach (char ch in text)
+        {
+            hash = (hash ^ ch) * 16777619;
+        }
+
+        return (int)(hash % int.MaxValue);
     }
 
     private static Node Make(string key, string pageId, bool isPage, string title, int depth, int index,

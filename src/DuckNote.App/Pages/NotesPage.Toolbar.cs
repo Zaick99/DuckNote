@@ -106,8 +106,8 @@ public partial class NotesPage
             Hint = "Mostra nella barra laterale solo i fogli che contengono le parole cercate."
         },
 
-        new("storia", "Annulla", () => Glyph("\uE7A7"), Do(UndoStep)) { Keys = new(Key.Z, Ctrl), CanRun = () => Editor.CanUndo },
-        new("storia", "Ripeti", () => Glyph("\uE7A6"), Do(RedoStep)) { Keys = new(Key.Y, Ctrl), CanRun = () => Editor.CanRedo },
+        new("storia", "Annulla", () => Glyph("\uE7A7"), Do(UndoStep)) { Keys = new(Key.Z, Ctrl), CanRun = () => SketchPad.Active is { } pad ? pad.CanUndo : Editor.CanUndo },
+        new("storia", "Ripeti", () => Glyph("\uE7A6"), Do(RedoStep)) { Keys = new(Key.Y, Ctrl), CanRun = () => SketchPad.Active is { } pad ? pad.CanRedo : Editor.CanRedo },
 
         LookTool("Testo normale", () => Letters("T", 13), Look.Text, new(Key.D0, Ctrl | Alt), "Toglie titolo, citazione o codice dalla riga.", plain: true),
         LookTool("Titolo 1", () => Letters("H1", 13.5), Look.Heading1, new(Key.D1, Ctrl | Alt), "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
@@ -609,7 +609,7 @@ public partial class NotesPage
         // Ripeti anche con Ctrl+Maiusc+Z, come in molti editor
         if (key == Key.Z && mods == (Ctrl | Shift))
         {
-            if (!Editor.IsReadOnly && Editor.CanRedo)
+            if (!Editor.IsReadOnly && (SketchPad.Active is { } pad ? pad.CanRedo : Editor.CanRedo))
             {
                 RedoStep();
                 RefreshTools();
