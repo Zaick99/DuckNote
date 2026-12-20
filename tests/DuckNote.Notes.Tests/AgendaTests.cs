@@ -267,6 +267,41 @@ public class AgendaTests
     }
 
     [Fact]
+    public void A_snoozed_reminder_survives_locking_the_note()
+    {
+        Agenda agenda = new();
+        AgendaItem call = Item("2027-04-14", "10:00", remind: [15]);
+        AgendaItem backup = Item("2027-04-14", "11:00", remind: [15]);
+        agenda.Items.AddRange([call, backup]);
+
+        ReminderClock clock = new();
+        clock.Start(T("2027-04-14 09:40"));
+        AgendaAlert ring = Assert.Single(clock.Tick(agenda, T("2027-04-14 09:46")));
+        clock.Snooze(ring.Occurrence, T("2027-04-14 11:05"));
+        AgendaAlert second = Assert.Single(clock.Tick(agenda, T("2027-04-14 10:46")), alert => alert.Occurrence.Item.Id == backup.Id);
+        clock.Snooze(second.Occurrence, T("2027-04-14 12:00"));
+
+        // la nota si blocca per inattivita' e si riapre dopo l'ora del rimando: il promemoria torna
+        clock.Stop();
+        Assert.Equal(2, clock.Snoozed);
+        clock.Start(T("2027-04-14 11:10"));
+        AgendaAlert back = Assert.Single(clock.Tick(agenda, T("2027-04-14 11:11")));
+        Assert.Equal(call.Id, back.Occurrence.Item.Id);
+
+        // fatto mentre la nota era bloccata: non torna
+        clock.Stop();
+        backup.Done.Add(D("2027-04-14"));
+        clock.Start(T("2027-04-14 12:30"));
+        Assert.Empty(clock.Tick(agenda, T("2027-04-14 12:31")));
+        Assert.Equal(0, clock.Snoozed);
+
+        // un'altra nota: i rimandati di prima si dimenticano
+        clock.Snooze(back.Occurrence, T("2027-04-14 13:00"));
+        clock.Forget();
+        Assert.Equal(0, clock.Snoozed);
+    }
+
+    [Fact]
     public void A_reminder_is_settled_once_that_time_is_done_skipped_or_gone()
     {
         Agenda agenda = new();

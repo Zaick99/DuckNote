@@ -214,7 +214,43 @@ function back() {
 
 // ------------------------------------------------------------------ voci
 
+// ------------------------------------------------------------------ la voce in modifica
+
+/** La voce in modifica ha cambiamenti non salvati rispetto a com'era quando si e' aperta. */
+function dirtyDraft() {
+  const editing = state.view === 'edit' ? state.editing : null;
+  return !!editing && !state.readonly && JSON.stringify(editing.draft) !== editing.initial;
+}
+
+/**
+ * Lasciare una voce in modifica (per aprirne un'altra, per una voce nuova da Rete o dalla mappa,
+ * per un avviso, con Esc) non la butta via in silenzio: con dei cambiamenti si chiede se
+ * scartarli. Annulla lascia tutto com'e', e quello che si stava per fare non si fa.
+ */
+async function leaveDraft(proceed) {
+  if (!dirtyDraft()) {
+    proceed();
+    return;
+  }
+  const { draft, isNew } = state.editing;
+  const name = draft.title?.trim();
+  const what = name ? `«${name}»` : isNew ? 'la voce nuova' : 'la voce';
+  const anchor = panel.querySelector('.dc-editor-head') ?? panel;
+  const asked = popups.confirm(anchor, {
+    title: 'Scartare le modifiche?',
+    text: `Le modifiche a ${what} non sono salvate. Annulla per continuare a scrivere, Scarta per perderle.`,
+    ok: 'Scarta',
+  });
+  // il fuoco su Annulla: un Invio di troppo non butta via niente
+  popups.current?.el?.querySelector('.dm-button')?.focus();
+  if (await asked) proceed();
+}
+
 function open(occurrence) {
+  leaveDraft(() => openNow(occurrence));
+}
+
+function openNow(occurrence) {
   state.selected = occurrence.date;
   state.month = occurrence.date.slice(0, 7);
   if (occurrence.item.cert) {
@@ -280,6 +316,10 @@ function blank(day, seed = {}) {
 
 function create(day, seed) {
   if (state.readonly) return;
+  leaveDraft(() => createNow(day, seed));
+}
+
+function createNow(day, seed) {
   const draft = blank(parseDay(day) ?? state.selected, seed);
   state.selected = draft.date;
   state.month = draft.date.slice(0, 7);
@@ -315,7 +355,8 @@ function edit(draft, isNew, date) {
     remove: (anchor) => remove(draft.id, date, anchor),
   });
   state.view = 'edit';
-  state.editing = { id: draft.id, isNew };
+  // com'era all'apertura: per sapere se andandosene si perde qualcosa
+  state.editing = { id: draft.id, isNew, draft, initial: JSON.stringify(draft) };
   state.cert = '';
   render();
   fill(panel, form.el);
@@ -460,7 +501,8 @@ document.addEventListener('keydown', (event) => {
     if (occurrence) editOccurrence(occurrence);
   } else if (event.key === 'Escape' && state.view !== 'day') {
     event.preventDefault();
-    back();
+    if (state.view === 'edit') leaveDraft(back);
+    else back();
   }
 });
 
@@ -544,8 +586,12 @@ window.dc = {
   /** Il calendario aggiornato dalla finestra (dopo un cambiamento, o i certificati di un'analisi). */
   data(doc) {
     state.doc = normalizeDoc(parse(doc));
-    if (state.view === 'edit' && state.editing && !state.editing.isNew && !state.doc.items.some((item) => item.id === state.editing.id)) back();
-    else render();
+    if (state.view === 'edit' && state.editing && !state.editing.isNew && !state.doc.items.some((item) => item.id === state.editing.id)) {
+      // la voce in modifica e' stata tolta altrove: lo si dice, non sparisce in silenzio
+      const name = state.editing.draft?.title?.trim();
+      back();
+      toast(name ? `«${name}» è stata eliminata altrove: la modifica si è chiusa` : 'La voce è stata eliminata altrove: la modifica si è chiusa');
+    } else render();
     refreshCertSettings();
     return true;
   },

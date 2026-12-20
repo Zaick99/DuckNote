@@ -1441,7 +1441,7 @@ function exportMenu() {
     'sep',
     { label: 'Inventario apparati (CSV)', icon: uiIcons.table, disabled: map.nodes.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'apparati', 'csv'), ...devicesTable(map, store) }) },
     { label: 'Elenco cavi (CSV)', icon: uiIcons.link, disabled: map.links.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'cavi', 'csv'), ...linksTable(map) }) },
-    { label: 'Dati della mappa (JSON)', icon: uiIcons.copy, disabled: blank, title: 'Apparati, cavi, zone e VLAN di questa mappa', action: () => send({ t: 'export', format: 'json', name: fileName(map, '', 'json'), text: mapJson(map) }) },
+    { label: 'Dati della mappa (JSON)', icon: uiIcons.copy, disabled: blank && !(map.vlans?.length || map.people?.length), title: 'Apparati, cavi, zone e VLAN di questa mappa', action: () => send({ t: 'export', format: 'json', name: fileName(map, '', 'json'), text: mapJson(map) }) },
   ], { width: 250 });
 }
 

@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-950-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-952-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -136,9 +136,10 @@ coloured line, the icon on its tile, the title and the text. **A click on the
 notification takes you to what it is about** (the host in **Rete**, the item
 in the calendar, the update in the settings); **×** closes it. The extra
 actions of a reminder — **Fatto**, **Rimanda** — are in its right-click menu.
-A reminder whose item is done, wherever it is marked, goes away by itself; the
-summary of the calendar is said once a day, and comes back only with something
-new.
+A reminder whose item is done, wherever it is marked, goes away by itself, and
+one put off with **Rimanda** comes back even if the note was locked in the
+meantime; the summary of the calendar is said once a day, and comes back only
+with something new.
 
 While locked, the whole window is one colour and asks for the password in
 place; only the version and day/night stay on top.
@@ -1099,7 +1100,7 @@ dotnet publish src/DuckNote.App -c Release -r win-x64 --self-contained true `
 The installer, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
 ```powershell
-ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.20 /DSourceExe=..\dist\DuckNote.exe
+ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.45 /DSourceExe=..\dist\DuckNote.exe
 ```
 
 The Mac application, as `DuckNote.app` in a disk image (ad-hoc signed when
@@ -1108,7 +1109,7 @@ built on a Mac; elsewhere the same bundle comes out in a zip). The script sets
 set it yourself for other builds of `src/DuckNote.Desktop`:
 
 ```bash
-packaging/macos/build-app.sh osx-arm64 0.0.20 dist    # or osx-x64
+packaging/macos/build-app.sh osx-arm64 0.0.45 dist    # or osx-x64
 ```
 
 Two small web bundles are built into the applications and kept in the
@@ -1121,7 +1122,7 @@ repository, so building them needs no Node.js:
 
 After changing one, `npm ci && node build.mjs` rebuilds it and `npm test`
 tests it in Chromium with Playwright (mouse and keyboard as a person uses
-them: 56 scenarios for the map, 23 for the calendar, 22 for the editor).
+them: 89 scenarios for the map, 25 for the calendar, 44 for the editor).
 
 On Linux the solution builds and the tests run with
 `-p:EnableWindowsTargeting=true`; the WPF window needs Windows, the Avalonia one
@@ -1178,7 +1179,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               541 tests, including the fixtures written by the
+tests/               952 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

@@ -124,8 +124,10 @@ public static class NetworkMap
     }
 
     /// <summary>
-    /// Una sola mappa, senza apparati ne' zone: e' quella che la pagina mostra a una nota senza
-    /// mappe, e non vale la pena di scriverla nel file.
+    /// Una sola mappa con niente dentro (ne' apparati, ne' cavi, ne' zone, ne' VLAN, ne' persone,
+    /// e il nome di serie): e' quella che la pagina mostra a una nota senza mappe, e non vale la
+    /// pena di scriverla nel file. Una mappa con solo le VLAN o le persone, o solo rinominata, e'
+    /// lavoro di chi scrive: si tiene.
     /// </summary>
     public static bool IsBlank(byte[]? json)
     {
@@ -135,11 +137,19 @@ public static class NetworkMap
         Visit(json, map =>
         {
             maps++;
-            empty &= Count(map, "nodes") == 0 && Count(map, "zones") == 0;
+            empty &= Count(map, "nodes") == 0 && Count(map, "links") == 0 && Count(map, "zones") == 0
+                && Count(map, "vlans") == 0 && Count(map, "people") == 0 && !Renamed(map);
         });
 
         return maps <= 1 && empty;
     }
+
+    /// <summary>Il nome che la pagina da' alla prima mappa.</summary>
+    private const string DefaultName = "Rete";
+
+    private static bool Renamed(JsonElement map) =>
+        map.TryGetProperty("name", out JsonElement name) && name.ValueKind == JsonValueKind.String
+        && name.GetString() is { Length: > 0 } text && !string.Equals(text.Trim(), DefaultName, StringComparison.Ordinal);
 
     /// <summary>
     /// Gli indirizzi degli apparati di tutte le mappe, uno per tipo, nell'ordine in cui stanno:
