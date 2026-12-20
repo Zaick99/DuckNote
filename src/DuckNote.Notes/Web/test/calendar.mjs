@@ -384,6 +384,40 @@ await check('il calendario arriva in cascata, anche quando era nascosto', async 
   }
 });
 
+await check('una voce in modifica non si perde in silenzio: prima chiede, Annulla la tiene', async () => {
+  const other = item({ title: 'Altra voce', date: '2027-04-16' });
+  await load({ items: [other] });
+  await page.click('.dc-new');
+  await page.keyboard.type('Cambio del firewall');
+  // da Rete arriva una voce nuova: la bozza scritta non sparisce
+  await page.evaluate(() => dc.compose({ kind: 'todo', title: 'Da Rete' }));
+  assert(await page.isVisible('.dm-ask'), 'doveva chiedere');
+  assert((await page.evaluate(() => document.activeElement?.textContent)) === 'Annulla', 'il fuoco doveva stare su Annulla');
+  await page.click('.dm-ask .dm-button:has-text("Annulla")');
+  assert((await page.inputValue('.dc-editor .dm-field.big')) === 'Cambio del firewall', 'la bozza doveva restare');
+  // anche aprire un'altra voce chiede; Scarta la lascia andare
+  await page.click(`${cell('2027-04-16')} .dc-pill`);
+  assert(await page.isVisible('.dm-ask'), 'doveva chiedere anche aprendo un altra voce');
+  await page.click('.dm-ask .dm-button.danger');
+  assert(await page.isVisible('.dc-detail'), 'doveva aprirsi la scheda dell altra voce');
+  assert((await ops()).length === 0, 'niente doveva essere salvato');
+  // senza modifiche si va dritti
+  await page.click('.dc-detail .dc-edit');
+  await page.evaluate(() => dc.compose({ kind: 'todo', title: 'Da Rete' }));
+  assert(!(await page.isVisible('.dm-ask')), 'senza modifiche non doveva chiedere');
+  assert((await page.inputValue('.dc-editor .dm-field.big')) === 'Da Rete', 'doveva esserci la voce nuova');
+});
+
+await check('la voce in modifica tolta altrove: si chiude e lo dice', async () => {
+  const gone = item({ title: 'Router di sede' });
+  await load({ items: [gone] });
+  await page.click(`${cell(TODAY)} .dc-pill`);
+  await page.click('.dc-detail .dc-edit');
+  await page.evaluate(() => dc.data({ items: [] }));
+  assert(!(await page.isVisible('.dc-editor')), 'editor chiuso');
+  assert((await page.textContent('.dc-toast-text')).includes('«Router di sede» è stata eliminata altrove'), await page.textContent('.dc-toast-text'));
+});
+
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);
 await browser.close();
 if (failed) {

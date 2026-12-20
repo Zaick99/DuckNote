@@ -6,8 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 **Sheets can be dragged to another place, also into another book; the search
 of the sidebar is smaller and slides open; frames and code blocks have icons
-and are chosen without the browser's highlight; a done reminder goes away; and
-lists move all the way down.**
+and are chosen without the browser's highlight; a done reminder goes away;
+lists move all the way down; and three quiet ways of losing work are closed: a
+map with only VLANs or people, an item being edited in the calendar, a snoozed
+reminder.**
 
 ### Added
 
@@ -64,6 +66,25 @@ lists move all the way down.**
   calendar that greets the opening of the note is said once a day: after
   unlocking, or after doing one of its items, it comes back only with
   something it had not said yet.
+- **A map with only VLANs or people is kept.** A note with a single map and no
+  devices or zones counted as having no map, so a map with only its VLANs, its
+  people, its cables or a name of its own was not written into the note, and
+  that work was lost at the next start. Now a map counts as empty only when it
+  has nothing at all and keeps the name the page gives it; **Dati della mappa
+  (JSON)** also exports a map with only VLANs or people.
+- **An item being edited in the calendar is not dropped in silence.** With
+  changes not yet saved, opening another item, starting a new one (also from
+  **Rete** or the map), opening one from a notification or pressing **Esc**
+  outside the form replaced the form and lost what was written. Now DuckNote
+  asks first: **Annulla** (where the keyboard lands) keeps the item as it is,
+  **Scarta** lets it go. Without changes nothing is asked; an item being edited
+  that is deleted elsewhere closes with a line that says so.
+- **A snoozed reminder survives locking.** **Rimanda** brought a reminder back
+  later only if the note stayed open: locked for inactivity and opened again,
+  the snoozed reminders were forgotten. Now they wait — one whose time came
+  while the note was locked rings as soon as it is opened again — and one whose
+  item was done in the meantime does not come back. Only the random id of the
+  item and the day are kept, so nothing readable stays in memory while locked.
 
 ## [0.0.44] - 2026-12-18
 

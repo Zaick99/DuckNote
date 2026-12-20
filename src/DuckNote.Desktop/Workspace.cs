@@ -1572,6 +1572,7 @@ public sealed class Workspace
     public void Wipe()
     {
         _wiped = true;
+        _reminders.Forget();
         StopTimers();
         Session.Stop();
         _io.Drain();

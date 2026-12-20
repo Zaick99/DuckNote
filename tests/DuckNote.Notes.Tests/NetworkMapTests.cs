@@ -72,6 +72,18 @@ public class NetworkMapTests
     }
 
     [Fact]
+    public void A_map_with_only_vlans_people_or_a_name_is_kept()
+    {
+        // senza apparati, ma con il lavoro di chi scrive: VLAN, persone, un nome suo
+        Assert.False(NetworkMap.IsBlank(NetworkMap.Clean("""{ "maps": [ { "id": "mx", "name": "Rete", "nodes": [], "zones": [], "vlans": [ { "id": 10, "name": "Ufficio" } ] } ] }""")));
+        Assert.False(NetworkMap.IsBlank(NetworkMap.Clean("""{ "maps": [ { "id": "mx", "name": "Rete", "nodes": [], "zones": [], "people": [ { "id": "pa1", "name": "Anna" } ] } ] }""")));
+        Assert.False(NetworkMap.IsBlank(NetworkMap.Clean("""{ "maps": [ { "id": "mx", "name": "Sede di Milano", "nodes": [], "zones": [] } ] }""")));
+        Assert.False(NetworkMap.IsBlank(NetworkMap.Clean("""{ "maps": [ { "id": "mx", "name": "Rete", "nodes": [], "links": [ { "id": "l1" } ] } ] }""")));
+        // le liste vuote e il nome di serie restano una mappa vuota
+        Assert.True(NetworkMap.IsBlank(NetworkMap.Clean("""{ "maps": [ { "id": "mx", "name": "Rete", "nodes": [], "links": [], "zones": [], "vlans": [], "people": [] } ] }""")));
+    }
+
+    [Fact]
     public void Broken_bytes_have_no_hosts() => Assert.Empty(NetworkMap.Hosts(Encoding.UTF8.GetBytes("{ rotto")));
 
     [Fact]
