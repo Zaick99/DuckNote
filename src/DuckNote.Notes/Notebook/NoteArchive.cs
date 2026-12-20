@@ -9,6 +9,12 @@ namespace DuckNote.Notes.Notebook;
 /// </summary>
 public sealed record ArchivedPage(string Id, string Name, byte[] Xaml, string VolumeId = "");
 
+/// <summary>
+/// La nota non entra nei limiti con cui si rilegge: non si salva (il file di prima resta), e chi
+/// salva lo dice. E' un errore di scrittura come un disco pieno, quindi una IOException.
+/// </summary>
+public sealed class NoteTooLargeException(string message) : IOException(message);
+
 /// <summary>Un libro: un nome e le sue pagine (quelle con il suo <see cref="Id"/>), nell'ordine della nota.</summary>
 public sealed record ArchivedVolume(string Id, string Name);
 
@@ -77,8 +83,52 @@ public sealed class NoteArchive
 
     public const long MaxTotalBytes = 512L * 1024 * 1024;
 
+    /// <summary>Il posto per il lucchetto: un file sigillato pesa un poco piu' del suo contenuto.</summary>
+    private const long SealRoom = 4096;
+
+    /// <summary>
+    /// La nota entra nei limiti con cui si rilegge (<see cref="MaxEntryBytes"/>, <see cref="MaxTotalBytes"/>,
+    /// <see cref="MaxEntries"/>)? Se no, <see cref="NoteTooLargeException"/>: e' meglio non salvare,
+    /// e dirlo, che scrivere una nota che al prossimo avvio non si apre o perde un foglio.
+    /// </summary>
+    public void CheckLimits()
+    {
+        List<(string What, long Size)> entries =
+        [
+            .. Pages.Select(page => ($"il foglio «{(page.Name.Length > 0 ? page.Name : "senza titolo")}»", (long)page.Xaml.Length)),
+            .. Insets.Select(pair => ("un riquadro (immagine, disegno o grafico)", (long)pair.Value.Length)),
+            .. _data.Where(pair => pair.Value.Length > 0).Select(pair => ($"«{pair.Key}»", (long)pair.Value.Length)),
+            .. Extras.Where(pair => !IsKnown(pair.Key)).Select(pair => ($"«{pair.Key}»", (long)pair.Value.Length))
+        ];
+
+        if (entries.Count + 2 > MaxEntries)
+        {
+            throw new NoteTooLargeException($"La nota ha {entries.Count} parti, oltre le {MaxEntries} che DuckNote rilegge: non si salva per non scriverla illeggibile. Togli qualche riquadro e riprova.");
+        }
+
+        long total = 0;
+
+        foreach ((string what, long size) in entries)
+        {
+            if (size > MaxEntryBytes - SealRoom)
+            {
+                throw new NoteTooLargeException($"{char.ToUpperInvariant(what[0])}{what[1..]} pesa {Megabytes(size)}, oltre i {Megabytes(MaxEntryBytes)} che DuckNote rilegge: la nota non si salva per non scriverla illeggibile. Riducilo (un'immagine più piccola) e riprova.");
+            }
+
+            total += size;
+        }
+
+        if (total > MaxTotalBytes - (SealRoom * entries.Count))
+        {
+            throw new NoteTooLargeException($"La nota pesa {Megabytes(total)}, oltre i {Megabytes(MaxTotalBytes)} che DuckNote rilegge: non si salva per non scriverla illeggibile. Togli o riduci qualche immagine e riprova.");
+        }
+    }
+
+    private static string Megabytes(long bytes) => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{bytes / (1024.0 * 1024.0):0.#} MB");
+
     public byte[] Save()
     {
+        CheckLimits();
         using MemoryStream stream = new();
 
         using (ZipArchive zip = new(stream, ZipArchiveMode.Create, leaveOpen: true))

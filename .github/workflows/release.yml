@@ -96,7 +96,7 @@ jobs:
         run: |
           (cd src/DuckNote.Notes/Web && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium) || { echo "::error::the test browser could not be installed"; exit 1; }
           (cd src/DuckNote.Desktop/Editor && npm ci --no-audit --no-fund) || { echo "::error::npm ci failed for the editor"; exit 1; }
-          (cd src/DuckNote.Notes/Web && node test/run.mjs) || { echo "::error::map scenarios failed"; exit 1; }
+          (cd src/DuckNote.Notes/Web && node test/history.mjs && node test/run.mjs) || { echo "::error::map scenarios failed"; exit 1; }
           (cd src/DuckNote.Notes/Web && node test/calendar.mjs) || { echo "::error::calendar scenarios failed"; exit 1; }
           (cd src/DuckNote.Desktop/Editor && node test/run.mjs && node test/lexer.mjs) || { echo "::error::editor scenarios failed"; exit 1; }
 

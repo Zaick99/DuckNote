@@ -34,6 +34,18 @@ async function check(name, fn) {
   }
 }
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+// aspetta che fn() dia qualcosa, fino a ms: una macchina lenta non fa fallire una prova giusta
+const until = async (fn, ms = 10000) => {
+  const deadline = Date.now() + ms;
+  let value = await fn();
+  while (!value && Date.now() < deadline) {
+    await page.waitForTimeout(50);
+    value = await fn();
+  }
+  return value;
+};
+// i messaggi alla finestra, aspettando che ne arrivi almeno uno
+const nextMessages = async (ms) => (await until(async () => { const got = await messages(); return got.length ? got : null; }, ms)) ?? [];
 const map = () => page.evaluate(() => JSON.parse(dm.doc()).maps.find((m, i, all) => m.id === JSON.parse(dm.doc()).current) ?? null);
 const messages = () => page.evaluate(() => dm.outbox());
 // il disegno si rifa' al fotogramma dopo: prima di guardare lo schermo se ne aspetta uno
@@ -42,6 +54,14 @@ const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const reset = async (doc = null, options = {}) => {
   await page.evaluate(([d, o]) => dm.load(d, o), [doc, { mode: 'edit', ...options }]);
   await page.evaluate(() => dm.outbox());
+  await page.mouse.move(5, 5);
+};
+// come reset, ma la coda dei messaggi si svuota prima di caricare: le letture che la mappa chiede
+// da sola appena aperta (gli apparati in «Automatico») restano tutte da guardare. Svuotarla dopo,
+// come fa reset, le perde quando il loro timer scatta fra il caricamento e lo svuotamento.
+const resetKeepingReads = async (doc = null, options = {}) => {
+  await page.evaluate(() => dm.outbox());
+  await page.evaluate(([d, o]) => dm.load(d, o), [doc, { mode: 'edit', ...options }]);
   await page.mouse.move(5, 5);
 };
 // la scheda di un apparato e' a linguette: prima di usare (o guardare) un suo campo si apre la
@@ -2209,7 +2229,7 @@ await check('Accesso della scheda (solo il nome), le proposte dalle letture, Rin
 await check('un apparato in Automatico porta con la lettura le console UniFi della mappa, e una lettura fallita dice come è stata chiesta', async () => {
   // la Dream Machine si legge con un accesso API UniFi senza indirizzo (la console e' lei); l'AP e il
   // NAS sono appena aggiunti, in «Automatico» e con un accesso SNMP v3; il MikroTik e' un'altra API
-  await reset({ v: 1, current: 'mcons', maps: [{ id: 'mcons', name: 'Console', nodes: [
+  await resetKeepingReads({ v: 1, current: 'mcons', maps: [{ id: 'mcons', name: 'Console', nodes: [
     { id: 'ncudm', kind: 'router', name: 'Dream Machine', host: '10.4.0.1', access: 'UniFi casa', snmp: true, x: 0, y: 0 },
     { id: 'ncap', kind: 'ap', name: 'AP', host: '10.4.0.20', mac: '00:11:22:aa:00:20', model: 'Ubiquiti Inc.', snmp: true, x: 320, y: 0 },
     { id: 'ncnas', kind: 'nas', name: 'NAS', host: '10.4.0.30', access: 'NAS v3', snmp: true, x: 0, y: 300 },
@@ -2226,7 +2246,8 @@ await check('un apparato in Automatico porta con la lettura le console UniFi del
     snmpDefault: { version: '3+2c', v3: true },
   });
   const asked = [];
-  for (let i = 0; i < 40 && asked.filter((x) => x.t === 'snmp').length < 5; i++) {
+  // fino a 15 secondi: le letture partono una dopo l'altra, e su una macchina lenta ci mettono di piu'
+  for (const deadline = Date.now() + 15000; Date.now() < deadline && asked.filter((x) => x.t === 'snmp').length < 5;) {
     asked.push(...await messages());
     await page.waitForTimeout(100);
   }
@@ -3871,14 +3892,14 @@ await check('accessi dalla scheda: modifica, nuovo, gestisci; la rinomina segue 
   assert(await menu() === 'Modifica «Console UniFi»… | Nuovo accesso API UniFi… | — | Gestisci accessi…', await menu());
   await messages();
   await page.click('.dm-menu .dm-menu-row:has-text("Modifica «Console UniFi»…")');
-  assert(JSON.stringify(await messages()) === '[{"t":"access-edit","node":"nudm","name":"Console UniFi"}]', 'Modifica non chiede all app');
+  assert(JSON.stringify(await nextMessages()) === '[{"t":"access-edit","node":"nudm","name":"Console UniFi"}]', 'Modifica non chiede all app');
   await menu();
   await page.click('.dm-menu .dm-menu-row:has-text("Nuovo accesso API UniFi…")');
-  const fresh = (await messages()).filter((x) => x.t === 'access-new');
+  const fresh = (await nextMessages()).filter((x) => x.t === 'access-new');
   assert(JSON.stringify(fresh) === '[{"t":"access-new","node":"nudm","kind":"unifi","version":"","host":"10.20.0.1","name":""}]', JSON.stringify(fresh));
   await menu();
   await page.click('.dm-menu .dm-menu-row:has-text("Gestisci accessi…")');
-  assert(JSON.stringify(await messages()) === '[{"t":"access-manage"}]', 'Gestisci non chiede all app');
+  assert(JSON.stringify(await nextMessages()) === '[{"t":"access-manage"}]', 'Gestisci non chiede all app');
   // in sola vista l'ingranaggio non c'e'
   await page.click('.dm-edit-toggle');
   await clickNode('nudm');

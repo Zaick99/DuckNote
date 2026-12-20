@@ -45,6 +45,34 @@ public sealed class LibraryTests : IDisposable
     // ------------------------------------------------------------------ zip della nota
 
     [Fact]
+    public void A_note_that_would_not_open_again_is_not_written()
+    {
+        NoteArchive archive = Sample();
+        archive.Insets["riquadri/ins001.disegno"] = new byte[NoteArchive.MaxEntryBytes];
+
+        NoteTooLargeException tooLarge = Assert.Throws<NoteTooLargeException>(() => archive.Save());
+        Assert.Contains("riquadro", tooLarge.Message, StringComparison.Ordinal);
+        Assert.IsAssignableFrom<IOException>(tooLarge);
+    }
+
+    [Fact]
+    public void The_books_folder_keeps_what_it_had_when_the_note_grows_too_large()
+    {
+        LibraryFolder folder = new(_root);
+        folder.Write(Sample());
+        string[] before = [.. Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Order().Select(path => path + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))))];
+
+        NoteArchive grown = Sample();
+        grown.Pages.Add(new ArchivedPage("pag004", "Foto enorme", new byte[NoteArchive.MaxEntryBytes], "vol002"));
+        NoteTooLargeException tooLarge = Assert.Throws<NoteTooLargeException>(() => new LibraryFolder(_root).Write(grown));
+        Assert.Contains("«Foto enorme»", tooLarge.Message, StringComparison.Ordinal);
+
+        string[] after = [.. Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Order().Select(path => path + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))))];
+        Assert.Equal(before, after);
+        Assert.Equal(3, new LibraryFolder(_root).Read().Archive!.Pages.Count);
+    }
+
+    [Fact]
     public void An_archive_keeps_its_books_and_which_pages_they_hold()
     {
         NoteArchive back = NoteArchive.Load(Sample().Save())!;

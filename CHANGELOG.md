@@ -91,6 +91,15 @@ reminder.**
   editor in Chromium. The GitHub Actions used are pinned to the commit of a
   verified tag, and an ordinary push never touches a version already
   published.
+- **Undo in big maps costs less.** Every change photographed the whole map
+  before knowing whether it joined the step before, so a name typed letter by
+  letter, or a device moved with the arrows, copied a big map once per key. Now
+  the map is photographed only for a new step, and the history keeps at most
+  about 24 million characters of photos: a small map still has its 100 steps, a
+  map of thousands of devices fewer, and the last step is always there.
+- **The tests do not fail on a slow machine.** Waits of fixed length became
+  waits with a deadline, and a scenario that cleared the messages of the page
+  just after loading it no longer loses the readings the map asks by itself.
 
 ### Fixed
 
@@ -127,6 +136,14 @@ reminder.**
   while the note was locked rings as soon as it is opened again — and one whose
   item was done in the meantime does not come back. Only the random id of the
   item and the day are kept, so nothing readable stays in memory while locked.
+- **A note too large to open again is not written.** DuckNote reads a note
+  back only within limits — 64 MB for a sheet or a frame, 512 MB in all, 20 000
+  parts — but it wrote it without checking them: a note grown beyond them, with
+  a very large picture for example, was saved and then did not open, or lost
+  that sheet or that frame at the next start. Now the whole copy and the folder
+  of the books check the same limits before writing anything; past them the
+  save fails and says what is too large, and the files on disk stay as they
+  were.
 
 ## [0.0.44] - 2026-12-18
 

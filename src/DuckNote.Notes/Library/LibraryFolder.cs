@@ -332,6 +332,8 @@ public sealed partial class LibraryFolder
     public void Write(NoteArchive archive, string? stamp = null)
     {
         ArgumentNullException.ThrowIfNull(archive);
+        // prima di toccare un file: quello che non si rileggerebbe non si scrive
+        archive.CheckLimits();
         archive.KeepInVolumes();
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(Meta);
