@@ -367,7 +367,11 @@ await check('il calendario arriva in cascata, anche quando era nascosto', async 
     await page.evaluate(() => dc.shown(false));
     await load();
     const rising = await page.$$eval('.dc-cell.dm-rise', (cells) => cells.map((cell) => cell.style.getPropertyValue('--delay')));
-    assert(rising.length === 42 && rising[0] === '0ms' && rising[41] === `${5 * 34 + 6 * 14}ms`, JSON.stringify(rising.slice(0, 3)));
+    assert(rising.length === 42 && rising[0] === '0ms' && rising[41] === `${5 * 10 + 6 * 4}ms`, JSON.stringify(rising.slice(0, 3)));
+    // breve: l'ultima cella parte a 74 ms e dura 150, la colonna del giorno parte a 40 e dura 180
+    const last = await page.$eval('.dc-week:last-child > .dc-cell:last-child', (cell) => cell.style.getPropertyValue('--rise-ms'));
+    const side = await page.$eval('.dc-panel', (el) => [el.style.getPropertyValue('--delay'), el.style.getPropertyValue('--rise-ms')]);
+    assert(last === '150ms' && 74 + 150 <= 230 && side.join() === '40ms,180ms', JSON.stringify({ last, side }));
     assert(await page.evaluate(() => document.querySelector('.dc-panel').classList.contains('dm-rise')), 'la colonna del giorno non entra');
     await page.waitForTimeout(800);
     assert((await page.$$('.dm-rise')).length === 0, 'la cascata resta');
@@ -416,6 +420,40 @@ await check('la voce in modifica tolta altrove: si chiude e lo dice', async () =
   await page.evaluate(() => dc.data({ items: [] }));
   assert(!(await page.isVisible('.dc-editor')), 'editor chiuso');
   assert((await page.textContent('.dc-toast-text')).includes('«Router di sede» è stata eliminata altrove'), await page.textContent('.dc-toast-text'));
+});
+
+await check('griglia vera per i lettori di schermo: settimane in righe, voce apribile e spuntabile a parte', async () => {
+  const todo = item({ kind: 'todo', title: 'Cambiare il toner' });
+  await load({ items: [todo] });
+  const grid = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll('[role="grid"] > [role="row"]')].map((row) => row.querySelectorAll(':scope > [role="gridcell"]').length),
+    loose: document.querySelectorAll('[role="grid"] > [role="gridcell"]').length,
+  }));
+  assert(JSON.stringify(grid.rows) === JSON.stringify([7, 7, 7, 7, 7, 7]) && grid.loose === 0, JSON.stringify(grid));
+  // la riga della voce: niente controlli uno dentro l'altro; aprire e spuntare da tastiera
+  const nested = await page.$$eval('.dc-row', (rows) => rows.filter((row) => row.matches('button, [role="button"]') && row.querySelector('button')).length);
+  assert(nested === 0, `controlli annidati: ${nested}`);
+  await page.focus('.dc-row:has-text("Cambiare il toner") .dc-check');
+  await page.keyboard.press('Space');
+  const [op] = await ops();
+  assert(op?.op === 'done' && op.on === true, JSON.stringify(op));
+  await page.focus('.dc-row:has-text("Cambiare il toner") .dc-row-open');
+  await page.keyboard.press('Enter');
+  assert(await page.isVisible('.dc-detail'), 'Invio sul titolo apre la voce');
+});
+
+await check('Esporta: un file .ics, di serie riservato', async () => {
+  await load({ items: [item({ title: 'Riunione' })] });
+  await page.click('[aria-label="Esporta il calendario"]');
+  assert(await page.isVisible('.dm-ask'), 'doveva chiedere come esportare');
+  assert((await page.evaluate(() => document.activeElement?.textContent)) === 'Riservato', 'di serie il file riservato');
+  await page.keyboard.press('Enter');
+  const sent = (await messages()).filter((m) => m.t === 'export');
+  assert(sent.length === 1 && sent[0].format === 'ics' && sent[0].details === false, JSON.stringify(sent));
+  await page.click('[aria-label="Esporta il calendario"]');
+  await page.click('.dm-ask .dm-button:has-text("Con titoli e appunti")');
+  const again = (await messages()).filter((m) => m.t === 'export');
+  assert(again.length === 1 && again[0].details === true, JSON.stringify(again));
 });
 
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);

@@ -244,7 +244,7 @@ function create(doc) {
   view = new EditorView(mount, {
     state: makeState(doc),
     editable: () => !readonly,
-    attributes: { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', 'aria-label': 'Testo della pagina', 'aria-multiline': 'true' },
+    attributes: { role: 'textbox', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', 'aria-label': 'Testo della pagina', 'aria-multiline': 'true' },
     nodeViews: {
       inset: (node, editorView, getPos) => new InsetView(node, editorView, getPos, send),
       code_block: (node, editorView, getPos) => new CodeView(node, editorView, getPos, send),

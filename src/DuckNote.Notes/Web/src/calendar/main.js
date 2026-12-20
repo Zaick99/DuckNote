@@ -51,15 +51,18 @@ const state = {
 let front = true;
 let pendingEnter = false;
 
-/** Il calendario che arriva: i giorni salgono a onde, riga per riga, poi la colonna del giorno. */
+/**
+ * Il calendario che arriva: i giorni salgono a onde, riga per riga, poi la colonna del giorno.
+ * Breve: tutto e' al suo posto in circa 220 ms (prima 594), cosi' si legge subito.
+ */
 function enter() {
   if (!front) {
     pendingEnter = true;
     return;
   }
   const cells = [...app.querySelectorAll('.dc-cell')];
-  cascade(cells, (cell, index) => Math.floor(index / 7) * 34 + (index % 7) * 14, { ms: 340 });
-  cascade([panel], () => 160, { ms: 340 });
+  cascade(cells, (cell, index) => Math.floor(index / 7) * 10 + (index % 7) * 4, { ms: 150 });
+  cascade([panel], () => 40, { ms: 180 });
 }
 
 const app = h('div', { class: 'dm-app dc-app' });
@@ -78,12 +81,16 @@ const searchBox = h('label', { class: 'dm-search-box' }, icon(uiIcons.search, 13
 const certButton = h('button', { class: 'dm-tool wide dm-press', type: 'button', title: 'Le scadenze dei certificati viste dalle analisi', onclick: () => toggleCertSettings() },
   icon(uiIcons.lock, 15), h('span', {}, 'Certificati'));
 certButton.dataset.menuAlign = 'right';
+// il calendario in un file .ics per un altro calendario: di serie riservato (solo date e tipi)
+const exportButton = h('button', { class: 'dm-tool dm-press', type: 'button', title: 'Esporta in un file iCalendar (.ics)', 'aria-label': 'Esporta il calendario', onclick: () => exportCalendar() },
+  icon(uiIcons.export, 15));
+exportButton.dataset.menuAlign = 'right';
 const newButton = h('button', { class: 'dm-button primary dm-press dc-new', type: 'button', title: 'Una voce nuova nel giorno scelto (N)', onclick: () => create(state.selected) },
   icon(uiIcons.add, 13), h('span', {}, 'Nuovo'));
 const readonlyChip = h('span', { class: 'dm-chip tone-Orange', hidden: true }, 'Sola lettura');
 
 const toolbar = h('header', { class: 'dm-toolbar dc-toolbar' },
-  prevButton, nextButton, todayButton, title, readonlyChip, h('span', { class: 'dm-spacer' }), searchBox, certButton, newButton);
+  prevButton, nextButton, todayButton, title, readonlyChip, h('span', { class: 'dm-spacer' }), searchBox, exportButton, certButton, newButton);
 
 const panel = h('aside', { class: 'dc-panel', 'aria-label': 'Giorno' });
 
@@ -417,6 +424,25 @@ function reveal(link) {
   if (!link) return;
   if (link.kind === 'node') send({ t: 'node', map: link.map, node: link.node, host: link.host });
   else send({ t: 'reveal', host: link.host });
+}
+
+// ------------------------------------------------------------------ esportazione
+
+/**
+ * Il calendario in un file .ics: la finestra lo scrive e chiede dove salvarlo. Riservato vuol
+ * dire che nel file ci sono date, ore, ripetizioni e promemoria, e al posto del titolo il tipo
+ * della voce: niente nomi di apparati, indirizzi o appunti. Con i dettagli ci sono anche quelli.
+ */
+async function exportCalendar() {
+  const choice = await popups.confirm(exportButton, {
+    title: 'Esportare il calendario?',
+    text: 'Un file .ics da aprire in un altro calendario. Riservato: solo date, ore e tipi, senza titoli né appunti.',
+    choices: [
+      { label: 'Con titoli e appunti', value: 'details', tone: '' },
+      { label: 'Riservato', value: 'private', tone: 'primary' },
+    ],
+  });
+  if (choice) send({ t: 'export', format: 'ics', details: choice === 'details' });
 }
 
 // ------------------------------------------------------------------ certificati

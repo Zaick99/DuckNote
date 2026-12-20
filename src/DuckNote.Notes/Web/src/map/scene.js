@@ -111,7 +111,17 @@ export function cardLines(node, host, state, used, storage = null, power = null,
     const low = (power.charge != null && power.charge < 20) || power.battery === 'low' || power.battery === 'depleted';
     figure = { text: `A batteria${power.minutes != null ? ` · ${power.minutes} min` : ''}${power.charge != null ? ` · ${power.charge}%` : ''}`, tone: low ? 'var(--vt-crit-text)' : 'var(--vt-warn)' };
   } else {
-    const pairs = live.length ? [...live] : [...nominal];
+    let pairs = live.length ? [...live] : [...nominal];
+    // autonomia e carico di un UPS si leggono tutti e due: se per esteso non stanno, in breve
+    if (live.length === 2 && !fits(live, Math.max(60, full))) {
+      const minutes = power.minutes;
+      const load = power.load;
+      pairs = [
+        [{ label: '', value: `${minutes} min` }, { label: 'Carico', value: `${load}%` }],
+        [{ label: '', value: `${minutes}′` }, { label: 'Carico', value: `${load}%` }],
+        [{ label: '', value: `${minutes}′` }, { label: '', value: `${load}%` }],
+      ].find((compact) => fits(compact, Math.max(60, full))) ?? live;
+    }
     // un NAS letto: quanti dischi ci sono (e quanti guasti) e quanto spazio resta
     const disks = bays && storage?.disks?.length ? storage.disks.filter((disk) => disk.state !== 'empty') : null;
     // (i guasti li dicono gli avvisi, col segno rosso sulla scheda)
@@ -223,6 +233,15 @@ export function storageOf(store, node) {
 }
 
 /** Le coppie "nome valore" della riga dei valori finche' ci stanno (l'ultima tagliata). */
+/** Tutte le coppie stanno nello spazio, per intero. */
+function fits(pairs, room) {
+  let used = 0;
+  pairs.forEach((pair, index) => {
+    used += (index ? measure(' · ', FIGURE_FONT) : 0) + measure(pair.label ? `${pair.label} ` : '', FIGURE_FONT) + measure(pair.value, FIGURE_BOLD);
+  });
+  return used <= room;
+}
+
 function fitPairs(pairs, room) {
   const out = [];
   let used = 0;

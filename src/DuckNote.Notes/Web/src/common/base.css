@@ -302,7 +302,7 @@ span.dm-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px
 .dm-arrive { animation: dm-arrive 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 @keyframes dm-arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 /* un pezzo di una cascata: sale al suo posto dopo --delay (cascade in motion.js) */
-.dm-rise { animation: dm-rise 340ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--delay, 0ms); }
+.dm-rise { animation: dm-rise var(--rise-ms, 340ms) cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--delay, 0ms); }
 @keyframes dm-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .dm-arrive, .dm-rise { animation: none; }

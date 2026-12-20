@@ -122,8 +122,11 @@
 .dm-vlan-edit .dm-tone { width: 17px; height: 17px; }
 .dm-vlan-fields { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding-top: 6px; }
 .dm-vlan-fields .dm-field { min-width: 0; }
-.dm-vlan-actions { display: flex; align-items: center; gap: 6px; }
-.dm-vlan-actions .dm-link-button { white-space: nowrap; }
+/* le azioni vanno a capo se la scheda e' stretta: Elimina resta dentro, a destra */
+.dm-vlan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.dm-vlan-actions .dm-link-button { white-space: nowrap; max-width: 100%; }
+.dm-vlan-actions .dm-spacer { flex: 1 0 0; }
+.dm-vlan-actions .danger { margin-left: auto; }
 .dm-link-button.danger { color: var(--c-Red); }
 .dm-link-button.danger:hover { background: var(--t-Red-soft); }
 .dm-vlan-edit .dm-pop-error, .dm-vlan-new .dm-pop-error { padding: 0; }
