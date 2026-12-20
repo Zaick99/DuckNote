@@ -12,27 +12,53 @@ import { SNMP_TRAIL } from './snmp.js';
 
 const HISTORY = 100;
 const MERGE_MS = 1200;
+// il peso massimo della cronologia, in caratteri delle foto (Annulla piu' Ripeti): una mappa
+// grande tiene meno passi, una piccola tutti e 100; l'ultimo passo resta sempre
+export const HISTORY_CHARS = 24 * 1024 * 1024;
 
-class History {
-  constructor() {
+export class History {
+  constructor(limit = HISTORY_CHARS) {
     this.undo = [];
     this.redo = [];
     this.key = null;
     this.at = 0;
+    this.limit = limit;
+    /** Quante volte si e' fotografata la mappa (le prove contano che i gesti uniti non ne fanno). */
+    this.photos = 0;
   }
 
-  /** La foto di prima; i passi dello stesso gesto (una parola scritta, le frecce) si uniscono. */
-  push(photo, key) {
+  /**
+   * La foto di prima; i passi dello stesso gesto (una parola scritta, le frecce) si uniscono, e
+   * per loro la mappa non si fotografa nemmeno: take() si chiama solo per un passo nuovo.
+   */
+  push(take, key) {
     const now = Date.now();
     if (key && key === this.key && now - this.at < MERGE_MS) {
       this.at = now;
       return;
     }
-    this.undo.push(photo);
+    this.photos++;
+    this.undo.push(typeof take === 'function' ? take() : take);
     if (this.undo.length > HISTORY) this.undo.shift();
     this.redo.length = 0;
     this.key = key ?? null;
     this.at = now;
+    this.trim();
+  }
+
+  /** Quanto pesa la cronologia, in caratteri. */
+  get size() {
+    let total = 0;
+    for (const photo of this.undo) total += photo.length;
+    for (const photo of this.redo) total += photo.length;
+    return total;
+  }
+
+  /** Oltre il limite se ne vanno i passi piu' vecchi (prima quelli da ripetere), mai l'ultimo. */
+  trim() {
+    let total = this.size;
+    while (total > this.limit && this.redo.length > 0) total -= this.redo.shift().length;
+    while (total > this.limit && this.undo.length > 1) total -= this.undo.shift().length;
   }
 
   cut() {
@@ -186,7 +212,7 @@ export class Store {
   /** La foto prima di una modifica. Falso se la mappa e' in sola lettura. */
   begin(key) {
     if (this.readonly) return false;
-    this.history().push(photoOf(this.map), key);
+    this.history().push(() => photoOf(this.map), key);
     return true;
   }
 
@@ -209,6 +235,7 @@ export class Store {
     history.redo.push(photoOf(this.map));
     this.restore(history.undo.pop());
     history.cut();
+    history.trim();
     return true;
   }
 

@@ -373,7 +373,9 @@ await check('il calendario arriva in cascata, anche quando era nascosto', async 
     const side = await page.$eval('.dc-panel', (el) => [el.style.getPropertyValue('--delay'), el.style.getPropertyValue('--rise-ms')]);
     assert(last === '150ms' && 74 + 150 <= 230 && side.join() === '40ms,180ms', JSON.stringify({ last, side }));
     assert(await page.evaluate(() => document.querySelector('.dc-panel').classList.contains('dm-rise')), 'la colonna del giorno non entra');
-    await page.waitForTimeout(800);
+    // finita la cascata non resta niente di animato (fino a 3 secondi, per le macchine lente)
+    const deadline = Date.now() + 3000;
+    while ((await page.$$('.dm-rise')).length > 0 && Date.now() < deadline) await page.waitForTimeout(50);
     assert((await page.$$('.dm-rise')).length === 0, 'la cascata resta');
     // nascosto dalla finestra: la cascata aspetta che torni
     await page.evaluate(() => dc.hidden());
