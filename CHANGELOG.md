@@ -72,6 +72,25 @@ reminder.**
 - **The web pages build the same everywhere.** The packages of the editor, the
   map and the calendar are pinned to exact versions, and Playwright, which runs
   their tests, is declared with them.
+- **Passwords and keys of the accesses are sealed on disk.** Without
+  encryption, the SNMP passwords and communities and the API keys of
+  **Impostazioni** › **Accessi** were written in clear in `settings.json`. Now
+  they are sealed for the user of the computer — DPAPI on Windows, a key in the
+  Keychain on the Mac (the secrets are encrypted with AES-GCM), a key readable
+  only by the user on Linux — and opened again at start. A file of an older
+  version is sealed at the first save. A secret sealed on another computer does
+  not open here: it stays written as it was, and a notification says to write it
+  again in **Accessi**.
+- **The version shows its commit.** **Impostazioni** › **Sistema** shows the
+  version with the commit it was built from (`0.0.45 (commit 1a2b3c4)`), so it
+  is clear which build is in use.
+- **Releases are built and published more safely.** Every job of the release
+  workflow only reads the repository; a release is written by a job of its own,
+  which builds nothing and runs only after every build and every test passed —
+  the three .NET suites and the scenarios of the map, the calendar and the
+  editor in Chromium. The GitHub Actions used are pinned to the commit of a
+  verified tag, and an ordinary push never touches a version already
+  published.
 
 ### Fixed
 

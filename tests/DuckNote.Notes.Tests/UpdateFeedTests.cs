@@ -123,4 +123,14 @@ public class UpdateFeedTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
     }
+
+    [Fact]
+    public void The_commit_of_a_build_is_read_from_its_full_version()
+    {
+        Assert.Equal("44444bd", UpdateFeed.CommitOf("0.0.45+44444bd747eb8cec3f85e4917fdbd9b23cd6ed51"));
+        Assert.Equal("abcdef1", UpdateFeed.CommitOf("1.2.3-beta+ABCDEF1234"));
+        Assert.Equal(string.Empty, UpdateFeed.CommitOf("0.0.45"));
+        Assert.Equal(string.Empty, UpdateFeed.CommitOf("0.0.45+local"));
+        Assert.Equal(string.Empty, UpdateFeed.CommitOf(null));
+    }
 }

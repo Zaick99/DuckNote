@@ -131,6 +131,7 @@ public partial class MainWindow
     private void Start()
     {
         _ws.Start();
+        WarnUnreadableSecrets();
 
         // la nota c'e' sempre: i suoi fogli e i suoi comandi stanno nella sidebar
         var notes = (NotesPage)Open("notes");
@@ -373,6 +374,26 @@ public partial class MainWindow
     /// Rimanda, Apri). Se DuckNote e' dietro, la barra delle applicazioni lampeggia.
     /// </summary>
     private readonly SummaryGate _summaryGate = new();
+
+    /// <summary>
+    /// Qualche password o chiave degli accessi, sigillata su un altro computer (o con il portachiavi
+    /// che non risponde), qui non si apre: resta scritta com'era, ma va riscritta per usarla.
+    /// </summary>
+    private void WarnUnreadableSecrets()
+    {
+        if (!_ws.Settings.SecretsUnreadable)
+        {
+            return;
+        }
+
+        Toast.Show("ChipOrange", "Orange", "\uE72E", "Password degli accessi da riscrivere",
+            "Alcune password o chiavi sono state salvate su un altro computer e qui non si aprono: restano com'erano, riscrivile in Impostazioni › Accessi.",
+            () =>
+            {
+                Navigate("settings");
+                ((SettingsPage)Open("settings")).ShowAccesses();
+            }, sticky: true, tab: "Impostazioni");
+    }
 
     private void Remind(IReadOnlyList<AgendaAlert> alerts)
     {

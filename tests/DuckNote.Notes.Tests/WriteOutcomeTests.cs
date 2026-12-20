@@ -130,10 +130,11 @@ public class WriteOutcomeTests
             ReservedSettings.Read(settings, reserved);
             Assert.Equal("10.99.0.0/24 MARCATORE-INTERVALLO", settings.LastRange);
 
-            // si toglie la cassaforte: tornano in settings.json
+            // si toglie la cassaforte: tornano in settings.json, sigillati per questo utente
             ReservedSettings.Give(settings, reserved);
             Assert.True(settings.Save(path));
-            Assert.Contains("MARCATORE-SNMP", File.ReadAllText(path));
+            Assert.DoesNotContain("MARCATORE-SNMP", File.ReadAllText(path));
+            Assert.Equal("MARCATORE-SNMP", AppSettings.Load(path).SnmpCommunity);
         }
         finally
         {

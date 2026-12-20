@@ -125,6 +125,23 @@ public static class UpdateFeed
 
     public static string Hash(Stream content) => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
+    /// <summary>
+    /// Il commit di una versione completa ("0.0.45+44444bd747eb..."): i primi 7 caratteri
+    /// esadecimali dopo il "+"; vuoto se non c'e'.
+    /// </summary>
+    public static string CommitOf(string? informational)
+    {
+        int plus = informational?.IndexOf('+', StringComparison.Ordinal) ?? -1;
+
+        if (plus < 0)
+        {
+            return string.Empty;
+        }
+
+        string hash = new([.. informational![(plus + 1)..].TakeWhile(Uri.IsHexDigit)]);
+        return hash.Length >= 7 ? hash[..7].ToLowerInvariant() : string.Empty;
+    }
+
     /// <summary>Si scarica solo da GitHub, e solo in https.</summary>
     public static bool IsGitHub(Uri address) =>
         address.Scheme == Uri.UriSchemeHttps
