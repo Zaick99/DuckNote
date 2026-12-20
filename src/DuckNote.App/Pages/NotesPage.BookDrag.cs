@@ -3,15 +3,20 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using DuckNote.App.Theme;
+using DuckNote.App.Ui;
 using DuckNote.Notes.Notebook;
 
 namespace DuckNote.App.Pages;
 
 /// <summary>
-/// I libri si riordinano trascinandoli nella barra laterale: presa per la sua riga, la riga del
-/// libro si solleva e segue il mouse (le sue pagine restano al loro posto, attenuate), una linea
-/// dice dove andra', lasciato va li' con le pagine. Vicino ai bordi l'elenco scorre da se'. Sul disco cambia solo l'indice dei libri: le
-/// cartelle restano come sono. Con un libro solo non c'e' niente da trascinare.
+/// I libri e le pagine si riordinano trascinandoli nella barra laterale: presa per la sua riga, la
+/// riga si solleva e segue il mouse (quello che le sta sotto, le pagine di un libro o i titoli di
+/// una pagina, resta al suo posto, attenuato), una linea dice dove andra', lasciata va li'. Un
+/// libro va prima o dopo gli altri libri, con le sue pagine; una pagina sopra o sotto un'altra
+/// pagina, anche di un altro libro, o in cima a un libro lasciandola sulla sua riga. Vicino ai
+/// bordi l'elenco scorre da se', Esc lo rimette dov'era. Sul disco cambia l'indice dei libri; una
+/// pagina passata in un altro libro porta il suo file nell'altra cartella.
 /// </summary>
 public partial class NotesPage
 {
@@ -25,6 +30,7 @@ public partial class NotesPage
     private bool _draggingBook;
     private bool _dragCancelled;
     private int _dropAt = -1;
+    private string _dropVolume = string.Empty;
     private object? _kept;
     private DispatcherTimer? _edgeScroll;
 
@@ -33,9 +39,19 @@ public partial class NotesPage
         _pressedBook = null;
         _dragCancelled = false;
 
-        if (_renaming is not null || _folding || _ws.IsLocked || _ws.IsDamaged || _ws.Book.Volumes.Count < 2
+        if (_renaming is not null || _folding || _ws.IsLocked || _ws.IsDamaged
             || Inside(e.OriginalSource as DependencyObject, "toggle", "rename")
-            || Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject) is not { DataContext: OutlineItem { Row.IsVolume: true } item } row)
+            || Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject) is not { DataContext: OutlineItem item } row)
+        {
+            return;
+        }
+
+        // un libro si sposta fra altri libri; una pagina fra altre pagine, e non mentre si cerca
+        // (l'elenco mostra solo quello che si trova, e i posti non sarebbero quelli veri)
+        bool movable = item.Row.IsVolume ? _ws.Book.Volumes.Count > 1
+            : item.Row.IsPage && _ws.Book.Sheets.Count > 1 && string.IsNullOrEmpty(OutlineFilter.Text);
+
+        if (!movable)
         {
             return;
         }
@@ -66,7 +82,7 @@ public partial class NotesPage
         }
 
         _dragAt = at;
-        FollowBook(at);
+        Follow(at);
         e.Handled = true;
     }
 
@@ -81,7 +97,10 @@ public partial class NotesPage
 
     private bool StartBookDrag(OutlineItem book)
     {
-        foreach (OutlineItem item in _outline.Where(item => item.Row.VolumeId == book.Row.VolumeId))
+        // un libro porta con se' le sue pagine; una pagina i suoi titoli
+        Func<OutlineItem, bool> carried = book.Row.IsVolume ? item => item.Row.VolumeId == book.Row.VolumeId : item => item.Row.PageId == book.Row.PageId;
+
+        foreach (OutlineItem item in _outline.Where(carried))
         {
             if (Container(item) is not { } row)
             {
@@ -90,7 +109,7 @@ public partial class NotesPage
 
             row.IsHitTestVisible = false;
 
-            if (item.Row.IsVolume)
+            if (book.Row.IsVolume ? item.Row.IsVolume : item.Row.IsPage)
             {
                 row.RenderTransform = new TranslateTransform();
                 row.Tag = "lifted";
@@ -117,6 +136,128 @@ public partial class NotesPage
         _edgeScroll ??= new DispatcherTimer(TimeSpan.FromMilliseconds(45), DispatcherPriority.Input, (_, _) => ScrollAtEdge(), Dispatcher);
         _edgeScroll.Start();
         return true;
+    }
+
+    private void Follow(Point at)
+    {
+        if (_pressedBook is { Row.IsPage: true })
+        {
+            FollowPage(at);
+        }
+        else
+        {
+            FollowBook(at);
+        }
+    }
+
+    /// <summary>
+    /// La pagina sotto al mouse, e la linea: sopra la pagina d'arrivo se il mouse sta nella meta'
+    /// alta della sua riga, sotto (dopo i suoi titoli) altrimenti; sulla riga di un libro, in cima a
+    /// quel libro. Niente linea dove la pagina resterebbe dov'e', o se e' l'unica del suo libro e
+    /// andrebbe in un altro.
+    /// </summary>
+    private void FollowPage(Point at)
+    {
+        if (_pressedBook is not { } page || Container(page) is not { } head || _ws.Book.ById(page.Row.PageId) is not { } sheet)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(OutlineList.SelectedItem, _kept))
+        {
+            OutlineList.SelectedItem = _kept;
+        }
+
+        if (head.RenderTransform is TranslateTransform move)
+        {
+            move.Y = at.Y - _grab - Top(head);
+        }
+
+        List<(OutlineItem Item, ListBoxItem Row, double Y)> shown = [.. _outline
+            .Select(item => (Item: item, Row: Container(item)))
+            .Where(pair => pair.Row is not null)
+            .Select(pair => (pair.Item, pair.Row!, Top(pair.Row!)))
+            .OrderBy(entry => entry.Item3)];
+
+        void None()
+        {
+            _dropAt = -1;
+            _dropVolume = string.Empty;
+            DropLine.Visibility = Visibility.Collapsed;
+        }
+
+        if (shown.Count == 0)
+        {
+            None();
+            return;
+        }
+
+        (OutlineItem Item, ListBoxItem Row, double Y) over = shown.FirstOrDefault(entry => at.Y >= entry.Y && at.Y < entry.Y + entry.Row.ActualHeight);
+
+        if (over.Item is null)
+        {
+            over = at.Y < shown[0].Y ? shown[0] : at.Y >= shown[^1].Y + shown[^1].Row.ActualHeight ? shown[^1] : default;
+        }
+
+        if (over.Item is not { } target || target.Row.PageId == page.Row.PageId && !target.Row.IsVolume)
+        {
+            None();
+            return;
+        }
+
+        string into = target.Row.VolumeId;
+        int to;
+        double line;
+
+        if (target.Row.IsVolume)
+        {
+            to = 0;
+            line = over.Y + over.Row.ActualHeight;
+        }
+        else
+        {
+            List<(OutlineItem Item, ListBoxItem Row, double Y)> rows = [.. shown.Where(entry => entry.Item.Row.PageId == target.Row.PageId && !entry.Item.Row.IsVolume)];
+            (OutlineItem Item, ListBoxItem Row, double Y) top = rows.FirstOrDefault(entry => entry.Item.Row.IsPage);
+
+            if (top.Item is null)
+            {
+                top = rows[0];
+            }
+
+            bool before = ReferenceEquals(over.Item, top.Item) && at.Y < top.Y + top.Row.ActualHeight / 2;
+
+            if (_ws.Book.VolumeById(into) is not { } book)
+            {
+                None();
+                return;
+            }
+
+            List<string> others = [.. _ws.Book.SheetsOf(book).Where(other => !ReferenceEquals(other, sheet)).Select(other => other.Id)];
+            int place = others.IndexOf(target.Row.PageId);
+
+            if (place < 0)
+            {
+                None();
+                return;
+            }
+
+            to = before ? place : place + 1;
+            line = before ? top.Y : rows[^1].Y + rows[^1].Row.ActualHeight;
+        }
+
+        bool across = into != sheet.VolumeId;
+        int now = across ? -1 : _ws.Book.Sheets.Where(other => other.VolumeId == into).ToList().IndexOf(sheet);
+
+        if (to == now || across && _ws.Book.Sheets.Count(other => other.VolumeId == sheet.VolumeId) < 2)
+        {
+            None();
+            return;
+        }
+
+        _dropAt = to;
+        _dropVolume = into;
+        DropLine.Margin = new Thickness(28, Math.Clamp(line - 1, 0, Math.Max(0, OutlineList.ActualHeight - 2)), 12, 0);
+        DropLine.Visibility = Visibility.Visible;
     }
 
     /// <summary>Il libro sotto al mouse, e la linea dove andra': sopra il libro preso se sale, sotto se scende.</summary>
@@ -233,11 +374,20 @@ public partial class NotesPage
         }
 
         OutlineList.UpdateLayout();
-        FollowBook(_dragAt);
+        Follow(_dragAt);
     }
 
     private void DropDraggedBook()
     {
+        if (_pressedBook is { Row.IsPage: true } page)
+        {
+            string into = _dropVolume;
+            int at = _dropAt;
+            StopBookDrag();
+            DropPageAt(page.Row.PageId, into, at);
+            return;
+        }
+
         NoteVolume? volume = _pressedBook is { } book ? _ws.Book.VolumeById(book.Row.VolumeId) : null;
         int to = _dropAt;
         StopBookDrag();
@@ -254,9 +404,73 @@ public partial class NotesPage
         if (_outline.FirstOrDefault(item => item.Row.IsVolume && item.Row.VolumeId == volume.Id) is { } moved)
         {
             OutlineList.ScrollIntoView(moved);
+
+            // il libro spostato entra con le sue pagine, riga dopo riga, dall'alto
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (Motion.Still)
+                {
+                    return;
+                }
+
+                List<ListBoxItem> rows = [.. _outline.Where(item => item.Row.VolumeId == volume.Id).Select(Container).OfType<ListBoxItem>()];
+                int gap = rows.Count <= 1 ? 18 : Math.Clamp(200 / (rows.Count - 1), 3, 18);
+
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    Fx.Arrive(rows[i], gap * i);
+                }
+            }, DispatcherPriority.Loaded);
         }
 
         _ws.Say($"Libro \"{volume.Title}\" spostato: ora è il {to + 1}° di {_ws.Book.Volumes.Count}.");
+    }
+
+    /// <summary>
+    /// La pagina lasciata va al suo posto: nello stesso libro cambia l'ordine, in un altro libro ci
+    /// passa (aperto, per vederla arrivare). La riga entra scivolando e la riga in fondo dice dove sta.
+    /// </summary>
+    private void DropPageAt(string pageId, string volumeId, int to)
+    {
+        if (to < 0 || _ws.Book.ById(pageId) is not { } sheet || _ws.Book.VolumeById(volumeId) is not { } volume)
+        {
+            return;
+        }
+
+        bool across = sheet.VolumeId != volume.Id;
+
+        if (!_ws.Book.MovePage(sheet, volume, to))
+        {
+            if (across)
+            {
+                _ws.Say("È l'unico foglio del libro: resta dov'è. Per toglierlo elimina il libro.");
+            }
+
+            return;
+        }
+
+        _openBranches.Remove($"v:{volume.Id}");
+        _ws.Touch();
+        _ws.SaveNote();
+        RefreshOutline();
+
+        if (_outline.FirstOrDefault(item => item.Row.IsPage && item.Row.PageId == sheet.Id) is { } moved)
+        {
+            OutlineList.ScrollIntoView(moved);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!Motion.Still && Container(moved) is { } row)
+                {
+                    Fx.Arrive(row);
+                }
+            }, DispatcherPriority.Loaded);
+        }
+
+        int count = _ws.Book.SheetsOf(volume).Count();
+        int place = _ws.Book.SheetsOf(volume).ToList().IndexOf(sheet) + 1;
+        _ws.Say(across
+            ? $"\"{sheet.Title}\" ora sta in \"{volume.Title}\": è il {place}° di {count} fogli."
+            : $"Foglio \"{sheet.Title}\" spostato: ora è il {place}° di {count} in \"{volume.Title}\".");
     }
 
     private void StopBookDrag()
@@ -265,6 +479,7 @@ public partial class NotesPage
         _draggingBook = false;
         _pressedBook = null;
         _dropAt = -1;
+        _dropVolume = string.Empty;
         _kept = null;
         _edgeScroll?.Stop();
         OutlineList.PreviewKeyDown -= OnBookDragKey;

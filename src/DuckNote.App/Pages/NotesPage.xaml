@@ -31,7 +31,7 @@
             <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
         </Grid>
-        <TextBox x:Name="OutlineFilter" DockPanel.Dock="Top" Style="{StaticResource SearchField}" Height="30" Margin="12,4,12,6"
+        <TextBox x:Name="OutlineFilter" DockPanel.Dock="Top" Style="{StaticResource SearchField}" Height="26" FontSize="12" Margin="12,0,12,4"
                  Tag="Cerca nei fogli" TextChanged="OnOutlineFilter" KeyDown="OnFilterKey" Visibility="Collapsed"/>
           <!-- i libri si riordinano trascinandoli: la riga del libro segue il mouse, la linea dice dove va -->
           <Grid ClipToBounds="True">

@@ -526,6 +526,8 @@ public sealed class SettingsPage : UserControl, IDuckPage
 
         if (animate && index != _section)
         {
+            // l'illustrazione della sezione fa un piccolo salto, come su Windows
+            Motion.Pop(_art);
             Control panel = _panels[index];
             TranslateTransform shift = panel.RenderTransform as TranslateTransform ?? new TranslateTransform();
             panel.RenderTransform = shift;

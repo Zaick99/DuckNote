@@ -172,6 +172,43 @@ public sealed class Notebook
         return true;
     }
 
+    /// <summary>
+    /// Sposta una pagina al posto <paramref name="index"/> fra le pagine di <paramref name="volume"/>
+    /// (trascinata nella barra laterale; il posto e' quello che avra' dopo). Nello stesso libro
+    /// cambia solo l'ordine; in un altro il suo file passera' nell'altra cartella. L'ultima pagina
+    /// di un libro resta: si toglie il libro. Torna false se resta dov'era.
+    /// </summary>
+    public bool MovePage(Sheet sheet, NoteVolume volume, int index)
+    {
+        if (!_sheets.Contains(sheet) || !Volumes.Contains(volume))
+        {
+            return false;
+        }
+
+        bool across = sheet.VolumeId != volume.Id;
+
+        if (across && _sheets.Count(other => other.VolumeId == sheet.VolumeId) < 2)
+        {
+            return false;
+        }
+
+        List<Sheet> others = [.. _sheets.Where(other => other.VolumeId == volume.Id && !ReferenceEquals(other, sheet))];
+        int to = Math.Clamp(index, 0, others.Count);
+
+        if (!across && _sheets.Where(other => other.VolumeId == volume.Id).ToList().IndexOf(sheet) == to)
+        {
+            return false;
+        }
+
+        _sheets.Remove(sheet);
+        sheet.VolumeId = volume.Id;
+        int at = to < others.Count ? _sheets.IndexOf(others[to])
+            : others.Count > 0 ? _sheets.IndexOf(others[^1]) + 1
+            : _sheets.Count;
+        _sheets.Insert(at, sheet);
+        return true;
+    }
+
     public Sheet? ById(string id) => _sheets.FirstOrDefault(sheet => sheet.Id == id);
 
     public int IndexOf(Sheet sheet) => _sheets.IndexOf(sheet);

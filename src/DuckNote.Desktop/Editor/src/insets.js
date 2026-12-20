@@ -4,6 +4,7 @@
 // si modifica dalla finestra di DuckNote, il disegno qui, a mano libera.
 import { NodeSelection } from 'prosemirror-state';
 import { chartSvg } from './chart.js';
+import { icons } from './icons.js';
 
 const data = new Map();
 const views = new Set();
@@ -19,16 +20,6 @@ export function liveDrawing() {
 /** Si torna al testo: Annulla e Ripeti tornano alla nota. */
 export function leaveDrawing() { live = null; }
 
-// le icone dei tasti del disegno, disegnate come le altre della barra (tratto, colore del testo)
-const icon = (body) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-const icons = {
-  marker: icon('<path d="M3 13h5"/><path d="M5.5 10.5 11 5l2 2-5.5 5.5H5.5z"/><path d="m10 6 2 2"/>'),
-  eraser: icon('<path d="M6 13h7"/><path d="m2.8 9.7 6-6a1.4 1.4 0 0 1 2 0l2.5 2.5a1.4 1.4 0 0 1 0 2L9.5 12.4 6 13H5L2.8 10.8a.8.8 0 0 1 0-1.1z"/><path d="m6.5 6 4 4"/>'),
-  undo: icon('<path d="M5.5 4 2.5 7l3 3"/><path d="M2.5 7h7a3.5 3.5 0 0 1 0 7H7"/>'),
-  redo: icon('<path d="m10.5 4 3 3-3 3"/><path d="M13.5 7h-7a3.5 3.5 0 0 0 0 7H9"/>'),
-  wipe: icon('<path d="M3 4.5h10"/><path d="M6.5 4.5V3h3v1.5"/><path d="M4.5 4.5 5 13.5h6l.5-9"/>'),
-  drop: icon('<path d="m4.5 4.5 7 7"/><path d="m11.5 4.5-7 7"/>'),
-};
 const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
 const undoKeys = apple ? '⌘Z' : 'Ctrl+Z';
 const redoKeys = apple ? '⇧⌘Z' : 'Ctrl+Y';
@@ -174,9 +165,10 @@ export class InsetView {
     const kind = this.node.attrs.kind;
     const value = data.get(this.node.attrs.id);
     const buttons = [];
-    if (kind === 'chart') buttons.push('<button data-act="edit" title="Modifica il grafico">Modifica</button>');
+    if (kind === 'chart') buttons.push(`<button data-act="edit" class="dn-tool" title="Modifica i numeri del grafico" aria-label="Modifica il grafico">${icons.edit}</button>`);
     if (kind === 'drawing' && (!value || readDrawing(value.text ?? '') || !value.text)) {
-      buttons.push(`<button data-act="draw" class="${this.drawing ? 'dn-on' : ''}" title="Disegna a mano libera">${this.drawing ? 'Fatto' : 'Disegna'}</button>`);
+      const drawTip = this.drawing ? 'Fatto: il disegno torna fermo' : 'Disegna a mano libera';
+      buttons.push(`<button data-act="draw" class="dn-tool ${this.drawing ? 'dn-on' : ''}" title="${drawTip}" aria-label="${this.drawing ? 'Fatto' : 'Disegna'}" aria-pressed="${this.drawing}">${this.drawing ? icons.done : icons.draw}</button>`);
       if (this.drawing) {
         const pen = this.tool === 'pen';
         for (const ink of ['Label', 'Red', 'Blue', 'Green', 'Orange']) {

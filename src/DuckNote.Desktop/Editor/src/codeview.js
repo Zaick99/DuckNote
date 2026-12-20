@@ -5,6 +5,7 @@
 // stato stanno negli attributi del nodo, e nel file della nota (vedi CodeHead.cs).
 import { Plugin, PluginKey, Selection, TextSelection, NodeSelection } from 'prosemirror-state';
 import { languages, AUTO_LABEL, languageOf, guessLanguage } from './lexer.js';
+import { icons } from './icons.js';
 
 export const CODE_NAME_MAX = 120;
 
@@ -51,13 +52,13 @@ export class CodeView {
     this.bar.className = 'dn-code-bar';
     this.bar.contentEditable = 'false';
     this.bar.innerHTML = `
-      <button type="button" class="dn-code-fold" data-act="fold"></button>
+      <button type="button" class="dn-code-fold" data-act="fold">${icons.fold}</button>
       <input class="dn-code-name" type="text" spellcheck="false" autocomplete="off" maxlength="${CODE_NAME_MAX}" aria-label="Nome dello script">
       <span class="dn-code-count" aria-hidden="true"></span>
       <span class="dn-code-tools">
         <select class="dn-code-lang" aria-label="Lingua dei colori" title="Lingua dei colori"></select>
-        <button type="button" class="dn-code-copy" data-act="copy" title="Copia tutto il codice">Copia</button>
-        <button type="button" class="dn-code-drop" data-act="drop" title="Elimina il blocco di codice">Elimina</button>
+        <button type="button" class="dn-code-copy" data-act="copy" title="Copia tutto il codice" aria-label="Copia">${icons.copy}</button>
+        <button type="button" class="dn-code-drop" data-act="drop" title="Elimina il blocco di codice" aria-label="Elimina">${icons.trash}</button>
       </span>`;
     this.foldButton = this.bar.querySelector('.dn-code-fold');
     this.nameBox = this.bar.querySelector('.dn-code-name');
@@ -113,7 +114,6 @@ export class CodeView {
     const name = tidyName(this.node.attrs.name);
     this.dom.classList.toggle('dn-code-folded', !!folded);
     this.dom.dataset.language = language || '';
-    this.foldButton.textContent = folded ? '▸' : '▾';
     this.foldButton.title = folded ? 'Mostra il codice' : 'Nascondi il codice (resta il nome)';
     this.foldButton.setAttribute('aria-label', this.foldButton.title);
     this.foldButton.setAttribute('aria-expanded', folded ? 'false' : 'true');
@@ -180,11 +180,15 @@ export class CodeView {
 
   copy() {
     this.send({ t: 'copy', text: this.node.textContent, label: codeLabel(this.node) });
-    this.copyButton.textContent = 'Copiato';
+    this.copyButton.innerHTML = icons.copied;
+    this.copyButton.title = 'Copiato negli appunti';
+    this.copyButton.setAttribute('aria-label', 'Copiato');
     this.copyButton.classList.add('dn-on');
     clearTimeout(this.copied);
     this.copied = setTimeout(() => {
-      this.copyButton.textContent = 'Copia';
+      this.copyButton.innerHTML = icons.copy;
+      this.copyButton.title = 'Copia tutto il codice';
+      this.copyButton.setAttribute('aria-label', 'Copia');
       this.copyButton.classList.remove('dn-on');
     }, 1400);
   }

@@ -4,6 +4,7 @@
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { revealKey } from './codeview.js';
+import { icons } from './icons.js';
 
 export const findKey = new PluginKey('find');
 
@@ -87,11 +88,11 @@ export class FindBar {
         <span class="dn-find-icon" aria-hidden="true"></span>
         <input class="dn-find-input" type="search" placeholder="Cerca nella pagina" spellcheck="false" aria-label="Cerca nella pagina">
         <span class="dn-find-count" aria-live="polite"></span>
-        <button class="dn-find-btn" data-act="prev" title="Precedente (Maiusc+Invio)" aria-label="Precedente">‹</button>
-        <button class="dn-find-btn" data-act="next" title="Successiva (Invio)" aria-label="Successiva">›</button>
+        <button class="dn-find-btn" data-act="prev" title="Precedente (Maiusc+Invio)" aria-label="Precedente">${icons.prev}</button>
+        <button class="dn-find-btn" data-act="next" title="Successiva (Invio)" aria-label="Successiva">${icons.next}</button>
         <button class="dn-find-btn dn-find-toggle" data-act="case" title="Maiuscole e minuscole contano" aria-pressed="false">Aa</button>
-        <button class="dn-find-btn dn-find-toggle" data-act="swap" title="Sostituisci" aria-pressed="false">⇄</button>
-        <button class="dn-find-btn" data-act="close" title="Chiudi (Esc)" aria-label="Chiudi">✕</button>
+        <button class="dn-find-btn dn-find-toggle" data-act="swap" title="Sostituisci" aria-label="Sostituisci" aria-pressed="false">${icons.swap}</button>
+        <button class="dn-find-btn" data-act="close" title="Chiudi (Esc)" aria-label="Chiudi">${icons.close}</button>
       </div>
       <div class="dn-find-row dn-swap-row" hidden>
         <input class="dn-swap-input" type="text" placeholder="Sostituisci con" spellcheck="false" aria-label="Sostituisci con">

@@ -79,6 +79,70 @@ public sealed class MacNotebookTests
     }
 
     [Fact]
+    public void A_dragged_page_takes_its_place_in_its_book()
+    {
+        MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
+        Sheet a = book.SheetsOf(first).Single();
+        Sheet b = book.Add(first);
+        Sheet c = book.Add(first);
+        Sheet lone = book.SheetsOf(second).Single();
+
+        Assert.True(book.MovePage(c, first, 0));
+        Assert.Equal([c, a, b], book.SheetsOf(first));
+        Assert.False(book.MovePage(c, first, 0));
+
+        Assert.True(book.MovePage(c, first, 2));
+        Assert.Equal([a, b, c], book.SheetsOf(first));
+        Assert.True(book.MovePage(a, first, 99));
+        Assert.Equal([b, c, a], book.SheetsOf(first));
+
+        // le pagine restano in ordine di libro: prima il primo, poi il secondo
+        Assert.Equal([b, c, a, lone], book.Sheets);
+    }
+
+    [Fact]
+    public void A_dragged_page_goes_into_another_book_where_it_is_dropped()
+    {
+        MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
+        Sheet a = book.SheetsOf(first).Single();
+        Sheet b = book.Add(first);
+        Sheet lone = book.SheetsOf(second).Single();
+        Sheet more = book.Add(second);
+
+        Assert.True(book.MovePage(b, second, 1));
+        Assert.Equal(second.Id, b.VolumeId);
+        Assert.Equal([lone, b, more], book.SheetsOf(second));
+        Assert.Equal([a], book.SheetsOf(first));
+
+        // l'ultima pagina di un libro non se ne va: si toglie il libro
+        Assert.False(book.MovePage(a, second, 0));
+        Assert.Equal(first.Id, a.VolumeId);
+
+        Assert.True(book.MovePage(more, first, 0));
+        Assert.Equal([more, a], book.SheetsOf(first));
+        Assert.Equal([more, a, lone, b], book.Sheets);
+    }
+
+    [Fact]
+    public void The_order_of_the_pages_survives_a_save()
+    {
+        MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
+        Sheet a = book.SheetsOf(first).Single();
+        a.Name = "Router";
+        Sheet b = book.Add(first);
+        b.Name = "Switch";
+        Sheet c = book.Add(second);
+        c.Name = "NAS";
+        book.MovePage(b, first, 0);
+        book.MovePage(c, first, 1);
+
+        MacNotebook again = MacNotebook.Load(NoteArchive.Load(book.Save()))!;
+
+        Assert.Equal(["Switch", "NAS", "Router"], again.SheetsOf(again.Volumes[0]).Select(sheet => sheet.Title));
+        Assert.Equal(book.Sheets.Select(sheet => sheet.Id), again.Sheets.Select(sheet => sheet.Id));
+    }
+
+    [Fact]
     public void The_order_of_the_books_survives_a_save()
     {
         MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
