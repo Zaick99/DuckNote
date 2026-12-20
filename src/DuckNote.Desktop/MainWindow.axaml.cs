@@ -377,6 +377,7 @@ public sealed partial class MainWindow : Window
     {
         CheckUpdatesSoon();
         _ws.Start();
+        WarnUnreadableSecrets();
         ShowHosts();
         ShowMonitor();
         ShowSaved();
@@ -1037,6 +1038,26 @@ public sealed partial class MainWindow : Window
     /// Rimanda, Apri). Se DuckNote e' dietro, l'icona nel Dock salta finche' non si torna.
     /// </summary>
     private readonly SummaryGate _summaryGate = new();
+
+    /// <summary>
+    /// Qualche password o chiave degli accessi, sigillata su un altro computer (o con il Portachiavi
+    /// che non risponde), qui non si apre: resta scritta com'era, ma va riscritta per usarla.
+    /// </summary>
+    private void WarnUnreadableSecrets()
+    {
+        if (!_ws.Settings.SecretsUnreadable)
+        {
+            return;
+        }
+
+        _notices.Toast("lock", "Orange", "Password degli accessi da riscrivere",
+            "Alcune password o chiavi sono state salvate su un altro computer e qui non si aprono: restano com'erano, riscrivile in Impostazioni › Accessi.",
+            () =>
+            {
+                Navigate("settings");
+                _settings.ShowAccesses();
+            }, sticky: true, tab: "Impostazioni");
+    }
 
     private void Remind(IReadOnlyList<AgendaAlert> alerts)
     {

@@ -558,7 +558,8 @@ public partial class SettingsPage : UserControl, IDuckPage
     {
         string? exe = Environment.ProcessPath;
         bool installed = exe is not null && File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? string.Empty, "unins000.exe"));
-        FactVersion.Text = $"{UpdateFeed.Describe(Updates.AppUpdates.Current)}, {(installed ? "installata" : "portabile")}";
+        string commit = Updates.AppUpdates.Commit.Length > 0 ? $" (commit {Updates.AppUpdates.Commit})" : string.Empty;
+        FactVersion.Text = $"{UpdateFeed.Describe(Updates.AppUpdates.Current)}{commit}, {(installed ? "installata" : "portabile")}";
         FactSystem.Text = AppFacts.System();
         FactRuntime.Text = AppFacts.Runtime();
         FactEngine.Text = EngineVersion();

@@ -137,11 +137,75 @@ public sealed class AppSettings
                 ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings()
                 : new AppSettings();
 
+            loaded.OpenSecrets();
             return loaded.Sane();
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             return new AppSettings();
+        }
+    }
+
+    /// <summary>
+    /// I segreti sigillati che su questo computer non si riaprono (settings.json arrivato da un
+    /// altro computer, il portachiavi negato): restano vuoti qui, e sul disco si riscrivono com'erano.
+    /// </summary>
+    [JsonIgnore]
+    public Dictionary<string, string> SealedLeftovers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Qualche password o chiave degli accessi non si riapre su questo computer: va riscritta.</summary>
+    [JsonIgnore]
+    public bool SecretsUnreadable => SealedLeftovers.Count > 0;
+
+    /// <summary>Le password e le chiavi delle impostazioni, ognuna con il suo nome, da leggere e da scrivere.</summary>
+    private IEnumerable<(string Key, Func<string> Get, Action<string> Set)> Secrets()
+    {
+        yield return ("SnmpCommunity", () => SnmpCommunity, value => SnmpCommunity = value);
+        yield return ("SnmpAuthPassword", () => SnmpAuthPassword, value => SnmpAuthPassword = value);
+        yield return ("SnmpPrivPassword", () => SnmpPrivPassword, value => SnmpPrivPassword = value);
+
+        foreach (AccessProfile profile in AccessProfiles)
+        {
+            string at = "profile:" + profile.Name + ":";
+            yield return (at + "Community", () => profile.Community, value => profile.Community = value);
+            yield return (at + "AuthPassword", () => profile.AuthPassword, value => profile.AuthPassword = value);
+            yield return (at + "PrivPassword", () => profile.PrivPassword, value => profile.PrivPassword = value);
+            yield return (at + "ApiKey", () => profile.ApiKey, value => profile.ApiKey = value);
+            yield return (at + "ApiPassword", () => profile.ApiPassword, value => profile.ApiPassword = value);
+        }
+    }
+
+    /// <summary>Appena letto: i segreti sigillati si riaprono; quelli che non si riaprono restano da parte.</summary>
+    private void OpenSecrets()
+    {
+        foreach ((string key, Func<string> get, Action<string> set) in Secrets().ToList())
+        {
+            string value = get();
+
+            if (!SecretSeal.IsSealed(value))
+            {
+                continue;
+            }
+
+            if (SecretSeal.Unseal(value) is { } open)
+            {
+                set(open);
+            }
+            else
+            {
+                SealedLeftovers[key] = value;
+                set(string.Empty);
+            }
+        }
+    }
+
+    /// <summary>Prima di scrivere: ogni segreto sigillato; uno che qui non si riapriva torna com'era.</summary>
+    private void SealSecrets(IReadOnlyDictionary<string, string> leftovers)
+    {
+        foreach ((string key, Func<string> get, Action<string> set) in Secrets().ToList())
+        {
+            string value = get();
+            set(value.Length == 0 && leftovers.TryGetValue(key, out string? kept) ? kept : SecretSeal.Seal(value));
         }
     }
 
@@ -164,6 +228,13 @@ public sealed class AppSettings
                 // anche il .tmp, che passa dal disco, nasce senza i valori riservati
                 written = (AppSettings)MemberwiseClone();
                 ReservedSettings.Clear(written);
+            }
+            else
+            {
+                // senza la cassaforte le password e le chiavi vanno sul disco sigillate
+                written = (AppSettings)MemberwiseClone();
+                written.AccessProfiles = [.. AccessProfiles.Select(profile => profile.Copy())];
+                written.SealSecrets(SealedLeftovers);
             }
 
             File.WriteAllText(temp, JsonSerializer.Serialize(written, Format));

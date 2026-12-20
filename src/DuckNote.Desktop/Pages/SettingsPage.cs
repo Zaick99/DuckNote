@@ -472,7 +472,8 @@ public sealed class SettingsPage : UserControl, IDuckPage
     private async void ShowFacts()
     {
         bool bundle = AppContext.BaseDirectory.Contains(".app/Contents/", StringComparison.Ordinal);
-        _factVersion.Text = $"{UpdateFeed.Describe(AppUpdates.Current)}{(bundle ? ", app per macOS" : string.Empty)}";
+        string commit = AppUpdates.Commit.Length > 0 ? $" (commit {AppUpdates.Commit})" : string.Empty;
+        _factVersion.Text = $"{UpdateFeed.Describe(AppUpdates.Current)}{commit}{(bundle ? ", app per macOS" : string.Empty)}";
         _factSystem.Text = AppFacts.System();
         _factRuntime.Text = AppFacts.Runtime();
         _factEngine.Text = OperatingSystem.IsMacOS() ? "WebKit di macOS (lo stesso di Safari)" : OperatingSystem.IsWindows() ? "WebView2" : "WebKitGTK";
