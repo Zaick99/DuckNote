@@ -73,6 +73,7 @@ body {
   font-size: 11.5px;
   line-height: 1.4;
   user-select: none;
+  -webkit-user-select: none;
   cursor: default;
 }
 
@@ -119,6 +120,7 @@ body {
   color: var(--c-LabelTertiary);
   font-family: var(--font-mono);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .dn-bullet::before { content: "●"; font-size: 0.72em; top: 0.18em; }
@@ -198,7 +200,14 @@ pre.dn-code code { font: inherit; background: none; padding: 0; color: inherit; 
 .dn-code-bar button.dn-on { background-color: var(--c-AccentSoft); color: var(--c-AccentInk); }
 .dn-code-bar .dn-code-drop:hover { color: var(--c-Red); }
 
-.dn-code-fold { padding: 0 !important; width: 20px; font-size: 10px !important; color: var(--c-LabelTertiary) !important; }
+.dn-code-bar button { display: inline-flex; align-items: center; justify-content: center; }
+.dn-code-bar button svg, .dn-find-btn svg { display: block; flex: none; }
+.dn-code-copy, .dn-code-drop { padding: 0 !important; width: 24px; }
+.dn-code-fold { padding: 0 !important; width: 20px; color: var(--c-LabelTertiary) !important; }
+/* la freccia gira: aperto punta in giu', chiuso a destra */
+.dn-code-fold svg { transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.dn-code-folded .dn-code-fold svg { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .dn-code-fold svg { transition: none; } }
 
 .dn-code-name {
   flex: 1 1 auto;
@@ -292,6 +301,19 @@ code.dn-mono {
 ::selection { background: rgba(255, 140, 0, 0.28); }
 :root[data-theme="dark"] ::selection { background: rgba(255, 159, 10, 0.36); }
 
+/* Un riquadro (disegno, immagine, grafico) o un blocco scelto con un clic: lo dice il suo bordo
+   arancione. La selezione del browser, che con lui prenderebbe le scritte della sua barra e le
+   strisce sopra e sotto la riga, non si dipinge (sono le regole di ProseMirror, che qui
+   mancavano); senza cursore che lampeggia accanto. */
+/* :root[data-theme] le rende forti quanto il colore della selezione del tema scuro, che sta sopra */
+:root[data-theme] .ProseMirror-hideselection *::selection,
+.ProseMirror-hideselection *::selection { background: transparent; }
+.ProseMirror-hideselection *::-moz-selection { background: transparent; }
+.ProseMirror-hideselection { caret-color: transparent; }
+.dn-inset, .dn-inset *, .dn-code-bar, .dn-code-bar * { -webkit-tap-highlight-color: transparent; }
+:root[data-theme] .dn-inset::selection, :root[data-theme] .dn-inset *::selection,
+.dn-inset::selection, .dn-inset *::selection { background: transparent; }
+
 /* ------------------------------------------------------------------ tabelle */
 
 .ProseMirror table {
@@ -331,6 +353,7 @@ code.dn-mono {
   font-style: normal;
   text-decoration: none;
   user-select: none;
+  -webkit-user-select: none;
   cursor: default;
   /* la pagina scrive in pre-wrap: dentro al riquadro gli a capo del markup non contano */
   white-space: normal;
@@ -504,6 +527,7 @@ code.dn-mono {
   cursor: pointer;
 }
 
+.dn-find-btn { display: inline-flex; align-items: center; justify-content: center; }
 .dn-find-btn:hover, .dn-find-text:hover { background: var(--c-BgHover); color: var(--c-Label); }
 .dn-find-toggle[aria-pressed="true"] { background: var(--c-AccentSoft); color: var(--c-AccentInk); }
 .dn-find-text { padding: 0 10px; border: 1px solid var(--c-Separator); }

@@ -52,9 +52,34 @@ public static class Toast
     /// scelte del tasto destro (Fatto e Rimanda di un promemoria). <paramref name="sticky"/>: resta
     /// finche' non lo si apre o lo si chiude.
     /// </summary>
-    public static void Show(string chip, string fg, string glyph, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<ToastAction>? more = null)
+    /// <summary>Gli avvisi aperti che dicono di una cosa sola (un promemoria): la chiave e come chiuderli.</summary>
+    private static readonly List<(string Key, Action Dismiss)> _keyed = [];
+
+    /// <summary>
+    /// Via gli avvisi delle cose sistemate: un promemoria la cui volta e' stata fatta (dal
+    /// calendario, dal foglio, da un altro avviso) o tolta non resta sullo schermo.
+    /// </summary>
+    public static void Withdraw(Func<string, bool> settled)
+    {
+        foreach ((string key, Action dismiss) in _keyed.ToList())
+        {
+            if (settled(key))
+            {
+                dismiss();
+            }
+        }
+    }
+
+    public static void Show(string chip, string fg, string glyph, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<ToastAction>? more = null, string? key = null)
     {
         if (_host is null) return;
+
+        // la stessa cosa non si dice due volte: l'avviso di prima lascia il posto
+        if (key is not null)
+        {
+            Withdraw(other => other == key);
+        }
+
         var app = Application.Current;
 
         var icon = new Border { Style = (Style)app.FindResource(chip), Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top };
@@ -129,6 +154,7 @@ public static class Toast
             if (gone) return;
             gone = true;
             timer.Stop();
+            _keyed.RemoveAll(entry => entry.Dismiss == (Action)Dismiss);
             var fade = Motion.Slide(card.Opacity, 0, 180, Motion.Ease(mode: System.Windows.Media.Animation.EasingMode.EaseIn));
             fade.Completed += (_, _) => _host?.Children.Remove(card);
             card.BeginAnimation(UIElement.OpacityProperty, fade);
@@ -173,6 +199,11 @@ public static class Toast
             timer.Start();
         }
         close.Click += (_, _) => Dismiss();
+
+        if (key is not null)
+        {
+            _keyed.Add((key, Dismiss));
+        }
     }
 
     private static bool Inside(DependencyObject part, object? source)

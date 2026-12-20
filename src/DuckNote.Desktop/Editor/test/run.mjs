@@ -346,6 +346,43 @@ await check('disegno: Ctrl+Z e Ctrl+Y sui tratti, poi di nuovo sul testo', async
   assert(!(await texts()).join('').includes('!'), JSON.stringify(await texts()));
 });
 
+await check('un clic sul riquadro lo sceglie senza la selezione del browser; i suoi tasti sono icone', async () => {
+  await reset({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'prima' }] }, { type: 'paragraph' }] });
+  await page.evaluate(() => {
+    dn.insertInset({ id: 'sel123', kind: 'drawing', width: 320, height: 200 });
+    dn.insetData('sel123', { text: '' });
+    dn.insertInset({ id: 'gra123', kind: 'chart', width: 320, height: 200 });
+  });
+  await page.click('.dn-inset[data-kind="drawing"] .dn-inset-title');
+  const picked = await page.evaluate(() => {
+    const p = document.querySelector('.ProseMirror p');
+    return {
+      node: dn.view.state.selection.node?.attrs?.id ?? null,
+      hidden: dn.view.dom.classList.contains('ProseMirror-hideselection'),
+      paint: getComputedStyle(p, '::selection').backgroundColor,
+      ring: document.querySelector('.dn-inset[data-kind="drawing"]').classList.contains('dn-inset-selected'),
+    };
+  });
+  assert(picked.node === 'sel123' && picked.hidden && picked.ring, JSON.stringify(picked));
+  assert(/rgba\(0, 0, 0, 0\)|transparent/.test(picked.paint), `la selezione del browser si vede: ${picked.paint}`);
+  // anche nel tema scuro, che ha un colore di selezione suo, e sulle scritte della barra
+  const dark = await page.evaluate(() => {
+    const root = document.documentElement;
+    const was = root.dataset.theme;
+    root.dataset.theme = 'dark';
+    const paint = [document.querySelector('.ProseMirror p'), document.querySelector('.dn-inset[data-kind="drawing"] .dn-inset-title')]
+      .map((el) => getComputedStyle(el, '::selection').backgroundColor);
+    root.dataset.theme = was;
+    return paint;
+  });
+  assert(dark.every((c) => /rgba\(0, 0, 0, 0\)|transparent/.test(c)), `nel tema scuro la selezione si vede: ${dark}`);
+  const tools = await page.$$eval('.dn-inset .dn-inset-tools button', (all) => all.map((b) => `${b.dataset.act}:${b.querySelector('svg') ? 'icona' : JSON.stringify(b.textContent)}:${b.getAttribute('aria-label') ?? ''}`));
+  for (const tool of tools) assert(/:icona:\S/.test(tool), `tasto senza icona o senza nome: ${tool}`);
+  assert(tools.some((t) => t.startsWith('draw:')) && tools.some((t) => t.startsWith('edit:')) && tools.some((t) => t.startsWith('drop:')), tools.join(' '));
+  await page.click('.dn-inset[data-kind="drawing"] button[data-act="draw"]');
+  assert(await page.$eval('.dn-inset[data-kind="drawing"] button[data-act="draw"]', (b) => b.getAttribute('aria-label') === 'Fatto' && !!b.querySelector('svg')), 'il tasto Fatto doveva essere un\'icona');
+});
+
 await check('il cursore non salta in cima quando la pagina riprende la tastiera', async () => {
   const caret = () => page.evaluate(() => {
     const { selection } = dn.view.state;
@@ -516,11 +553,12 @@ await check('la barra del blocco: nome, lingua scelta, Copia ed Elimina', async 
   const bar = await page.evaluate(() => ({
     name: document.querySelector('.dn-code-name').value,
     lang: document.querySelector('.dn-code-lang').value,
-    buttons: [...document.querySelectorAll('.dn-code-bar button')].map((b) => b.textContent.trim()),
+    buttons: [...document.querySelectorAll('.dn-code-bar button')].map((b) => `${b.getAttribute('aria-label')}:${b.querySelector('svg') ? 'icona' : b.textContent.trim()}`),
     fold: document.querySelector('.dn-code-fold').getAttribute('aria-expanded'),
   }));
   assert(bar.name === 'Pulizia log' && bar.lang === 'powershell' && bar.fold === 'true', JSON.stringify(bar));
-  assert(bar.buttons.includes('Copia') && bar.buttons.includes('Elimina'), JSON.stringify(bar));
+  // pulsanti a icone, con il nome per chi non le vede
+  assert(bar.buttons.includes('Copia:icona') && bar.buttons.includes('Elimina:icona'), JSON.stringify(bar));
   const inks = await page.$$eval('.dn-codebox [class^="dn-ink-"]', (els) => els.map((e) => `${e.textContent}:${e.className}`));
   assert(inks.includes('Get-ChildItem:dn-ink-call') && inks.includes('$env:TEMP:dn-ink-variable') && inks.includes('-Recurse:dn-ink-attribute'), JSON.stringify(inks));
 });
@@ -584,10 +622,10 @@ await check('chiuso: restano nome, righe, apri, Copia ed Elimina; il codice rest
     lang: getComputedStyle(document.querySelector('.dn-code-lang')).display,
     count: document.querySelector('.dn-code-count').textContent,
     name: document.querySelector('.dn-code-name').value,
-    buttons: [...document.querySelectorAll('.dn-code-bar button')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.textContent.trim()),
+    buttons: [...document.querySelectorAll('.dn-code-bar button')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.getAttribute('aria-label')),
   }));
   assert(folded.box && folded.pre === 'none' && folded.lang === 'none' && folded.count === '3 righe' && folded.name === 'Pulizia', JSON.stringify(folded));
-  assert(JSON.stringify(folded.buttons) === JSON.stringify(['▸', 'Copia', 'Elimina']), JSON.stringify(folded.buttons));
+  assert(JSON.stringify(folded.buttons) === JSON.stringify(['Mostra il codice', 'Copia', 'Elimina']), JSON.stringify(folded.buttons));
   const code = await codeNode();
   assert(code.attrs.folded === true && code.content[0].text === 'cd /tmp\nrm -f *.log\necho fatto', JSON.stringify(code));
   // il cursore era nel codice: e' passato alla riga sotto
@@ -638,7 +676,7 @@ await check('Copia manda tutto il codice alla finestra, anche da chiuso', async 
   await page.click('.dn-code-copy');
   const sent = (await page.evaluate(() => dn.outbox())).filter((m) => m.t === 'copy');
   assert(sent.length === 1 && sent[0].text === 'SELECT *\nFROM utenti;' && sent[0].label === 'Utenti', JSON.stringify(sent));
-  assert((await page.$eval('.dn-code-copy', (b) => b.textContent)) === 'Copiato', 'niente «Copiato»');
+  assert((await page.$eval('.dn-code-copy', (b) => b.getAttribute('aria-label'))) === 'Copiato', 'niente «Copiato»');
 });
 
 await check('Elimina toglie il blocco, aperto o chiuso, e Annulla lo rimette com era', async () => {

@@ -280,7 +280,12 @@ public sealed partial class MainWindow : Window
             ShowMapCount();
             ShowCalendarCount();
         });
-        _ws.CalendarChanged += () => Dispatcher.UIThread.Post(ShowCalendarCount);
+        _ws.CalendarChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            ShowCalendarCount();
+            // un promemoria la cui volta e' stata fatta o tolta non resta sullo schermo
+            _notices.Withdraw(_ws.IsSettled);
+        });
         _ws.CalendarTick += ShowCalendarCount;
         _ws.RemindersDue += alerts => Dispatcher.UIThread.Post(() => Remind(alerts));
         _ws.CalendarOpened += summary => Dispatcher.UIThread.Post(() => Summarize(summary));
@@ -1031,6 +1036,8 @@ public sealed partial class MainWindow : Window
     /// I promemoria scattati: un avviso ciascuno, che resta finche' non si sceglie (Fatto,
     /// Rimanda, Apri). Se DuckNote e' dietro, l'icona nel Dock salta finche' non si torna.
     /// </summary>
+    private readonly SummaryGate _summaryGate = new();
+
     private void Remind(IReadOnlyList<AgendaAlert> alerts)
     {
         if (_ws.IsLocked || alerts.Count == 0)
@@ -1068,7 +1075,7 @@ public sealed partial class MainWindow : Window
                     new NoticeAction("Rimanda di 10 minuti", () => _ws.Snooze(occurrence, DateTime.Now.AddMinutes(10))),
                     new NoticeAction("Rimanda di un'ora", () => _ws.Snooze(occurrence, DateTime.Now.AddHours(1))),
                     new NoticeAction("Rimanda a domani alle 9", () => _ws.Snooze(occurrence, DateTime.Today.AddDays(1).AddHours(9)))
-                ]);
+                ], key: occurrence.Key);
             }
         }
 
@@ -1079,13 +1086,15 @@ public sealed partial class MainWindow : Window
     private void Summarize(AgendaSummary summary)
     {
         ShowCalendarCount();
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
 
-        if (summary.IsEmpty || (summary.Today.Count == 0 && summary.Overdue.Count == 0 && summary.Certificates.Count == 0))
+        // una volta al giorno: dopo uno sblocco, o fatta una delle cose, torna solo con qualcosa di nuovo
+        if (summary.IsEmpty || (summary.Today.Count == 0 && summary.Overdue.Count == 0 && summary.Certificates.Count == 0)
+            || !_summaryGate.Pass(summary, today))
         {
             return;
         }
 
-        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         string tone = summary.Overdue.Count > 0 ? "Red" : "Orange";
 
         // un attimo dopo l'apertura: la finestra (o lo sblocco) prima, poi il riepilogo

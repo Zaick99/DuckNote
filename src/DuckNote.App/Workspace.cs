@@ -920,6 +920,9 @@ public sealed class Workspace
         return true;
     }
 
+    /// <summary>La volta di un avviso (id@giorno) non ne ha piu' bisogno: fatta, tolta, o la voce non c'e' piu'.</summary>
+    public bool IsSettled(string occurrenceKey) => !IsLocked && !IsDamaged && Calendar.IsSettled(occurrenceKey);
+
     /// <summary>"Rimanda" da un avviso: il promemoria torna a <paramref name="until"/>.</summary>
     public void Snooze(Occurrence occurrence, DateTime until) => _reminders.Snooze(occurrence, until);
 

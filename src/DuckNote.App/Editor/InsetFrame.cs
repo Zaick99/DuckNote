@@ -71,6 +71,11 @@ public sealed class InsetFrame : Border
         frame.Children.Add(Wider());
 
         Child = frame;
+
+        // Un clic sul riquadro resta al riquadro: il foglio non lo prende per l'inizio di una
+        // selezione, che coprirebbe tutta la cornice del colore della selezione. I tasti, le
+        // maniglie e il disegno il clic lo usano da se' e qui non arriva.
+        MouseLeftButtonDown += (_, e) => e.Handled = true;
     }
 
     /// <summary>

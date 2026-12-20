@@ -26,6 +26,9 @@ public sealed class CodeBar : Border
 
     private const string Open = "";
     private const string Shut = "";
+    private const string CopyGlyph = "\uE8C8";
+    private const string CopiedGlyph = "\uE73E";
+    private const string DropGlyph = "\uE74D";
 
     private readonly Button _fold;
     private readonly TextBlock _chevron;
@@ -34,6 +37,7 @@ public sealed class CodeBar : Border
     private readonly ComboBox _language;
     private readonly ComboBoxItem _auto;
     private readonly Button _copy;
+    private readonly TextBlock _copyGlyph;
     private readonly Button _drop;
     private readonly ColumnDefinition _nameColumn;
     private readonly ColumnDefinition _gap;
@@ -98,13 +102,21 @@ public sealed class CodeBar : Border
         _language.SelectedIndex = 0;
         _language.SelectionChanged += OnLanguageChosen;
 
-        _copy = Tool("Copia", "CodeBarBtn");
+        // icone, come il resto della barra: il nome resta nel suggerimento e per chi non le vede
+        _copyGlyph = Glyph(CopyGlyph);
+        _copy = Tool(_copyGlyph, "CodeBarBtn");
         _copy.ToolTip = "Copia tutto il codice";
+        _copy.Width = 24;
+        _copy.Padding = new Thickness(0);
         _copy.Margin = new Thickness(0, 0, 2, 0);
+        AutomationProperties.SetName(_copy, "Copia");
         _copy.Click += (_, _) => CopyWanted?.Invoke(this);
 
-        _drop = Tool("Elimina", "CodeBarDrop");
+        _drop = Tool(Glyph(DropGlyph), "CodeBarDrop");
         _drop.ToolTip = "Elimina il blocco di codice";
+        _drop.Width = 24;
+        _drop.Padding = new Thickness(0);
+        AutomationProperties.SetName(_drop, "Elimina");
         _drop.Click += (_, _) => DropWanted?.Invoke(this);
 
         StackPanel tools = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -248,7 +260,9 @@ public sealed class CodeBar : Border
     /// <summary>Il codice e' negli appunti: il pulsante lo dice per un momento.</summary>
     public void Copied()
     {
-        _copy.Content = "Copiato";
+        _copyGlyph.Text = CopiedGlyph;
+        _copy.ToolTip = "Copiato negli appunti";
+        AutomationProperties.SetName(_copy, "Copiato");
         _copy.SetResourceReference(Control.BackgroundProperty, "AccentSoft");
         _copy.SetResourceReference(Control.ForegroundProperty, "AccentInk");
         _copied.Stop();
@@ -270,7 +284,9 @@ public sealed class CodeBar : Border
     private void Uncopied()
     {
         _copied.Stop();
-        _copy.Content = "Copia";
+        _copyGlyph.Text = CopyGlyph;
+        _copy.ToolTip = "Copia tutto il codice";
+        AutomationProperties.SetName(_copy, "Copia");
         _copy.ClearValue(Control.BackgroundProperty);
         _copy.ClearValue(Control.ForegroundProperty);
     }
@@ -340,6 +356,13 @@ public sealed class CodeBar : Border
         }
 
         Relanguaged?.Invoke(this, id);
+    }
+
+    private static TextBlock Glyph(string glyph)
+    {
+        TextBlock face = new() { Text = glyph, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center };
+        face.SetResourceReference(StyleProperty, "Icon");
+        return face;
     }
 
     private static Button Tool(object content, string style)

@@ -5,6 +5,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using DuckNote.App.Scanning;
+using DuckNote.App.Theme;
+using DuckNote.App.Ui;
 using DuckNote.Notes.Groups;
 
 namespace DuckNote.App.Pages;
@@ -454,12 +456,25 @@ public partial class NetworkPage
                 : view.Monitor ? "Ping: il monitoraggio controlla questi host. Spegni per lasciarli stare" : "Ping: questi host si controllano solo a mano. Accendi per farli controllare dal monitoraggio";
 
             _chevron.Text = open ? "" : "";
+            bool opening = open && _detail.Visibility != Visibility.Visible;
             _detail.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
 
             if (open)
             {
                 ShowMembers(members);
                 ShowActions(view, locked);
+            }
+
+            // appena aperto: gli host entrano uno dopo l'altro, fino all'ultimo
+            if (opening && !Motion.Still)
+            {
+                List<FrameworkElement> rows = [.. _members.Children.OfType<FrameworkElement>()];
+                int gap = rows.Count <= 1 ? 16 : Math.Clamp(200 / (rows.Count - 1), 3, 16);
+
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    Fx.Arrive(rows[i], gap * i);
+                }
             }
         }
 

@@ -129,7 +129,77 @@ public partial class NotesPage
         ? item.Row.IsVolume ? null : _ws.Book.ById(item.Row.PageId)
         : _sheet;
 
-    private void OnOutlineFilter(object sender, TextChangedEventArgs e) => RefreshOutline();
+    private void OnOutlineFilter(object sender, TextChangedEventArgs e)
+    {
+        RefreshOutline();
+
+        // si cerca: i libri e i fogli trovati arrivano con una piccola onda, l'elenco non salta
+        if (!Motion.Still)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                int count = _outline.Count;
+                int step = count == 0 ? 0 : Math.Clamp(240 / count, 4, 14);
+
+                for (int i = 0; i < count; i++)
+                {
+                    if (Container(_outline[i]) is { } row)
+                    {
+                        Fx.Glance(row, step * i);
+                    }
+                }
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    /// <summary>
+    /// La casella della ricerca si apre scendendo sotto la riga dei libri e si richiude salendo:
+    /// l'elenco sotto scivola, non salta.
+    /// </summary>
+    private void Unfold(bool open)
+    {
+        const double Tall = 26;
+        OutlineFilter.BeginAnimation(HeightProperty, null);
+        OutlineFilter.BeginAnimation(OpacityProperty, null);
+
+        if (Motion.Still)
+        {
+            OutlineFilter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        if (open)
+        {
+            bool shown = OutlineFilter.Visibility == Visibility.Visible;
+            OutlineFilter.Visibility = Visibility.Visible;
+
+            if (!shown)
+            {
+                OutlineFilter.BeginAnimation(HeightProperty, Motion.Slide(0, Tall, 240, Fx.Expo()));
+                OutlineFilter.BeginAnimation(OpacityProperty, Motion.Slide(0, 1, 200, Fx.Smooth()));
+            }
+
+            return;
+        }
+
+        if (OutlineFilter.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        DoubleAnimation shrink = Motion.Slide(OutlineFilter.ActualHeight, 0, 170, Fx.Smooth(EasingMode.EaseIn));
+        shrink.Completed += (_, _) =>
+        {
+            if (BtnFind.IsChecked != true)
+            {
+                OutlineFilter.Visibility = Visibility.Collapsed;
+                OutlineFilter.BeginAnimation(HeightProperty, null);
+                OutlineFilter.BeginAnimation(OpacityProperty, null);
+            }
+        };
+        OutlineFilter.BeginAnimation(OpacityProperty, Motion.Slide(OutlineFilter.Opacity, 0, 140, Fx.Smooth(EasingMode.EaseIn)));
+        OutlineFilter.BeginAnimation(HeightProperty, shrink);
+    }
 
     /// <summary>La lente apre la ricerca sopra i fogli; richiusa, la ricerca si svuota.</summary>
     private void OnFilterToggle(object sender, RoutedEventArgs e) => ShowFilter(BtnFind.IsChecked == true);
@@ -137,7 +207,7 @@ public partial class NotesPage
     public void ShowFilter(bool on)
     {
         BtnFind.IsChecked = on;
-        OutlineFilter.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Unfold(on);
 
         if (on)
         {

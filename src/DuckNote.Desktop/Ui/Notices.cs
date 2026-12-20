@@ -81,6 +81,7 @@ public sealed class Notices
         _pillPopup.IsOpen = false;
         _toastPopup.IsOpen = false;
         _toasts.Children.Clear();
+        _keyed.Clear();
     }
 
     // ------------------------------------------------------------------ l'ultimo evento
@@ -153,8 +154,32 @@ public sealed class Notices
     /// scelte del tasto destro (Fatto e Rimanda di un promemoria). <paramref name="sticky"/>: resta
     /// finche' non lo si apre o lo si chiude.
     /// </summary>
-    public void Toast(string icon, string tone, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<NoticeAction>? more = null)
+    /// <summary>Gli avvisi aperti che dicono di una cosa sola (un promemoria): la chiave e come chiuderli.</summary>
+    private readonly List<(string Key, Action Dismiss)> _keyed = [];
+
+    /// <summary>
+    /// Via gli avvisi delle cose sistemate: un promemoria la cui volta e' stata fatta (dal
+    /// calendario, dal foglio, da un altro avviso) o tolta non resta sullo schermo.
+    /// </summary>
+    public void Withdraw(Func<string, bool> settled)
     {
+        foreach ((string key, Action dismiss) in _keyed.ToList())
+        {
+            if (settled(key))
+            {
+                dismiss();
+            }
+        }
+    }
+
+    public void Toast(string icon, string tone, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<NoticeAction>? more = null, string? key = null)
+    {
+        // la stessa cosa non si dice due volte: l'avviso di prima lascia il posto
+        if (key is not null)
+        {
+            Withdraw(other => other == key);
+        }
+
         Glyph glyph = new() { Kind = icon, Width = 15, Height = 15, Thickness = 1.7 };
         glyph.Bind(Glyph.ForegroundProperty, glyph.GetResourceObservable(tone));
         Border tile = new()
@@ -225,10 +250,24 @@ public sealed class Notices
 
         DispatcherTimer rest = new() { Interval = TimeSpan.FromSeconds(open is null ? 5 : 8) };
 
+        bool gone = false;
+
         void Done()
         {
+            if (gone)
+            {
+                return;
+            }
+
+            gone = true;
             rest.Stop();
+            _keyed.RemoveAll(entry => entry.Dismiss == (Action)Done);
             Dismiss(card);
+        }
+
+        if (key is not null)
+        {
+            _keyed.Add((key, Done));
         }
 
         // un clic sull'avviso porta all'evento (non sulla X, che chiude e basta)

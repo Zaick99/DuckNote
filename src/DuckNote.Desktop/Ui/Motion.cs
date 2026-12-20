@@ -278,16 +278,19 @@ public static class Motion
 
     /// <summary>
     /// Le righe di un elenco che entrano una dopo l'altra: dissolvenza e uno scivolo da destra di
-    /// <paramref name="slide"/> pixel, ognuna <paramref name="step"/> ms dopo la precedente, al
-    /// massimo le prime <paramref name="max"/> (le altre ci sono gia').
+    /// <paramref name="slide"/> pixel, ognuna <paramref name="step"/> ms dopo la precedente. Entrano
+    /// tutte quelle date (al massimo <paramref name="max"/>), anche le ultime in fondo alla
+    /// finestra: con tante righe il passo si accorcia, cosi' l'ultima parte entro
+    /// <paramref name="spread"/> ms e l'onda dura sempre poco.
     /// </summary>
-    public static void Cascade(IEnumerable<Control> items, int step = 22, int max = 14, int ms = 320, double slide = 16, int start = 0)
+    public static void Cascade(IEnumerable<Control> items, int step = 22, int max = 400, int ms = 320, double slide = 16, int start = 0, int spread = 420)
     {
-        int index = 0;
+        List<Control> rows = [.. items.Take(max)];
+        int gap = rows.Count <= 1 ? step : Math.Clamp(spread / (rows.Count - 1), 3, step);
 
-        foreach (Control item in items.Take(max))
+        for (int index = 0; index < rows.Count; index++)
         {
-            Arrive(item, ms, slide, start + (step * index++));
+            Arrive(rows[index], ms, slide, start + (gap * index));
         }
     }
 

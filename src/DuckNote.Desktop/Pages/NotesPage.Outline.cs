@@ -29,7 +29,9 @@ public sealed partial class NotesPage
 
     private readonly DockPanel _navigator = new();
     private readonly StackPanel _rows = new() { Margin = new Thickness(10, 0, 10, 6) };
-    private readonly TextBox _filter = new() { PlaceholderText = "Cerca nei fogli", Height = 30, MinHeight = 30, Margin = new Thickness(12, 4, 12, 6), IsVisible = false };
+    private const double FilterTall = 26;
+    private readonly TextBox _filter = new() { PlaceholderText = "Cerca nei fogli", Height = FilterTall, MinHeight = 0, FontSize = 12, Padding = new Thickness(9, 3, 9, 3), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 4), IsVisible = false };
+    private bool _filterWave;
     private readonly TextBlock _count = new() { FontSize = 11.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ToggleButton _findSheets = new() { Width = 26, Height = 26 };
     private readonly Dictionary<string, bool> _open = new(StringComparer.Ordinal);
@@ -71,7 +73,13 @@ public sealed partial class NotesPage
         head.Children.Add(book);
         head.Children.Add(add);
 
-        _filter.TextChanged += (_, _) => RefreshOutline();
+        _filter.TextChanged += (_, _) =>
+        {
+            // si cerca: i libri e i fogli trovati arrivano con una piccola onda, l'elenco non salta
+            _filterWave = true;
+            _shown = string.Empty;
+            RefreshOutline();
+        };
         _filter.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -98,7 +106,7 @@ public sealed partial class NotesPage
         if (on)
         {
             SidebarWanted?.Invoke();
-            _filter.IsVisible = true;
+            Unfold(true);
 
             // aperta da tastiera mentre si scrive: l'editor lascia il cursore, il fuoco di Avalonia
             // passa dal foglio alla casella (cosi' il WebView lo perde davvero e rilascia la
@@ -113,12 +121,129 @@ public sealed partial class NotesPage
         }
 
         _filter.Text = string.Empty;
-        _filter.IsVisible = false;
+        Unfold(false);
+    }
+
+    /// <summary>
+    /// La casella della ricerca si apre scendendo sotto la riga dei libri e si richiude salendo:
+    /// l'elenco sotto scivola, non salta.
+    /// </summary>
+    private void Unfold(bool open)
+    {
+        void Size(double t)
+        {
+            _filter.Height = FilterTall * t;
+            _filter.Opacity = t;
+            _filter.Margin = new Thickness(12, 0, 12, 4 * t);
+        }
+
+        if (open)
+        {
+            if (_filter.IsVisible && !Motion.IsRunning((_filter, "unfold")))
+            {
+                return;
+            }
+
+            double from = _filter.IsVisible ? _filter.Height / FilterTall : 0;
+            _filter.IsVisible = true;
+            Size(from);
+            Motion.Tween((_filter, "unfold"), from, 1, 240, Size, () => Size(1), Curves.ExpoOut());
+            return;
+        }
+
+        if (!_filter.IsVisible)
+        {
+            return;
+        }
+
+        Motion.Tween((_filter, "unfold"), _filter.Height / FilterTall, 0, 170, Size, () =>
+        {
+            _filter.IsVisible = false;
+            Size(1);
+        }, Curves.CubicIn);
+    }
+
+    private const int FoldMs = 170;
+    private bool _folding;
+    private OutlineRow? _unfolding;
+
+    /// <summary>
+    /// Un libro, o una pagina con i suoi titoli, si apre e si chiude come una tendina: aprendo, le
+    /// righe sotto entrano una dopo l'altra; chiudendo, si ritirano sfumando e l'elenco si richiude
+    /// sotto di loro, senza salti. A meta' movimento l'elenco non si rifa': ci pensa la fine.
+    /// </summary>
+    private void Flip(OutlineRow row)
+    {
+        if (_folding)
+        {
+            return;
+        }
+
+        if (!row.IsOpen)
+        {
+            _open[row.Key] = true;
+            _unfolding = row;
+            RefreshOutline();
+            return;
+        }
+
+        List<Control> kids = Kids(row);
+
+        if (kids.Count == 0 || Motion.Still)
+        {
+            _open[row.Key] = false;
+            RefreshOutline();
+            return;
+        }
+
+        _folding = true;
+        double[] tall = [.. kids.Select(kid => kid.Bounds.Height)];
+
+        foreach (Control kid in kids)
+        {
+            kid.MinHeight = 0;
+            kid.ClipToBounds = true;
+        }
+
+        Motion.Tween((_rows, "fold"), 1, 0, FoldMs, t =>
+        {
+            for (int i = 0; i < kids.Count; i++)
+            {
+                kids[i].Opacity = t;
+                kids[i].Height = tall[i] * t;
+            }
+        }, () =>
+        {
+            _folding = false;
+            _open[row.Key] = false;
+            RefreshOutline();
+        }, Curves.CubicInOut);
+    }
+
+    /// <summary>Le righe che stanno sotto a questa nell'albero, finche' non si risale al suo livello.</summary>
+    private List<Control> Kids(OutlineRow row)
+    {
+        List<Control> shown = [.. _rows.Children];
+        int at = shown.FindIndex(child => child.Tag is OutlineRow mine && mine.Key == row.Key);
+        List<Control> kids = [];
+
+        for (int i = at + 1; at >= 0 && i < shown.Count && shown[i].Tag is OutlineRow below && below.Depth > row.Depth; i++)
+        {
+            kids.Add(shown[i]);
+        }
+
+        return kids;
     }
 
     /// <summary>Rifa l'indice, se e' cambiato qualcosa (si chiama a ogni modifica del foglio).</summary>
     private void RefreshOutline()
     {
+        // a meta' chiusura l'albero non si tocca: la fine del movimento lo rifa'
+        if (_folding)
+        {
+            return;
+        }
+
         string wanted = _filter.Text ?? string.Empty;
         OutlineVolume[] shelf = _ws.IsLocked ? [] : [.. Shelf()];
         IReadOnlyList<OutlineRow> rows = _ws.IsLocked ? [] : OutlineTree.Build(shelf, _front ? _sheet?.Id : null, wanted, _open);
@@ -141,6 +266,8 @@ public sealed partial class NotesPage
 
         if (signature.ToString() == _shown)
         {
+            _unfolding = null;
+            _filterWave = false;
             return;
         }
 
@@ -153,15 +280,26 @@ public sealed partial class NotesPage
             _rows.Children.Add(Row(row));
         }
 
+        // il ramo appena aperto: le sue righe entrano una dopo l'altra, dall'alto
+        if (_unfolding is { } opened)
+        {
+            _unfolding = null;
+            Motion.Cascade(Kids(opened), step: 18, ms: 260, slide: 10, spread: 180);
+        }
+
+        if (_filterWave)
+        {
+            _filterWave = false;
+            Motion.Cascade([.. _rows.Children], step: 14, ms: 220, slide: 8, spread: 240);
+        }
+
         // un foglio (o un libro) appena creato entra scivolando, come le righe di un elenco nuovo
         if (_arriving is { } fresh)
         {
             _arriving = null;
 
-            foreach (Control child in _rows.Children.Where(child => child.Tag is OutlineRow shown && fresh(shown)))
-            {
-                Motion.Arrive(child, ms: 320, slide: 18);
-            }
+            // in cascata: un libro spostato con le sue pagine entra riga dopo riga, dall'alto
+            Motion.Cascade([.. _rows.Children.Where(child => child.Tag is OutlineRow shown && fresh(shown))], step: 18, ms: 320, slide: 18, spread: 200);
         }
     }
 
@@ -261,8 +399,7 @@ public sealed partial class NotesPage
             Border chevron = new() { Child = mark, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Padding = new Thickness(2, 4), Classes = { "chevron" } };
             chevron.PointerPressed += (_, e) =>
             {
-                _open[row.Key] = !row.IsOpen;
-                RefreshOutline();
+                Flip(row);
                 e.Handled = true;
             };
             Grid.SetColumn(chevron, 1);
@@ -361,9 +498,9 @@ public sealed partial class NotesPage
             }
         };
 
-        if (row.IsVolume)
+        if (row.IsVolume || row.IsPage)
         {
-            DragsBook(item, row);
+            DragsRow(item, row);
         }
         item.DoubleTapped += (_, _) =>
         {
@@ -482,8 +619,7 @@ public sealed partial class NotesPage
         {
             if (row.HasChildren)
             {
-                _open[row.Key] = !row.IsOpen;
-                RefreshOutline();
+                Flip(row);
             }
 
             return;

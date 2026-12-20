@@ -265,6 +265,69 @@ public class AgendaTests
         clock.Stop();
         Assert.Empty(clock.Tick(agenda, T("2027-04-15 10:00")));
     }
+
+    [Fact]
+    public void A_reminder_is_settled_once_that_time_is_done_skipped_or_gone()
+    {
+        Agenda agenda = new();
+        AgendaItem call = Item("2027-03-10", "10:00", kind: AgendaKinds.Todo, remind: [15]);
+        AgendaItem weekly = Item("2027-03-01", "09:00", "week", remind: [10]);
+        agenda.Items.AddRange([call, weekly]);
+        string callKey = new Occurrence(call, D("2027-03-10")).Key;
+        string weekKey = new Occurrence(weekly, D("2027-03-08")).Key;
+
+        Assert.False(agenda.IsSettled(callKey));
+        Assert.False(agenda.IsSettled(weekKey));
+
+        Assert.True(agenda.SetDone(call.Id, D("2027-03-10"), true));
+        Assert.True(agenda.IsSettled(callKey));
+
+        // tolta solo quella volta dalla ripetizione: l'avviso di quella volta non serve piu'
+        weekly.Skip.Add(D("2027-03-08"));
+        Assert.True(agenda.IsSettled(weekKey));
+        Assert.False(agenda.IsSettled(new Occurrence(weekly, D("2027-03-15")).Key));
+
+        // la voce tolta del tutto
+        agenda.Items.Remove(weekly);
+        Assert.True(agenda.IsSettled(new Occurrence(weekly, D("2027-03-15")).Key));
+
+        // una chiave che non si legge lascia l'avviso dov'e'
+        Assert.False(agenda.IsSettled("senza-data"));
+        Assert.False(agenda.IsSettled(call.Id + "@2027-13-40"));
+    }
+
+    [Fact]
+    public void The_summary_is_told_once_a_day_unless_something_new_comes()
+    {
+        Agenda agenda = new();
+        AgendaItem toner = Item("2027-04-12", kind: AgendaKinds.Todo);
+        toner.Title = "Toner";
+        AgendaItem meeting = Item("2027-04-14", "09:30");
+        meeting.Title = "Riunione";
+        agenda.Items.AddRange([toner, meeting]);
+        SummaryGate gate = new();
+        DateTime now = T("2027-04-14 08:00");
+
+        Assert.True(gate.Pass(agenda.Summary(now), D("2027-04-14")));
+        // sbloccata di nuovo: le stesse cose non si ridicono
+        Assert.False(gate.Pass(agenda.Summary(now.AddHours(1)), D("2027-04-14")));
+
+        // fatta la cosa in ritardo: quel che resta era gia' stato detto
+        Assert.True(agenda.SetDone(toner.Id, D("2027-04-12"), true));
+        AgendaSummary afterDone = agenda.Summary(now.AddHours(2));
+        Assert.DoesNotContain(afterDone.Overdue, occurrence => occurrence.Item.Id == toner.Id);
+        Assert.False(gate.Pass(afterDone, D("2027-04-14")));
+
+        // una voce nuova per oggi: il riepilogo torna
+        AgendaItem lunch = Item("2027-04-14", "13:00");
+        agenda.Items.Add(lunch);
+        Assert.True(gate.Pass(agenda.Summary(now.AddHours(3)), D("2027-04-14")));
+
+        // il giorno dopo si ricomincia
+        AgendaItem tomorrow = Item("2027-04-15", "09:30");
+        agenda.Items.Add(tomorrow);
+        Assert.True(gate.Pass(agenda.Summary(T("2027-04-15 08:00")), D("2027-04-15")));
+    }
 }
 
 public class AgendaTextTests

@@ -198,19 +198,45 @@ public static class Fx
     }
 
     /// <summary>
-    /// Le voci di una lista entrano scivolando una dopo l'altra (le prime 16, dopo
-    /// <paramref name="baseDelay"/> ms: in una pagina che entra, la card si e' gia' quasi posata).
+    /// Le voci di una lista entrano scivolando una dopo l'altra, dopo <paramref name="baseDelay"/>
+    /// ms (in una pagina che entra, la card si e' gia' quasi posata). Entrano tutte quelle pronte
+    /// sullo schermo, anche le ultime in fondo alla finestra: con tante voci il passo si accorcia,
+    /// cosi' l'ultima parte entro 420 ms e l'onda dura sempre poco.
     /// </summary>
     public static void Cascade(ItemsControl list, int baseDelay = 0)
     {
         list.Dispatcher.BeginInvoke(() =>
         {
-            for (int i = 0; i < Math.Min(list.Items.Count, 16); i++)
+            List<FrameworkElement> shown = [];
+
+            for (int i = 0; i < list.Items.Count && shown.Count < 400; i++)
             {
-                if (list.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement c) continue;
-                Arrive(c, baseDelay + (24 * i));
+                if (list.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement c && c.IsVisible)
+                {
+                    shown.Add(c);
+                }
+            }
+
+            int gap = shown.Count <= 1 ? 24 : Math.Clamp(420 / (shown.Count - 1), 3, 24);
+
+            for (int i = 0; i < shown.Count; i++)
+            {
+                Arrive(shown[i], baseDelay + (gap * i));
             }
         }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>
+    /// Una voce che si rinfresca (l'elenco filtrato mentre si cerca): un attimo trasparente e
+    /// qualche pixel piu' in basso, poi al suo posto. Piu' lieve di <see cref="Arrive"/>, che e'
+    /// per le voci nuove.
+    /// </summary>
+    public static void Glance(FrameworkElement c, int delay = 0)
+    {
+        var (_, t) = Xf(c);
+        c.Opacity = 0.25;
+        c.BeginAnimation(UIElement.OpacityProperty, Anim(0.25, 1, 200, Smooth(), delay));
+        t.BeginAnimation(TranslateTransform.YProperty, Anim(5, 0, 240, Expo(), delay));
     }
 
     /// <summary>Una voce che arriva in una lista: dissolvenza e uno scivolo da destra.</summary>

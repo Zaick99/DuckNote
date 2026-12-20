@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-945-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-950-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -109,7 +109,7 @@ system, illustrations in the style of the duck.
 | top right | a dot that tells whether the note is saved (orange: changes waiting, green: on disk), the version, the **padlock** (lock now, or set up encryption), the **Impostazioni** gear (pressed again, it goes back to where you were), day/night |
 | sidebar, top | **DuckNote**, then the user: the account's full name, `user su computer`, a picture chosen among 26 dressed-up ducks by the first letter of the name, and the state of the vault. A click opens a menu: lock the note or quit — without encryption, it offers to set it up |
 | sidebar | **Rete** (Network), with the number of hosts down (red) and up (green); **Mappa** (Map), with the number of devices drawn; **Calendario** (Calendar), with the items of today and those late (red) |
-| sidebar, middle | **Libri** (Books): the books, each on a tile of its own colour, with its sheets in the same colour and their H1/H2 titles always at hand — what is folded stays folded at the next start; 🔍 searches them, the book button adds a book, + a sheet; a book dragged up or down changes place |
+| sidebar, middle | **Libri** (Books): the books, each on a tile of its own colour, with its sheets in the same colour and their H1/H2 titles always at hand — what is folded stays folded at the next start; 🔍 searches them, the book button adds a book, + a sheet; a book or a sheet dragged up or down changes place, a sheet also into another book |
 | sidebar, bottom | the monitoring card, with the button that checks the hosts of the note |
 | the rest | the open sheet, or the **Rete**, **Mappa**, **Calendario** or **Impostazioni** page |
 
@@ -136,6 +136,9 @@ coloured line, the icon on its tile, the title and the text. **A click on the
 notification takes you to what it is about** (the host in **Rete**, the item
 in the calendar, the update in the settings); **×** closes it. The extra
 actions of a reminder — **Fatto**, **Rimanda** — are in its right-click menu.
+A reminder whose item is done, wherever it is marked, goes away by itself; the
+summary of the calendar is said once a day, and comes back only with something
+new.
 
 While locked, the whole window is one colour and asks for the password in
 place; only the version and day/night stay on top.
@@ -164,7 +167,10 @@ as on paper (`Shift`+click selects up to there).
 each in a colour of its own with its sheets and, under every sheet, its H1 and
 H2 titles in the same colour; a click opens or folds a book (folded, it stays
 so when DuckNote starts again), and a book dragged up or down takes another
-place (an orange line shows where; **Esc** leaves it where it was). On disk every book is
+place (an orange line shows where; **Esc** leaves it where it was). A sheet
+dragged the same way goes above or below another sheet, also of another book,
+or to the top of a book when dropped on its row; moved to another book, its
+file goes to that folder. On disk every book is
 a folder in `Documenti\DuckNote` (`~/Documents/DuckNote` on the Mac) and every
 sheet a `.xaml` file in it, named like the sheet, so a book can be browsed,
 copied or backed up like any folder. **Nuovo libro** adds a book with its first
@@ -205,8 +211,9 @@ to its name, the **name of the script**, written in place, the language of the
 colours — **Automatica** guesses it and says which, or choose Bash,
 PowerShell, Batch, Python, C#, JavaScript, TypeScript, JSON, YAML, XML/HTML,
 SQL, CSS, INI, Dockerfile, Rust or Go — **Copia**, which copies the whole code
-in one click, and **Elimina**. Folded, a block is only its bar: the name, how
-many lines, **Copia** and **Elimina**. In a block **Shift+Enter** goes to a new
+in one click, and **Elimina**, both as icons with their names in the tooltip.
+Folded, a block is only its bar: the name, how many lines, **Copia** and
+**Elimina**. In a block **Shift+Enter** goes to a new
 line of code and **Enter** leaves it for a normal line.
 
 <div align="center">
@@ -224,7 +231,9 @@ line of code and **Enter** leaves it for a normal line.
 links (http, https, mailto; Ctrl+click opens them), real tables — put where the
 cursor is, splitting the line when it is in the middle; right-click a cell to
 add or remove rows and columns —, separators, find and replace, and framed
-**drawings, images and charts** the text wraps around. Right-click on a table,
+**drawings, images and charts** the text wraps around, with icons on their bar
+(draw, change the numbers of a chart, the drawing tools, ✕ to take one off).
+Right-click on a table,
 a separator, a code block or a quote deletes it (Ctrl+Z brings it back).
 
 **Addresses live in the text.** IPv4, IPv6 and domain names are collected from

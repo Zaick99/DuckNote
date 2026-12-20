@@ -107,6 +107,31 @@ public sealed record AgendaSummary(
 }
 
 /// <summary>
+/// Il riepilogo all'apertura si dice una volta al giorno. Dopo uno sblocco, o dopo aver fatto una
+/// delle cose che diceva, torna solo se c'e' qualcosa di nuovo: una cosa in ritardo, di oggi o un
+/// certificato che non aveva ancora detto. Il giorno dopo si ricomincia.
+/// </summary>
+public sealed class SummaryGate
+{
+    private readonly HashSet<string> _told = new(StringComparer.Ordinal);
+    private DateOnly _day;
+
+    public bool Pass(AgendaSummary summary, DateOnly today)
+    {
+        if (today != _day)
+        {
+            _told.Clear();
+            _day = today;
+        }
+
+        string[] keys = [.. summary.Overdue.Concat(summary.Today).Concat(summary.Certificates).Select(occurrence => occurrence.Key)];
+        bool fresh = keys.Any(key => !_told.Contains(key));
+        _told.UnionWith(keys);
+        return fresh;
+    }
+}
+
+/// <summary>
 /// Il calendario di una nota, come sta nel file della nota (calendario.json, cifrato con lei):
 /// { "v": 1, "items": [ voci ], "certs": { "off", "remind", "known": [...], "ignored": [...], "done": [...] } }.
 /// Le voci si ripetono per giorni, settimane, mesi o anni; i promemoria sono minuti prima
@@ -468,6 +493,25 @@ public sealed class Agenda
 
     /// <summary>Le voci vere e quelle dei certificati (se non sono spente).</summary>
     public IEnumerable<AgendaItem> AllItems() => Items.Concat(CertificateItems());
+
+    /// <summary>
+    /// Una volta che non ha piu' bisogno del suo avviso: fatta, tolta dalla ripetizione, o la voce
+    /// non c'e' piu'. La chiave e' quella di <see cref="Occurrence.Key"/> (id@giorno); una chiave
+    /// che non si legge non e' sistemata (l'avviso resta).
+    /// </summary>
+    public bool IsSettled(string key)
+    {
+        int at = key.LastIndexOf('@');
+
+        if (at <= 0 || Day(key[(at + 1)..]) is not { } day)
+        {
+            return false;
+        }
+
+        string id = key[..at];
+        AgendaItem? item = AllItems().FirstOrDefault(candidate => candidate.Id == id);
+        return item is null || item.Done.Contains(day) || !Dates(item, day, day).Any();
+    }
 
     /// <summary>Le scadenze dei certificati come voci: tutto il giorno, coi promemoria dei certificati, legate all'host.</summary>
     public IEnumerable<AgendaItem> CertificateItems()
