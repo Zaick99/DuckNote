@@ -119,7 +119,11 @@ export class Month {
       cells.push(cell);
     }
     const focused = this.grid.contains(document.activeElement);
-    fill(this.grid, cells);
+    // le celle stanno in righe, una per settimana (per i lettori di schermo una griglia vera); le
+    // righe non si vedono: per il disegno contano solo le celle
+    const weeks = [];
+    for (let row = 0; row < 6; row++) weeks.push(h('div', { class: 'dc-week', role: 'row' }, cells.slice(row * 7, row * 7 + 7)));
+    fill(this.grid, weeks);
     // dopo un cambio di mese da tastiera il fuoco resta sul giorno scelto
     if (focused) this.grid.querySelector('.dc-cell.selected')?.focus();
   }

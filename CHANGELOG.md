@@ -25,6 +25,14 @@ reminder.**
   sheets are not dragged, since the list shows only what is found. On disk the
   order goes into the index of the books, and a sheet moved to another book
   takes its file to that folder.
+- **The calendar goes to other calendars.** **Esporta**, next to
+  **Certificati**, writes the calendar to an iCalendar file (`.ics`) that
+  Outlook, Apple Calendar or Google Calendar can open. Private by default: the
+  file holds dates, hours, repeats and reminders, and each item is named only by
+  its kind (**Appuntamento**, **Da fare**, **Scadenza**, **Appunto**), with no
+  titles, notes, devices or addresses; **Con titoli e appunti** adds them.
+  Hours stay as written, also across the change of summer time, and an item on
+  the 31st falls on the last day of shorter months, as in DuckNote.
 
 ### Changed
 
@@ -49,6 +57,21 @@ reminder.**
   Windows. A book or a sheet that was moved, and a group of **Rete** that is
   opened, come in row after row, and on the Mac the picture of a section of
   **Impostazioni** gives a small jump, as on Windows.
+- **The calendar arrives in about 220 ms.** The days rose in a wave that took
+  594 ms before the last one was in place; now the wave is shorter and the
+  whole month, with the column of the day, settles in about 220 ms.
+- **The calendar reads well with a screen reader.** The days of the month are
+  grouped in weeks, as a real grid, and an item of the day has two separate
+  controls — its title opens it, its box ticks it — each reached with **Tab**
+  and used with **Enter** or **Space**. The editor of the sheet on the Mac says
+  it is a text box.
+- **A UPS shows both its runtime and its load.** When **Autonomia 42 min ·
+  Carico 23%** does not fit on the card, it becomes **42 min · Carico 23%**,
+  then **42′ · Carico 23%**, instead of dropping the load. In the panel of a
+  VLAN the actions wrap on a narrow window, so **Elimina** stays inside it.
+- **The web pages build the same everywhere.** The packages of the editor, the
+  map and the calendar are pinned to exact versions, and Playwright, which runs
+  their tests, is declared with them.
 
 ### Fixed
 

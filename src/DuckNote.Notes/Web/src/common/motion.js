@@ -67,6 +67,7 @@ export function cascade(elements, delay, { ms = 340 } = {}) {
     const wait = Math.max(0, Math.round(delay(el, index)));
     longest = Math.max(longest, wait);
     el.style.setProperty('--delay', `${wait}ms`);
+    el.style.setProperty('--rise-ms', `${ms}ms`);
     el.classList.remove('dm-rise');
     void el.offsetWidth;
     el.classList.add('dm-rise');
@@ -75,6 +76,7 @@ export function cascade(elements, delay, { ms = 340 } = {}) {
     for (const el of elements) {
       el.classList.remove('dm-rise');
       el.style.removeProperty('--delay');
+      el.style.removeProperty('--rise-ms');
     }
   }, longest + ms + 80);
 }

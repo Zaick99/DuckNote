@@ -29,8 +29,7 @@ export function itemRow(occurrence, state, actions, { showDate = false } = {}) {
   const tone = toneOf(item);
   const row = h('div', {
     class: `dc-row${occurrence.done ? ' done' : ''}${occurrence.date < state.today && checkable && !occurrence.done ? ' late' : ''}`,
-    role: 'button',
-    tabindex: '0',
+    role: 'listitem',
     dataset: { key: occurrence.key },
     style: { '--tone': `var(--c-${tone})`, '--tone-soft': `var(--t-${tone}-soft)` },
   },
@@ -47,16 +46,17 @@ export function itemRow(occurrence, state, actions, { showDate = false } = {}) {
       },
     }, occurrence.done ? icon(uiIcons.check, 11) : null)
     : h('span', { class: 'dc-row-icon' }, icon(item.cert ? uiIcons.lock : kindIcon(item.kind), 13)),
-  h('div', { class: 'dc-row-text' },
-    h('div', { class: 'dc-row-title' }, item.title || 'Senza titolo'),
-    h('div', { class: 'dc-row-sub' }, bits)));
+  // aprire e spuntare sono due tasti separati, ognuno raggiungibile con Tab
+  h('button', {
+    class: 'dc-row-open',
+    type: 'button',
+    'aria-label': `${item.title || 'Senza titolo'}${item.time ? `, alle ${item.time}` : ''}${occurrence.done ? ', fatta' : ''}: apri`,
+  },
+  h('span', { class: 'dc-row-text' },
+    h('span', { class: 'dc-row-title' }, item.title || 'Senza titolo'),
+    h('span', { class: 'dc-row-sub' }, bits))));
+  // col mouse vale tutta la riga, tranne la spunta (che ferma il suo clic)
   row.addEventListener('click', () => actions.open(occurrence));
-  row.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      actions.open(occurrence);
-    }
-  });
   return row;
 }
 
@@ -76,7 +76,7 @@ export function dayView(state, actions) {
       icon(uiIcons.add, 12), h('span', {}, 'Aggiungi')));
 
   const body = list.length
-    ? h('div', { class: 'dc-list' }, list.map((occurrence) => itemRow(occurrence, state, actions)))
+    ? h('div', { class: 'dc-list', role: 'list' }, list.map((occurrence) => itemRow(occurrence, state, actions)))
     : h('div', { class: 'dc-empty' }, state.readonly ? 'Niente in questo giorno.' : 'Niente in questo giorno. Doppio clic su un giorno, o Aggiungi, per scrivere un appuntamento, una cosa da fare o una scadenza.');
 
   // in ritardo: da fare e scadenze non fatte fino a 30 giorni fa
@@ -87,11 +87,11 @@ export function dayView(state, actions) {
   const sections = [];
   if (late.length) {
     sections.push(h('div', { class: 'dc-section-title late' }, h('span', {}, 'In ritardo'), h('span', { class: 'dm-count' }, String(late.length))));
-    sections.push(h('div', { class: 'dc-list' }, late.map((o) => itemRow(o, state, actions, { showDate: true }))));
+    sections.push(h('div', { class: 'dc-list', role: 'list' }, late.map((o) => itemRow(o, state, actions, { showDate: true }))));
   }
   sections.push(h('div', { class: 'dc-section-title' }, h('span', {}, `Prossimi ${UPCOMING_DAYS} giorni`), h('span', { class: 'dm-count' }, ahead.length ? String(ahead.length) : '')));
   sections.push(ahead.length
-    ? h('div', { class: 'dc-list' }, ahead.slice(0, 60).map((o) => itemRow(o, state, actions, { showDate: true })))
+    ? h('div', { class: 'dc-list', role: 'list' }, ahead.slice(0, 60).map((o) => itemRow(o, state, actions, { showDate: true })))
     : h('div', { class: 'dc-empty small' }, 'Niente in arrivo.'));
 
   return h('div', { class: 'dc-view' }, head, body, h('div', { class: 'dc-sections' }, sections));
@@ -110,7 +110,7 @@ export function searchView(state, actions) {
   return h('div', { class: 'dc-view' },
     h('div', { class: 'dc-section-title' }, h('span', {}, `Ricerca «${state.query.trim()}»`), h('span', { class: 'dm-count' }, String(found.length))),
     found.length
-      ? h('div', { class: 'dc-list' }, found.slice(0, 200).map((o) => itemRow(o, state, actions, { showDate: true })))
+      ? h('div', { class: 'dc-list', role: 'list' }, found.slice(0, 200).map((o) => itemRow(o, state, actions, { showDate: true })))
       : h('div', { class: 'dc-empty' }, 'Nessuna voce corrisponde.'));
 }
 

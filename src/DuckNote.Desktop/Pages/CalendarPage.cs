@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using DuckNote.App.Scanning;
 using DuckNote.Desktop.Theme;
@@ -300,6 +301,56 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 }
 
                 break;
+
+            case "export" when message["format"]?.GetValue<string>() == "ics":
+                _ = ExportCalendar(message["details"] is JsonValue details && details.GetValue<bool>());
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Il calendario in un file .ics per un altro calendario. Riservato (di serie): date, ore,
+    /// ripetizioni e promemoria, con il tipo al posto del titolo; con i dettagli anche titoli e appunti.
+    /// </summary>
+    private async Task ExportCalendar(bool details)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged || TopLevel.GetTopLevel(this)?.StorageProvider is not { CanSave: true } storage)
+        {
+            return;
+        }
+
+        string text = DuckNote.Notes.Calendar.AgendaIcs.Write(_ws.Calendar, details, DateTime.UtcNow);
+
+        if (!await _ws.ConfirmPlainExport(TopLevel.GetTopLevel(this) as Window))
+        {
+            return;
+        }
+
+        IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = DuckNote.Notes.Settings.ExportNotice.Title("Esporta il calendario", DuckNote.App.Vault.VaultSession.Exists),
+            SuggestedFileName = details ? "Calendario DuckNote" : "Calendario DuckNote (riservato)",
+            DefaultExtension = "ics",
+            FileTypeChoices = [new FilePickerFileType("iCalendar") { Patterns = ["*.ics"], AppleUniformTypeIdentifiers = ["com.apple.ical.ics"], MimeTypes = ["text/calendar"] }]
+        });
+
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await using (Stream stream = await file.OpenWriteAsync())
+            {
+                await stream.WriteAsync(new System.Text.UTF8Encoding(false).GetBytes(text));
+            }
+
+            Notices.Current?.Success("Calendario esportato", DuckNote.Notes.Settings.ExportNotice.Done(file.Name, DuckNote.App.Vault.VaultSession.Exists));
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Notices.Current?.Error("Esportazione non riuscita", problem.Message);
         }
     }
 }

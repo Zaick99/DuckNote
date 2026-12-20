@@ -391,6 +391,46 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 }
 
                 break;
+
+            case "export" when message["format"]?.GetValue<string>() == "ics":
+                ExportCalendar(message["details"] is JsonValue details && details.GetValue<bool>());
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Il calendario in un file .ics per un altro calendario. Riservato (di serie): date, ore,
+    /// ripetizioni e promemoria, con il tipo al posto del titolo; con i dettagli anche titoli e appunti.
+    /// </summary>
+    private void ExportCalendar(bool details)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        string text = DuckNote.Notes.Calendar.AgendaIcs.Write(_ws.Calendar, details, DateTime.UtcNow);
+        Microsoft.Win32.SaveFileDialog pick = new()
+        {
+            Title = ExportNotice.Title("Esporta il calendario", DuckNote.App.Vault.VaultSession.Exists),
+            Filter = "iCalendar|*.ics",
+            FileName = details ? "Calendario DuckNote" : "Calendario DuckNote (riservato)",
+            DefaultExt = ".ics"
+        };
+
+        if (pick.ShowDialog(Window.GetWindow(this)) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(pick.FileName, text, new UTF8Encoding(false));
+            Toast.Success("Calendario esportato", ExportNotice.Done(Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists));
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Toast.Error("Esportazione non riuscita", problem.Message);
         }
     }
 }

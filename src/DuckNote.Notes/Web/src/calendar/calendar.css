@@ -48,10 +48,12 @@
 .dc-cell.drop { box-shadow: inset 0 0 0 2px var(--c-Blue); background: var(--t-Blue-soft); z-index: 1; }
 /* le quattro celle d'angolo seguono l'arrotondamento della griglia (12 meno il bordo): l'anello
    della scelta, il fuoco, il fondo e il trascinamento girano con la curva invece di esserne tagliati */
-.dc-cell:nth-child(1) { border-top-left-radius: 11px; }
-.dc-cell:nth-child(7) { border-top-right-radius: 11px; }
-.dc-cell:nth-last-child(7) { border-bottom-left-radius: 11px; }
-.dc-cell:nth-last-child(1) { border-bottom-right-radius: 11px; }
+/* le settimane sono righe per i lettori di schermo, non per il disegno */
+.dc-week { display: contents; }
+.dc-week:first-child > .dc-cell:nth-child(1) { border-top-left-radius: 11px; }
+.dc-week:first-child > .dc-cell:nth-child(7) { border-top-right-radius: 11px; }
+.dc-week:last-child > .dc-cell:nth-child(1) { border-bottom-left-radius: 11px; }
+.dc-week:last-child > .dc-cell:nth-child(7) { border-bottom-right-radius: 11px; }
 
 .dc-cell-head { display: flex; align-items: center; height: 22px; flex: none; }
 .dc-num { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; color: var(--c-LabelSecondary); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -101,12 +103,16 @@
 
 .dc-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; }
 .dc-row { display: flex; align-items: flex-start; gap: 9px; min-height: 40px; padding: 6px; border-radius: 8px; cursor: default; outline: none; }
-.dc-row:hover, .dc-row:focus-visible { background: var(--c-BgHover); }
+.dc-row:hover, .dc-row:focus-within:has(.dc-row-open:focus-visible) { background: var(--c-BgHover); }
+/* il testo della riga e' il pulsante che apre la voce; la spunta e' un pulsante a parte */
+.dc-row-open { all: unset; flex: 1; min-width: 0; display: flex; cursor: default; border-radius: 6px; }
+.dc-row-open:focus-visible { box-shadow: 0 0 0 2px var(--c-AccentRing); }
 .dc-row-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 7px; background: var(--tone-soft); color: var(--tone); }
 .dc-check { display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 3px; padding: 0; border: 1.5px solid var(--tone); border-radius: 5px; background: var(--c-BgField); color: #fff; cursor: default; }
 .dc-check.on { background: var(--tone); }
 .dc-check .dm-icon { stroke-width: 2.2; }
 .dc-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dc-row-title, .dc-row-sub { display: block; }
 .dc-row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-row.done .dc-row-title { color: var(--c-LabelTertiary); text-decoration: line-through; }
 .dc-row.late .dc-row-date { color: var(--c-Red); font-weight: 600; }
