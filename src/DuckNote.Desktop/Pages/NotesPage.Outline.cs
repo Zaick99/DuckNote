@@ -548,6 +548,7 @@ public sealed partial class NotesPage
             MenuItem drop = new() { Header = "Elimina libro…", Icon = new Glyph { Kind = "trash" }, IsEnabled = _ws.Book.Volumes.Count > 1 };
             drop.Click += (_, _) => DropBook(row.VolumeId);
             menu.Items.Add(rename);
+            menu.Items.Add(ExportMenu(row.VolumeId));
             menu.Items.Add(new Separator());
             menu.Items.Add(drop);
             menu.Items.Add(new Separator());
@@ -583,11 +584,77 @@ public sealed partial class NotesPage
 
         MenuItem remove = new() { Header = "Elimina foglio", Icon = new Glyph { Kind = "trash" }, IsEnabled = pages > 1 };
         remove.Click += (_, _) => DropSheet(row.PageId);
+        menu.Items.Add(ExportMenu(row.VolumeId));
         menu.Items.Add(new Separator());
         menu.Items.Add(remove);
         menu.Items.Add(new Separator());
         menu.Items.Add(TrashMenu());
         return menu;
+    }
+
+    /// <summary>«Esporta in Markdown…»: il libro della riga (quello di un foglio, o il libro stesso).</summary>
+    private MenuItem ExportMenu(string volumeId)
+    {
+        NoteVolume? volume = _ws.Book.VolumeById(volumeId);
+        MenuItem export = new()
+        {
+            Header = new TextBlock { Text = volume is null ? "Esporta il libro in Markdown…" : $"Esporta «{volume.Title}» in Markdown…" },
+            Icon = new Glyph { Kind = "export" },
+            IsEnabled = volume is not null && !_ws.IsLocked && !_ws.IsDamaged
+        };
+        ToolTip.SetTip(export, "Un file .zip con un .md per foglio, le immagini e i disegni, e un indice");
+        export.Click += async (_, _) => await ExportMarkdown(volumeId);
+        return export;
+    }
+
+    /// <summary>
+    /// Il libro in Markdown: uno zip con un .md per foglio, gli allegati e un README con l'indice
+    /// e le conversioni da controllare. Solo quel libro; con la cassaforte e' una copia in chiaro.
+    /// </summary>
+    private async Task ExportMarkdown(string volumeId)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged || _ws.Book.VolumeById(volumeId) is not { } volume
+            || TopLevel.GetTopLevel(this) is not { StorageProvider: { } storage } top)
+        {
+            return;
+        }
+
+        MarkdownExport export = BookMarkdown.Export(_ws.Book.Snapshot(), volume.Id);
+
+        if (!await _ws.ConfirmPlainExport(top as Window))
+        {
+            return;
+        }
+
+        Avalonia.Platform.Storage.IStorageFile? file = await storage.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+        {
+            Title = DuckNote.Notes.Settings.ExportNotice.Title($"Esporta «{volume.Title}» in Markdown", DuckNote.App.Vault.VaultSession.Exists),
+            SuggestedFileName = $"{export.Folder} (Markdown)",
+            DefaultExtension = "zip",
+            FileTypeChoices = [new Avalonia.Platform.Storage.FilePickerFileType("Archivio zip") { Patterns = ["*.zip"], AppleUniformTypeIdentifiers = ["public.zip-archive"], MimeTypes = ["application/zip"] }]
+        });
+
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await using (Stream stream = await file.OpenWriteAsync())
+            {
+                await stream.WriteAsync(BookMarkdown.Zip(export));
+            }
+
+            string done = DuckNote.Notes.Settings.ExportNotice.Done(file.Name, DuckNote.App.Vault.VaultSession.Exists);
+            Notices.Current?.Success("Libro esportato in Markdown", export.Notes.Count == 0
+                ? $"{export.Sheets} fogli in {done}"
+                : $"{export.Sheets} fogli in {done}. {export.Notes.Count} conversioni da controllare: le trovi nel README.md.");
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Notices.Current?.Error("Esportazione non riuscita", problem.Message);
+        }
     }
 
     /// <summary>

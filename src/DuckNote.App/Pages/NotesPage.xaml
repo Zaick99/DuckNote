@@ -58,6 +58,10 @@
                   <MenuItem x:Name="MenuDrop" Header="Elimina pagina" Click="OnDropRow">
                     <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Red}"/></MenuItem.Icon>
                   </MenuItem>
+                  <MenuItem x:Name="MenuExportBook" Header="Esporta il libro in Markdown…" Click="OnExportMarkdown"
+                            ToolTip="Un file .zip con un .md per foglio, le immagini e i disegni, e un indice">
+                    <MenuItem.Icon><TextBlock Text="&#xEDE1;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  </MenuItem>
                   <Separator/>
                   <MenuItem x:Name="MenuTrash" Header="Cestino">
                     <MenuItem.Icon><TextBlock Text="&#xE7A7;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>

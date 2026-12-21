@@ -609,6 +609,47 @@ public partial class NotesPage
         }
 
         FillTrashMenu();
+        MenuExportBook.IsEnabled = !_ws.IsLocked && !_ws.IsDamaged && ChosenVolume() is not null;
+        MenuExportBook.Header = ChosenVolume() is { } shelf ? $"Esporta «{shelf.Title}» in Markdown…" : "Esporta il libro in Markdown…";
+    }
+
+    /// <summary>
+    /// Il libro scelto in Markdown: uno zip con un .md per foglio, gli allegati e un README con
+    /// l'indice e le conversioni da controllare. Solo quel libro; con la cassaforte e' una copia in chiaro.
+    /// </summary>
+    private void OnExportMarkdown(object sender, RoutedEventArgs e)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged || ChosenVolume() is not { } volume)
+        {
+            return;
+        }
+
+        MarkdownExport export = BookMarkdown.Export(_ws.Book.Snapshot(), volume.Id);
+        Microsoft.Win32.SaveFileDialog pick = new()
+        {
+            Title = DuckNote.Notes.Settings.ExportNotice.Title($"Esporta «{volume.Title}» in Markdown", DuckNote.App.Vault.VaultSession.Exists),
+            Filter = "Archivio zip|*.zip",
+            FileName = $"{export.Folder} (Markdown)",
+            DefaultExt = ".zip"
+        };
+
+        if (pick.ShowDialog(Window.GetWindow(this)) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            System.IO.File.WriteAllBytes(pick.FileName, BookMarkdown.Zip(export));
+            string file = DuckNote.Notes.Settings.ExportNotice.Done(System.IO.Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists);
+            Toast.Success("Libro esportato in Markdown", export.Notes.Count == 0
+                ? $"{export.Sheets} fogli in {file}"
+                : $"{export.Sheets} fogli in {file}. {export.Notes.Count} conversioni da controllare: le trovi nel README.md.");
+        }
+        catch (Exception problem) when (problem is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Toast.Error("Esportazione non riuscita", problem.Message);
+        }
     }
 
     /// <summary>
