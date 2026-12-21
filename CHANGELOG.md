@@ -100,6 +100,18 @@ reminder.**
   README, and the notification says how many there are. Only that book leaves
   the note: no other book, no settings, no credentials; with the vault on, the
   file is a plain copy and DuckNote says so before saving.
+- **A copy of the map for a ticket.** **Esporta** › **Per ticket…** on the map
+  makes a copy to send to a vendor or to support. Device names become aliases
+  (`Router 1`, `Switch 2`), addresses move to `10.99.x.y` keeping which ones
+  share a subnet, host names to `host-N.example.invalid`, MACs to documentation
+  addresses, Wi-Fi networks to `Wi-Fi 1`; people, owners, serial numbers,
+  locations, access names, public addresses and readings never leave, and
+  notes and the names of zones and VLANs only with **Includi note e nomi di
+  zone e VLAN**. A preview says what changes, with a few aliases as examples,
+  before choosing PNG, SVG, the two CSV files, JSON or **Copia come testo**
+  (devices and links, one per line, ready to paste). The copy is rebuilt from
+  a list of the fields it may carry, so a field added later stays out until it
+  is allowed; the map itself does not change.
 
 ### Changed
 

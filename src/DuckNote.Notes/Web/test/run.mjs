@@ -2261,6 +2261,69 @@ await check('la scheda di un apparato elenca i suoi interventi e ne apre uno nuo
   assert((await messages()).some((m) => m.t === 'intervention' && m.node === 'nint2'), 'in sola vista');
 });
 
+await check('per ticket: alias stabili, niente dati riservati in CSV, JSON, SVG, PNG e testo copiato, e la mappa non cambia', async () => {
+  const secret = { v: 1, current: 'mtk', maps: [{ id: 'mtk', name: 'SEGRETO-cliente', nodes: [
+    { id: 'ntk1', kind: 'router', name: 'SEGRETO-router', host: '192.168.7.1', mac: 'aa:bb:cc:00:11:22', model: 'Ubiquiti UDM', place: 'SEGRETO-ufficio', serial: 'SEGRETO-SN', notes: 'SEGRETO-nota', owner: 'ptk1', access: 'SEGRETO-accesso', url: 'https://segreto.example.local', isp: 'SEGRETO-isp', x: 0, y: 0 },
+    { id: 'ntk2', kind: 'switch', name: 'SEGRETO-switch', host: '192.168.7.2', model: 'USW-24', ports: 24, x: 300, y: 0 },
+    { id: 'ntk3', kind: 'nas', name: 'SEGRETO-nas', host: 'nas.segreto.lan', x: 300, y: 260 },
+    { id: 'ntk4', kind: 'pc', name: 'SEGRETO-pc', host: '192.168.8.20', x: 0, y: 260 },
+  ], links: [
+    { id: 'ltk1', a: 'ntk1', b: 'ntk2', kind: 'eth', speed: '1G', pa: '2', pb: '1', vlan: '10 SEGRETO-vlan', notes: 'SEGRETO-cavo' },
+    { id: 'ltk2', a: 'ntk2', b: 'ntk3', kind: 'eth', speed: '10G' },
+    { id: 'ltk3', a: 'ntk2', b: 'ntk4', kind: 'wifi', ssid: 'SEGRETO-wifi', band: '5' },
+  ], zones: [{ id: 'ztk1', x: -60, y: -60, w: 500, h: 220, name: 'SEGRETO-zona', cidr: '192.168.7.0/24', vlan: '10', notes: 'SEGRETO-zona-nota' }],
+  vlans: [{ id: 10, name: 'SEGRETO-vlan-nome', cidr: '192.168.7.0/24' }],
+  people: [{ id: 'ptk1', name: 'SEGRETO-persona' }], view: { x: 200, y: 160, k: 0.7 } }] };
+  await reset(secret);
+  const before = await page.evaluate(() => dm.doc());
+  await page.evaluate(() => {
+    window.copiedForTicket = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedForTicket = text; } } });
+  });
+
+  await page.click('.dm-tool:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Per ticket")');
+  const preview = await page.textContent('.dm-ticket');
+  assert(preview.includes('4 apparati con un alias') && preview.includes('«SEGRETO-router» →') && preview.includes('1 persone') && preview.includes('1 seriali'), preview);
+
+  const sent = [];
+  for (const format of ['Immagine PNG', 'Disegno SVG', 'Apparati (CSV)', 'Cavi (CSV)', 'Dati (JSON)', 'Copia come testo']) {
+    if (!(await page.isVisible('.dm-ticket'))) {
+      await page.click('.dm-tool:has-text("Esporta")');
+      await page.click('.dm-menu-row:has-text("Per ticket")');
+    }
+    await page.click(`.dm-ticket .dm-button:has-text("${format}")`);
+    await page.waitForTimeout(format === 'Immagine PNG' ? 400 : 50);
+    sent.push(...(await messages()).filter((m) => m.t === 'export'));
+  }
+  const copied = await page.evaluate(() => window.copiedForTicket);
+  assert(['png', 'svg', 'csv', 'json'].every((format) => sent.some((m) => m.format === format)) && sent.length === 5, JSON.stringify(sent.map((m) => m.format)));
+  // il PNG nasce dallo stesso SVG ripulito: e' un PNG vero
+  assert(Buffer.from(sent.find((m) => m.format === 'png').data, 'base64').subarray(1, 4).toString() === 'PNG', 'png');
+  const everything = JSON.stringify(sent.filter((m) => m.format !== 'png')) + copied;
+  for (const leak of ['SEGRETO', '192.168.', 'aa:bb:cc', 'segreto']) {
+    assert(!everything.includes(leak), `nel ticket c'e' ${leak}: ${everything.slice(everything.indexOf(leak) - 80, everything.indexOf(leak) + 80)}`);
+  }
+  // la rete si capisce: gli alias, la stessa sottorete per router e switch, i cavi, i modelli
+  assert(copied.includes('Router 1 (Router · 10.99.1.1 · Ubiquiti UDM') && copied.includes('Router 1 [2] — Switch 1 [1]'), copied);
+  assert(copied.includes('10.99.1.2') && copied.includes('10.99.2.20') && copied.includes('host-1.example.invalid'), copied);
+  assert(copied.includes('VLAN 10') && copied.includes('Wi-Fi 1'), copied);
+  const json = JSON.parse(sent.find((m) => m.format === 'json').text);
+  assert(json.nodes.length === 4 && json.links.length === 3 && json.zones[0].name === 'Zona 1' && json.zones[0].cidr === '10.99.1.0/24' && json.vlans[0].name === '', JSON.stringify(json));
+  assert(json.nodes.find((n) => n.id === 'ntk1').mac.startsWith('00:00:5e:00:53:'), 'mac');
+
+  // col consenso il testo libero esce, i dati personali no
+  await page.click('.dm-tool:has-text("Esporta")');
+  await page.click('.dm-menu-row:has-text("Per ticket")');
+  await page.click('.dm-ticket-consent input');
+  assert((await page.textContent('.dm-ticket')).includes('inclusi'), 'il consenso non cambia l anteprima');
+  await page.click('.dm-ticket .dm-button:has-text("Dati (JSON)")');
+  const withText = (await messages()).find((m) => m.t === 'export').text;
+  assert(withText.includes('SEGRETO-nota') && withText.includes('SEGRETO-zona') && !withText.includes('SEGRETO-persona') && !withText.includes('SEGRETO-SN') && !withText.includes('SEGRETO-router') && !withText.includes('192.168.'), withText);
+
+  assert((await page.evaluate(() => dm.doc())) === before, 'la mappa e cambiata');
+});
+
 await check('senza Monitoraggio la mappa non legge da sola: le letture partono solo quando il modo lo consente', async () => {
   const doc = { v: 1, current: 'mquiet', maps: [{ id: 'mquiet', name: 'Quieta', nodes: [
     { id: 'nqsw', kind: 'switch', name: 'Switch', host: '10.4.1.3', snmp: true, x: 0, y: 0 },

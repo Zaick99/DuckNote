@@ -872,6 +872,12 @@ with ports and speed — to keep editing in diagrams.net, to **JSON** (devices,
 cables, zones and VLANs of the map) and to two CSV files, the device inventory
 and the cable list, that Excel opens as they are.
 
+**Per ticket…** exports the same formats, or a text to paste, from a cleaned
+copy: aliases for names (`Router 1`), addresses (`10.99.x.y`, same subnets),
+MACs and Wi-Fi networks; no people, owners, serials, locations, access names
+or public addresses; notes and zone names only if you tick them. A preview
+shows what changes first, and the map is left as it is.
+
 **Not done**: SNMP and the APIs towards addresses outside the local networks,
 and writing anything to the devices — DuckNote only reads them. SNMP, the APIs
 and the exploration add and complete; they never move, replace or delete what

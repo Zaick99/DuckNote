@@ -1396,3 +1396,11 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-intervention-date { flex: none; color: var(--c-LabelTertiary); font-variant-numeric: tabular-nums; font-size: 11px; }
 .dm-intervention-new { align-self: flex-start; }
 @media (prefers-reduced-motion: reduce) { .dm-intervention { transition: none; } .dm-intervention:active { transform: none; } }
+
+/* «Per ticket»: l'anteprima di cosa cambia, il consenso per il testo libero e i formati */
+.dm-ticket { width: 360px; max-width: calc(100vw - 24px); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.dm-ticket-list { margin: 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 4px; color: var(--c-LabelSecondary); font-size: 12px; line-height: 1.4; }
+.dm-ticket-eg { color: var(--c-LabelTertiary); }
+.dm-ticket-consent { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--c-Label); cursor: pointer; }
+.dm-ticket-formats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dm-ticket-formats .dm-button { justify-content: flex-start; }
