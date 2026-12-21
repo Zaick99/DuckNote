@@ -33,6 +33,8 @@
         </Grid>
         <TextBox x:Name="OutlineFilter" DockPanel.Dock="Top" Style="{StaticResource SearchField}" Height="26" FontSize="12" Margin="12,0,12,4"
                  Tag="Cerca nei fogli" TextChanged="OnOutlineFilter" KeyDown="OnFilterKey" Visibility="Collapsed"/>
+        <!-- preferiti e recenti, sopra i libri (NotesPage.Quick.cs) -->
+        <StackPanel x:Name="QuickPanel" DockPanel.Dock="Top" Margin="10,0,10,4" Visibility="Collapsed"/>
           <!-- i libri si riordinano trascinandoli: la riga del libro segue il mouse, la linea dice dove va -->
           <Grid ClipToBounds="True">
             <ListBox x:Name="OutlineList" VirtualizingPanel.IsVirtualizing="False" Background="Transparent" BorderThickness="0" Padding="10,0,10,6"
@@ -50,6 +52,9 @@
                   <Separator/>
                   <MenuItem x:Name="MenuRename" Header="Modifica titolo" Click="OnRenamePage">
                     <MenuItem.Icon><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem x:Name="MenuFavorite" Header="Aggiungi ai preferiti" Click="OnFavorite">
+                    <MenuItem.Icon><TextBlock Text="&#xE734;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Yellow}"/></MenuItem.Icon>
                   </MenuItem>
                   <MenuItem x:Name="MenuMove" Header="Sposta nel libro" ToolTipService.ShowOnDisabled="True">
                     <MenuItem.Icon><TextBlock Text="&#xE8DE;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>

@@ -97,6 +97,12 @@ public sealed class AppSettings
     /// </summary>
     public List<string> ClosedOutline { get; set; } = [];
 
+    /// <summary>I fogli fissati in cima alla barra laterale (id), nell'ordine in cui si fissano.</summary>
+    public List<string> FavoriteSheets { get; set; } = [];
+
+    /// <summary>Gli ultimi fogli aperti (id), dal piu' recente.</summary>
+    public List<string> RecentSheets { get; set; } = [];
+
     /// <summary>
     /// Le righe del riepilogo gia' lette (impronte, vedi <see cref="Calendar.Digest.Mark"/>: niente
     /// nomi di host o titoli in chiaro): restano, ma non piu' come nuove.
@@ -299,6 +305,8 @@ public sealed class AppSettings
         LastRange ??= string.Empty;
         IgnoredHosts ??= string.Empty;
         ClosedOutline = [.. (ClosedOutline ?? []).OfType<string>().Where(key => key.Length is > 2 and <= 80).Distinct(StringComparer.Ordinal).Take(Outline.OutlineTree.MostClosed)];
+        FavoriteSheets = [.. (FavoriteSheets ?? []).OfType<string>().Where(Notebook.PageIds.IsValid).Distinct(StringComparer.Ordinal).Take(Outline.SheetShelf.MostFavorites)];
+        RecentSheets = [.. (RecentSheets ?? []).OfType<string>().Where(Notebook.PageIds.IsValid).Distinct(StringComparer.Ordinal).Take(Outline.SheetShelf.MostRecent)];
         DigestSeen = [.. (DigestSeen ?? []).OfType<string>().Where(mark => mark.Length == 24 && mark.All(char.IsAsciiHexDigitLower)).Distinct(StringComparer.Ordinal).TakeLast(600)];
         string todayIso = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         DigestLater = (DigestLater ?? []).Where(pair => pair.Key.Length == 24 && pair.Key.All(char.IsAsciiHexDigitLower) && pair.Value is { Length: 10 } && string.CompareOrdinal(pair.Value, todayIso) > 0)

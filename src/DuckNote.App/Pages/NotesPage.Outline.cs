@@ -28,6 +28,8 @@ public partial class NotesPage
     /// <summary>Ricostruisce la struttura tenendo le righe che c'erano: niente sfarfallio mentre si scrive.</summary>
     private void RefreshOutline()
     {
+        ShowQuick();
+
         if (!_outlineBound)
         {
             OutlineList.ItemsSource = _outline;
@@ -609,6 +611,8 @@ public partial class NotesPage
         }
 
         FillTrashMenu();
+        MenuFavorite.Visibility = book ? Visibility.Collapsed : Visibility.Visible;
+        MenuFavorite.Header = sheet is not null && _ws.IsFavorite(sheet.Id) ? "Togli dai preferiti" : "Aggiungi ai preferiti";
         MenuExportBook.IsEnabled = !_ws.IsLocked && !_ws.IsDamaged && ChosenVolume() is not null;
         MenuExportBook.Header = ChosenVolume() is { } shelf ? $"Esporta «{shelf.Title}» in Markdown…" : "Esporta il libro in Markdown…";
     }

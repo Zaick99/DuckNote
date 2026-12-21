@@ -1102,6 +1102,54 @@ public sealed class Workspace
         CalendarChanged?.Invoke();
     }
 
+    // ------------------------------------------------------------------ preferiti e recenti
+
+    private DateTime _shelfSaved = DateTime.MinValue;
+
+    /// <summary>Preferiti o recenti cambiati: la barra laterale li ridisegna.</summary>
+    public event Action? ShelfChanged;
+
+    /// <summary>Un foglio aperto: in testa ai recenti (sul disco al piu' ogni 30 secondi).</summary>
+    public void VisitSheet(string id)
+    {
+        if (IsLocked || !DuckNote.Notes.Outline.SheetShelf.Visit(Settings.RecentSheets, id))
+        {
+            return;
+        }
+
+        if (DateTime.UtcNow - _shelfSaved > TimeSpan.FromSeconds(30))
+        {
+            _shelfSaved = DateTime.UtcNow;
+            Settings.Save();
+        }
+
+        ShelfChanged?.Invoke();
+    }
+
+    /// <summary>Fissa o toglie un foglio dai preferiti. Torna true se adesso e' fra i preferiti.</summary>
+    public bool ToggleFavorite(string id)
+    {
+        bool on = DuckNote.Notes.Outline.SheetShelf.Toggle(Settings.FavoriteSheets, id);
+        Settings.Save();
+        ShelfChanged?.Invoke();
+        return on;
+    }
+
+    public bool IsFavorite(string id) => Settings.FavoriteSheets.Contains(id);
+
+    /// <summary>I preferiti che ci sono ancora e gli ultimi aperti (non preferiti, non quello aperto).</summary>
+    public (IReadOnlyList<Sheet> Favorites, IReadOnlyList<Sheet> Recent) Shelf()
+    {
+        if (IsLocked)
+        {
+            return ([], []);
+        }
+
+        (IReadOnlyList<string> pinned, IReadOnlyList<string> last) = DuckNote.Notes.Outline.SheetShelf.Shown(
+            Settings.FavoriteSheets, Settings.RecentSheets, id => Book.ById(id) is not null, CurrentSheet?.Id);
+        return ([.. pinned.Select(Book.ById).OfType<Sheet>()], [.. last.Select(Book.ById).OfType<Sheet>()]);
+    }
+
     // ------------------------------------------------------------------ riepilogo
 
     /// <summary>
