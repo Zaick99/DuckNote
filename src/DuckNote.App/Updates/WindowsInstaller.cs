@@ -74,6 +74,14 @@ internal sealed class WindowsInstaller : IUpdateInstaller
     {
         _downloaded = downloaded;
         Failure = File.Exists(downloaded) ? null : "il file scaricato non c'è più";
+
+        // un DuckNote firmato prende solo una versione firmata dallo stesso editore; uno senza firma
+        // (com'e' oggi) si fida dell'impronta pubblicata con la release
+        if (Failure is null && _exe is not null)
+        {
+            Failure = DuckNote.Notes.Updates.Publisher.SameOnWindows(Authenticode.Thumbprint(_exe), Authenticode.Thumbprint(downloaded));
+        }
+
         return Task.FromResult(Failure is null);
     }
 

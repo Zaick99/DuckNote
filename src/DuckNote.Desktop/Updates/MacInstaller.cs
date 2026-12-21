@@ -160,6 +160,19 @@ internal sealed class MacInstaller : IUpdateInstaller
                 return Fail($"la firma della nuova versione non torna ({Short(verify)})");
             }
 
+            // e deve arrivare dallo stesso editore: con una firma Developer ID lo stesso Team ID, e
+            // sempre lo stesso identificativo (un'app ad hoc non ha un editore da confrontare)
+            Outcome mine = await Run("/usr/bin/codesign", ["-dv", "--verbose=2", _bundle], cancel);
+            Outcome theirs = await Run("/usr/bin/codesign", ["-dv", "--verbose=2", staged], cancel);
+
+            if (DuckNote.Notes.Updates.Publisher.SameOnMac(
+                    DuckNote.Notes.Updates.Publisher.FromCodesign(mine.Errors + "\n" + mine.Output),
+                    DuckNote.Notes.Updates.Publisher.FromCodesign(theirs.Errors + "\n" + theirs.Output)) is { } stranger)
+            {
+                TryDelete(staged);
+                return Fail(stranger);
+            }
+
             _staged = staged;
             _image = downloaded;
             Log($"pronta: {staged}");
