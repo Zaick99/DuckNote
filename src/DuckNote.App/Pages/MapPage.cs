@@ -68,6 +68,13 @@ public sealed class MapPage : UserControl, IDuckPage
         };
 
         ws.NoteReplaced += () => Dispatcher.BeginInvoke(() => Load(focus: false));
+        ws.WorkModeChanged += () =>
+        {
+            if (_ready)
+            {
+                Dispatcher.BeginInvoke(() => Call($"dm.automatic({(_ws.AutomaticAllowed ? "true" : "false")})"));
+            }
+        };
         ws.AccessChanged += () => Dispatcher.BeginInvoke(PushAccess);
         // un accesso rinominato: gli apparati della pagina che lo usavano prendono il nome nuovo
         ws.AccessRenamed += (from, to) => Dispatcher.BeginInvoke(() =>
@@ -552,7 +559,9 @@ public sealed class MapPage : UserControl, IDuckPage
             ["hosts"] = MapFeed.Hosts(_ws.Session, _ws.Groups),
             ["groups"] = MapFeed.Groups(_ws.Groups),
             ["access"] = DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles),
-            ["snmpDefault"] = DuckNote.Notes.Settings.AccessProfiles.DefaultForPage(_ws.Settings)
+            ["snmpDefault"] = DuckNote.Notes.Settings.AccessProfiles.DefaultForPage(_ws.Settings),
+            // con i controlli a mano la mappa non rilegge da sola i suoi apparati
+            ["automatic"] = _ws.AutomaticAllowed
         });
 
         Call($"dm.load({_ws.MapJson ?? "null"}, {options})");

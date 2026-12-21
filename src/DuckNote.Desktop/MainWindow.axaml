@@ -94,7 +94,7 @@
           </Button>
 
           <!-- in fondo: il monitoraggio, con il pulsante che controlla gli host dei fogli -->
-          <Border DockPanel.Dock="Bottom" Classes="well" Margin="12,6,12,12" Padding="11,8">
+          <Border x:Name="StatusCard" DockPanel.Dock="Bottom" Classes="well" Margin="12,6,12,12" Padding="11,8">
             <StackPanel>
               <Grid ColumnDefinitions="*,Auto,Auto">
                 <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">

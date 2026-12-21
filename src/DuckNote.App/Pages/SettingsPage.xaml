@@ -177,7 +177,21 @@
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
           <StackPanel>
-        <TextBlock Text="MONITORAGGIO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+        <TextBlock Text="COME LAVORI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+        <Border Style="{StaticResource GroupCard}">
+          <StackPanel Margin="16,12">
+            <TextBlock Style="{StaticResource SetLabel}" Text="Quanto fa DuckNote da solo verso la rete"/>
+            <TextBlock x:Name="WorkModeNote" Style="{StaticResource SetNote}" TextWrapping="Wrap"/>
+            <Border Style="{StaticResource WellBox}" ui:Seg.Slide="True" Padding="3" HorizontalAlignment="Left" Margin="0,10,0,0">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="WorkNotes" Style="{StaticResource SegSlideSmall}" Content="Solo appunti" GroupName="workmode" Checked="OnWorkMode"/>
+                <RadioButton x:Name="WorkManual" Style="{StaticResource SegSlideSmall}" Content="Controlli manuali" GroupName="workmode" Checked="OnWorkMode"/>
+                <RadioButton x:Name="WorkMonitor" Style="{StaticResource SegSlideSmall}" Content="Monitoraggio" GroupName="workmode" Checked="OnWorkMode"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="MONITORAGGIO" Style="{StaticResource SetHeader}" Margin="16,18,0,8"/>
         <Border Style="{StaticResource GroupCard}" >
           <StackPanel Margin="0,4">
             <DockPanel Style="{StaticResource SetRow}">

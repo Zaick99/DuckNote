@@ -811,6 +811,13 @@ public sealed class Workspace
         switch (id)
         {
             case GroupViews.All:
+                // acceso da Rete: e' una scelta di monitorare, il modo di lavorare la segue
+                if (on && !AutomaticAllowed)
+                {
+                    SetWorkMode(WorkModes.Monitor);
+                    break;
+                }
+
                 Settings.MonitorEnabled = on;
                 Settings.Save();
                 StartTimers();
@@ -1151,8 +1158,35 @@ public sealed class Workspace
     /// <summary>L'ultima analisi l'ha fatta partire DuckNote da solo: la fine non merita una notifica.</summary>
     public bool ScanIsAutomatic { get; private set; }
 
+
+    /// <summary>Il modo di lavorare lascia che DuckNote contatti da solo gli indirizzi della nota.</summary>
+    public bool AutomaticAllowed => WorkModes.AllowsAutomatic(Settings.WorkMode);
+
+    /// <summary>Il modo di lavorare e' cambiato: i controlli automatici partono o si fermano.</summary>
+    public event Action? WorkModeChanged;
+
+    /// <summary>
+    /// Sceglie come si lavora: con il monitoraggio gli host si controllano da soli; con i controlli a
+    /// mano o solo appunti niente parte da solo (anche il monitoraggio si spegne).
+    /// </summary>
+    public void SetWorkMode(string mode)
+    {
+        Settings.WorkMode = WorkModes.Clean(mode);
+        Settings.WorkModeChosen = true;
+        Settings.MonitorEnabled = Settings.WorkMode == WorkModes.Monitor;
+        Settings.Save();
+        StartTimers();
+        WorkModeChanged?.Invoke();
+    }
+
     public async Task Scan(string targets, bool keep, bool automatic = false, bool force = false)
     {
+        // con i controlli a mano (o solo appunti) DuckNote non contatta niente da solo
+        if (automatic && !AutomaticAllowed)
+        {
+            return;
+        }
+
         ScanIsAutomatic = automatic;
         await Session.RunAsync(targets, Settings.ToScanOptions(), keep, force, Groups.InAny);
     }
@@ -1662,7 +1696,7 @@ public sealed class Workspace
         _monitor.Stop();
         _monitor.Interval = TimeSpan.FromSeconds(Math.Max(10, Settings.MonitorIntervalSec));
 
-        if (Settings.MonitorEnabled && !IsLocked)
+        if (Settings.MonitorEnabled && AutomaticAllowed && !IsLocked)
         {
             _monitor.Start();
         }

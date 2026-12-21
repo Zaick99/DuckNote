@@ -79,6 +79,11 @@ public partial class NotesPage
         int pages = _ws.Book.Sheets.Count;
         int books = _ws.Book.Volumes.Count;
         string many = $"{(books == 1 ? "1 libro" : $"{books} libri")} · {(pages == 1 ? "1 foglio" : $"{pages} fogli")}";
+        if (!_ws.AutomaticAllowed)
+        {
+            many += " · " + DuckNote.Notes.Settings.WorkModes.Label(_ws.Settings.WorkMode);
+        }
+
         OutlineFoot.Text = rows.Count == 0 ? $"{many}, niente che corrisponda" : many;
 
         // nell'indice e' evidenziato il foglio aperto (o un suo titolo), non quello di prima
