@@ -23,6 +23,15 @@ public sealed class AppSettings
     public bool MonitorEnabled { get; set; } = true;
     public int MonitorIntervalSec { get; set; } = 60;
 
+    /// <summary>
+    /// Come si lavora (vedi <see cref="WorkModes"/>): chi aggiorna da una versione di prima resta
+    /// nel monitoraggio che aveva; una nota nuova parte coi controlli a mano finche' non si sceglie.
+    /// </summary>
+    public string WorkMode { get; set; } = WorkModes.Monitor;
+
+    /// <summary>La scelta del modo di lavorare e' stata fatta (al primo avvio o nelle Impostazioni).</summary>
+    public bool WorkModeChosen { get; set; }
+
     public int MaxThreads { get; set; } = 256;
     public int MaxSockets { get; set; } = 900;
     public int PingCount { get; set; } = 2;
@@ -133,9 +142,10 @@ public sealed class AppSettings
 
         try
         {
+            // la prima volta in assoluto niente parte da solo verso la rete: prima si sceglie
             AppSettings loaded = File.Exists(path)
                 ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings()
-                : new AppSettings();
+                : new AppSettings { WorkMode = WorkModes.Manual, MonitorEnabled = false };
 
             loaded.OpenSecrets();
             return loaded.Sane();
@@ -252,6 +262,7 @@ public sealed class AppSettings
     public AppSettings Sane()
     {
         Theme = Theme == "dark" ? "dark" : "light";
+        WorkMode = WorkModes.Clean(WorkMode);
         AutosaveDebounceMs = Math.Clamp(AutosaveDebounceMs, 200, 60000);
         MonitorIntervalSec = Math.Clamp(MonitorIntervalSec, 10, 86400);
         MaxThreads = Math.Clamp(MaxThreads, 1, 1024);

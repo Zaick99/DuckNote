@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-970-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-973-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -44,24 +44,30 @@ For Windows and macOS. One file, nothing to install.
 
 ## Quick start
 
-1. **Write.** The first sheet is ready in the first book. Write as in any
-   editor: an address typed in the text (`192.168.1.10`, `nas.example.local`)
-   turns green or red a moment after you stop.
-2. **Make books.** The book button over the sidebar (**Nuovo libro**) adds a
+1. **Choose how you work.** At the first start a notification asks how much
+   DuckNote does by itself: **Solo appunti** (it only writes), **Controlli
+   manuali** (hosts are checked when you ask; the default) or **Monitoraggio**
+   (an address typed in the text, `192.168.1.10` or `nas.example.local`, turns
+   green or red a moment after you stop, and the hosts of the note are checked
+   at intervals). **Impostazioni** › **Scansione** › **Come lavori** changes it.
+2. **Write.** The first sheet is ready in the first book. Write as in any
+   editor.
+3. **Make books.** The book button over the sidebar (**Nuovo libro**) adds a
    book, which is a folder in `Documenti\DuckNote`, and **+** a sheet in it;
    books and sheets are put in order by dragging them.
-3. **Record an intervention.** A sheet per job: what was asked, what was done,
+4. **Record an intervention.** A sheet per job: what was asked, what was done,
    what to check next; **Calendario** keeps the next check as a reminder.
-4. **Look at the network.** **Rete** lists the addresses of the note and what a
+5. **Look at the network.** **Rete** lists the addresses of the note and what a
    scan finds; **Mappa** draws devices, ports and cables, and **Leggi
    l'apparato** reads a switch by SNMP or API.
-5. **Lock it.** **Impostazioni** › **Cassaforte** encrypts the whole note with a
+6. **Lock it.** **Impostazioni** › **Cassaforte** encrypts the whole note with a
    password.
 
 **Without a network.** DuckNote needs no account and no server: everything
 stays in the note on this computer. It checks the hosts of the note by itself
-(**Controlla da solo gli host della nota**) and looks for a new version at
-start (**Controlla all'avvio**); both can be turned off in **Impostazioni**.
+only in **Monitoraggio** (**Controlla da solo gli host della nota**), and looks
+for a new version at start (**Controlla all'avvio**); both can be turned off in
+**Impostazioni**.
 
 ---
 
@@ -1205,7 +1211,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               970 tests, including the fixtures written by the
+tests/               973 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

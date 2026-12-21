@@ -61,6 +61,9 @@ let wireAsked = 0;
 let wireTimer = 0;
 // la finestra dice quando la pagina si vede: l'onda dell'apertura aspetta che si veda
 let front = true;
+// il modo di lavorare dell'app: con i controlli a mano (o solo appunti) la mappa non rilegge da
+// sola i suoi apparati; «Leggi l'apparato» e «Esplora la rete» restano a portata
+let automatic = true;
 let pendingEnter = false;
 
 /** La tastiera alla mappa (e agli appunti): un campo nascosto, con un carattere selezionato. */
@@ -1715,7 +1718,7 @@ function snmpTick() {
       inspector.refresh('snmp');
     }
   }
-  if (!front) return;
+  if (!front || !automatic) return;
   for (const node of snmpNodes()) askSnmp(node);
 }
 
@@ -2407,6 +2410,8 @@ window.dm = {
     // i nascosti si rivedono per un po': un'altra nota (o la stessa riaperta) riparte senza
     scene.showHidden = false;
     if (options.hosts) store.setHosts(options.hosts, options.groups);
+    // le letture da sole solo se il modo di lavoro le consente (Monitoraggio); senza dirlo si', come prima
+    automatic = options.automatic !== false;
     if (options.access) store.setAccess(options.access, options.snmpDefault);
     else if (options.snmpDefault) store.setSnmpDefault(options.snmpDefault);
     store.load(raw);
@@ -2443,6 +2448,13 @@ window.dm = {
   },
 
   /** La finestra nasconde la pagina (un'altra pagina in primo piano). */
+  /** Il modo di lavorare e' cambiato: con false la mappa non rilegge piu' da sola i suoi apparati. */
+  automatic(on) {
+    automatic = !!on;
+    if (automatic) setTimeout(snmpTick, 400);
+    return true;
+  },
+
   hidden() {
     front = false;
     pageAway(app);

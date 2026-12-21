@@ -44,6 +44,19 @@ reminder.**
   once; nothing else in the note changes. The trash fills by itself at every
   save, whatever removed the sheet, and keeps up to about 48 MB, dropping the
   oldest first.
+- **Choose how much DuckNote does by itself.** **Impostazioni** › **Scansione**
+  › **Come lavori** has three ways of working. **Solo appunti** is for writing:
+  nothing goes out by itself towards the addresses of the note, and the
+  monitoring card leaves the sidebar. **Controlli manuali** checks hosts only
+  when asked — the button of the monitoring card, **Rete**, the map — and the
+  card says so. **Monitoraggio** is DuckNote as before: the hosts of the note
+  are checked at intervals, an address just written at once, and the map reads
+  its devices again by itself. A new installation starts with **Controlli
+  manuali** and asks at the first start, with a notification that stays until
+  a choice is made (right-click for the three ways, a click for the settings);
+  an existing installation keeps **Monitoraggio**. Outside it the sidebar shows
+  the way of working next to the count of the sheets, and turning on the
+  monitoring of a group switches to **Monitoraggio**.
 
 ### Changed
 

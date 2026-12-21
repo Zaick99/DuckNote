@@ -379,6 +379,12 @@ public sealed partial class MainWindow : Window
         CheckUpdatesSoon();
         _ws.Start();
         WarnUnreadableSecrets();
+        AskWorkMode();
+        _ws.WorkModeChanged += () =>
+        {
+            _notices.Withdraw(key => key == "workmode");
+            ShowMonitor();
+        };
         ShowHosts();
         ShowMonitor();
         ShowSaved();
@@ -1040,6 +1046,33 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private readonly SummaryGate _summaryGate = new();
 
+    /// <summary>
+    /// Al primo avvio (e finche' non si sceglie): come si vuole lavorare. Col tasto destro si
+    /// sceglie subito, con un clic si aprono le Impostazioni, Scansione.
+    /// </summary>
+    private void AskWorkMode()
+    {
+        if (_ws.Settings.WorkModeChosen || _ws.IsLocked)
+        {
+            return;
+        }
+
+        string now = _ws.Settings.WorkMode;
+        _notices.Toast("network", "Blue", "Come vuoi lavorare con DuckNote?",
+            $"Adesso: {DuckNote.Notes.Settings.WorkModes.Label(now)}. Tasto destro per scegliere fra Solo appunti, Controlli manuali e Monitoraggio; un clic per le Impostazioni.",
+            () =>
+            {
+                Navigate("settings");
+                _settings.ShowScan();
+            }, sticky: true, tab: "Benvenuto",
+            more: [.. DuckNote.Notes.Settings.WorkModes.All.Select(mode => new NoticeAction(DuckNote.Notes.Settings.WorkModes.Label(mode), () =>
+            {
+                _ws.SetWorkMode(mode);
+                _ws.Say($"{DuckNote.Notes.Settings.WorkModes.Label(mode)}: {DuckNote.Notes.Settings.WorkModes.Describe(mode)}");
+            }))], key: "workmode");
+    }
+
+
     /// <summary>Qualcosa e' entrato nel cestino: lo si dice, e un clic lo rimette nella nota.</summary>
     private void AnnounceTrash(IReadOnlyList<DuckNote.Notes.Notebook.TrashedItem> items)
     {
@@ -1189,20 +1222,31 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // Solo appunti: la barra resta per scrivere, la scheda torna solo con un'analisi chiesta a mano
+        string mode = _ws.Settings.WorkMode;
+        bool auto = _ws.AutomaticAllowed;
+
+        if (mode == DuckNote.Notes.Settings.WorkModes.Notes)
+        {
+            StatusCard.IsVisible = false;
+            return;
+        }
+
         // gli host che il monitoraggio controlla davvero: quelli dei gruppi col loro interruttore acceso
         int hosts = _ws.MonitoredCount;
         Card(
-            "Monitoraggio",
-            _ws.Settings.MonitorEnabled
+            auto ? "Monitoraggio" : DuckNote.Notes.Settings.WorkModes.Label(mode),
+            _ws.Settings.MonitorEnabled && auto
                 ? string.Create(CultureInfo.CurrentCulture, $"{hosts} host controllati, ogni {_ws.Settings.MonitorIntervalSec} s. {session.UpCount} attivi, {session.DownCount} spenti.")
-                : "Spento: gli host si controllano solo a mano.",
+                : auto ? "Spento: gli host si controllano solo a mano." : "Gli host si controllano quando lo chiedi, con il pulsante qui accanto o da Rete.",
             null,
-            _ws.Settings.MonitorEnabled ? (session.DownCount > 0 ? "Orange" : "Green") : "Gray",
-            _ws.Settings.MonitorEnabled ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Settings.MonitorIntervalSec}s") : "fermo");
+            _ws.Settings.MonitorEnabled && auto ? (session.DownCount > 0 ? "Orange" : "Green") : "Gray",
+            _ws.Settings.MonitorEnabled && auto ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Settings.MonitorIntervalSec}s") : auto ? "fermo" : "a mano");
     }
 
     private void Card(string title, string text, double? progress, string dot, string right)
     {
+        StatusCard.IsVisible = true;
         CardTitle.Text = title;
         CardText.Text = text;
         CardRight.Text = right;

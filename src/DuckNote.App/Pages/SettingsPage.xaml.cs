@@ -82,6 +82,9 @@ public partial class SettingsPage : UserControl, IDuckPage
     /// <summary>Porta in primo piano la scheda Accessi («Gestisci accessi…» dalla mappa).</summary>
     public void ShowAccesses() => SecAccess.IsChecked = true;
 
+    /// <summary>Porta in primo piano la scheda Scansione (il modo di lavorare).</summary>
+    public void ShowScan() => SecScan.IsChecked = true;
+
     public void OnShown()
     {
         _loading = true;
@@ -108,6 +111,7 @@ public partial class SettingsPage : UserControl, IDuckPage
 
         Monitor.IsChecked = S.MonitorEnabled;
         MonitorSec.Text = Number(S.MonitorIntervalSec);
+        ShowWorkMode();
         Threads.Text = Number(S.MaxThreads);
         Sockets.Text = Number(S.MaxSockets);
         PingCount.Text = Number(S.PingCount);
@@ -219,6 +223,32 @@ public partial class SettingsPage : UserControl, IDuckPage
 
     // ------------------------------------------------------------------ interruttori e numeri
 
+    /// <summary>Il modo di lavorare scelto: segmento acceso e la sua spiegazione.</summary>
+    private void ShowWorkMode()
+    {
+        bool was = _loading;
+        _loading = true;
+        WorkNotes.IsChecked = S.WorkMode == WorkModes.Notes;
+        WorkManual.IsChecked = S.WorkMode == WorkModes.Manual;
+        WorkMonitor.IsChecked = S.WorkMode == WorkModes.Monitor;
+        WorkModeNote.Text = WorkModes.Describe(S.WorkMode);
+        Monitor.IsChecked = S.MonitorEnabled;
+        _loading = was;
+    }
+
+    private void OnWorkMode(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton { IsChecked: true } chosen)
+        {
+            return;
+        }
+
+        string mode = chosen == WorkNotes ? WorkModes.Notes : chosen == WorkManual ? WorkModes.Manual : WorkModes.Monitor;
+        _ws.SetWorkMode(mode);
+        ShowWorkMode();
+        _ws.Say($"{WorkModes.Label(mode)}: {WorkModes.Describe(mode)}");
+    }
+
     private void OnSwitch(object sender, RoutedEventArgs e)
     {
         if (_loading)
@@ -227,6 +257,14 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
 
         S.AutosaveEnabled = Autosave.IsChecked == true;
+
+        // acceso a mano con i controlli manuali: e' una scelta di monitorare
+        if (Monitor.IsChecked == true && !_ws.AutomaticAllowed)
+        {
+            _ws.SetWorkMode(WorkModes.Monitor);
+            ShowWorkMode();
+        }
+
         S.MonitorEnabled = Monitor.IsChecked == true;
         S.ScanDeadHosts = DeadHosts.IsChecked == true;
         S.CheckPortsWhenOffline = OfflinePorts.IsChecked == true;

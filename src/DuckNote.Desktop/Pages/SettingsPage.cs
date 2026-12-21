@@ -70,6 +70,10 @@ public sealed class SettingsPage : UserControl, IDuckPage
 
     // scansione
     private readonly OnOff _monitor;
+    private readonly RadioButton _workNotes;
+    private readonly RadioButton _workManual;
+    private readonly RadioButton _workMonitor;
+    private readonly TextBlock _workNote = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBox _monitorSec = Kit.Number(90, "60");
     private readonly TextBox _ports = new() { Height = 64, TextWrapping = TextWrapping.Wrap, AcceptsReturn = false, PlaceholderText = "22, 80, 443", Margin = new Thickness(0, 8, 0, 0), VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(10, 8) };
     private readonly TextBlock _portsInfo = Kit.Note(string.Empty);
@@ -155,6 +159,23 @@ public sealed class SettingsPage : UserControl, IDuckPage
 
         _autosave = Kit.Switch(false, _ => OnSwitch());
         _monitor = Kit.Switch(false, _ => OnSwitch());
+        _workNotes = Segment("workmode", "Solo appunti");
+        _workManual = Segment("workmode", "Controlli manuali");
+        _workMonitor = Segment("workmode", "Monitoraggio");
+        _workNote.Bind(TextBlock.ForegroundProperty, _workNote.GetResourceObservable("LabelSecondary"));
+        foreach (RadioButton work in new[] { _workNotes, _workManual, _workMonitor })
+        {
+            work.IsCheckedChanged += (_, _) =>
+            {
+                if (work.IsChecked == true && !_loading)
+                {
+                    string mode = work == _workNotes ? WorkModes.Notes : work == _workManual ? WorkModes.Manual : WorkModes.Monitor;
+                    _ws.SetWorkMode(mode);
+                    ShowWorkMode();
+                    _ws.Say($"{WorkModes.Label(mode)}: {WorkModes.Describe(mode)}");
+                }
+            };
+        }
         _deadHosts = Kit.Switch(false, _ => OnSwitch());
         _offlinePorts = Kit.Switch(true, _ => OnSwitch());
         _dns = Kit.Switch(false, _ => OnSwitch());
@@ -242,7 +263,9 @@ public sealed class SettingsPage : UserControl, IDuckPage
                             "L'indirizzo sotto il cursore è una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa.", _hostMs))))),
             Panel(Kit.Columns(
                 Kit.Stack(
-                    Kit.Header("Monitoraggio", first: true),
+                    Kit.Header("Come lavori", first: true),
+                    Kit.Group(Kit.Block("Quanto fa DuckNote da solo verso la rete", null, new StackPanel { Children = { _workNote, Well(new Thickness(0, 10, 0, 0), _workNotes, _workManual, _workMonitor) } })),
+                    Kit.Header("Monitoraggio"),
                     Kit.Group(
                         Kit.Row("Controlla da solo gli host della nota", "Senza notifiche: il risultato si vede nei colori degli indirizzi.", _monitor),
                         Kit.Row("Ogni quanti secondi", null, _monitorSec)),
@@ -398,6 +421,9 @@ public sealed class SettingsPage : UserControl, IDuckPage
     /// <summary>Porta in primo piano la scheda Accessi («Gestisci accessi…» dalla mappa).</summary>
     public void ShowAccesses() => _tabs[AccessTab].IsChecked = true;
 
+    /// <summary>Porta in primo piano la scheda Scansione (il modo di lavorare).</summary>
+    public void ShowScan() => _tabs[2].IsChecked = true;
+
     public void OnShown()
     {
         _loading = true;
@@ -423,6 +449,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
         _hostMs.Text = Number(S.HostDebounceMs);
 
         _monitor.IsChecked = S.MonitorEnabled;
+        ShowWorkMode();
         _monitorSec.Text = Number(S.MonitorIntervalSec);
         _threads.Text = Number(S.MaxThreads);
         _sockets.Text = Number(S.MaxSockets);
@@ -557,6 +584,19 @@ public sealed class SettingsPage : UserControl, IDuckPage
 
     // ------------------------------------------------------------------ interruttori e numeri
 
+    /// <summary>Il modo di lavorare scelto: segmento acceso e la sua spiegazione.</summary>
+    private void ShowWorkMode()
+    {
+        bool was = _loading;
+        _loading = true;
+        _workNotes.IsChecked = S.WorkMode == WorkModes.Notes;
+        _workManual.IsChecked = S.WorkMode == WorkModes.Manual;
+        _workMonitor.IsChecked = S.WorkMode == WorkModes.Monitor;
+        _workNote.Text = WorkModes.Describe(S.WorkMode);
+        _monitor.IsChecked = S.MonitorEnabled;
+        _loading = was;
+    }
+
     private void OnSwitch()
     {
         if (_loading)
@@ -565,6 +605,14 @@ public sealed class SettingsPage : UserControl, IDuckPage
         }
 
         S.AutosaveEnabled = _autosave.IsChecked == true;
+
+        // acceso a mano con i controlli manuali: e' una scelta di monitorare
+        if (_monitor.IsChecked == true && !_ws.AutomaticAllowed)
+        {
+            _ws.SetWorkMode(WorkModes.Monitor);
+            ShowWorkMode();
+        }
+
         S.MonitorEnabled = _monitor.IsChecked == true;
         S.ScanDeadHosts = _deadHosts.IsChecked == true;
         S.CheckPortsWhenOffline = _offlinePorts.IsChecked == true;

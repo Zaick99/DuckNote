@@ -2226,6 +2226,26 @@ await check('Accesso della scheda (solo il nome), le proposte dalle letture, Rin
   assert((await map()).nodes.find((n) => n.id === 'nap5').name === 'ap-salotto', 'Rinomina da SNMP dal menu');
 });
 
+await check('senza Monitoraggio la mappa non legge da sola: le letture partono solo quando il modo lo consente', async () => {
+  const doc = { v: 1, current: 'mquiet', maps: [{ id: 'mquiet', name: 'Quieta', nodes: [
+    { id: 'nqsw', kind: 'switch', name: 'Switch', host: '10.4.1.3', snmp: true, x: 0, y: 0 },
+  ], links: [], zones: [], view: { x: 200, y: 160, k: 0.7 } }] };
+  await resetKeepingReads(doc, { automatic: false });
+  await page.waitForTimeout(1500);
+  const quiet = (await messages()).filter((x) => x.t === 'snmp');
+  assert(quiet.length === 0, `letture senza Monitoraggio: ${JSON.stringify(quiet)}`);
+  // il modo diventa Monitoraggio: la lettura parte senza riaprire la mappa
+  await page.evaluate(() => dm.automatic(true));
+  const asked = await until(async () => (await messages()).find((x) => x.t === 'snmp' && x.host === '10.4.1.3') ?? null, 15000);
+  assert(asked, 'col Monitoraggio la lettura non parte');
+  // e una mappa riaperta senza dirlo legge come sempre
+  await page.evaluate(() => dm.automatic(false));
+  const other = JSON.parse(JSON.stringify(doc));
+  other.maps[0].nodes[0].host = '10.4.1.4';
+  await resetKeepingReads(other);
+  assert(await until(async () => (await messages()).some((x) => x.t === 'snmp' && x.host === '10.4.1.4'), 15000), 'riaperta senza opzione non legge');
+});
+
 await check('un apparato in Automatico porta con la lettura le console UniFi della mappa, e una lettura fallita dice come è stata chiesta', async () => {
   // la Dream Machine si legge con un accesso API UniFi senza indirizzo (la console e' lei); l'AP e il
   // NAS sono appena aggiunti, in «Automatico» e con un accesso SNMP v3; il MikroTik e' un'altra API

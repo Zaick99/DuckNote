@@ -53,6 +53,7 @@ public partial class NotesPage : UserControl, IDuckPage
         OutlineTree.Restore(ws.Settings.ClosedOutline, _openBranches);
         ws.Caret = () => _watcher.CaretRow is { } row ? (row, Doc.OffsetOf(row, Editor.CaretPosition)) : (null, -1);
         ws.NoteReplaced += OnNoteReplaced;
+        ws.WorkModeChanged += RefreshOutline;
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
         ws.TrashRestored += id =>
         {
