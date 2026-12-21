@@ -545,6 +545,8 @@ public sealed partial class NotesPage
             menu.Items.Add(rename);
             menu.Items.Add(new Separator());
             menu.Items.Add(drop);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(TrashMenu());
             return menu;
         }
 
@@ -578,7 +580,78 @@ public sealed partial class NotesPage
         remove.Click += (_, _) => DropSheet(row.PageId);
         menu.Items.Add(new Separator());
         menu.Items.Add(remove);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(TrashMenu());
         return menu;
+    }
+
+    /// <summary>
+    /// Il cestino nel menu: le voci (le piu' recenti prima), ognuna da rimettere nella nota come
+    /// copia o da eliminare per sempre, e in fondo Svuota il cestino.
+    /// </summary>
+    private MenuItem TrashMenu()
+    {
+        MenuItem trash = new() { Header = "Cestino", Icon = new Glyph { Kind = "undo" } };
+        IReadOnlyList<TrashedItem> items = _ws.TrashItems;
+
+        if (items.Count == 0)
+        {
+            trash.Items.Add(new MenuItem { Header = "Il cestino è vuoto", IsEnabled = false });
+            return trash;
+        }
+
+        foreach (TrashedItem item in items.Take(15))
+        {
+            MenuItem entry = new() { Header = new TextBlock { Text = NoteTrash.Label(item, DateTime.Now) } };
+            MenuItem back = new() { Header = "Rimetti nella nota" };
+            back.Click += (_, _) => RestoreTrash(item);
+            MenuItem gone = new() { Header = "Elimina per sempre…" };
+            gone.Click += async (_, _) =>
+            {
+                if (await Views.Message.Ask(TopLevel.GetTopLevel(this) as Window, "Eliminare per sempre?",
+                        $"{NoteTrash.Label(item, DateTime.Now)} esce dal cestino e non si potrà più riprendere.", "Elimina per sempre", danger: true))
+                {
+                    _ws.DropFromTrash(item.Id);
+                    _ws.Say("Eliminato per sempre.");
+                }
+            };
+            entry.Items.Add(back);
+            entry.Items.Add(gone);
+            trash.Items.Add(entry);
+        }
+
+        if (items.Count > 15)
+        {
+            trash.Items.Add(new MenuItem { Header = $"e altre {items.Count - 15} voci", IsEnabled = false });
+        }
+
+        trash.Items.Add(new Separator());
+        MenuItem empty = new() { Header = "Svuota il cestino…" };
+        empty.Click += async (_, _) =>
+        {
+            if (await Views.Message.Ask(TopLevel.GetTopLevel(this) as Window, "Svuotare il cestino?",
+                    items.Count == 1 ? "La voce nel cestino non si potrà più riprendere." : $"Le {items.Count} voci nel cestino non si potranno più riprendere.", "Svuota", danger: true))
+            {
+                _ws.DropFromTrash(null);
+                _ws.Say("Cestino svuotato.");
+            }
+        };
+        trash.Items.Add(empty);
+        return trash;
+    }
+
+    /// <summary>Una voce del cestino torna nella nota, come copia: la nota si riapre e si mostra il foglio.</summary>
+    private void RestoreTrash(TrashedItem item)
+    {
+        _ws.SaveNote();
+
+        if (!_ws.RestoreFromTrash(item.Id))
+        {
+            _ws.Say("Non si è potuto rimettere nella nota.");
+            return;
+        }
+
+        _ws.Say($"{NoteTrash.Label(item, DateTime.Now)}: di nuovo nella nota.");
     }
 
     private static readonly Lazy<Avalonia.Media.Imaging.Bitmap?> SheetBitmap = new(() =>
@@ -788,7 +861,7 @@ public sealed partial class NotesPage
         }
 
         bool sure = await Views.Message.Ask(TopLevel.GetTopLevel(this) as Window, "Eliminare il foglio?",
-            $"\"{sheet.Title}\" e tutto quello che c'è scritto se ne vanno dalla nota.", "Elimina", danger: true);
+            $"\"{sheet.Title}\" e tutto quello che c'è scritto se ne vanno dalla nota, nel Cestino per 30 giorni.", "Elimina", danger: true);
 
         if (!sure)
         {
@@ -838,7 +911,7 @@ public sealed partial class NotesPage
         int pages = _ws.Book.SheetsOf(volume).Count();
         string what = pages == 1 ? "il suo foglio" : string.Create(CultureInfo.CurrentCulture, $"i suoi {pages} fogli");
         bool sure = await Views.Message.Ask(TopLevel.GetTopLevel(this) as Window, "Eliminare il libro?",
-            $"\"{volume.Title}\" e {what} se ne vanno dalla nota, e la sua cartella dal disco.", "Elimina libro", danger: true);
+            $"\"{volume.Title}\" e {what} se ne vanno dalla nota, e la sua cartella dal disco. Restano nel Cestino per 30 giorni.", "Elimina libro", danger: true);
 
         if (!sure)
         {

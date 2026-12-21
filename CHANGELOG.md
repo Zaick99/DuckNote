@@ -33,6 +33,17 @@ reminder.**
   titles, notes, devices or addresses; **Con titoli e appunti** adds them.
   Hours stay as written, also across the change of summer time, and an item on
   the 31st falls on the last day of shorter months, as in DuckNote.
+- **A trash for sheets and books.** A sheet or a book removed from the note
+  goes to a trash inside the note — encrypted with it when encryption is on —
+  with its text and its frames, for 30 days. A notification says so, and a click
+  on it puts it back; later, a right-click on a sheet or a book opens
+  **Cestino**, where each item says what it was, from which book and when, and
+  can be put back (**Rimetti nella nota**) or removed for good (**Elimina per
+  sempre…**), and **Svuota il cestino…** empties it. What comes back is a copy,
+  in its book if it is still there or in a new one with its name, and opens at
+  once; nothing else in the note changes. The trash fills by itself at every
+  save, whatever removed the sheet, and keeps up to about 48 MB, dropping the
+  oldest first.
 
 ### Changed
 
@@ -152,6 +163,11 @@ reminder.**
   of the books check the same limits before writing anything; past them the
   save fails and says what is too large, and the files on disk stay as they
   were.
+- **A sheet only in the books folder is not lost at start.** When the whole
+  copy of the note wins over the folder of the books at start — a copy written
+  by an older version, or put back from a backup — the sheets that only the
+  folder had left the note, and with encryption on their files were removed.
+  Now they go to the trash, from where they can be put back.
 
 ## [0.0.44] - 2026-12-18
 

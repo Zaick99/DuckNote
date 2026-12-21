@@ -553,6 +553,10 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(LibraryStart.Newer, opened.Start);
         Assert.DoesNotContain(opened.Archive!.Pages, page => page.Id == "pag002");
         Assert.False(File.Exists(At("Lavoro", "Server.xaml")));
+        // ma "Server" non e' perso: e' nel cestino, da riprendere
+        TrashedItem kept = Assert.Single(NoteTrash.Read(opened.Archive.Trash).Items);
+        Assert.Equal("Server", kept.Name);
+        Assert.Equal(Encoding.UTF8.GetString(Xaml("server")), Encoding.UTF8.GetString(Assert.Single(kept.Pages).Xaml));
         Assert.True(File.Exists(At("Lavoro", "Nuova.xaml")));
         Assert.Equal(LibraryFolder.StampOf(written), new LibraryFolder(_root).Read().Stamp);
     }

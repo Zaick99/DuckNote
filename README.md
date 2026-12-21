@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-965-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-970-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -201,7 +201,9 @@ sheet a `.xaml` file in it, named like the sheet, so a book can be browsed,
 copied or backed up like any folder. **Nuovo libro** adds a book with its first
 sheet, **Rinomina libro** renames its folder, **Sposta nel libro** ▸ moves a
 sheet and its file to another book, **Elimina libro…** asks before removing a
-book with all its sheets. A `.xaml` copied into a book by hand is a new sheet
+book with all its sheets. What is removed stays in **Cestino** (right-click on a
+sheet or a book) for 30 days, and comes back as a copy with **Rimetti nella
+nota**. A `.xaml` copied into a book by hand is a new sheet
 at the next start, and files DuckNote does not know are left alone. With
 encryption on, the folders and files get random names and their contents are
 encrypted, so not even the names of the books show.
@@ -1203,7 +1205,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               965 tests, including the fixtures written by the
+tests/               970 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

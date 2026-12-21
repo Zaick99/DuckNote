@@ -72,6 +72,15 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
         OutlineTree.Restore(ws.Settings.ClosedOutline, _open);
         ws.NoteReplaced += OnNoteReplaced;
+        // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
+        ws.TrashRestored += id =>
+        {
+            if (_ws.Book.ById(id) is { } back)
+            {
+                Wanted?.Invoke();
+                Show(back);
+            }
+        };
         ws.HostsChanged += PushHosts;
         ws.Saved += ShowMeta;
         Palette.Changed += _ => PushTheme();

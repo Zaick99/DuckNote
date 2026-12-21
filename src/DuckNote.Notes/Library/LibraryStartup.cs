@@ -71,6 +71,15 @@ public static class LibraryStartup
             if (read.Archive is { } found)
             {
                 Merge(archive, found, read.Adopted);
+
+                // i fogli che la cartella aveva e la copia no (una copia di una versione di prima,
+                // o rimessa da un backup) lasciano la cartella, ma non si perdono: vanno nel cestino
+                NoteTrash trash = NoteTrash.Read(archive.Trash);
+
+                if (trash.Collect(found, archive, DateTime.UtcNow) > 0)
+                {
+                    archive.Trash = trash.Write();
+                }
             }
         }
         else

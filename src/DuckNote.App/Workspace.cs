@@ -393,6 +393,7 @@ public sealed class Workspace
         else if (Book.Load(opened?.Archive) is { } saved)
         {
             Book = saved;
+            StartTrash(opened!.Archive);
             string said = Disk.Describe(opened!);
             Say(said.Length > 0 ? said : Vault.IsOpen ? "Nota aperta dalla cassaforte." : "Nota aperta.");
         }
@@ -500,6 +501,7 @@ public sealed class Workspace
         try
         {
             photo = Book.Snapshot();
+            CollectTrash(photo);
         }
         finally
         {
@@ -886,6 +888,121 @@ public sealed class Workspace
 
     /// <summary>Il calendario e' cambiato (una voce, un certificato, un'altra nota).</summary>
     public event Action? CalendarChanged;
+
+    // ------------------------------------------------------------------ cestino
+
+    /// <summary>
+    /// La nota com'era all'ultimo salvataggio (o all'apertura): a ogni salvataggio i fogli che
+    /// c'erano e non ci sono piu' entrano nel cestino. Al blocco se ne va con la nota.
+    /// </summary>
+    private NoteArchive? _lastPhoto;
+
+    /// <summary>Qualcosa e' entrato nel cestino (le voci appena entrate, prima la piu' recente).</summary>
+    public event Action<IReadOnlyList<TrashedItem>>? Trashed;
+
+    /// <summary>Un foglio e' tornato dal cestino: la nota e' stata riaperta con lui, e lo si mostra.</summary>
+    public event Action<string>? TrashRestored;
+
+    /// <summary>Quello che c'e' nel cestino, prima il piu' recente (vuoto a nota bloccata).</summary>
+    public IReadOnlyList<TrashedItem> TrashItems => IsLocked || IsDamaged ? [] : NoteTrash.Read(Book.Trash).Items;
+
+    /// <summary>La foto appena fatta per il salvataggio: quello che manca rispetto a prima va nel cestino.</summary>
+    private void CollectTrash(NoteArchive photo)
+    {
+        NoteTrash trash = NoteTrash.Read(Book.Trash);
+        int added = trash.Collect(_lastPhoto, photo, DateTime.UtcNow);
+        _lastPhoto = photo;
+
+        if (added == 0)
+        {
+            return;
+        }
+
+        Book.Trash = trash.Write();
+        photo.Trash = Book.Trash;
+        Trashed?.Invoke([.. trash.Items.Take(added)]);
+    }
+
+    /// <summary>All'apertura: la foto di partenza, e via dal cestino quello che ha piu' di 30 giorni.</summary>
+    private void StartTrash(NoteArchive? opened)
+    {
+        _lastPhoto = opened;
+
+        if (Book.Trash is null)
+        {
+            return;
+        }
+
+        NoteTrash trash = NoteTrash.Read(Book.Trash);
+        int before = trash.Items.Count;
+        trash.Trim(DateTime.UtcNow);
+
+        if (trash.Items.Count != before)
+        {
+            Book.Trash = trash.Write();
+            _dirty = true;
+        }
+    }
+
+    /// <summary>
+    /// Rimette una voce del cestino nella nota, come copia, e riapre la nota con lei (la
+    /// cronologia di Annulla dei fogli riparte). Torna false se non si puo'.
+    /// </summary>
+    public bool RestoreFromTrash(string id)
+    {
+        if (IsLocked || IsDamaged)
+        {
+            return false;
+        }
+
+        NoteArchive photo = Book.Snapshot();
+        NoteTrash trash = NoteTrash.Read(Book.Trash);
+        IReadOnlyList<string> back = trash.Restore(id, photo);
+
+        if (back.Count == 0)
+        {
+            return false;
+        }
+
+        photo.Trash = trash.Write();
+
+        if (Book.Load(photo) is not { } restored)
+        {
+            return false;
+        }
+
+        Book = restored;
+        _lastPhoto = photo;
+        _noteHosts = null;
+        _mapHosts = null;
+        Touch();
+        NoteReplaced?.Invoke();
+        TrashRestored?.Invoke(back[0]);
+        return true;
+    }
+
+    /// <summary>Via per sempre una voce del cestino (o tutto, con null).</summary>
+    public void DropFromTrash(string? id)
+    {
+        if (IsLocked || IsDamaged)
+        {
+            return;
+        }
+
+        NoteTrash trash = NoteTrash.Read(Book.Trash);
+
+        if (id is null)
+        {
+            trash.Items.Clear();
+        }
+        else if (!trash.Remove(id))
+        {
+            return;
+        }
+
+        Book.Trash = trash.Write();
+        Touch();
+    }
 
     /// <summary>La nota si e' aperta: il riepilogo del calendario (anche vuoto).</summary>
     public event Action<AgendaSummary>? CalendarOpened;
@@ -1444,6 +1561,7 @@ public sealed class Workspace
         _reservedWritten = string.Empty;
 
         Book.Forget();
+        _lastPhoto = null;
         Snmp.Forget();
         Book = Book.Of(Doc.Empty());
         Session.Clear();

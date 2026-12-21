@@ -129,6 +129,9 @@ public sealed class Book
     /// <summary>Il calendario (calendario.json), se la nota ne ha: si sostituisce intero.</summary>
     public byte[]? Calendar { get; set; }
 
+    /// <summary>Il cestino della nota (vedi <see cref="NoteTrash"/>); null se e' vuoto.</summary>
+    public byte[]? Trash { get; set; }
+
     /// <summary>Le voci del file scritte da una versione piu' nuova: si riscrivono tali e quali.</summary>
     public Dictionary<string, byte[]> Extras { get; } = new(StringComparer.Ordinal);
 
@@ -303,6 +306,7 @@ public sealed class Book
         book.Map = archive.Map;
         book.Groups = archive.Groups;
         book.Calendar = archive.Calendar;
+        book.Trash = archive.Trash;
 
         foreach ((string entry, byte[] value) in archive.Extras)
         {
@@ -353,6 +357,7 @@ public sealed class Book
         archive.Map = Map;
         archive.Groups = Groups;
         archive.Calendar = Calendar;
+        archive.Trash = Trash;
 
         foreach ((string entry, byte[] bytes) in Extras)
         {
@@ -380,7 +385,7 @@ public sealed class Book
             CryptographicOperations.ZeroMemory(bytes);
         }
 
-        foreach (byte[]? data in (byte[]?[])[Map, Groups, Calendar])
+        foreach (byte[]? data in (byte[]?[])[Map, Groups, Calendar, Trash])
         {
             if (data is not null)
             {
@@ -394,6 +399,7 @@ public sealed class Book
         Map = null;
         Groups = null;
         Calendar = null;
+        Trash = null;
         _sheets.Clear();
     }
 
