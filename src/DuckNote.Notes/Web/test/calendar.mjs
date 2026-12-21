@@ -692,6 +692,35 @@ await check('feedback dei pulsanti: identico alla mappa e fermo con movimento ri
   }
 });
 
+await check('Riduci movimento ferma anche un rimbalzo o una pressione già in corso', async () => {
+  const button = page.locator('.dc-new');
+  await load();
+  try {
+    for (const phase of ['rilascio', 'pressione']) {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await button.hover();
+      await page.mouse.down();
+      await page.waitForFunction(() => Number(document.querySelector('.dc-new').dataset.pressScale) < 1, null, { timeout: 1000 });
+      if (phase === 'rilascio') {
+        await page.mouse.move(2, 2);
+        await page.mouse.up();
+      }
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const stopped = await button.evaluate(async (el) => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return el.dataset.pressScale === '1' && !el.style.transform;
+      });
+      assert(stopped, `movimento residuo durante la fase di ${phase}`);
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+    }
+  } finally {
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
+});
+
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);
 await browser.close();
 if (failed) {
