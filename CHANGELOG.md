@@ -88,6 +88,18 @@ reminder.**
   (⌘+click). Under the title, **Citato da** lists the sheets that point to the
   open one, a click opens them, and a link to a sheet or a to-do that is no
   longer there is counted as a broken reference.
+- **A book in Markdown.** Right-click on a book or a sheet, **Esporta «…» in
+  Markdown…**: a `.zip` with a folder for the book, a `.md` file per sheet and
+  a `README.md` with the index. Titles, lists, check boxes, quotes, tables,
+  code blocks with their language and name, bold, italic, struck and inline
+  code keep their form; images go into `allegati/` as they are, drawings as
+  SVG, charts become the table of their values; a link to another sheet of the
+  same book points to its file. What has no Markdown form — text colours,
+  links to other books or to the calendar, frames that only DuckNote reads —
+  stays as text and is listed under **Conversioni da controllare** in the
+  README, and the notification says how many there are. Only that book leaves
+  the note: no other book, no settings, no credentials; with the vault on, the
+  file is a plain copy and DuckNote says so before saving.
 
 ### Changed
 
