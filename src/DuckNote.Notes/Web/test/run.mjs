@@ -2324,6 +2324,40 @@ await check('per ticket: alias stabili, niente dati riservati in CSV, JSON, SVG,
   assert((await page.evaluate(() => dm.doc())) === before, 'la mappa e cambiata');
 });
 
+await check('un apparato che cambia stato accende un anello per un attimo, un cavo nuovo si traccia; non all apertura, non con riduci il movimento', async () => {
+  const doc = { v: 1, current: 'mfx', maps: [{ id: 'mfx', name: 'Effetti', nodes: [
+    { id: 'nfx1', kind: 'router', name: 'Router', host: '10.7.0.1', x: 0, y: 0 },
+    { id: 'nfx2', kind: 'switch', name: 'Switch', host: '10.7.0.2', x: 320, y: 0 },
+  ], links: [], zones: [], view: { x: 200, y: 160, k: 0.8 } }] };
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  try {
+    await reset(doc, { hosts: [{ key: '10.7.0.1', ip: '10.7.0.1', state: 'up' }, { key: '10.7.0.2', ip: '10.7.0.2', state: 'unknown' }] });
+    await frame();
+    const classes = () => page.evaluate(() => ['nfx1', 'nfx2'].map((id) => document.querySelector(`[data-id="${id}"].dm-node`).getAttribute('class')));
+    assert((await classes()).every((c) => !c.includes('flash')), `all'apertura: ${await classes()}`);
+    // il router si spegne, lo switch e' controllato per la prima volta: solo il router
+    await page.evaluate(() => dm.hosts([{ key: '10.7.0.1', ip: '10.7.0.1', state: 'down' }, { key: '10.7.0.2', ip: '10.7.0.2', state: 'up' }]));
+    await frame();
+    const [router, sw] = await classes();
+    assert(router.includes('flash-down') && !sw.includes('flash'), `${router} | ${sw}`);
+    const ring = await page.$eval('[data-id="nfx1"] .dm-node-ring', (el) => getComputedStyle(el).animationName);
+    assert(ring === 'dm-flash', ring);
+
+    // un cavo nuovo sulla mappa aperta si traccia (all'apertura no: ci pensa l'onda)
+    await clickNode('nfx1');
+    await page.click('.dm-inspector button:has-text("Collega a…")');
+    await page.keyboard.type('swi');
+    await page.keyboard.press('Enter');
+    const drawing = await page.evaluate(() => [...document.querySelectorAll('.dm-links .dm-link-line')].map((el) => el.getAnimations().map((a) => a.effect?.getKeyframes?.()[0]?.strokeDashoffset ?? '').join()));
+    assert(drawing.length === 1 && drawing[0] !== '', `il cavo non si traccia: ${JSON.stringify(drawing)}`);
+    await reset(JSON.parse(await page.evaluate(() => dm.doc())));
+    const opened = await page.evaluate(() => [...document.querySelectorAll('.dm-links .dm-link-line')].map((el) => el.getAnimations().length));
+    assert(opened.every((n) => n === 0), `all'apertura il cavo si traccia: ${opened}`);
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
+});
+
 await check('senza Monitoraggio la mappa non legge da sola: le letture partono solo quando il modo lo consente', async () => {
   const doc = { v: 1, current: 'mquiet', maps: [{ id: 'mquiet', name: 'Quieta', nodes: [
     { id: 'nqsw', kind: 'switch', name: 'Switch', host: '10.4.1.3', snmp: true, x: 0, y: 0 },

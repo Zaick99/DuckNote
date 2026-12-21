@@ -777,6 +777,14 @@ export class Scene {
     this.quick = false;
     this.listeners = new Set();
     this.pulse = new Set();
+    // i cavi nuovi si tracciano da un capo all'altro, ma solo sulla mappa gia' aperta (non
+    // all'apertura, non passando a un'altra mappa): drawnFor e' la mappa dell'ultimo disegno
+    this.drawnFor = null;
+    // lo stato di ogni apparato all'ultimo disegno: un cambio vero (acceso <-> spento) accende
+    // per un attimo un anello del colore nuovo
+    this.states = new Map();
+    this.statesFor = null;
+    this.flashing = new Map();
 
     this.svg = s('svg', { class: 'dm-svg', role: 'img', 'aria-label': 'Mappa della rete', 'font-family': FONT });
     this.svg.innerHTML = DEFS;
@@ -1129,10 +1137,13 @@ export class Scene {
       this.layout = { revision, entries, ports: usedPorts([...entries, ...hidden], stateOf, vlanTones(full)) };
     }
     const traffic = this.traffic();
+    const animate = this.drawnFor === map.id && !still();
+    let drawn = 0;
     for (const entry of this.layout.entries) {
       const { link } = entry;
       keep.add(link.id);
       let line = this.els.links.get(link.id);
+      const fresh = !line;
       if (!line) {
         line = s('g', { class: 'dm-link', 'data-type': 'link', 'data-id': link.id });
         line.innerHTML = '<title></title><path class="dm-link-halo" fill="none" stroke-linejoin="round"/><path class="dm-link-under" fill="none" stroke-linejoin="round"/>'
@@ -1150,7 +1161,9 @@ export class Scene {
         this.layers.labels.append(tags);
       }
       this.updateLink(line, tags, entry, lit, traffic.get(link.id) ?? null);
+      if (fresh && animate && drawn++ < 30) this.draw(line, tags);
     }
+    this.drawnFor = map.id;
     this.prune(this.els.links, keep);
     this.prune(this.els.labels, keep);
     this.renderBends();
@@ -1276,8 +1289,30 @@ export class Scene {
     }
   }
 
+  /** Un cavo appena nato: la linea si traccia dal primo capo all'altro, le etichette arrivano dopo. */
+  draw(line, tags) {
+    const path = line.querySelector('.dm-link-line');
+    let length = 0;
+    try {
+      length = path?.getTotalLength?.() ?? 0;
+    } catch {
+      length = 0;
+    }
+    if (!length || length > 8000 || typeof path.animate !== 'function') return;
+    const dash = `${length} ${length}`;
+    path.animate([{ strokeDasharray: dash, strokeDashoffset: length }, { strokeDasharray: dash, strokeDashoffset: 0 }],
+      { duration: Math.round(Math.min(560, 240 + length / 3)), easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    line.querySelector('.dm-link-under')?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: 480 });
+    tags?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], { duration: 560, easing: 'ease-out' });
+  }
+
   renderNodes(map, lit) {
     const keep = new Set();
+    if (this.statesFor !== map.id) {
+      this.states.clear();
+      this.flashing.clear();
+      this.statesFor = map.id;
+    }
     const layer = this.layers.nodes;
     map.nodes.forEach((node, index) => {
       keep.add(node.id);
@@ -1310,7 +1345,16 @@ export class Scene {
     const kind = KIND[node.kind] ?? KIND.other;
     attr(g, 'transform', `translate(${node.x} ${node.y})`);
     const ghost = this.seen?.ghost?.has(node.id);
-    attr(g, 'class', `dm-node k-${node.kind} st-${state}${sel ? ' selected' : ''}${lit && !lit.has(node.id) ? ' dim' : ''}${ghost ? ' ghost' : ''}${this.hover === node.id ? ' target' : ''}`);
+    // un cambio vero di stato (non il primo controllo): l'anello del colore nuovo, per un attimo
+    const before = this.states.get(node.id);
+    this.states.set(node.id, state);
+    if (before && before !== state && (before === 'up' || before === 'down' || before === 'wait') && (state === 'up' || state === 'down') && !still()) {
+      this.flashing.set(node.id, { tone: state, until: Date.now() + 2400 });
+    }
+    const flash = this.flashing.get(node.id);
+    const flashing = flash && flash.until > Date.now() ? ` flash-${flash.tone}` : '';
+    if (flash && !flashing) this.flashing.delete(node.id);
+    attr(g, 'class', `dm-node k-${node.kind} st-${state}${sel ? ' selected' : ''}${lit && !lit.has(node.id) ? ' dim' : ''}${ghost ? ' ghost' : ''}${this.hover === node.id ? ' target' : ''}${flashing}`);
     attr(g, 'style', toneVars(kind.tone));
     const ports = this.layout?.ports?.get(node.id) ?? null;
     const host = this.store.hostOf(node);
@@ -1363,6 +1407,9 @@ export class Scene {
    * "riduci movimento" la mappa c'e' e basta.
    */
   enter() {
+    // la mappa arriva: i suoi cavi non sono «nuovi» e gli stati si ricominciano a guardare
+    this.drawnFor = null;
+    this.statesFor = null;
     this.settle();
     const map = this.store.map;
     const box = boundsOf(map);
@@ -1437,6 +1484,9 @@ export class Scene {
   forget() {
     this.settle();
     this.layout = null;
+    // tutto da rifare (un'altra mappa, la stessa riaperta): niente e' «nuovo» ne' «cambiato»
+    this.drawnFor = null;
+    this.statesFor = null;
     for (const els of Object.values(this.els)) {
       for (const el of els.values()) el.remove();
       els.clear();

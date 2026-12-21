@@ -5,9 +5,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using DuckNote.App.Editor;
+using DuckNote.App.Theme;
 using DuckNote.Notes.Hosts;
 using DuckNote.Notes.Links;
 using DuckNote.Notes.Notebook;
@@ -424,9 +427,53 @@ public partial class NotesPage
             return;
         }
 
-        _commands.Change(() => Styler.Check(row, !Looks.IsDone(row)));
+        bool done = !Looks.IsDone(row);
+        _commands.Change(() => Styler.Check(row, done));
         _ws.Touch();
         e.Handled = true;
+
+        if (done)
+        {
+            Tick(row);
+        }
+    }
+
+    /// <summary>
+    /// Lo scatto di una spunta appena messa: un cerchio verde che si allarga e svanisce sopra la
+    /// casella, in uno strato che non prende i clic. Il documento non si tocca (ne' Annulla, ne'
+    /// i colori del tema, ne' il file); con «riduci movimento» niente.
+    /// </summary>
+    private void Tick(Paragraph row)
+    {
+        if (Motion.Still)
+        {
+            return;
+        }
+
+        Rect mark = row.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+
+        if (mark.IsEmpty || double.IsInfinity(mark.Top))
+        {
+            return;
+        }
+
+        Point at = Editor.TranslatePoint(new Point(mark.Left + 6, mark.Top + mark.Height / 2), FindLayer);
+        System.Windows.Shapes.Ellipse ring = new() { Width = 18, Height = 18, StrokeThickness = 2, IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5) };
+        ring.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Green");
+        ScaleTransform scale = new(0.4, 0.4);
+        ring.RenderTransform = scale;
+        Canvas.SetLeft(ring, at.X - 9);
+        Canvas.SetTop(ring, at.Y - 9);
+        FindLayer.Children.Add(ring);
+
+        Duration time = new(TimeSpan.FromMilliseconds(420));
+        IEasingFunction ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        DoubleAnimation grow = new(0.4, 1.7, time) { EasingFunction = ease };
+        DoubleAnimation fade = new(0.9, 0, time) { EasingFunction = ease };
+        fade.Completed += (_, _) => FindLayer.Children.Remove(ring);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        ring.BeginAnimation(OpacityProperty, fade);
     }
 
     /// <summary>

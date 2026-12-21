@@ -130,6 +130,10 @@ await check('spunta: "[] " la crea e un clic sul quadratino la segna fatta', asy
   const rect = await box.boundingBox();
   await page.mouse.click(rect.x + 8, rect.y + rect.height / 2);
   assert(JSON.stringify(await types()) === JSON.stringify(['todo+']), JSON.stringify(await types()));
+  // appena spuntata la casella scatta (una classe per un attimo), poi la riga torna normale
+  assert(await page.waitForFunction(() => document.querySelector('.dn-todo')?.classList.contains('dn-ticked'), null, { timeout: 500 }).then(() => true, () => false), 'nessuno scatto alla spunta');
+  await page.waitForTimeout(700);
+  assert(!(await page.$eval('.dn-todo', (el) => el.classList.contains('dn-ticked'))), 'lo scatto resta');
 });
 
 await check('una riga diventa attivita: tutta la riga e il collegamento, il destro lo sa, reveal la ritrova', async () => {
@@ -137,7 +141,9 @@ await check('una riga diventa attivita: tutta la riga e il collegamento, il dest
   await page.keyboard.type('[] cambiare il toner');
   await page.keyboard.press('Enter');
   await page.keyboard.type('altra riga');
-  await page.keyboard.press('ArrowUp');
+  // il cursore sulla riga da spuntare (un clic sul testo, non sulla casella)
+  const todoBox = await (await page.$('.dn-todo')).boundingBox();
+  await page.mouse.click(todoBox.x + 90, todoBox.y + todoBox.height / 2);
   assert(await page.evaluate(() => dn.cmd('linkRow', 'ducknote://attivita/e0123456789')), 'linkRow');
   const first = (await doc()).content[0];
   const marks = first.content.map((piece) => (piece.marks ?? []).find((mark) => mark.type === 'link')?.attrs.href);

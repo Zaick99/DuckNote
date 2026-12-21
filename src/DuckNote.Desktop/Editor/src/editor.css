@@ -142,6 +142,15 @@ body {
 .dn-todo[data-done="true"]::before { content: "☑"; color: var(--c-Green); }
 .dn-todo[data-done="true"] { color: var(--c-LabelTertiary); text-decoration: line-through; }
 
+/* spuntata adesso: la casella scatta e la riga si spegne piano; tolta la spunta, torna su */
+.dn-todo.dn-ticked::before { animation: dn-tick 380ms cubic-bezier(0.2, 1.5, 0.4, 1); transform-origin: 50% 55%; }
+.dn-todo.dn-ticked { animation: dn-dim 460ms ease-out; }
+.dn-todo.dn-unticked::before { animation: dn-untick 260ms ease-out; transform-origin: 50% 55%; }
+@keyframes dn-tick { 0% { transform: scale(0.55); opacity: 0.4; } 55% { transform: scale(1.28); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes dn-untick { 0% { transform: scale(0.8); opacity: 0.5; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes dn-dim { from { color: var(--c-Label); } }
+@media (prefers-reduced-motion: reduce) { .dn-todo.dn-ticked, .dn-todo.dn-ticked::before, .dn-todo.dn-unticked::before { animation: none; } }
+
 pre.dn-code {
   margin: 4px 0;
   padding: 8px 12px;
