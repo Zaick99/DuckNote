@@ -20,6 +20,7 @@ import { countOf } from './warnings.js';
 import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, WIRING_KINDS, NO_AUTO_WIRE, normalizeReport, proposalsFor, busiest, uplinkOf, macKey, snmpNames, diagnosticsText, autoWires, autoSpeeds } from './snmp.js';
 import { explorePlan, pickPlan, summarize, placeExplored, knowledgeOf, knowledgeLines } from './explore.js';
 import { mapPng, mapSvg, mapDrawio, mapJson, withoutHidden, devicesTable, linksTable, fileName } from './exporter.js';
+import { ticketMap, ticketStore, ticketText } from './ticket.js';
 import { pressable, stop, pageAway, pageArrive } from '../common/motion.js';
 import { send, takeOutbox, activity, windowKey, applyTheme } from '../common/bridge.js';
 
@@ -1444,6 +1445,8 @@ function exportMenu() {
   const blank = map.nodes.length === 0 && map.zones.length === 0;
   popups.menu(exportButton, [
     { header: 'Esporta la mappa' },
+    { label: 'Per ticket…', icon: uiIcons.shield, disabled: blank && !(map.vlans?.length), title: 'Una copia senza dati riservati: nomi, indirizzi e MAC diventano alias, persone e note restano fuori', action: () => ticketPanel() },
+    'sep',
     { label: 'Immagine PNG', icon: uiIcons.image, disabled: blank, action: () => exportPng() },
     { label: 'Disegno SVG', icon: uiIcons.pen, disabled: blank, action: () => exportSvg() },
     { label: 'Diagramma draw.io', icon: uiIcons.layout, disabled: blank, title: 'Si apre e si modifica in draw.io (diagrams.net)', action: () => send({ t: 'export', format: 'drawio', name: fileName(map, '', 'drawio'), text: mapDrawio(map, store, { hidden: scene.showHidden ? null : scene.visible().hidden }) }) },
@@ -1452,6 +1455,88 @@ function exportMenu() {
     { label: 'Elenco cavi (CSV)', icon: uiIcons.link, disabled: map.links.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'cavi', 'csv'), ...linksTable(map) }) },
     { label: 'Dati della mappa (JSON)', icon: uiIcons.copy, disabled: blank && !(map.vlans?.length || map.people?.length), title: 'Apparati, cavi, zone e VLAN di questa mappa', action: () => send({ t: 'export', format: 'json', name: fileName(map, '', 'json'), text: mapJson(map) }) },
   ], { width: 250 });
+}
+
+/**
+ * «Per ticket»: l'anteprima di cosa cambia (alias di esempio, quanti indirizzi e MAC, cosa resta
+ * fuori), il consenso per il testo libero e i formati. Ogni file (e il testo copiato) nasce dalla
+ * copia ripulita, mai dalla mappa: la mappa non cambia.
+ */
+function ticketPanel() {
+  let text = false;
+  const summary = h('ul', { class: 'dm-ticket-list' });
+  const paint = () => {
+    const { report } = ticketMap(exportable(), { text });
+    const d = report.dropped;
+    const out = [
+      ['Lasciati fuori', d.people, 'persone'], ['', d.owners, 'proprietari'], ['', d.serials, 'seriali'], ['', d.places, 'posizioni'],
+      ['', d.access, 'accessi'], ['', d.urls, 'indirizzi pubblici'], ['', d.notes, 'note'],
+    ].filter(([, n]) => n > 0).map(([, n, what]) => `${n} ${what}`);
+    summary.replaceChildren(
+      h('li', {}, `${report.names} apparati con un alias`, report.examples.length ? h('span', { class: 'dm-ticket-eg' }, ` (${report.examples.map(([from, to]) => `«${from}» → «${to}»`).join(', ')}…)`) : null),
+      report.hosts ? h('li', {}, `${report.hosts} indirizzi in 10.99.x.y, le stesse ${report.nets === 1 ? 'sottorete' : `${report.nets} sottoreti`}`) : null,
+      report.macs ? h('li', {}, `${report.macs} MAC → indirizzi di documentazione`) : null,
+      report.ssids ? h('li', {}, `${report.ssids} reti Wi-Fi → «Wi-Fi 1», «Wi-Fi 2»…`) : null,
+      out.length ? h('li', {}, `Lasciati fuori: ${out.join(', ')}`) : null,
+      h('li', {}, text ? 'Note, nomi delle zone e delle VLAN inclusi' : 'Zone e VLAN col solo numero, niente note'));
+  };
+  const consent = h('input', { type: 'checkbox', class: 'dm-check', 'aria-label': 'Includi il testo libero' });
+  consent.addEventListener('change', () => {
+    text = consent.checked;
+    paint();
+  });
+  const make = () => {
+    const original = exportable();
+    const clean = ticketMap(original, { text }).map;
+    return { clean, quiet: ticketStore(store, original) };
+  };
+  const formats = [
+    ['Immagine PNG', uiIcons.image, async () => {
+      const { clean, quiet } = make();
+      try {
+        send({ t: 'export', format: 'png', name: fileName(clean, 'ticket', 'png'), data: await mapPng(clean, quiet) });
+      } catch (problem) {
+        send({ t: 'error', text: `L'immagine non si è potuta creare: ${problem?.message ?? problem}` });
+      }
+    }],
+    ['Disegno SVG', uiIcons.pen, () => {
+      const { clean, quiet } = make();
+      send({ t: 'export', format: 'svg', name: fileName(clean, 'ticket', 'svg'), text: mapSvg(clean, quiet).svg });
+    }],
+    ['Apparati (CSV)', uiIcons.table, () => {
+      const { clean, quiet } = make();
+      send({ t: 'export', format: 'csv', name: fileName(clean, 'ticket apparati', 'csv'), ...devicesTable(clean, quiet) });
+    }],
+    ['Cavi (CSV)', uiIcons.link, () => {
+      const { clean } = make();
+      send({ t: 'export', format: 'csv', name: fileName(clean, 'ticket cavi', 'csv'), ...linksTable(clean) });
+    }],
+    ['Dati (JSON)', uiIcons.copy, () => {
+      const { clean } = make();
+      send({ t: 'export', format: 'json', name: fileName(clean, 'ticket', 'json'), text: mapJson(clean) });
+    }],
+    ['Copia come testo', uiIcons.copy, async () => {
+      const { clean, quiet } = make();
+      const done = await copyPlain(ticketText(clean, quiet.stateOf));
+      hint(done ? 'Copiato per il ticket: apparati e collegamenti, con gli alias' : 'Gli appunti non rispondono: prova con un file');
+    }],
+  ];
+  const el = h('div', { class: 'dm-pop dm-ticket', role: 'dialog', 'aria-label': 'Esporta per ticket' },
+    h('div', { class: 'dm-pop-title' }, 'Esporta per ticket'),
+    h('div', { class: 'dm-pop-text' }, 'Una copia da mandare al supporto: la mappa resta com\'è.'),
+    summary,
+    h('label', { class: 'dm-ticket-consent' }, consent, h('span', {}, 'Includi note e nomi di zone e VLAN (testo libero)')),
+    h('div', { class: 'dm-ticket-formats' }, formats.map(([label, path, run]) => h('button', {
+      class: 'dm-button small dm-press',
+      type: 'button',
+      onclick: async () => {
+        popups.close();
+        await run();
+      },
+    }, icon(path, 13), h('span', {}, label)))));
+  paint();
+  popups.open(el, exportButton);
+  el.querySelector('.dm-ticket-formats .dm-button')?.focus();
 }
 
 /** Quello che si esporta come immagine: tutta la mappa, bolle aperte, senza i nascosti (a meno che si stiano mostrando). */
