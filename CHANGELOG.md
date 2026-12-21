@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.0.45] - 2026-12-20
+## [0.0.45] - 2026-12-21
 
 **DuckNote becomes a working notebook: a trash for sheets and books, a diary
 of interventions tied to devices and calendar items, lines that become to-dos,
