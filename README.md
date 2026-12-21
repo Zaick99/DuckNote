@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-992-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-994-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -211,7 +211,9 @@ book with all its sheets. What is removed stays in **Cestino** (right-click on a
 sheet or a book) for 30 days, and comes back as a copy with **Rimetti nella
 nota**. **Esporta «…» in Markdown…** writes one book to a `.zip` — a `.md` per
 sheet, images and drawings (as SVG) in `allegati/`, and a `README.md` with the
-index and what did not convert cleanly — for a wiki or an archive. A `.xaml` copied into a book by hand is a new sheet
+index and what did not convert cleanly — for a wiki or an archive.
+**Aggiungi ai preferiti** pins a sheet under **Preferiti** at the top of the
+sidebar, and **Recenti** lists the last sheets opened. A `.xaml` copied into a book by hand is a new sheet
 at the next start, and files DuckNote does not know are left alone. With
 encryption on, the folders and files get random names and their contents are
 encrypted, so not even the names of the books show.
@@ -1255,7 +1257,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               992 tests, including the fixtures written by the
+tests/               994 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

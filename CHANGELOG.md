@@ -143,6 +143,12 @@ reminder.**
   or indexes. The name of the space is in the title of the window and under
   the logo; the main space is the folder of always. No cloud, no sync; with
   `DUCKNOTE_HOME` there is one folder and spaces do not apply.
+- **Favourite and recent sheets at the top of the sidebar.** Right-click on a
+  sheet, **Aggiungi ai preferiti**: it stays under **Preferiti**, above the
+  books, one click away; under **Recenti** come the last sheets opened (not the
+  open one, not the favourites). Both follow the sheet by id, so renaming or
+  moving it keeps it there; a removed sheet leaves the list. Each workspace
+  has its own, and while searching the sheets they step aside.
 
 ### Changed
 

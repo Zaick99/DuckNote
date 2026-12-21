@@ -54,6 +54,7 @@ public partial class NotesPage : UserControl, IDuckPage
         ws.Caret = () => _watcher.CaretRow is { } row ? (row, Doc.OffsetOf(row, Editor.CaretPosition)) : (null, -1);
         ws.NoteReplaced += OnNoteReplaced;
         ws.WorkModeChanged += RefreshOutline;
+        ws.ShelfChanged += () => Dispatcher.BeginInvoke(ShowQuick);
         // la voce del foglio d'intervento fatta, spostata o tolta (anche dal calendario): la fascia lo dice
         ws.CalendarChanged += () => Dispatcher.BeginInvoke(ShowIntervention);
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
@@ -188,6 +189,7 @@ public partial class NotesPage : UserControl, IDuckPage
 
         _sheet = sheet;
         _ws.CurrentSheet = sheet;
+        _ws.VisitSheet(sheet.Id);
         _swapping = true;
 
         try

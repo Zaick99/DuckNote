@@ -92,8 +92,10 @@ public sealed partial class NotesPage
 
         DockPanel.SetDock(head, Dock.Top);
         DockPanel.SetDock(_filter, Dock.Top);
+        DockPanel.SetDock(_quick, Dock.Top);
         _navigator.Children.Add(head);
         _navigator.Children.Add(_filter);
+        _navigator.Children.Add(_quick);
         // sopra le righe la linea che dice dove andra' il libro trascinato
         _outlineView.Content = new Panel { Children = { _rows, _dropLine } };
         _navigator.Children.Add(_outlineView);
@@ -238,6 +240,8 @@ public sealed partial class NotesPage
     /// <summary>Rifa l'indice, se e' cambiato qualcosa (si chiama a ogni modifica del foglio).</summary>
     private void RefreshOutline()
     {
+        ShowQuick();
+
         // a meta' chiusura l'albero non si tocca: la fine del movimento lo rifa'
         if (_folding)
         {
@@ -559,6 +563,15 @@ public sealed partial class NotesPage
         MenuItem name = new() { Header = "Cambia nome", Icon = new Glyph { Kind = "note" } };
         name.Click += (_, _) => StartRenaming(row.Key);
         menu.Items.Add(name);
+        bool pinned = _ws.IsFavorite(row.PageId);
+        MenuItem favorite = new() { Header = pinned ? "Togli dai preferiti" : "Aggiungi ai preferiti", Icon = new Glyph { Kind = "star" } };
+        favorite.Click += (_, _) =>
+        {
+            bool on = _ws.ToggleFavorite(row.PageId);
+            string title = _ws.Book.ById(row.PageId)?.Title ?? "Il foglio";
+            _ws.Say(on ? $"\"{title}\" è fra i preferiti, in cima alla barra laterale." : $"\"{title}\" non è più fra i preferiti.");
+        };
+        menu.Items.Add(favorite);
 
         List<NoteVolume> others = [.. _ws.Book.Volumes.Where(volume => volume != home)];
 
