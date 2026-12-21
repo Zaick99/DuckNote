@@ -80,11 +80,21 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      # le prove della scansione fanno ping a 127.0.0.1: sul runner un processo normale non puo'
+      # mandare ICMP finche' il sistema non lo permette (sullo stesso computer, su Windows e sul Mac, si')
+      - name: Allow ping without root
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+
       - name: .NET tests
         shell: bash
         run: |
           for suite in Core Notes Scan; do
-            dotnet test "tests/DuckNote.$suite.Tests" -c Release -nologo || { echo "::error::DuckNote.$suite.Tests failed"; exit 1; }
+            if ! dotnet test "tests/DuckNote.$suite.Tests" -c Release -nologo 2>&1 | tee "test-$suite.log"; then
+              # le prove fallite, una per annotazione: il nome si legge senza aprire il log
+              grep -E '^[[:space:]]+Failed [A-Za-z]' "test-$suite.log" | sed -E 's/^[[:space:]]+Failed /::error::/' | head -20
+              echo "::error::DuckNote.$suite.Tests failed"
+              exit 1
+            fi
           done
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
