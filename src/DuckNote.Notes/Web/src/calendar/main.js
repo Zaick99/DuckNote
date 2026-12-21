@@ -6,7 +6,7 @@
 import { h, icon, fill, typingIn, modKey } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
 import { Popups } from '../common/popups.js';
-import { show as appear, hide as vanish, pageAway, pageArrive, cascade } from '../common/motion.js';
+import { show as appear, hide as vanish, pageAway, pageArrive, cascade, pressable } from '../common/motion.js';
 import { send, takeOutbox, activity, windowKey, applyTheme } from '../common/bridge.js';
 import {
   normalizeDoc, applyOp, writeItem, normalizeItem, localToday, parseDay, addDays, addMonths, partsOf,
@@ -75,6 +75,7 @@ const app = h('div', { class: 'dm-app dc-app' });
 const popupLayer = h('div', { class: 'dm-popups' });
 const toastLayer = h('div', { class: 'dc-toasts', 'aria-live': 'polite' });
 document.body.append(app, popupLayer, toastLayer);
+pressable(document.body);
 const popups = new Popups(popupLayer);
 
 const tool = (path, title, onclick) => h('button', { class: 'dm-tool dm-press', type: 'button', title, 'aria-label': title, onclick }, icon(path, 16));
@@ -84,7 +85,7 @@ const todayButton = h('button', { class: 'dm-tool wide dm-press', type: 'button'
 const title = h('h1', { class: 'dc-title' });
 const search = h('input', { class: 'dm-field dm-search', type: 'search', placeholder: 'Cerca', spellcheck: 'false', 'aria-label': 'Cerca nel calendario' });
 const searchBox = h('label', { class: 'dm-search-box' }, icon(uiIcons.search, 13), search);
-const certButton = h('button', { class: 'dm-tool wide dm-press', type: 'button', title: 'Le scadenze dei certificati viste dalle analisi', onclick: () => toggleCertSettings() },
+const certButton = h('button', { class: 'dm-tool wide dm-press', type: 'button', 'aria-label': 'Certificati', title: 'Le scadenze dei certificati viste dalle analisi', onclick: () => toggleCertSettings() },
   icon(uiIcons.lock, 15), h('span', {}, 'Certificati'));
 certButton.dataset.menuAlign = 'right';
 // il calendario in un file .ics per un altro calendario: di serie riservato (solo date e tipi)
@@ -215,7 +216,7 @@ function goMonth(delta) {
 }
 
 function goToday() {
-  state.month = state.today.slice(0, 7);
+  // pick confronta con il mese disegnato, anche quando oggi è nella settimana di confine.
   pick(state.today);
 }
 
@@ -515,6 +516,7 @@ document.addEventListener('keydown', (event) => {
   }
   if (typingIn(event.target) || event.target?.closest?.('.dc-editor')) return;
   if (mod || event.altKey) return;
+  if (event.key === 'Enter' && event.target.closest?.('button')) return;
 
   const moveBy = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
   if (moveBy) {
@@ -688,7 +690,7 @@ window.dc = {
   },
 
   focus() {
-    if (!typingIn(document.activeElement)) month.grid.focus({ preventScroll: true });
+    if (!typingIn(document.activeElement)) month.reveal(true);
   },
 
   /** Le voci del menu Modifica del Mac, dentro ai campi. */

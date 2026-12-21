@@ -23,22 +23,29 @@ export const Curves = {
 // chi ha chiesto meno movimento nel sistema lo vede arrivare subito
 export const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const pages = new WeakMap();
+const WAKE = ['pointerdown', 'keydown', 'focusin'];
+
+// Una sola transizione per pagina: al cambio si cancellano anche timer e ascoltatori precedenti.
+function resetPage(root) {
+  pages.get(root)?.();
+  pages.delete(root);
+  root.classList.remove('dm-away', 'dm-arrive');
+}
+
 /**
  * Una pagina web che la finestra nasconde: il contenuto si spegne, cosi' quando torna puo'
  * entrare (pageArrive) invece di comparire com'era.
  */
 export function pageAway(root) {
-  root.classList.remove('dm-arrive');
+  resetPage(root);
   root.classList.add('dm-away');
-  // se la pagina si usa senza che la finestra l'abbia detto (un clic, un tasto), si riaccende
-  const wake = () => {
-    root.classList.remove('dm-away');
-    for (const name of WAKE) window.removeEventListener(name, wake, true);
-  };
+  const wake = () => resetPage(root);
   for (const name of WAKE) window.addEventListener(name, wake, true);
+  pages.set(root, () => {
+    for (const name of WAKE) window.removeEventListener(name, wake, true);
+  });
 }
-
-const WAKE = ['pointerdown', 'keydown', 'focusin'];
 
 /**
  * La pagina torna in primo piano: con fade entra in fretta (dissolvenza e 6 pixel di salita, 220
@@ -46,39 +53,58 @@ const WAKE = ['pointerdown', 'keydown', 'focusin'];
  * su Windows sfuma gia' la finestra.
  */
 export function pageArrive(root, fade = true) {
-  root.classList.remove('dm-away');
+  resetPage(root);
   if (!fade || still()) return;
-  root.classList.remove('dm-arrive');
   void root.offsetWidth;
   root.classList.add('dm-arrive');
-  const done = () => root.classList.remove('dm-arrive');
-  root.addEventListener('animationend', done, { once: true });
-  setTimeout(done, 500);
+  const done = (event) => {
+    if (event.target === root && event.animationName === 'dm-arrive') resetPage(root);
+  };
+  const timer = setTimeout(() => resetPage(root), 500);
+  root.addEventListener('animationend', done);
+  pages.set(root, () => {
+    clearTimeout(timer);
+    root.removeEventListener('animationend', done);
+  });
 }
+
+const rises = new WeakMap();
 
 /**
  * Una cascata: ogni elemento sale al suo posto in dissolvenza, col ritardo che delay(elemento,
  * indice) gli da' (in millisecondi). Alla fine le classi se ne vanno: niente resta animato.
  */
 export function cascade(elements, delay, { ms = 340 } = {}) {
-  if (still()) return;
+  const batch = {};
+  const reduce = still();
   let longest = 0;
+  let restart = false;
   elements.forEach((el, index) => {
+    if (rises.has(el)) {
+      clearRise(el);
+      restart = true;
+    }
+    if (reduce) return;
     const wait = Math.max(0, Math.round(delay(el, index)));
     longest = Math.max(longest, wait);
     el.style.setProperty('--delay', `${wait}ms`);
     el.style.setProperty('--rise-ms', `${ms}ms`);
-    el.classList.remove('dm-rise');
-    void el.offsetWidth;
-    el.classList.add('dm-rise');
+    rises.set(el, batch);
   });
+  if (reduce || !elements.length) return;
+  // Un solo ricalcolo se la cascata riparte sugli stessi elementi, nessuno sulle celle nuove.
+  if (restart) void elements[0].offsetWidth;
+  for (const el of elements) el.classList.add('dm-rise');
   setTimeout(() => {
-    for (const el of elements) {
-      el.classList.remove('dm-rise');
-      el.style.removeProperty('--delay');
-      el.style.removeProperty('--rise-ms');
-    }
+    for (const el of elements) if (rises.get(el) === batch) clearRise(el);
   }, longest + ms + 80);
+}
+
+function clearRise(el) {
+  rises.delete(el);
+  el.classList.remove('dm-rise');
+  el.style.removeProperty('--delay');
+  el.style.removeProperty('--rise-ms');
 }
 
 const running = new WeakMap();
@@ -175,15 +201,16 @@ export function pressable(root) {
     tween(el, 'press', scaleOf(el), 1, 520, (v) => set(el, v), null, Curves.elasticOut(1, 4));
   };
   root.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || still()) return;
     const el = event.target.closest?.('.dm-press');
     if (!el || el.disabled || el.getBoundingClientRect().width < 18) return;
     pressed = el;
     tween(el, 'press', scaleOf(el), 0.95, 110, (v) => set(el, v), null, Curves.expoOut(4));
   }, true);
+  window.addEventListener('blur', release);
   for (const type of ['pointerup', 'pointercancel', 'dragstart']) root.addEventListener(type, release, true);
   root.addEventListener('pointerout', (event) => {
-    if (pressed && event.target === pressed && !pressed.contains(event.relatedTarget)) release();
+    if (pressed && pressed.contains(event.target) && !pressed.contains(event.relatedTarget)) release();
   }, true);
 }
 

@@ -410,12 +410,14 @@ function showChrome() {
 
 /** Le schede delle mappe (in vista): una per mappa, poi "Nuova mappa" e il menu delle altre azioni. */
 function showTabs() {
+  const focused = mapTabs.contains(document.activeElement);
   const maps = store.doc.maps;
   const current = store.map.id;
   fill(mapTabs,
     ...maps.map((item) => h('button', {
       class: `dm-map-tab${item.id === current ? ' on' : ''}`,
       type: 'button',
+      'aria-current': item.id === current ? 'page' : null,
       title: item.id === current ? 'La mappa aperta' : `Apri «${item.name}»`,
       onclick: () => {
         if (item.id !== store.map.id) switchMap(item.id);
@@ -427,7 +429,17 @@ function showTabs() {
       },
     }, item.name)),
     damaged ? null : h('button', { class: 'dm-map-tab add', type: 'button', title: 'Una mappa nuova nella nota', onclick: () => editThen(newMap) }, '+ Nuova mappa'));
+  if (editing) return;
+  if (focused) mapTabs.querySelector('.on')?.focus({ preventScroll: true });
+  revealTab();
 }
+
+// Anche con molte mappe resta visibile la scheda aperta, senza spostare il fuoco dalla ricerca.
+function revealTab() {
+  const tab = mapTabs.querySelector(':focus') ?? mapTabs.querySelector('.on');
+  if (tab && mapTabs.scrollWidth > mapTabs.clientWidth) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+new ResizeObserver(revealTab).observe(mapTabs);
 
 /** Vista o modifica: in vista niente si sposta e niente si scrive, la scheda mostra e basta. */
 function setEditing(on) {
@@ -1179,6 +1191,8 @@ document.addEventListener('keydown', (event) => {
   if (typingIn(event.target)) return;
 
   const key = event.key;
+  // Sui pulsanti Invio e Spazio azionano il comando, non la tela sottostante.
+  if ((key === ' ' || key === 'Enter') && event.target.closest?.('button')) return;
   const handled = (action) => {
     event.preventDefault();
     lastEdit = { action, at: Date.now() };

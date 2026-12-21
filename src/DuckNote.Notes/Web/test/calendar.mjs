@@ -500,6 +500,198 @@ await check('un attivita nata da una riga apre il suo foglio sulla riga e resta 
   assert(!put || (put.item.row === true && put.item.sheet === 'fff000aaa111'), JSON.stringify(put));
 });
 
+await check('mese compatto: Oggi, data e appuntamenti leggibili anche in sola lettura', async () => {
+  const viewport = page.viewportSize();
+  try {
+    for (const width of [860, 680, 560, 440, 360]) {
+      await page.setViewportSize({ width, height: 620 });
+      await load({ items: [{ id: 'evt123', title: 'Riunione', date: '2027-09-15', time: '10:30', kind: 'event' }] },
+        { today: '2027-09-15', readonly: true });
+      const ok = await page.evaluate(() => {
+        const bar = document.querySelector('.dc-toolbar');
+        const pill = document.querySelector('.dc-pill');
+        return bar.scrollWidth <= bar.clientWidth && bar.innerText.includes('Oggi') && pill.scrollWidth <= pill.clientWidth + 1
+          && document.querySelector('.dc-cell.selected').clientWidth >= 30;
+      });
+      assert(ok, `barra o voce tagliata a ${width} px`);
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('mese basso: le voci e +N restano dentro la lista, anche al limite delle due righe', async () => {
+  const viewport = page.viewportSize();
+  try {
+    for (const [width, height, lines] of [[560, 360, 1], [680, 360, 1], [680, 482, 2]]) {
+      await page.setViewportSize({ width, height });
+      await load({ items: [item({}), item({}), item({ date: '2027-04-16' }),
+        ...Array.from({ length: 3 }, () => item({ date: '2027-04-15' }))] });
+      // Attende il ricalcolo di Month.fitLines dopo il ridimensionamento.
+      await page.waitForSelector(`${cell(TODAY)} ${lines === 1 ? '.dc-more' : '.dc-pill'}`, { state: 'attached' });
+      const clipped = await page.$$eval('.dc-items > button', (buttons) => buttons.filter((button) => {
+        const box = button.getBoundingClientRect();
+        const list = button.parentElement.getBoundingClientRect();
+        const day = button.closest('.dc-cell').getBoundingClientRect();
+        return box.top < list.top || box.bottom > list.bottom || list.top < day.top || list.bottom > day.bottom;
+      }).map((button) => button.textContent));
+      assert(!clipped.length, `tagliate a ${width}×${height}: ${clipped.join(', ')}`);
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('mese basso: Tab raggiunge tutte le settimane e la rotella torna alla prima', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 560, height: 360 });
+    const days = ['2027-05-01', '2027-05-03', '2027-05-10', '2027-05-17', '2027-05-24', '2027-05-31'];
+    await load({ items: [...days.map((date) => item({ date })), item({ date: days.at(-1) })] }, { today: days[0] });
+    await page.waitForSelector('.dc-more', { state: 'attached' });
+    await page.focus(cell(days[0]));
+    for (const day of days) {
+      await page.keyboard.press('Tab');
+      const reached = await page.evaluate(() => {
+        const button = document.activeElement;
+        const r = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return button.matches('.dc-items > button') && button.contains(hit) && button.closest('.dc-cell').dataset.day;
+      });
+      assert(reached === day, `pulsante fuori vista il ${day}`);
+    }
+    // A parità di righe il controllo resta lo stesso: il ridimensionamento non deve
+    // riportare la griglia al giorno selezionato nascondendo il +2 che ha il fuoco.
+    await page.setViewportSize({ width: 520, height: 360 });
+    const visible = await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const button = document.activeElement;
+      const r = button.getBoundingClientRect();
+      return button.matches('.dc-more') && button.closest('.dc-cell').dataset.day === '2027-05-31'
+        && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    });
+    assert(visible, '+2 fuori vista dopo il ridimensionamento');
+    await page.keyboard.press('Enter');
+    assert(await page.textContent('.dc-day-num') === '31', 'Invio su +2');
+    await page.hover('.dc-grid');
+    assert(await page.$eval('.dc-grid', (grid) => grid.scrollTop > 0), 'la griglia non è scorsa');
+    await page.mouse.wheel(0, -500);
+    await page.waitForFunction(() => document.querySelector('.dc-grid').scrollTop === 0, null, { timeout: 2000 });
+    await page.click(`${cell(days[0])} .dc-pill`);
+    assert(await page.isVisible('.dc-detail'), 'clic sulla prima voce');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('mese senza titoli: spunta solo sulle voci fatte, con e senza orario', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 680, height: 800 });
+    await load({ items: [item({ kind: 'todo', title: 'A' }), item({ kind: 'todo', title: 'B', done: [TODAY] }),
+      item({ time: '10:00' }), item({ time: '11:00', done: [TODAY] })] });
+    await page.waitForSelector('.dc-pill.done .dc-pill-dot');
+    const marks = await page.$$eval('.dc-pill', (buttons) => buttons.map((button) => {
+      const mark = getComputedStyle(button, '::after');
+      return !button.querySelector('.dc-pill-title').getClientRects().length && mark.display !== 'none' && mark.content.includes('✓');
+    }));
+    assert(marks.join() === 'false,true,false,true', `spunte: ${marks}`);
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('Oggi non lascia la griglia del mese prima se la data è già visibile', async () => {
+  await load(null, { today: '2027-04-01' });
+  await page.keyboard.press('PageUp');
+  assert(await page.isVisible(cell('2027-04-01')), 'manca il giorno di confine');
+  await page.keyboard.press('t');
+  assert((await page.textContent('.dc-title')) === 'Aprile 2027' &&
+    await page.getAttribute('.dc-cell', 'data-day') === '2027-03-29', 'è rimasto marzo');
+});
+
+await check('il fuoco dalla finestra raggiunge la data ma rispetta la ricerca', async () => {
+  await load();
+  await page.evaluate(() => dc.focus());
+  assert(await page.evaluate(() => document.activeElement.dataset.day) === TODAY, 'giorno senza fuoco');
+  await page.focus('.dm-search');
+  await page.evaluate(() => dc.focus());
+  assert(await page.evaluate(() => document.activeElement.matches('.dm-search')), 'fuoco rubato');
+});
+
+await check('Invio e spazio sulle voci del mese aprono la scheda, anche in sola lettura', async () => {
+  for (const key of ['Enter', 'Space']) {
+    await load({ items: [{ id: 'key001', title: 'Riunione', date: TODAY, kind: 'event' }] }, { readonly: key === 'Space' });
+    await page.focus('.dc-pill');
+    await page.keyboard.press(key);
+    assert(await page.isVisible('.dc-detail-title'), key);
+  }
+});
+
+await check('la fine di una cella non interrompe la pagina, mostrata senza dissolvenza si ferma', async () => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  try {
+    const states = await page.evaluate(() => {
+      dc.hidden();
+      dc.shown(true);
+      const app = document.querySelector('.dc-app');
+      document.querySelector('.dc-cell').dispatchEvent(new AnimationEvent('animationend', { bubbles: true, animationName: 'dm-rise' }));
+      const active = app.classList.contains('dm-arrive');
+      dc.shown(true);
+      dc.shown(false);
+      return [active, app.classList.contains('dm-arrive')];
+    });
+    assert(states.join() === 'true,false', states.join());
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
+});
+
+await check('mese basso: Oggi e il richiamo dalla finestra rendono visibile anche l’ultima settimana', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 560, height: 360 });
+    const visible = () => page.$eval('.dc-cell.selected', (el) => {
+      const r = el.getBoundingClientRect();
+      const g = el.closest('.dc-grid').getBoundingClientRect();
+      return r.top >= g.top && r.bottom <= g.bottom;
+    });
+    await load(null, { today: '2027-05-31' });
+    assert(await visible(), 'oggi fuori vista all’apertura');
+    await page.$eval('.dc-grid', (grid) => { grid.scrollTop = 0; });
+    await page.evaluate(() => dc.focus());
+    assert(await visible(), 'fuoco fuori vista');
+    await page.evaluate(() => dc.show('2027-05-01'));
+    await page.click('button[title="Torna a oggi (T)"]');
+    assert(await visible(), 'Oggi ha lasciato la griglia in alto');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('feedback dei pulsanti: identico alla mappa e fermo con movimento ridotto', async () => {
+  const button = page.locator('.dc-new');
+  await load();
+  try {
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      await page.emulateMedia({ reducedMotion });
+      await button.hover();
+      await page.mouse.down();
+      if (reducedMotion === 'reduce') {
+        assert(await button.evaluate((el) => !el.style.transform), 'riduci movimento non rispettato');
+      } else {
+        await page.waitForFunction(() => Number(document.querySelector('.dc-new').dataset.pressScale) < 1, null, { timeout: 1000 });
+      }
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      await page.waitForFunction(() => !document.querySelector('.dc-new').style.transform, null, { timeout: 1500 });
+    }
+  } finally {
+    await page.mouse.up();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
+});
+
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);
 await browser.close();
 if (failed) {

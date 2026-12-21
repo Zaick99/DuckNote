@@ -885,9 +885,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 /* ------------------------------------------------------------------ le schede delle mappe */
 
 /* in vista, come in Vantage: una scheda per mappa, sottolineata quella aperta */
-.dm-map-tabs { display: none; align-items: stretch; gap: 2px; min-width: 0; height: 100%; overflow: hidden; }
+.dm-map-tabs { display: none; align-items: stretch; gap: 2px; min-width: 0; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .viewing .dm-map-tabs { display: flex; }
-.dm-map-tab { flex: none; max-width: 200px; height: 34px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--c-LabelSecondary); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.dm-map-tab { flex: none; max-width: min(200px, 100%); height: 34px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--c-LabelSecondary); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 .dm-map-tab:hover { color: var(--c-Label); }
 .dm-map-tab.on { border-bottom-color: var(--c-Accent); color: var(--c-Label); font-weight: 600; }
 .dm-map-tab.add { color: var(--c-LabelTertiary); }
@@ -899,6 +899,34 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .viewing .dm-handles { display: none; }
 .viewing .dm-node, .viewing .dm-zone-head { cursor: pointer; }
 .dm-edit-toggle { margin-left: 4px; }
+
+/* Prima si accorcia il nome, poi le azioni restano come icone. Non tagliare Fine né i risultati. */
+.dm-toolbar .dm-map-button { flex: 0 1 auto; min-width: 96px; }
+.dm-search-results { right: 0; left: auto; width: min(320px, 100vw - 24px); min-width: 0; }
+@media (max-width: 1060px) {
+  .dm-toolbar .dm-tool.wide > .dm-icon + span:not(.dm-map-name) { display: none; }
+  .dm-toolbar .dm-map-button { max-width: 180px; }
+}
+@media (max-width: 860px) {
+  .dm-toolbar { padding: 0 6px; gap: 2px; }
+  .dm-toolbar .dm-sep { margin: 0 3px; }
+  .dm-toolbar .dm-segment-item { justify-content: center; padding: 0 9px; }
+  .dm-toolbar .dm-segment-item > span { display: none; }
+  .dm-toolbar .dm-search-box { min-width: 88px; flex-basis: 130px; }
+  .dm-toolbar .dm-map-button { max-width: 152px; min-width: 80px; }
+}
+@media (max-width: 675px) {
+  .dm-toolbar { flex-wrap: wrap; height: auto; padding-block: 5px; }
+  .dm-toolbar .dm-spacer { flex: 0 0 100%; height: 0; }
+  .dm-toolbar .dm-map-button, .dm-toolbar .dm-search-box { flex: 1 1 0; max-width: none; }
+  .dm-toolbar .dm-map-tabs { flex: 1 1 0; height: 42px; }
+  .dm-toolbar .dm-sep { display: none; }
+  .dm-toolbar .dm-search-results { left: 0; right: auto; width: min(320px, 100vw - 120px); }
+  .dm-toolbar .dm-button.small { padding-inline: 6px; }
+  .dm-toolbar .dm-tool.wide { padding-inline: 6px; }
+  .dm-zoom .dm-edit-toggle { padding-inline: 6px; }
+  .dm-statusline { bottom: 56px; max-width: calc(100% - 32px); }
+}
 
 /* la scheda in vista: i campi diventano testo, quelli vuoti spariscono */
 .viewing .dm-inspector .dm-kind-pick,
@@ -1003,7 +1031,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 /* i risultati della ricerca: un elenco sotto la casella, da scorrere con le frecce */
 .dm-search-box { position: relative; }
 .dm-search-results {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 260px; max-width: 360px; max-height: 320px; overflow: auto;
+  position: absolute; top: calc(100% + 4px); z-index: 40; max-height: 320px; overflow: auto;
   padding: 4px; border: 1px solid var(--c-Separator); border-radius: 10px; background: var(--c-BgElevated); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 }
 .dm-search-results[hidden] { display: none; }
@@ -1039,7 +1067,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-status-link:hover { color: var(--c-Accent); }
 .dm-status-link:focus-visible { outline: 2px solid var(--c-AccentRing, var(--c-Accent)); outline-offset: 2px; border-radius: 4px; }
 /* il pulsantino accanto a Disponi: verso, bolle e nascosti */
-.dm-tool.dm-split { width: 22px; min-width: 22px; margin-left: -6px; }
+.dm-tool.dm-split { width: 24px; min-width: 24px; margin-left: -2px; }
 
 /* le persone della mappa: il pallino verde a casa (un telefono risponde), grigio fuori, vuoto se non si sa */
 .dm-person-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; }
@@ -1234,6 +1262,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-meter-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--vt-ok); transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
 .dm-meter.warn .dm-meter-bar > span { background: var(--vt-warn); }
 .dm-meter.crit .dm-meter-bar > span { background: var(--vt-crit); }
+@media (prefers-reduced-motion: reduce) {
+  .dm-meter-bar > span, .dm-volume-bar > span, .dm-ups-fill { transition: none; }
+}
 .dm-meter-value { color: var(--c-Label); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .dm-meter.warn .dm-meter-value { color: var(--vt-warn-text); }
 .dm-meter.crit .dm-meter-value { color: var(--vt-crit-text); }
@@ -1312,7 +1343,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-snmp-explore.running .dm-explore-spin { display: inline-block; align-self: center; }
 .dm-explore-spin { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--c-AccentSoft); border-top-color: var(--c-Accent); border-radius: 50%; animation: dm-explore-spin 0.9s linear infinite; }
 @keyframes dm-explore-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .dm-explore-spin { animation-duration: 2.4s; } }
+@media (prefers-reduced-motion: reduce) { .dm-explore-spin { animation: none; background: var(--c-Accent); } }
 .dm-status-explore { display: inline-flex; align-items: center; gap: 6px; }
 /* l'esplorazione finita: un avviso di DuckNote coi gruppi di quello che manca, ciascuno con la sua
    icona (accesa se scelto) e la spunta a destra */

@@ -21,12 +21,16 @@ export class Month {
       h('div', { class: 'dc-weekdays', 'aria-hidden': 'true' }, WEEKDAYS_SHORT.map((name, i) => h('span', { class: i >= 5 ? 'weekend' : '' }, name))),
       this.grid);
     this.lines = 3;
+    this.lastDay = null;
     new ResizeObserver(() => {
       const lines = this.fitLines();
       if (lines !== this.lines) {
         this.lines = lines;
         this.render();
+      } else if (this.grid.contains(document.activeElement)) {
+        return this.reveal(false, document.activeElement);
       }
+      this.reveal();
     }).observe(this.grid);
 
     this.grid.addEventListener('click', (event) => {
@@ -35,7 +39,7 @@ export class Month {
     });
     this.grid.addEventListener('dblclick', (event) => {
       const cell = event.target.closest('.dc-cell');
-      if (cell && !event.target.closest('.dc-pill') && !state.readonly) actions.create(cell.dataset.day);
+      if (cell && !event.target.closest('button') && !state.readonly) actions.create(cell.dataset.day);
     });
   }
 
@@ -56,8 +60,16 @@ export class Month {
     target.setAttribute('aria-selected', 'true');
     target.tabIndex = 0;
     // da tastiera il fuoco segue il giorno: il lettore di schermo legge data e voci
-    if (focused) target.focus();
+    this.lastDay = day;
+    this.reveal(focused);
     return true;
+  }
+
+  /** Nelle finestre basse il mese scorre: selezione e fuoco non devono finire sotto il bordo. */
+  reveal(focus = false, target = this.grid.querySelector('.dc-cell.selected')) {
+    if (!target) return;
+    if (focus) target.focus({ preventScroll: true });
+    if (this.grid.scrollHeight > this.grid.clientHeight) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   /** Il nome di una cella per chi non la vede: la data intera, oggi, le voci (le prime tre). */
@@ -110,7 +122,7 @@ export class Month {
       h('div', { class: 'dc-cell-head' }, h('span', { class: 'dc-num' }, String(d))),
       h('div', { class: 'dc-items' },
         shown.map((occurrence) => this.pill(occurrence)),
-        more > 0 ? h('button', { class: 'dc-more', type: 'button', onclick: () => this.actions.pick(day) }, `+${more}`) : null));
+        more > 0 ? h('button', { class: 'dc-more', type: 'button', 'aria-label': `+${more}, mostra ${longDay(day)}` }, `+${more}`) : null));
       toggleClass(cell, 'other', `${day.slice(0, 7)}` !== state.month);
       toggleClass(cell, 'today', day === state.today);
       toggleClass(cell, 'selected', day === state.selected);
@@ -125,7 +137,8 @@ export class Month {
     for (let row = 0; row < 6; row++) weeks.push(h('div', { class: 'dc-week', role: 'row' }, cells.slice(row * 7, row * 7 + 7)));
     fill(this.grid, weeks);
     // dopo un cambio di mese da tastiera il fuoco resta sul giorno scelto
-    if (focused) this.grid.querySelector('.dc-cell.selected')?.focus();
+    if (focused || this.lastDay !== state.selected) this.reveal(focused);
+    this.lastDay = state.selected;
   }
 
   pill(occurrence) {
@@ -136,12 +149,17 @@ export class Month {
       type: 'button',
       style: { '--tone': `var(--c-${toneOf(item)})`, '--tone-soft': `var(--t-${toneOf(item)}-soft)` },
       title: `${item.time ? `${item.time} ` : ''}${item.title || 'Senza titolo'}`,
+      'aria-label': `${item.time ? `${item.time} ` : ''}${item.title || 'Senza titolo'}${occurrence.done ? ', fatta' : ''}`,
       dataset: { key: occurrence.key },
     },
     allDay ? (item.cert ? icon(uiIcons.lock, 10) : null) : h('span', { class: 'dc-pill-dot' }),
     item.time ? h('span', { class: 'dc-pill-time' }, item.time) : null,
     h('span', { class: 'dc-pill-title' }, item.title || 'Senza titolo'));
     pill.addEventListener('pointerdown', (event) => this.press(event, occurrence, pill));
+    // Tastiera e tecnologie assistive generano un click senza pressione del puntatore.
+    pill.addEventListener('click', (event) => {
+      if (event.detail === 0) this.actions.open(occurrence);
+    });
     return pill;
   }
 

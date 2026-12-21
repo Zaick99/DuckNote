@@ -288,10 +288,19 @@ span.dm-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px
 .dm-notice .dm-pop-buttons { padding: 10px 2px 0 0; }
 
 
-/* finestre strette: la ricerca si accorcia, i testi dei pulsanti se ne vanno */
+/* Solo i comandi che hanno anche un'icona possono perdere la scritta. */
+.dm-toolbar button:focus-visible, .dm-zoom button:focus-visible {
+  outline: 2px solid var(--c-AccentRing);
+  outline-offset: -2px;
+}
+.dm-button.primary:focus-visible { outline: 2px solid var(--c-AccentText); outline-offset: -3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .dm-toolbar .dm-tool, .dm-map-tab, .dm-zoom button:not(.primary), .dc-cell {
+    transition: background-color 100ms ease-out, color 100ms ease-out;
+  }
+}
 @media (max-width: 860px) {
-  .dm-tool.wide > span { display: none; }
-  .dm-map-button > span.dm-map-name { display: inline; max-width: 110px; }
+  .dm-tool.wide > .dm-icon + span:not(.dm-map-name) { display: none; }
   .dm-library { width: 190px; }
 }
 

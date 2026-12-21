@@ -123,7 +123,7 @@ export class FindBar {
     });
   }
 
-  get isOpen() { return !this.root.hidden; }
+  get isOpen() { return !this.root.hidden && !this.root.classList.contains('dn-leaving'); }
 
   toggle(button) {
     const on = button.getAttribute('aria-pressed') !== 'true';
@@ -131,6 +131,7 @@ export class FindBar {
   }
 
   open(seed) {
+    clearTimeout(this.closeTimer);
     this.root.hidden = false;
     this.root.classList.remove('dn-leaving');
     this.root.classList.add('dn-entering');
@@ -141,10 +142,11 @@ export class FindBar {
   }
 
   close() {
-    if (this.root.hidden) return;
+    if (!this.isOpen) return;
     this.root.classList.remove('dn-entering');
     this.root.classList.add('dn-leaving');
-    setTimeout(() => { if (this.root.classList.contains('dn-leaving')) this.root.hidden = true; }, 160);
+    if (getComputedStyle(this.root).animationName === 'none') this.root.hidden = true;
+    else this.closeTimer = setTimeout(() => { this.root.hidden = true; }, 160);
     this.view.dispatch(this.view.state.tr.setMeta(findKey, { query: '' }));
     this.view.focus();
   }

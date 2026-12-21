@@ -72,7 +72,7 @@ export function dayView(state, actions) {
     h('div', { class: `dc-day-num${isToday ? ' today' : ''}` }, String(d)),
     h('div', { class: 'dc-day-titles' },
       h('div', { class: 'dc-day-name' }, WEEKDAYS[weekday(day)]),
-      h('div', { class: 'dc-day-sub' }, `${MONTHS[m - 1]} ${y} · ${relative(day, state.today)}`)),
+      h('div', { class: 'dc-day-sub' }, `${MONTHS[m - 1]} ${y}`, h('span', { class: 'dc-relative' }, relative(day, state.today)))),
     state.readonly ? null : h('button', { class: 'dm-button small primary', type: 'button', title: 'Una voce nuova in questo giorno (N)', onclick: () => actions.create(day) },
       icon(uiIcons.add, 12), h('span', {}, 'Aggiungi')));
 
