@@ -87,8 +87,14 @@
           <!-- marchio: la papera e il nome, come in Duck Printer Manager -->
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,0,12,12">
             <Image x:Name="BrandLogo" Source="/Assets/duck.png" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality"/>
-            <TextBlock x:Name="BrandName" Text="DuckNote" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Label}"
-                       VerticalAlignment="Center" Margin="10,0,0,0"/>
+            <StackPanel VerticalAlignment="Center" Margin="10,0,0,0">
+              <TextBlock x:Name="BrandName" Text="DuckNote" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Label}"/>
+              <!-- lo spazio di lavoro, se non e' il principale: un clic apre gli spazi -->
+              <Button x:Name="SpaceChip" Style="{StaticResource Toolbtn}" Visibility="Collapsed" Padding="0" Height="18" MinWidth="0"
+                      HorizontalAlignment="Left" Click="OnSpaceChip">
+                <TextBlock x:Name="SpaceChipText" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+              </Button>
+            </StackPanel>
           </StackPanel>
 
           <!-- utente corrente: la sua papera (una per iniziale), il nome, il computer e lo stato della cassaforte -->

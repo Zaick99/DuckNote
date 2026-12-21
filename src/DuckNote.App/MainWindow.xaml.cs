@@ -18,7 +18,8 @@ namespace DuckNote.App;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const string AppTitle = "DuckNote";
+    /// <summary>Il nome nel titolo: con lo spazio di lavoro, se non e' il principale.</summary>
+    private static string AppTitle => DuckNote.Notes.Settings.AppPaths.SpaceName.Length > 0 ? $"DuckNote · {DuckNote.Notes.Settings.AppPaths.SpaceName}" : "DuckNote";
     private const string Moon = "M 10,2 A 8,8 0 1 0 18,10 A 6,6 0 1 1 10,2 Z";
     private const string Sun = "M6,10 A4,4 0 1 1 14,10 A4,4 0 1 1 6,10 Z M10,0.8 V3 M10,17 V19.2 M0.8,10 H3 M17,10 H19.2 " +
                                "M3.5,3.5 L5,5 M15,15 L16.5,16.5 M16.5,3.5 L15,5 M5,15 L3.5,16.5";

@@ -81,6 +81,7 @@ public sealed partial class MainWindow : Window
 
         _notices = new Notices((Panel)Content!, PageHost);
         _lockedTitle = LockedTitle();
+        ShowSpace();
         ((Panel)Content!).Children.Add(_lockedTitle);
 
         Wire();
@@ -549,7 +550,7 @@ public sealed partial class MainWindow : Window
         }
 
         _current = key;
-        Title = key switch
+        string caption = key switch
         {
             "network" => "DuckNote - Rete",
             "map" => "DuckNote - Mappa",
@@ -557,6 +558,8 @@ public sealed partial class MainWindow : Window
             "settings" => "DuckNote - Impostazioni",
             _ => "DuckNote"
         };
+        // lo spazio di lavoro si legge sempre, anche nel titolo
+        Title = DuckNote.Notes.Settings.AppPaths.SpaceName.Length > 0 ? $"{caption} · {DuckNote.Notes.Settings.AppPaths.SpaceName}" : caption;
 
         // la nota, la mappa e il calendario sono WebView: si mostrano e basta (un controllo nativo non sfuma)
         if (key is "notes" or "map" or "calendar")
@@ -731,6 +734,7 @@ public sealed partial class MainWindow : Window
     private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
     [
         ("Riepilogo", "Cosa chiede attenzione oggi", "digest"),
+        ("Spazi di lavoro…", "Un cliente o una sede per spazio", "spaces"),
         ("Nuovo foglio", "⌘N", "new-sheet"),
         ("Nuovo libro", "Note", "new-book"),
         ("Vai alle note", "Fogli e libri", "page:notes"),
@@ -823,6 +827,9 @@ public sealed partial class MainWindow : Window
             case "digest":
                 OpenDigest();
                 break;
+            case "spaces":
+                OpenSpaces();
+                break;
             case "lock":
                 OnWindowKey("lock");
                 break;
@@ -840,6 +847,98 @@ public sealed partial class MainWindow : Window
     }
 
     private DigestWindow? _digest;
+
+    private void OnSpaceChip(object? sender, RoutedEventArgs e) => OpenSpaces();
+
+    /// <summary>Sotto il marchio, il nome dello spazio di lavoro (solo se non e' il principale).</summary>
+    private void ShowSpace()
+    {
+        string name = DuckNote.Notes.Settings.AppPaths.SpaceName;
+        SpaceChip.IsVisible = name.Length > 0;
+        SpaceChipText.Text = name;
+        ToolTip.SetTip(SpaceChip, $"Spazio di lavoro «{name}»: un clic per cambiarlo");
+    }
+
+    /// <summary>Gli spazi di lavoro: dalla palette, o dal nome dello spazio sotto il marchio.</summary>
+    private void OpenSpaces()
+    {
+        if (DuckNote.Notes.Settings.AppPaths.SpacesRoot is not { } root)
+        {
+            _notices.Status("Con DUCKNOTE_HOME c'è una cartella sola: gli spazi di lavoro non valgono.");
+            return;
+        }
+
+        DuckNote.Notes.Settings.AppSpaces spaces = DuckNote.Notes.Settings.AppSpaces.Read(root);
+        SpacesWindow window = new(spaces);
+        window.Switch += id => Dispatcher.UIThread.Post(async () => await SwitchSpace(id, null));
+        window.Create += name => Dispatcher.UIThread.Post(async () => await SwitchSpace(null, name));
+        window.ShowOver(this);
+    }
+
+    /// <summary>
+    /// Il cambio di spazio: il foglio si salva, il registro dice lo spazio nuovo e DuckNote si
+    /// riapre li'. Niente di quello di prima resta in memoria (suggerimenti, avvisi, indici).
+    /// </summary>
+    private async Task SwitchSpace(string? id, string? create)
+    {
+        if (DuckNote.Notes.Settings.AppPaths.SpacesRoot is not { } root)
+        {
+            return;
+        }
+
+        DuckNote.Notes.Settings.AppSpaces spaces = DuckNote.Notes.Settings.AppSpaces.Read(root);
+
+        if (create is not null)
+        {
+            if (spaces.Add(create, root, DuckNote.Notes.Settings.AppPaths.DocumentsFolder) is not { } fresh)
+            {
+                _notices.Error("Spazio non creato", "Ci sono già troppi spazi, o il nome è vuoto.");
+                return;
+            }
+
+            id = fresh.Id;
+        }
+
+        if (id is null || id == spaces.Current)
+        {
+            return;
+        }
+
+        await FlushAll();
+
+        if (!_ws.IsLocked)
+        {
+            _ws.SaveNote(force: true, wait: true);
+        }
+
+        spaces.Current = id;
+
+        if (!spaces.Write(root))
+        {
+            _notices.Error("Spazio non cambiato", "Il registro degli spazi non si è potuto scrivere.");
+            return;
+        }
+
+        string? exe = Environment.ProcessPath;
+
+        if (exe is null)
+        {
+            return;
+        }
+
+        // dentro un pacchetto .app si riapre il pacchetto (una seconda copia, nell'altro spazio)
+        int bundle = exe.IndexOf(".app/Contents/MacOS/", StringComparison.Ordinal);
+        System.Diagnostics.ProcessStartInfo start = bundle > 0 && OperatingSystem.IsMacOS()
+            ? new("/usr/bin/open", ["-n", exe[..(bundle + 4)]])
+            : new(exe);
+        start.UseShellExecute = false;
+        System.Diagnostics.Process.Start(start);
+
+        if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Shutdown();
+        }
+    }
 
     /// <summary>Il riepilogo facoltativo: dalla palette o dall'avviso dell'apertura.</summary>
     private void OpenDigest()

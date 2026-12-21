@@ -133,6 +133,16 @@ reminder.**
   first time only; a host that goes down again after answering is new again.
   It reads only what DuckNote already knows — it starts no checks — and what it
   has shown is remembered as fingerprints, not as host names or titles.
+- **Workspaces, one per customer or site.** **Spazi di lavoro…** in the palette
+  (or a click on the name of the space under the logo) lists the spaces, says
+  which one is open, and has **Passa** and **Crea e passa**. Each space has its
+  own note, vault, settings, accesses, calendar, last scan and books folder
+  (`Documenti\DuckNote <name>`), so two networks with the same addresses and
+  names never mix. Switching saves and reopens DuckNote in the other space:
+  nothing of the previous one stays in memory — no suggestions, notifications
+  or indexes. The name of the space is in the title of the window and under
+  the logo; the main space is the folder of always. No cloud, no sync; with
+  `DUCKNOTE_HOME` there is one folder and spaces do not apply.
 
 ### Changed
 

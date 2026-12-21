@@ -27,7 +27,13 @@
 
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,0,12,12" Spacing="10">
             <Image Source="avares://DuckNote/Assets/duck.png" Width="34" Height="34" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-            <TextBlock Text="DuckNote" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Label}" VerticalAlignment="Center"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="DuckNote" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Label}"/>
+              <!-- lo spazio di lavoro, se non e' il principale: un clic apre gli spazi -->
+              <Button x:Name="SpaceChip" Theme="{StaticResource Tool}" IsVisible="False" Padding="0" Height="18" HorizontalAlignment="Left" Click="OnSpaceChip">
+                <TextBlock x:Name="SpaceChipText" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+              </Button>
+            </StackPanel>
           </StackPanel>
 
           <!-- chi sta usando DuckNote, con la sua papera e lo stato della cassaforte -->
