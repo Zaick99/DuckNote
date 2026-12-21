@@ -21,7 +21,8 @@ export const Curves = {
 };
 
 // chi ha chiesto meno movimento nel sistema lo vede arrivare subito
-export const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+export const still = () => reducedMotion?.matches ?? false;
 
 const pages = new WeakMap();
 const WAKE = ['pointerdown', 'keydown', 'focusin'];
@@ -193,17 +194,30 @@ export function pressable(root) {
     el.dataset.pressScale = String(value);
     el.style.transform = Math.abs(value - 1) < 0.0005 ? '' : `scale(${value})`;
   };
+  // Al cambio di preferenza si fermano anche i pulsanti che stanno ancora rimbalzando.
+  const active = new Set();
   let pressed = null;
+  reducedMotion?.addEventListener('change', ({ matches }) => {
+    if (!matches) return;
+    pressed = null;
+    for (const el of active) {
+      stop(el, 'press');
+      set(el, 1);
+    }
+    active.clear();
+  });
   const release = () => {
     if (!pressed) return;
     const el = pressed;
     pressed = null;
-    tween(el, 'press', scaleOf(el), 1, 520, (v) => set(el, v), null, Curves.elasticOut(1, 4));
+    tween(el, 'press', scaleOf(el), 1, 520, (v) => set(el, v), () => active.delete(el), Curves.elasticOut(1, 4));
   };
   root.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || still()) return;
     const el = event.target.closest?.('.dm-press');
     if (!el || el.disabled || el.getBoundingClientRect().width < 18) return;
+    if (pressed && pressed !== el) release();
+    active.add(el);
     pressed = el;
     tween(el, 'press', scaleOf(el), 0.95, 110, (v) => set(el, v), null, Curves.expoOut(4));
   }, true);
