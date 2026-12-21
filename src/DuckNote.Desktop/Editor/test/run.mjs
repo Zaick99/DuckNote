@@ -132,6 +132,34 @@ await check('spunta: "[] " la crea e un clic sul quadratino la segna fatta', asy
   assert(JSON.stringify(await types()) === JSON.stringify(['todo+']), JSON.stringify(await types()));
 });
 
+await check('una riga diventa attivita: tutta la riga e il collegamento, il destro lo sa, reveal la ritrova', async () => {
+  await reset();
+  await page.keyboard.type('[] cambiare il toner');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('altra riga');
+  await page.keyboard.press('ArrowUp');
+  assert(await page.evaluate(() => dn.cmd('linkRow', 'ducknote://attivita/e0123456789')), 'linkRow');
+  const first = (await doc()).content[0];
+  const marks = first.content.map((piece) => (piece.marks ?? []).find((mark) => mark.type === 'link')?.attrs.href);
+  assert(first.type === 'todo' && marks.every((href) => href === 'ducknote://attivita/e0123456789'), JSON.stringify(first));
+  assert(!((await doc()).content[1].content ?? []).some((piece) => piece.marks?.length), 'la riga sotto non si tocca');
+
+  // il destro sulla riga dice il suo testo e i suoi collegamenti
+  await page.evaluate(() => dn.outbox());
+  const box = await (await page.$('.dn-todo')).boundingBox();
+  await page.mouse.click(box.x + 80, box.y + box.height / 2, { button: 'right' });
+  const context = (await page.evaluate(() => dn.outbox())).find((m) => m.t === 'context');
+  assert(context?.row?.text === 'cambiare il toner' && context.row.kind === 'todo' && context.row.links[0] === 'ducknote://attivita/e0123456789', JSON.stringify(context));
+
+  // il cursore va altrove, reveal lo riporta sulla riga dell'attivita'
+  await page.keyboard.press('Escape');
+  await page.click('.ProseMirror p:last-child');
+  assert(await page.evaluate(() => dn.cmd('reveal', 'ducknote://attivita/e0123456789')), 'reveal');
+  const at = await page.evaluate(() => window.getSelection().anchorNode?.textContent ?? '');
+  assert(at.includes('cambiare il toner'), at);
+  assert(!(await page.evaluate(() => dn.cmd('reveal', 'ducknote://attivita/nessuna'))), 'reveal di una riga che non c e');
+});
+
 await check('Ctrl+B senza selezione mette in grassetto la parola sotto il cursore', async () => {
   await reset();
   await page.keyboard.type('una parola qui');

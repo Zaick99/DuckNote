@@ -104,7 +104,31 @@ public static class Intervention
 
     /// <summary>La voce di un foglio d'intervento, se ce n'e' una.</summary>
     public static AgendaItem? Of(Agenda agenda, string sheetId) =>
-        sheetId.Length == 0 ? null : agenda.Items.FirstOrDefault(item => item.Sheet == sheetId);
+        sheetId.Length == 0 ? null : agenda.Items.FirstOrDefault(item => item.Sheet == sheetId && !item.Row);
+
+    /// <summary>
+    /// L'attivita' nata da una riga: «Da fare» nel giorno scelto, col testo della riga per titolo
+    /// (senza il segno della spunta), legata al foglio. La riga la indichera' col collegamento.
+    /// </summary>
+    public static AgendaItem RowTask(string text, string sheetId, DateOnly day)
+    {
+        string title = string.Concat(text.Where(letter => !char.IsControl(letter))).Trim().TrimStart('\u2610', '\u2611', '\u25cf').Trim();
+
+        if (title.Length > 200)
+        {
+            title = title[..200].TrimEnd();
+        }
+
+        return new AgendaItem
+        {
+            Id = Agenda.NewId(),
+            Kind = AgendaKinds.Todo,
+            Title = title.Length > 0 ? title : "Attivit\u00e0",
+            Date = day,
+            Sheet = sheetId,
+            Row = true
+        };
+    }
 
     /// <summary>
     /// Il legame con il nome di adesso: un apparato rinominato sulla mappa si legge col nome

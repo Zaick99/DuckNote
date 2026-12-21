@@ -197,6 +197,16 @@
                   <MenuItem.Icon><TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator x:Name="MenuTableEnd"/>
+                <MenuItem x:Name="MenuTask" Header="Crea attività da questa riga">
+                  <MenuItem.Icon><TextBlock Text="&#xE787;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Orange}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="MenuRelink" Header="Ricollega a un'attività">
+                  <MenuItem.Icon><TextBlock Text="&#xE71B;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="MenuSheetLink" Header="Collega a un foglio">
+                  <MenuItem.Icon><TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Accent}"/></MenuItem.Icon>
+                </MenuItem>
+                <Separator x:Name="MenuLinkSep"/>
                 <MenuItem x:Name="MenuDropBlock" Click="OnMenuDropBlock">
                   <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Red}"/></MenuItem.Icon>
                 </MenuItem>
@@ -252,6 +262,10 @@
                   <TextBlock x:Name="InterventionClosedText" Margin="5,0,0,0" FontSize="12" Foreground="{DynamicResource LabelSecondary}" VerticalAlignment="Center"/>
                 </StackPanel>
               </WrapPanel>
+            </Border>
+            <!-- chi cita questo foglio e i suoi riferimenti interrotti (NotesPage.Links.cs) -->
+            <Border x:Name="CitedBar" Visibility="Collapsed" Margin="0,6,0,0" HorizontalAlignment="Left">
+              <WrapPanel x:Name="CitedList" Orientation="Horizontal"/>
             </Border>
           </StackPanel>
 

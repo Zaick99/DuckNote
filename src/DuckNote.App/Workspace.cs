@@ -1058,6 +1058,33 @@ public sealed class Workspace
         CalendarChanged?.Invoke();
     }
 
+    // ------------------------------------------------------------------ attivita' dalle righe
+
+    /// <summary>
+    /// «Crea attività da questa riga»: una voce «Da fare» nel giorno dato, col testo della riga,
+    /// legata al foglio; la riga la indichera' col collegamento ducknote://attivita/id. Null a
+    /// nota chiusa o rovinata, o se il foglio non c'e'.
+    /// </summary>
+    public AgendaItem? AddRowTask(string sheetId, string text, DateOnly day)
+    {
+        if (IsLocked || IsDamaged || Book.ById(sheetId) is null)
+        {
+            return null;
+        }
+
+        AgendaItem item = Intervention.RowTask(text, sheetId, day);
+        Calendar.Items.Add(item);
+        SaveCalendar();
+        return item;
+    }
+
+    /// <summary>Le attivita' nate dalle righe di un foglio.</summary>
+    public IReadOnlyList<AgendaItem> RowTasks(string sheetId) =>
+        IsLocked ? [] : [.. Calendar.Items.Where(item => item.Row && item.Sheet == sheetId)];
+
+    /// <summary>Una voce del calendario per id (null a nota chiusa o se non c'e').</summary>
+    public AgendaItem? TaskById(string id) => IsLocked ? null : Calendar.Find(id);
+
     // ------------------------------------------------------------------ interventi
 
     /// <summary>
@@ -1149,7 +1176,7 @@ public sealed class Workspace
 
         foreach (AgendaItem item in Calendar.Items)
         {
-            if (item is { Sheet.Length: > 0, Link.Kind: AgendaLink.NodeKind } && Book.ById(item.Sheet) is { } sheet)
+            if (item is { Sheet.Length: > 0, Row: false, Link.Kind: AgendaLink.NodeKind } && Book.ById(item.Sheet) is { } sheet)
             {
                 list.Add(new Dictionary<string, object>
                 {

@@ -136,6 +136,8 @@ export function normalizeItem(raw) {
     link: readLink(raw.link),
     // il foglio dell'intervento, per id (come PageIds.IsValid)
     sheet: /^[A-Za-z0-9]{1,32}$/.test(str(raw.sheet)) ? raw.sheet : '',
+    // nata da una riga del foglio (la riga la indica con un collegamento)
+    row: raw.row === true && /^[A-Za-z0-9]{1,32}$/.test(str(raw.sheet)),
   };
 }
 
@@ -186,6 +188,7 @@ export function writeItem(item) {
     out.link = link;
   }
   if (item.sheet) out.sheet = item.sheet;
+  if (item.row && item.sheet) out.row = true;
   return out;
 }
 

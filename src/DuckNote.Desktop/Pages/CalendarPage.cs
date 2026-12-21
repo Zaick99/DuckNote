@@ -91,6 +91,9 @@ public sealed class CalendarPage : UserControl, IDuckPage
     /// <summary>«Apri intervento» su una voce: il suo foglio (nuovo da modello, o quello che ha).</summary>
     public event Action<string>? InterventionWanted;
 
+    /// <summary>Un'attivita' nata da una riga: il suo foglio, col cursore sulla riga.</summary>
+    public event Action<string>? RowWanted;
+
     public void OnShown()
     {
         _front = true;
@@ -311,6 +314,10 @@ public sealed class CalendarPage : UserControl, IDuckPage
 
             case "intervention" when message["id"]?.GetValue<string>() is { Length: > 0 } item:
                 InterventionWanted?.Invoke(item);
+                break;
+
+            case "row" when message["id"]?.GetValue<string>() is { Length: > 0 } task:
+                RowWanted?.Invoke(task);
                 break;
 
             case "export" when message["format"]?.GetValue<string>() == "ics":

@@ -68,6 +68,8 @@ public partial class NotesPage : UserControl, IDuckPage
         };
         ws.HostsChanged += OnHostsChanged;
         ws.Saved += ShowCounts;
+        // chi cita il foglio, i riferimenti interrotti: cambiano coi salvataggi degli altri fogli
+        ws.Saved += () => Dispatcher.BeginInvoke(ShowCited);
         ThemeManager.Changed += _ => Retint();
 
         _format.Tick += (_, _) =>

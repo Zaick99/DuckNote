@@ -511,6 +511,12 @@ public partial class NotesPage
             return;
         }
 
+        // i collegamenti interni (un foglio, un'attivita'): si aprono nella nota
+        if (OpenInternal(e.Uri.OriginalString))
+        {
+            return;
+        }
+
         if (!WebAddress.Safe(e.Uri))
         {
             _ws.Say($"Collegamento non aperto: lo schema {e.Uri.Scheme} non è fra quelli ammessi.");
@@ -548,6 +554,9 @@ public partial class NotesPage
 
         // nella tabella sotto il mouse: aggiungi o togli righe e colonne
         DressTableMenu();
+
+        // la riga: farne un'attivita', ricollegarla, collegare un foglio
+        DressLinkMenu();
 
         // tabella, separazione, blocco di codice o citazione sotto il mouse: si possono eliminare
         _blockInSight = BlockUnderMouse();

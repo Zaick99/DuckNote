@@ -73,6 +73,21 @@ reminder.**
   opens it), and **Concludi** marks the item as done; the card of a device
   lists its interventions, the latest first, and the card of an item opens its
   sheet.
+- **A line becomes a to-do of the calendar.** Right-click on a line of a
+  sheet, **Crea attività da questa riga** › **Oggi**, **Domani** or **Fra una
+  settimana**: a to-do with the text of the line goes into the calendar, and
+  the line becomes its link — Ctrl+click (⌘+click on the Mac) opens the item,
+  and **Dal foglio** in the card of the item opens the sheet with the cursor on
+  the line, also after the sheet has been renamed or moved to another book. If
+  the line is removed, the to-do stays: under the title the sheet says that a
+  to-do has lost its line, and **Ricollega a un'attività** on another line ties
+  them again.
+- **Sheets that point to sheets.** **Collega a un foglio** in the right-click
+  menu turns the selection (or, without one, the name of the sheet) into a link
+  to another sheet, by id: renamed or moved, it still opens with Ctrl+click
+  (⌘+click). Under the title, **Citato da** lists the sheets that point to the
+  open one, a click opens them, and a link to a sheet or a to-do that is no
+  longer there is counted as a broken reference.
 
 ### Changed
 

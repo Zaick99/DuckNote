@@ -25,7 +25,7 @@ export function itemRow(occurrence, state, actions, { showDate = false } = {}) {
     item.repeat ? h('span', { class: 'dc-row-bit', title: repeatLabel(item, thisYear) }, icon(uiIcons.repeat, 11)) : null,
     item.remind.length ? h('span', { class: 'dc-row-bit', title: item.remind.map((m) => reminderLabel(m, !item.time)).join(', ') }, icon(uiIcons.bell, 11)) : null,
     item.link ? h('span', { class: 'dc-row-bit link' }, host ? h('span', { class: `dm-dot st-${host}` }) : icon(item.link.kind === 'node' ? uiIcons.map : uiIcons.network, 11), item.link.name || item.link.host) : null,
-    item.sheet ? h('span', { class: 'dc-row-bit', title: 'Ha il foglio dell\'intervento' }, icon(uiIcons.note, 11)) : null,
+    item.sheet ? h('span', { class: 'dc-row-bit', title: item.row ? 'Nata da una riga di un foglio' : 'Ha il foglio dell\'intervento' }, icon(item.row ? uiIcons.todo : uiIcons.note, 11)) : null,
   ];
   const tone = toneOf(item);
   const row = h('div', {
@@ -142,12 +142,19 @@ export function detailView(state, occurrence, actions) {
     h('span', { class: 'dc-link-name' }, item.link.name || item.link.host),
     item.link.name && item.link.host ? h('span', { class: 'dc-link-host' }, item.link.host) : null)] : null,
     // il foglio dell'intervento: si apre nella nota (il legame e' per id, il nome lo dice la finestra)
-    item.sheet ? ['Intervento', h('button', {
+    item.sheet && !item.row ? ['Intervento', h('button', {
       class: 'dc-detail-link',
       type: 'button',
       title: 'Apri il foglio dell\'intervento nella nota',
       onclick: () => actions.intervention(occurrence),
     }, icon(uiIcons.note, 12), h('span', { class: 'dc-link-name' }, state.sheetName?.(item.sheet) || 'Foglio dell\'intervento'))] : null,
+    // nata da una riga: il foglio (col nome di adesso) e la riga, col cursore sopra
+    item.sheet && item.row ? ['Dal foglio', h('button', {
+      class: 'dc-detail-link',
+      type: 'button',
+      title: 'Apri il foglio sulla riga da cui è nata',
+      onclick: () => actions.row(occurrence),
+    }, icon(uiIcons.todo, 12), h('span', { class: 'dc-link-name' }, state.sheetName?.(item.sheet) || 'Foglio non trovato'))] : null,
   ].filter(Boolean);
 
   return h('div', { class: 'dc-view dc-detail' },
