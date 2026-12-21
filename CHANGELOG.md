@@ -100,6 +100,14 @@ reminder.**
 - **The tests do not fail on a slow machine.** Waits of fixed length became
   waits with a deadline, and a scenario that cleared the messages of the page
   just after loading it no longer loses the readings the map asks by itself.
+- **An update must come from the same publisher.** Besides the SHA-256
+  published with the release and an intact signature, a new version takes the
+  place of DuckNote only if it comes from whoever signed the one in use: on the
+  Mac the same Team ID of a Developer ID signature and always the same bundle
+  identifier, on Windows the same Authenticode certificate. Today's builds are
+  not signed with a certificate, so for them the identifier and the published
+  SHA-256 still decide; the day they are, an update without the signature, or
+  signed by someone else, is refused and the version in use stays.
 
 ### Fixed
 
