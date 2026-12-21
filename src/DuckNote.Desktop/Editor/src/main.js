@@ -302,6 +302,14 @@ function create(doc) {
         }
         const host = at ? hostAt(editorView.state, at.pos) : null;
         const block = at ? blockAt(editorView.state, at.inside >= 0 ? at.inside : at.pos) : null;
+        // la riga del cursore: il suo testo e i collegamenti che ha (un'attivita' gia' legata?)
+        const $row = editorView.state.selection.$from;
+        const line = $row.parent.isTextblock ? $row.parent : null;
+        const rowLinks = [];
+        line?.forEach((child) => {
+          const mark = schema.marks.link.isInSet(child.marks);
+          if (mark && !rowLinks.includes(mark.attrs.href)) rowLinks.push(mark.attrs.href);
+        });
         send({
           t: 'context',
           x: event.clientX,
@@ -312,6 +320,7 @@ function create(doc) {
           inTable: isInTable(editorView.state),
           table: tableSpot(editorView.state),
           block,
+          row: line && line.type.name !== 'code' ? { text: line.textContent, kind: line.type.name, links: rowLinks } : null,
         });
         return true;
       },
@@ -446,6 +455,29 @@ const commands = {
   rule: () => insertRule(view.state, view.dispatch),
   clear: () => clearFormatting(view.state, view.dispatch),
   link: (arg) => link(arg?.href, arg?.text)(view.state, view.dispatch),
+  // tutta la riga del cursore diventa il collegamento (un'attivita' del calendario nata da lei)
+  linkRow: (href) => {
+    const $from = view.state.selection.$from;
+    if (!href || !$from.parent.isTextblock || $from.parent.content.size === 0) return false;
+    const from = $from.start();
+    const to = $from.end();
+    const tr = view.state.tr.removeMark(from, to, schema.marks.link).addMark(from, to, schema.marks.link.create({ href }));
+    view.dispatch(tr);
+    return true;
+  },
+  // il primo punto del foglio col collegamento dato: il cursore ci va, e si vede
+  reveal: (href) => {
+    let found = -1;
+    view.state.doc.descendants((node, pos) => {
+      if (found >= 0) return false;
+      if (node.isText && node.marks.some((mark) => mark.type === schema.marks.link && mark.attrs.href === href)) found = pos;
+      return true;
+    });
+    if (found < 0) return false;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, found)).scrollIntoView());
+    view.focus();
+    return true;
+  },
   askLink: () => askLink(),
   table: () => insertTable(view.state, view.dispatch),
   addRow: () => tableCommands.addRowAfter(view.state, view.dispatch),
@@ -561,7 +593,7 @@ window.dn = {
   },
 
   cmd(name, arg) {
-    if (!view || (readonly && !['find', 'selectAll', 'copyHost'].includes(name))) return false;
+    if (!view || (readonly && !['find', 'selectAll', 'copyHost', 'reveal'].includes(name))) return false;
     const done = commands[name]?.(arg);
     if (name !== 'find' && name !== 'askLink') view.focus();
     return done !== false;

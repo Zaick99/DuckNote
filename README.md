@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-978-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-981-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -268,6 +268,16 @@ add or remove rows and columns —, separators, find and replace, and framed
 (draw, change the numbers of a chart, the drawing tools, ✕ to take one off).
 Right-click on a table,
 a separator, a code block or a quote deletes it (Ctrl+Z brings it back).
+
+**Lines and sheets that point elsewhere.** Right-click on a line:
+**Crea attività da questa riga** puts it in the calendar as a to-do (today,
+tomorrow or in a week) and makes the line its link, and **Collega a un
+foglio** links the selection to another sheet. Both links go by id, so a sheet
+renamed or moved to another book still opens with Ctrl+click (⌘+click on the
+Mac), and the card of the to-do opens the sheet on its line. Under the title,
+**Citato da** lists the sheets that point to the open one; links that no
+longer lead anywhere, and to-dos whose line was removed, are counted there
+(**Ricollega a un'attività** ties a to-do to another line).
 
 **Addresses live in the text.** IPv4, IPv6 and domain names are collected from
 the whole note, mid-sentence included, set in monospace and **coloured by
@@ -1222,7 +1232,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               978 tests, including the fixtures written by the
+tests/               981 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

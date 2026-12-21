@@ -164,6 +164,18 @@ public partial class MainWindow
                 (Page("network") as NetworkPage)?.Reveal(link.Host);
             }
         };
+        // Ctrl+clic su una riga diventata attivita': la sua voce nel calendario, nel giorno da fare
+        notes.TaskWanted += task =>
+        {
+            if (_ws.TaskById(task) is not { } item)
+            {
+                return;
+            }
+
+            DateOnly day = DuckNote.Notes.Calendar.Intervention.Pending(item, DateOnly.FromDateTime(DateTime.Now)) ?? item.Date;
+            Navigate("calendar");
+            (Page("calendar") as CalendarPage)?.Show(day, item.Id + "@" + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        };
         notes.InterventionItemWanted += (item, day) =>
         {
             Navigate("calendar");
@@ -358,6 +370,7 @@ public partial class MainWindow
             (Page("map") as MapPage)?.Reveal(device);
         };
         calendar.InterventionWanted += item => Notes()?.OpenIntervention(null, item);
+        calendar.RowWanted += task => Notes()?.ShowRow(task);
         return calendar;
     }
 

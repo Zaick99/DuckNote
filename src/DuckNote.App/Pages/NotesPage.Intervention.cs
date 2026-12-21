@@ -54,6 +54,8 @@ public partial class NotesPage
     /// <summary>La fascia del foglio aperto: si vede solo su un foglio d'intervento.</summary>
     private void ShowIntervention()
     {
+        ShowCited();
+
         if (_sheet is null || _ws.InterventionOf(_sheet.Id) is not { } found)
         {
             InterventionBar.Visibility = Visibility.Collapsed;

@@ -108,7 +108,7 @@ public sealed partial class NotesPage
         _intervention.Child = pill;
 
         DockPanel.SetDock(_intervention, Dock.Top);
-        return new DockPanel { Children = { _intervention, paper } };
+        return new DockPanel { Children = { _intervention, BuildCited(), paper } };
     }
 
     /// <summary>
@@ -153,6 +153,8 @@ public sealed partial class NotesPage
     /// <summary>La fascia del foglio aperto: si vede solo su un foglio d'intervento.</summary>
     private void ShowIntervention()
     {
+        ShowCited();
+
         if (_sheet is null || _ws.InterventionOf(_sheet.Id) is not { } found)
         {
             _intervention.IsVisible = false;

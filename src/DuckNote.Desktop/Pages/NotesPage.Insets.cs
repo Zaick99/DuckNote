@@ -269,6 +269,9 @@ public sealed partial class NotesPage
             menu.Items.Add(new Separator());
         }
 
+        // la riga: farne un'attivita' del calendario, ricollegarla, collegare un altro foglio
+        AddLinkItems(menu, message);
+
         bool selection = message["selection"] is JsonValue s && s.GetValue<bool>();
         menu.Items.Add(Item("Taglia", null, null, () => Edit("cut"), selection && !ReadOnly));
         menu.Items.Add(Item("Copia", null, null, () => Edit("copy"), selection));

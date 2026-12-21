@@ -484,6 +484,22 @@ await check('una voce apre il suo intervento: il foglio per id resta nella voce,
   assert(put && put.item.sheet === 'abc123def456' && put.item.title === 'Controllare il NAS (rinviato)', JSON.stringify(put));
 });
 
+await check('un attivita nata da una riga apre il suo foglio sulla riga e resta tale dopo una modifica', async () => {
+  const task = item({ kind: 'todo', title: 'Cambiare il toner', date: TODAY, sheet: 'fff000aaa111', row: true });
+  await load({ items: [task] }, { sheets: { fff000aaa111: 'Stampanti' } });
+  await page.click(`${cell(TODAY)} .dc-pill`);
+  const facts = await page.textContent('.dc-detail .dc-facts');
+  assert(facts.includes('Dal foglio') && facts.includes('Stampanti') && !facts.includes('Intervento'), facts);
+  assert(!(await page.isVisible('.dc-detail .dm-button:has-text("Apri intervento")')), 'non e un intervento');
+  await page.click('.dc-detail .dc-facts button:has-text("Stampanti")');
+  const sent = (await messages()).filter((m) => m.t === 'row');
+  assert(sent.length === 1 && sent[0].id === task.id, JSON.stringify(sent));
+  await page.click('.dc-detail .dc-edit');
+  await page.click('.dc-editor .dm-button.primary');
+  const [put] = (await ops()).filter((op) => op.op === 'put');
+  assert(!put || (put.item.row === true && put.item.sheet === 'fff000aaa111'), JSON.stringify(put));
+});
+
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);
 await browser.close();
 if (failed) {

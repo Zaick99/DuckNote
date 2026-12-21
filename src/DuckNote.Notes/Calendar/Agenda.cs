@@ -76,6 +76,12 @@ public sealed class AgendaItem
     /// </summary>
     public string Sheet { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Nata da una riga del foglio (<see cref="Sheet"/>): la riga la indica con un collegamento
+    /// ducknote://attivita/id (vedi <see cref="Notebook.SheetLinks"/>). Non e' un intervento.
+    /// </summary>
+    public bool Row { get; set; }
+
     /// <summary>La scadenza di un certificato vista da un'analisi.</summary>
     public bool Certificate { get; init; }
 }
@@ -323,8 +329,14 @@ public sealed class Agenda
             Repeat = repeat is "day" or "week" or "month" or "year" ? repeat : string.Empty,
             Every = written["every"] is JsonValue every && every.TryGetValue(out int n) ? Math.Clamp(n, 1, 99) : 1,
             Link = written["link"] is JsonObject link ? ReadLink(link) : null,
-            Sheet = DuckNote.Notes.Notebook.PageIds.IsValid(Text(written["sheet"])) ? Text(written["sheet"]) : string.Empty
+            Sheet = DuckNote.Notes.Notebook.PageIds.IsValid(Text(written["sheet"])) ? Text(written["sheet"]) : string.Empty,
+            Row = Flag(written["row"])
         };
+
+        if (item.Sheet.Length == 0)
+        {
+            item.Row = false;
+        }
 
         if (item.Repeat.Length > 0 && Day(Text(written["until"])) is { } until && until >= date)
         {
@@ -402,6 +414,12 @@ public sealed class Agenda
         }
 
         AddText(written, "sheet", item.Sheet);
+
+        if (item.Row && item.Sheet.Length > 0)
+        {
+            written["row"] = true;
+        }
+
         return written;
     }
 

@@ -117,6 +117,7 @@ const actions = {
   },
   reveal: (link) => reveal(link),
   intervention: (occurrence) => send({ t: 'intervention', id: occurrence.item.id, date: occurrence.date }),
+  row: (occurrence) => send({ t: 'row', id: occurrence.item.id }),
   ignore: (host) => {
     if (change({ op: 'ignore', host, on: true })) {
       back();

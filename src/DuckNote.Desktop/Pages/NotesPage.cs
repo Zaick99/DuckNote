@@ -86,6 +86,8 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         };
         ws.HostsChanged += PushHosts;
         ws.Saved += ShowMeta;
+        // chi cita il foglio, i riferimenti interrotti: cambiano coi salvataggi degli altri fogli
+        ws.Saved += () => Dispatcher.UIThread.Post(ShowCited);
         Palette.Changed += _ => PushTheme();
 
         BuildToolbar();
@@ -514,7 +516,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
     private void Open(string? href)
     {
-        if (href is null || !Uri.TryCreate(href, UriKind.Absolute, out Uri? uri))
+        if (href is null || OpenInternal(href) || !Uri.TryCreate(href, UriKind.Absolute, out Uri? uri))
         {
             return;
         }

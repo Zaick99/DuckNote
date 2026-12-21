@@ -383,6 +383,19 @@ public sealed partial class MainWindow : Window
             _map.Reveal(device);
         };
         _calendar.InterventionWanted += item => _notes.OpenIntervention(null, item);
+        _calendar.RowWanted += _notes.ShowRow;
+        // ⌘+clic su una riga diventata attivita': la sua voce nel calendario, nel giorno da fare
+        _notes.TaskWanted += task =>
+        {
+            if (_ws.TaskById(task) is not { } item)
+            {
+                return;
+            }
+
+            DateOnly day = DuckNote.Notes.Calendar.Intervention.Pending(item, DateOnly.FromDateTime(DateTime.Now)) ?? item.Date;
+            Navigate("calendar");
+            _calendar.Show(day, item.Id + "@" + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        };
 
         Lock.Opened += () =>
         {
