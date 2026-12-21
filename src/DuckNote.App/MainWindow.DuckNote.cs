@@ -195,6 +195,7 @@ public partial class MainWindow
         PlaceToolbar(animate: false);
 
         ShowUser();
+        ShowSpace();
         ShowVault();
         Version? version = typeof(MainWindow).Assembly.GetName().Version;
         StatusRight.Text = version is null ? string.Empty : $"v{version.ToString(3)}";
@@ -375,6 +376,7 @@ public partial class MainWindow
     private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
     [
         ("Riepilogo", "Cosa chiede attenzione oggi", "digest"),
+        ("Spazi di lavoro…", "Un cliente o una sede per spazio", "spaces"),
         ("Nuovo foglio", "Ctrl+N", "new-sheet"),
         ("Nuovo libro", "Note", "new-book"),
         ("Vai alle note", "Fogli e libri", "page:notes"),
@@ -467,6 +469,9 @@ public partial class MainWindow
             case "digest":
                 OpenDigest();
                 break;
+            case "spaces":
+                OpenSpaces();
+                break;
             case "lock" when _ws.Vault.IsOpen:
                 LockNow();
                 break;
@@ -481,6 +486,81 @@ public partial class MainWindow
     }
 
     private DuckNote.App.Dialogs.DigestWindow? _digest;
+
+    private void OnSpaceChip(object sender, RoutedEventArgs e) => OpenSpaces();
+
+    /// <summary>Sotto il marchio, il nome dello spazio di lavoro (solo se non e' il principale).</summary>
+    private void ShowSpace()
+    {
+        string name = DuckNote.Notes.Settings.AppPaths.SpaceName;
+        SpaceChip.Visibility = name.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SpaceChipText.Text = name;
+        SpaceChip.ToolTip = $"Spazio di lavoro «{name}»: un clic per cambiarlo";
+    }
+
+    /// <summary>Gli spazi di lavoro: dalla palette, o dal nome dello spazio sotto il marchio.</summary>
+    private void OpenSpaces()
+    {
+        if (DuckNote.Notes.Settings.AppPaths.SpacesRoot is not { } root)
+        {
+            _ws.Say("Con DUCKNOTE_HOME c'è una cartella sola: gli spazi di lavoro non valgono.");
+            return;
+        }
+
+        DuckNote.App.Dialogs.SpacesWindow window = new(DuckNote.Notes.Settings.AppSpaces.Read(root), this);
+        window.Switch += id => Dispatcher.BeginInvoke(() => SwitchSpace(id, null));
+        window.Create += name => Dispatcher.BeginInvoke(() => SwitchSpace(null, name));
+        window.Show();
+    }
+
+    /// <summary>
+    /// Il cambio di spazio: la nota si salva, il registro dice lo spazio nuovo e DuckNote si
+    /// riapre li'. Niente di quello di prima resta in memoria (suggerimenti, avvisi, indici).
+    /// </summary>
+    private void SwitchSpace(string? id, string? create)
+    {
+        if (DuckNote.Notes.Settings.AppPaths.SpacesRoot is not { } root)
+        {
+            return;
+        }
+
+        DuckNote.Notes.Settings.AppSpaces spaces = DuckNote.Notes.Settings.AppSpaces.Read(root);
+
+        if (create is not null)
+        {
+            if (spaces.Add(create, root, DuckNote.Notes.Settings.AppPaths.DocumentsFolder) is not { } fresh)
+            {
+                Toast.Error("Spazio non creato", "Ci sono già troppi spazi, o il nome è vuoto.");
+                return;
+            }
+
+            id = fresh.Id;
+        }
+
+        if (id is null || id == spaces.Current)
+        {
+            return;
+        }
+
+        if (!_ws.IsLocked)
+        {
+            _ws.SaveNote(force: true, wait: true);
+        }
+
+        spaces.Current = id;
+
+        if (!spaces.Write(root))
+        {
+            Toast.Error("Spazio non cambiato", "Il registro degli spazi non si è potuto scrivere.");
+            return;
+        }
+
+        if (Environment.ProcessPath is { } exe)
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
+            Application.Current.Shutdown();
+        }
+    }
 
     /// <summary>Il riepilogo facoltativo: dalla palette o dall'avviso dell'apertura.</summary>
     private void OpenDigest()

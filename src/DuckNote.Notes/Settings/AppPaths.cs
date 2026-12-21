@@ -9,7 +9,23 @@ namespace DuckNote.Notes.Settings;
 /// </summary>
 public static class AppPaths
 {
-    public static string Folder { get; } = Home();
+    private static readonly (string Folder, string Library, string Name) Space = AppSpaces.Resolve(
+        Resolve(SystemData(), null),
+        LibraryFolderFor(Documents(), null),
+        AppSpaces.Root(SystemData()),
+        Environment.GetEnvironmentVariable("DUCKNOTE_HOME"));
+
+    /// <summary>La cartella dei dati: quella dello spazio di lavoro attivo (vedi <see cref="AppSpaces"/>).</summary>
+    public static string Folder { get; } = Space.Folder;
+
+    /// <summary>Il nome dello spazio di lavoro attivo; vuoto: il principale (o DUCKNOTE_HOME).</summary>
+    public static string SpaceName { get; } = Space.Name;
+
+    /// <summary>Dove stanno gli spazi e il loro registro; null con DUCKNOTE_HOME (niente spazi).</summary>
+    public static string? SpacesRoot { get; } = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DUCKNOTE_HOME")) ? AppSpaces.Root(SystemData()) : null;
+
+    /// <summary>La cartella Documenti, dove nascono le cartelle dei libri degli spazi.</summary>
+    public static string DocumentsFolder => Documents();
 
     public static string Note => Path.Combine(Folder, "note.xaml");
 
@@ -38,7 +54,7 @@ public static class AppPaths
     /// macOS), dove la si trova e la si copia; con DUCKNOTE_HOME nella sua sottocartella Libri,
     /// cosi' su una chiavetta sta tutto insieme.
     /// </summary>
-    public static string Library { get; } = LibraryFolderFor(Documents(), Environment.GetEnvironmentVariable("DUCKNOTE_HOME"));
+    public static string Library { get; } = Space.Library;
 
     public static string LibraryFolderFor(string documents, string? home) =>
         !string.IsNullOrWhiteSpace(home) ? Path.Combine(home, "Libri") : Path.Combine(documents, "DuckNote");
@@ -60,9 +76,6 @@ public static class AppPaths
     }
 
     public static void Ensure() => Directory.CreateDirectory(Folder);
-
-    private static string Home() =>
-        Resolve(SystemData(), Environment.GetEnvironmentVariable("DUCKNOTE_HOME"));
 
     /// <summary>
     /// La cartella dei dati delle applicazioni del sistema. Su macOS e' Application Support nella
