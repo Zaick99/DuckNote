@@ -2801,7 +2801,10 @@ await check('UPS: la batteria sulla scheda, la sezione Batteria e gli avvisi qua
   assert(got.cls === 'dm-battery line' && got.text === '87%' && got.fill === '33.1' && got.mains, JSON.stringify(got));
   assert(got.title === 'Batteria 87% · 42 min di autonomia · carico 23% · dalla rete elettrica', got.title);
   const info = (await page.textContent('[data-id="nups9"] .dm-node-info')).replace(/\s+/g, ' ');
-  assert(info.startsWith('Autonomia 42 min · Carico 23%'), info);
+  // scene.js sceglie la variante che entra nella scheda in base al font disponibile.
+  // In ogni formato devono restare visibili sia l'autonomia sia il carico.
+  const formats = ['Autonomia 42 min · Carico 23%', '42 min · Carico 23%', '42′ · Carico 23%', '42′ · 23%'];
+  assert(formats.includes(info.trim()), info);
   assert(!(await page.$('[data-id="nups9"] .dm-node-warn')), 'avvisi su un UPS che va bene');
 
   await clickNode('nups9');
@@ -2913,6 +2916,12 @@ await check('loghi dei produttori: dal modello, dalla lettura SNMP e dal MAC, pr
   await page.keyboard.press('Tab');
   await page.waitForFunction(() => document.querySelector('.dm-inspector .dm-brand-found')?.dataset.vendor === 'fortinet', null, { timeout: 3000 }).catch(() => {});
   assert(await brand() === 'fortinet|Fortinet · dal modello|true', await brand());
+  // L'ispettore e il disegno SVG si aggiornano in momenti diversi. Aspetta anche il nodo.
+  await page.waitForFunction(() => {
+    const node = document.querySelector('[data-id="nvendmac"]');
+    return node?.querySelector('.dm-node-vendor')?.dataset.vendor === 'fortinet'
+      && node.querySelector('.dm-node-title')?.textContent === 'FortiGate 60F';
+  }, null, { timeout: 3000 });
   got = await card('nvendmac');
   assert(got.vendor === 'fortinet' && got.title === 'FortiGate 60F', JSON.stringify(got));
   await clickNode('nvendsnmp');
