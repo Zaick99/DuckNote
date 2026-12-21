@@ -602,6 +602,76 @@ public partial class NotesPage
             entry.Click += OnMovePage;
             MenuMove.Items.Add(entry);
         }
+
+        FillTrashMenu();
+    }
+
+    /// <summary>
+    /// Il cestino nel menu: le voci (le piu' recenti prima), ognuna da rimettere nella nota come
+    /// copia o da eliminare per sempre, e in fondo Svuota il cestino.
+    /// </summary>
+    private void FillTrashMenu()
+    {
+        MenuTrash.Items.Clear();
+        IReadOnlyList<TrashedItem> items = _ws.TrashItems;
+
+        if (items.Count == 0)
+        {
+            MenuTrash.Items.Add(new MenuItem { Header = "Il cestino è vuoto", IsEnabled = false });
+            return;
+        }
+
+        foreach (TrashedItem item in items.Take(15))
+        {
+            MenuItem entry = new() { Header = new TextBlock { Text = NoteTrash.Label(item, DateTime.Now) } };
+            MenuItem back = new() { Header = "Rimetti nella nota" };
+            back.Click += (_, _) => RestoreTrash(item);
+            MenuItem gone = new() { Header = "Elimina per sempre…" };
+            gone.Click += (_, _) =>
+            {
+                if (DuckDialog.Confirm(Window.GetWindow(this), "Eliminare per sempre?",
+                        $"{NoteTrash.Label(item, DateTime.Now)} esce dal cestino e non si potrà più riprendere.", "Elimina per sempre", danger: true))
+                {
+                    _ws.DropFromTrash(item.Id);
+                    _ws.Say("Eliminato per sempre.");
+                }
+            };
+            entry.Items.Add(back);
+            entry.Items.Add(gone);
+            MenuTrash.Items.Add(entry);
+        }
+
+        if (items.Count > 15)
+        {
+            MenuTrash.Items.Add(new MenuItem { Header = $"e altre {items.Count - 15} voci", IsEnabled = false });
+        }
+
+        MenuTrash.Items.Add(new Separator());
+        MenuItem empty = new() { Header = "Svuota il cestino…" };
+        empty.Click += (_, _) =>
+        {
+            if (DuckDialog.Confirm(Window.GetWindow(this), "Svuotare il cestino?",
+                    items.Count == 1 ? "La voce nel cestino non si potrà più riprendere." : $"Le {items.Count} voci nel cestino non si potranno più riprendere.", "Svuota", danger: true))
+            {
+                _ws.DropFromTrash(null);
+                _ws.Say("Cestino svuotato.");
+            }
+        };
+        MenuTrash.Items.Add(empty);
+    }
+
+    /// <summary>Una voce del cestino torna nella nota, come copia: la nota si riapre e si mostra il foglio.</summary>
+    private void RestoreTrash(TrashedItem item)
+    {
+        _ws.SaveNote();
+
+        if (!_ws.RestoreFromTrash(item.Id))
+        {
+            _ws.Say("Non si è potuto rimettere nella nota.");
+            return;
+        }
+
+        _ws.Say($"{NoteTrash.Label(item, DateTime.Now)}: di nuovo nella nota.");
     }
 
     /// <summary>La pagina va in fondo al libro scelto: sul disco il suo file passa nell'altra cartella.</summary>
@@ -782,7 +852,7 @@ public partial class NotesPage
         string what = pages == 1 ? "la sua pagina" : $"le sue {pages} pagine";
 
         if (!DuckDialog.Confirm(Window.GetWindow(this), "Eliminare il libro?",
-                $"\"{volume.Title}\" e {what} escono dalla nota, e la sua cartella dal disco. Restano solo nella copia di sicurezza fino al prossimo giro.",
+                $"\"{volume.Title}\" e {what} escono dalla nota, e la sua cartella dal disco. Restano nel Cestino per 30 giorni (tasto destro su un foglio › Cestino).",
                 "Elimina libro", danger: true))
         {
             return;

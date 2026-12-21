@@ -58,6 +58,10 @@
                   <MenuItem x:Name="MenuDrop" Header="Elimina pagina" Click="OnDropRow">
                     <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Red}"/></MenuItem.Icon>
                   </MenuItem>
+                  <Separator/>
+                  <MenuItem x:Name="MenuTrash" Header="Cestino">
+                    <MenuItem.Icon><TextBlock Text="&#xE7A7;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  </MenuItem>
                 </ContextMenu>
               </ListBox.ContextMenu>
               <ListBox.ItemTemplate>

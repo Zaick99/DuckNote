@@ -42,8 +42,11 @@ public sealed class NoteArchive
 
     public const string CalendarEntry = "calendario.json";
 
+    /// <summary>Il cestino: i fogli e i libri tolti, per riprenderli (vedi <see cref="NoteTrash"/>).</summary>
+    public const string TrashEntry = "cestino.json";
+
     /// <summary>Le voci di dati (JSON in UTF-8) che la nota porta oltre ai fogli.</summary>
-    private static readonly string[] DataEntries = [MapEntry, GroupsEntry, CalendarEntry];
+    private static readonly string[] DataEntries = [MapEntry, GroupsEntry, CalendarEntry, TrashEntry];
 
     public List<ArchivedPage> Pages { get; } = [];
 
@@ -63,6 +66,9 @@ public sealed class NoteArchive
 
     /// <summary>Il calendario (vedi <see cref="DuckNote.Notes.Calendar.Agenda"/>); null se la nota non ne ha.</summary>
     public byte[]? Calendar { get => Data(CalendarEntry); set => Data(CalendarEntry, value); }
+
+    /// <summary>Il cestino (vedi <see cref="NoteTrash"/>); null se e' vuoto.</summary>
+    public byte[]? Trash { get => Data(TrashEntry); set => Data(TrashEntry, value); }
 
     /// <summary>Le voci sconosciute, per nome: tornano nel file tali e quali.</summary>
     public Dictionary<string, byte[]> Extras { get; } = new(StringComparer.Ordinal);

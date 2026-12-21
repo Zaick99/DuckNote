@@ -289,6 +289,7 @@ public sealed partial class MainWindow : Window
         _ws.CalendarTick += ShowCalendarCount;
         _ws.RemindersDue += alerts => Dispatcher.UIThread.Post(() => Remind(alerts));
         _ws.CalendarOpened += summary => Dispatcher.UIThread.Post(() => Summarize(summary));
+        _ws.Trashed += items => Dispatcher.UIThread.Post(() => AnnounceTrash(items));
         _ws.Session.Finished += message =>
         {
             if (!_ws.ScanIsAutomatic)
@@ -1038,6 +1039,27 @@ public sealed partial class MainWindow : Window
     /// Rimanda, Apri). Se DuckNote e' dietro, l'icona nel Dock salta finche' non si torna.
     /// </summary>
     private readonly SummaryGate _summaryGate = new();
+
+    /// <summary>Qualcosa e' entrato nel cestino: lo si dice, e un clic lo rimette nella nota.</summary>
+    private void AnnounceTrash(IReadOnlyList<DuckNote.Notes.Notebook.TrashedItem> items)
+    {
+        if (_ws.IsLocked || items.Count == 0)
+        {
+            return;
+        }
+
+        DuckNote.Notes.Notebook.TrashedItem first = items[0];
+        string title = items.Count == 1 ? DuckNote.Notes.Notebook.NoteTrash.Arrived(first) : $"{items.Count} voci nel Cestino";
+        _notices.Toast("trash", "Orange", title,
+            "Un clic lo rimette nella nota, come copia. Il cestino tiene quello che togli per 30 giorni: tasto destro su un foglio › Cestino.",
+            () =>
+            {
+                if (_ws.RestoreFromTrash(first.Id))
+                {
+                    _ws.Say("Di nuovo nella nota.");
+                }
+            }, tab: "Nota");
+    }
 
     /// <summary>
     /// Qualche password o chiave degli accessi, sigillata su un altro computer (o con il Portachiavi
