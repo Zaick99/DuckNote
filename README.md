@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-983-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-987-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -1039,6 +1039,8 @@ itself have their own there: highlight `⇧⌘H`, quote `⌥⌘4`, clear formatt
 
 | Keys | Action |
 |---|---|
+| `Ctrl+P` | the palette: sheets, devices, maps, calendar, hosts and commands in one search |
+| `Alt+←` (`⌘[` on the Mac) | back to where you were before the last jump from the palette |
 | `F9` or `Ctrl+\` | hide the sidebar (the page takes the whole window) / show it again |
 | `Ctrl+L` | lock now |
 | `Ctrl+S` | save now (and retry after a failed write) |
@@ -1240,7 +1242,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               983 tests, including the fixtures written by the
+tests/               987 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

@@ -2541,6 +2541,13 @@ window.dm = {
 
   /** La finestra nasconde la pagina (un'altra pagina in primo piano). */
   /** Il modo di lavorare e' cambiato: con false la mappa non rilegge piu' da sola i suoi apparati. */
+  /** Una mappa per id (dalla palette dei comandi): diventa quella mostrata. */
+  openMap(id) {
+    if (!store.doc.maps.some((one) => one.id === id)) return false;
+    if (id !== store.map.id) switchMap(id);
+    return true;
+  },
+
   /** I fogli degli interventi legati agli apparati: [{ map, node, sheet, name, date, done }]. */
   interventions(list) {
     inspector.setInterventions(list);

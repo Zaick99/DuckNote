@@ -34,6 +34,12 @@ public partial class MainWindow
 
         _ws.Status += message => Dispatcher.BeginInvoke(() => SetStatus(message));
         _ws.Locked += () => Dispatcher.BeginInvoke(ShowLock);
+        // a nota bloccata la palette se ne va col suo indice, e non si torna indietro
+        _ws.Locked += () => Dispatcher.BeginInvoke(() =>
+        {
+            _palette?.Close();
+            _beforeJump = null;
+        });
         _ws.VaultChanged += () => Dispatcher.BeginInvoke(() =>
         {
             ShowVault();
@@ -349,6 +355,143 @@ public partial class MainWindow
             case "searchSheets" when !_ws.IsLocked:
                 Navigate("notes");
                 break;
+            case "palette" when !_ws.IsLocked:
+                OpenPalette();
+                break;
+            case "back" when !_ws.IsLocked:
+                GoBack();
+                break;
+        }
+    }
+
+    // ---------------------------------------------------------------- palette dei comandi
+
+    private DuckNote.App.Dialogs.CommandPalette? _palette;
+
+    /// <summary>Dove si era prima dell'ultimo salto dalla palette: la pagina e il foglio (Alt+← ci torna).</summary>
+    private (string Page, string? Sheet)? _beforeJump;
+
+    private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
+    [
+        ("Nuovo foglio", "Ctrl+N", "new-sheet"),
+        ("Nuovo libro", "Note", "new-book"),
+        ("Vai alle note", "Fogli e libri", "page:notes"),
+        ("Vai a Rete", "Gli host e le analisi", "page:network"),
+        ("Vai alla mappa", "Apparati e cavi", "page:map"),
+        ("Vai al calendario", "Voci e scadenze", "page:calendar"),
+        ("Impostazioni", "Ctrl+,", "page:settings"),
+        ("Torna indietro", "Alt+← dopo un salto dalla palette", "back"),
+        ("Blocca la nota", "Ctrl+L", "lock")
+    ];
+
+    /// <summary>Ctrl+P: la palette, con un indice in memoria fatto adesso (e buttato quando si chiude o si blocca).</summary>
+    private void OpenPalette()
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        _palette?.Close();
+        IEnumerable<DuckNote.Notes.Search.PaletteEntry> commands = PaletteCommands
+            .Where(command => (command.Target != "lock" || _ws.Vault.IsOpen) && (command.Target != "back" || _beforeJump is not null))
+            .Select(command => new DuckNote.Notes.Search.PaletteEntry(DuckNote.Notes.Search.PaletteKind.Command, command.Title, command.Detail, string.Empty, command.Target));
+        _palette = new DuckNote.App.Dialogs.CommandPalette(_ws.PaletteFor(commands), this);
+        _palette.Chosen += (entry, query) => Dispatcher.BeginInvoke(() => Go(entry, query));
+        _palette.Closed += (_, _) => _palette = null;
+        _palette.Show();
+    }
+
+    private void Go(DuckNote.Notes.Search.PaletteEntry entry, string query)
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        if (entry.Target != "back")
+        {
+            _beforeJump = (_current ?? "notes", _ws.CurrentSheet?.Id);
+        }
+
+        switch (entry.Kind)
+        {
+            case DuckNote.Notes.Search.PaletteKind.Command:
+                RunCommand(entry.Target);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Sheet when Notes() is { } notes:
+                notes.ShowSheet(entry.Target);
+                notes.FindInSheet(query);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Device:
+                Navigate("map");
+                (Page("map") as MapPage)?.Reveal(entry.Target);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Map:
+                Navigate("map");
+                (Page("map") as MapPage)?.OpenMap(entry.Target);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Item when DuckNote.Notes.Calendar.Agenda.Day(entry.Extra) is { } day:
+                Navigate("calendar");
+                (Page("calendar") as CalendarPage)?.Show(day, entry.Target + "@" + entry.Extra);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Host:
+                Navigate("network");
+                (Page("network") as NetworkPage)?.Reveal(entry.Target);
+                break;
+        }
+    }
+
+    private void RunCommand(string target)
+    {
+        switch (target)
+        {
+            case "new-sheet" when Notes() is { } notes:
+                Navigate("notes");
+                notes.NewSheet();
+                break;
+            case "new-book" when Notes() is { } notes:
+                Navigate("notes");
+                notes.NewBook();
+                break;
+            case "back":
+                GoBack();
+                break;
+            case "lock" when _ws.Vault.IsOpen:
+                LockNow();
+                break;
+            default:
+                if (target.StartsWith("page:", StringComparison.Ordinal))
+                {
+                    Navigate(target[5..]);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Alt+←: la pagina e il foglio di prima dell'ultimo salto dalla palette.</summary>
+    private void GoBack()
+    {
+        if (_beforeJump is not { } before)
+        {
+            return;
+        }
+
+        _beforeJump = null;
+
+        if (before.Sheet is { } sheet && before.Page == "notes" && Notes() is { } notes)
+        {
+            notes.ShowSheet(sheet);
+        }
+        else
+        {
+            Navigate(before.Page);
         }
     }
 
@@ -733,6 +876,23 @@ public partial class MainWindow
 
         if (_ws.IsLocked)
         {
+            return;
+        }
+
+        // Ctrl+P: la palette dei comandi; Alt+←: dove si era prima dell'ultimo salto dalla palette
+        if (e.Key == Key.P && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            _lastShortcut = ("palette", DateTime.UtcNow);
+            OpenPalette();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.System && e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt && _beforeJump is not null)
+        {
+            _lastShortcut = ("back", DateTime.UtcNow);
+            GoBack();
+            e.Handled = true;
             return;
         }
 

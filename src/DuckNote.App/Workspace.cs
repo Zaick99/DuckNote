@@ -1058,6 +1058,71 @@ public sealed class Workspace
         CalendarChanged?.Invoke();
     }
 
+    // ------------------------------------------------------------------ palette dei comandi
+
+    /// <summary>
+    /// L'indice della palette (Ctrl/⌘+P), in memoria: i comandi dati, i fogli col loro testo, gli
+    /// apparati e le mappe, le voci del calendario (e le scadenze dei certificati) con il giorno
+    /// in cui servono, gli host di Rete. Vuoto a nota chiusa; chi lo usa lo butta alla chiusura.
+    /// </summary>
+    public DuckNote.Notes.Search.PaletteIndex PaletteFor(IEnumerable<DuckNote.Notes.Search.PaletteEntry> commands)
+    {
+        DuckNote.Notes.Search.PaletteIndex index = new();
+
+        if (IsLocked)
+        {
+            return index;
+        }
+
+        foreach (DuckNote.Notes.Search.PaletteEntry command in commands)
+        {
+            index.Add(command);
+        }
+
+        foreach (Sheet sheet in Book.Sheets)
+        {
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Sheet, sheet.Title, Book.VolumeById(sheet.VolumeId)?.Title ?? string.Empty, sheet.Text, sheet.Id));
+        }
+
+        foreach (Dictionary<string, string> device in NetworkMap.DeviceList(Book.Map))
+        {
+            string name = device["name"].Length > 0 ? device["name"] : device["host"];
+            string detail = string.Join(" · ", new[] { device["name"].Length > 0 ? device["host"] : string.Empty, device["mapName"] }.Where(part => part.Length > 0));
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Device, name.Length > 0 ? name : "Apparato senza nome", detail, string.Empty, device["node"], device["map"]));
+        }
+
+        foreach ((string id, string name, int devices) in NetworkMap.Maps(Book.Map))
+        {
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Map, name.Length > 0 ? name : "Mappa", devices == 1 ? "1 apparato" : $"{devices} apparati", string.Empty, id));
+        }
+
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+
+        foreach (AgendaItem item in Calendar.Items)
+        {
+            DateOnly day = Intervention.Pending(item, today) is { } open && open >= today.AddDays(-30)
+                ? open
+                : Agenda.Dates(item, today, today.AddYears(2)).Cast<DateOnly?>().FirstOrDefault() ?? item.Date;
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Item, item.Title.Length > 0 ? item.Title : "Senza titolo",
+                $"{AgendaKinds.Label(item.Kind)} · {day.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}", item.Notes, item.Id, Agenda.Iso(day)));
+        }
+
+        foreach (CertificateSeen seen in Calendar.Certificates)
+        {
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Item, $"Scade il certificato di {seen.Host}",
+                $"Scadenza · {seen.Expires.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}", seen.Subject, Agenda.CertificatePrefix + seen.Host, Agenda.Iso(seen.Expires)));
+        }
+
+        foreach (DuckNote.App.Scanning.HostRow row in Session.Rows)
+        {
+            string state = row.IsUp ? "attivo" : row.IsDown ? "spento" : "da controllare";
+            string detail = string.Join(" · ", new[] { row.Label != row.Shown ? row.Label : string.Empty, row.Vendor, state }.Where(part => part.Length > 0));
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Host, row.Shown, detail, string.Empty, row.Shown));
+        }
+
+        return index;
+    }
+
     // ------------------------------------------------------------------ attivita' dalle righe
 
     /// <summary>

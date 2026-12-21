@@ -390,6 +390,8 @@ function appKey(event) {
   else if (mod && key === '0' && !event.altKey) name = 'zoomReset';
   else if (mod && key === ',') name = 'settings';
   else if (event.altKey && key === 'F10') name = 'toolbar';
+  else if (mod && !event.shiftKey && !event.altKey && (key === 'p' || key === 'P')) name = 'palette';
+  else if (isMac() && event.metaKey && key === '[') name = 'back';
   if (!name) return false;
   event.preventDefault();
   send({ t: 'key', key: name });
@@ -488,6 +490,8 @@ const commands = {
   removeColumn: () => tableCommands.deleteColumn(view.state, view.dispatch),
   removeTable: () => tableCommands.deleteTable(view.state, view.dispatch),
   find: () => (findBar.isOpen ? findBar.close() : findBar.open(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, ' '))),
+  // la ricerca nel foglio gia' scritta (dalla palette): si apre e va alla prima
+  findText: (text) => findBar.open(String(text ?? '')),
   dropBlock: (pos) => {
     const node = view.state.doc.nodeAt(pos);
     if (!node) return false;
@@ -593,9 +597,9 @@ window.dn = {
   },
 
   cmd(name, arg) {
-    if (!view || (readonly && !['find', 'selectAll', 'copyHost', 'reveal'].includes(name))) return false;
+    if (!view || (readonly && !['find', 'findText', 'selectAll', 'copyHost', 'reveal'].includes(name))) return false;
     const done = commands[name]?.(arg);
-    if (name !== 'find' && name !== 'askLink') view.focus();
+    if (name !== 'find' && name !== 'findText' && name !== 'askLink') view.focus();
     return done !== false;
   },
 
