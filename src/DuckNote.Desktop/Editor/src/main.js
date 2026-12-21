@@ -1,8 +1,8 @@
 // L'editor della nota dentro il WebView di DuckNote. Tutto quello che la finestra chiede passa
 // da window.dn (chiamato dal C# con InvokeScript); tutto quello che l'editor dice alla finestra
 // passa da send() (invokeCSharpAction del WebView, un messaggio JSON per volta).
-import { EditorState, Plugin, NodeSelection, TextSelection, Selection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { EditorState, Plugin, PluginKey, NodeSelection, TextSelection, Selection } from 'prosemirror-state';
+import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap } from 'prosemirror-commands';
 import { history } from 'prosemirror-history';
@@ -173,8 +173,37 @@ function readImage(file) {
 
 // ------------------------------------------------------------------ l'editor
 
+// lo scatto di una spunta appena messa: una classe per un attimo sulla riga, come decorazione
+// (ProseMirror ridisegna una riga il cui DOM si tocca da fuori). Fuori dalla cronologia.
+const tickKey = new PluginKey('tick');
+const tickPlugin = new Plugin({
+  key: tickKey,
+  state: {
+    init: () => DecorationSet.empty,
+    apply(tr, set) {
+      const meta = tr.getMeta(tickKey);
+      if (meta?.clear) return DecorationSet.empty;
+      let next = set.map(tr.mapping, tr.doc);
+      const node = meta?.pos != null ? tr.doc.nodeAt(meta.pos) : null;
+      if (node) next = DecorationSet.create(tr.doc, [Decoration.node(meta.pos, meta.pos + node.nodeSize, { class: meta.cls })]);
+      return next;
+    },
+  },
+  props: { decorations: (state) => tickKey.getState(state) },
+});
+
+function tick(editorView, pos, cls) {
+  editorView.dispatch(editorView.state.tr.setMeta(tickKey, { pos, cls }).setMeta('addToHistory', false));
+  setTimeout(() => {
+    if (view === editorView && tickKey.getState(view.state) !== DecorationSet.empty) {
+      view.dispatch(view.state.tr.setMeta(tickKey, { clear: true }).setMeta('addToHistory', false));
+    }
+  }, 600);
+}
+
 function plugins() {
   return [
+    tickPlugin,
     history({ depth: 400, newGroupDelay: 600 }),
     markdownRules(),
     keymap(editorKeys({ askLink })),
@@ -279,6 +308,8 @@ function create(doc) {
         const box = editorView.nodeDOM(nodePos)?.getBoundingClientRect();
         if (box && event.clientX - box.left < 22) {
           toggleTodo(nodePos)(editorView.state, editorView.dispatch);
+          // lo scatto della casella e la riga che si spegne: solo per chi l'ha appena spuntata
+          tick(editorView, nodePos, editorView.state.doc.nodeAt(nodePos)?.attrs.done ? 'dn-ticked' : 'dn-unticked');
           return true;
         }
       }

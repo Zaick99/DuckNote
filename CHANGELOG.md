@@ -146,6 +146,21 @@ reminder.**
 
 ### Changed
 
+- **A device that changes state says so.** When a device of the map goes from
+  up to down, or comes back, a ring in the new colour (red or green) widens
+  and fades around its card twice; the first check of a device, opening a map
+  or switching to another one do not light it.
+- **A new cable draws itself.** A cable made on the open map — by hand, with
+  **Collega a…**, by the automatic wiring or by pasting — traces itself from
+  one end to the other in less than half a second, and its labels come in
+  after it; a map that opens keeps its wave and draws nothing.
+- **Ticking a check box feels like it.** On the Mac the box pops and the line
+  fades to grey; on Windows a green ring widens and fades over the box. Only
+  for the box just ticked, never on opening a sheet, and the document is not
+  touched by the effect.
+
+All of them stay still with **Riduci il movimento** (or the system setting).
+
 - **The search of the sidebar is smaller and slides open.** The search box is
   26 pixels high instead of 30, with less space around it. It opens sliding
   down under the row of the books and closes sliding up, so the list below
