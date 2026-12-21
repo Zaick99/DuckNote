@@ -376,6 +376,7 @@ public partial class MainWindow
     private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
     [
         ("Riepilogo", "Cosa chiede attenzione oggi", "digest"),
+        ("Modalità scrittura", "Solo il foglio, in una colonna al centro (F11)", "writing"),
         ("Spazi di lavoro…", "Un cliente o una sede per spazio", "spaces"),
         ("Nuovo foglio", "Ctrl+N", "new-sheet"),
         ("Nuovo libro", "Note", "new-book"),
@@ -469,6 +470,9 @@ public partial class MainWindow
             case "digest":
                 OpenDigest();
                 break;
+            case "writing":
+                ToggleWriting();
+                break;
             case "spaces":
                 OpenSpaces();
                 break;
@@ -486,6 +490,37 @@ public partial class MainWindow
     }
 
     private DuckNote.App.Dialogs.DigestWindow? _digest;
+
+    private bool _writing;
+    private Side _sideBeforeWriting = Side.Docked;
+
+    /// <summary>
+    /// La modalita' scrittura: la barra laterale si toglie e il testo sta in una colonna comoda
+    /// al centro; di nuovo (F11), e tutto torna com'era.
+    /// </summary>
+    private void ToggleWriting()
+    {
+        if (Notes() is not { } notes)
+        {
+            return;
+        }
+
+        _writing = !_writing;
+
+        if (_writing)
+        {
+            _sideBeforeWriting = _side == Side.Peek ? Side.Hidden : _side;
+            Navigate("notes");
+            SetSide(Side.Hidden);
+        }
+        else
+        {
+            SetSide(_sideBeforeWriting);
+        }
+
+        notes.Writing = _writing;
+        _ws.Say(_writing ? "Modalità scrittura: solo il foglio. F11 per tornare come prima." : "Modalità scrittura finita.");
+    }
 
     private void OnSpaceChip(object sender, RoutedEventArgs e) => OpenSpaces();
 
@@ -669,18 +704,34 @@ public partial class MainWindow
     }
 
     /// <summary>Il numero accanto a Calendario: le voci di oggi e quelle rimaste indietro (rosso se ce n'e').</summary>
+    /// <summary>Il numero del calendario all'ultimo conteggio (-1: non ancora contato, o nota chiusa).</summary>
+    private int _lastCount = -1;
+
+    /// <summary>Il saluto delle feste, una volta per apertura di DuckNote.</summary>
+    private bool _greeted;
+
     private void ShowCalendarCount()
     {
         if (_ws.IsLocked || _ws.IsDamaged)
         {
             SetBadge("calendar", 0, "Orange");
             SetBadge("calendar", 0, "Red");
+            _lastCount = -1;
             return;
         }
 
         AgendaSummary summary = _ws.Calendar.Summary(DateTime.Now);
         int count = summary.Today.Count + summary.Overdue.Count;
         bool late = summary.Overdue.Count > 0;
+
+        // l'ultima cosa di oggi (o in ritardo) appena spuntata: la papera fa un saltello
+        if (DuckNote.Notes.Calendar.DuckMoments.AllDone(_lastCount, count))
+        {
+            Fx.Hop(BrandLogo);
+            _ws.Say("Tutto fatto per oggi: niente in ritardo, niente da fare. La papera approva.");
+        }
+
+        _lastCount = count;
         string tip = late
             ? $"Oggi {summary.Today.Count}, in ritardo {summary.Overdue.Count}"
             : summary.Today.Count == 1 ? "1 voce oggi" : $"{summary.Today.Count} voci oggi";
@@ -828,8 +879,17 @@ public partial class MainWindow
     /// <summary>All'apertura della nota: cosa c'e' oggi, cosa e' rimasto indietro, cosa arriva.</summary>
     private void Summarize(AgendaSummary summary)
     {
+        // aperta la nota il numero si conta da capo: non e' «tutto fatto»
+        _lastCount = -1;
         ShowCalendarCount();
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+
+        if (!_greeted && DuckNote.Notes.Calendar.DuckMoments.Greeting(today) is { } greeting)
+        {
+            _greeted = true;
+            Fx.Hop(BrandLogo);
+            _ws.Say(greeting);
+        }
 
         // una volta al giorno: dopo uno sblocco, o fatta una delle cose, torna solo con qualcosa di nuovo
         if (summary.Today.Count == 0 && summary.Overdue.Count == 0 && summary.Certificates.Count == 0
@@ -1028,6 +1088,14 @@ public partial class MainWindow
 
         if (_ws.IsLocked)
         {
+            return;
+        }
+
+        // F11: la modalita' scrittura (di nuovo: come prima)
+        if (e.Key == Key.F11 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            ToggleWriting();
+            e.Handled = true;
             return;
         }
 

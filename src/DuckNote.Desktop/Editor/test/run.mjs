@@ -166,6 +166,17 @@ await check('una riga diventa attivita: tutta la riga e il collegamento, il dest
   assert(!(await page.evaluate(() => dn.cmd('reveal', 'ducknote://attivita/nessuna'))), 'reveal di una riga che non c e');
 });
 
+await check('modalita scrittura: una colonna al centro, senza la linea del margine, e si torna come prima', async () => {
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await page.evaluate(() => dn.writing(true));
+  const on = await page.evaluate(() => ({ width: document.querySelector('.dn-page').getBoundingClientRect().width, left: document.querySelector('.dn-page').getBoundingClientRect().left, margin: getComputedStyle(document.querySelector('.dn-margin')).display }));
+  assert(on.width <= 830 && on.left > 200 && on.margin === 'none', JSON.stringify(on));
+  await page.evaluate(() => dn.writing(false));
+  const off = await page.evaluate(() => document.querySelector('.dn-page').getBoundingClientRect().width);
+  assert(off > 1300, String(off));
+  await page.setViewportSize({ width: 900, height: 700 });
+});
+
 await check('Ctrl+B senza selezione mette in grassetto la parola sotto il cursore', async () => {
   await reset();
   await page.keyboard.type('una parola qui');

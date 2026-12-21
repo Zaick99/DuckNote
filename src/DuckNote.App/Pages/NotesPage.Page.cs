@@ -52,11 +52,31 @@ public partial class NotesPage : ISlidingPage
     /// dividono per lo zoom (l'editor e' ingrandito per intero): ingrandendo cresce il testo, non
     /// il bianco intorno. Il margine alto e' l'altezza del titolo, che sta li' sopra.
     /// </summary>
+    /// <summary>La modalita' scrittura: il testo in una colonna comoda al centro (la barra laterale la toglie la finestra).</summary>
+    public bool Writing
+    {
+        get => _writing;
+        set
+        {
+            _writing = value;
+            NoteMarginLine.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            PlacePage();
+        }
+    }
+
+    private bool _writing;
+
+    /// <summary>La larghezza della colonna di testo in modalita' scrittura.</summary>
+    private const double WritingColumn = 760;
+
     private void PlacePage()
     {
         double zoom = ZoomScale;
+        // in modalita' scrittura il testo sta al centro: lo spazio in piu' va metà per parte
+        double extra = _writing ? Math.Max(0, (Editor.ActualWidth - WritingColumn * zoom - PageLeft - PageRight) / 2) : 0;
+        Header.Margin = new Thickness(43 + extra, Header.Margin.Top, 40 + extra, Header.Margin.Bottom);
         double top = Header.ActualHeight + Header.Margin.Top + Header.Margin.Bottom;
-        Thickness padding = new(PageLeft / zoom, top / zoom, PageRight / zoom, PageBottom / zoom);
+        Thickness padding = new((PageLeft + extra) / zoom, top / zoom, (PageRight + extra) / zoom, PageBottom / zoom);
 
         foreach (Sheet sheet in _ws.Book.Sheets)
         {
@@ -119,6 +139,11 @@ public partial class NotesPage : ISlidingPage
     /// </summary>
     private void OnPageResized(object sender, SizeChangedEventArgs e)
     {
+        if (_writing && e.WidthChanged)
+        {
+            PlacePage();
+        }
+
         if (!e.WidthChanged || _anchor is not { } anchor || Scroller is not { VerticalOffset: > 0.5 } view
             || !anchor.IsInSameDocument(Editor.Document.ContentStart))
         {
