@@ -603,9 +603,9 @@ await check('la scheda dell apparato: gruppi, il tipo si cambia dal pulsante con
   const sent = (await messages()).filter((x) => x.t === 'check' || x.t === 'reveal');
   assert(JSON.stringify(sent) === '[{"t":"check","host":"10.0.0.1"},{"t":"reveal","host":"10.0.0.1"}]', JSON.stringify(sent));
   const order = await page.$$eval('.dm-inspector .dm-sect:not([hidden]) > .dm-sect-head > span:first-child', (els) => els.map((el) => el.textContent));
-  // i gruppi per linguetta: Generale (le Proposte quando servono, prima di Rete), Porte (e
-  // Collegamenti), Lettura, Avvisi (sempre, anche senza avvisi)
-  assert(order.filter((name) => name !== 'Proposte').join(',') === 'Rete,Apparato,Note,Porte,Collegamenti,Lettura,Avvisi', order.join(','));
+  // i gruppi per linguetta: Generale (le Proposte quando servono, prima di Rete; in fondo gli
+  // Interventi), Porte (e Collegamenti), Lettura, Avvisi (sempre, anche senza avvisi)
+  assert(order.filter((name) => name !== 'Proposte').join(',') === 'Rete,Apparato,Note,Interventi,Porte,Collegamenti,Lettura,Avvisi', order.join(','));
   assert(!order.includes('Proposte') || order.indexOf('Proposte') < order.indexOf('Rete'), order.join(','));
   const tabs = await page.$$eval('.dm-inspector .dm-tab:not([hidden]) .dm-tab-label', (els) => els.map((el) => el.textContent));
   assert(tabs.join(',') === 'Generale,Porte,Lettura,Avvisi', tabs.join(','));
@@ -2224,6 +2224,41 @@ await check('Accesso della scheda (solo il nome), le proposte dalle letture, Rin
   assert(await page.isEnabled('.dm-menu-row:has-text("Collega da SNMP")'), 'Collega da SNMP nel menu');
   await page.click('.dm-menu-row:has-text("Rinomina da SNMP")');
   assert((await map()).nodes.find((n) => n.id === 'nap5').name === 'ap-salotto', 'Rinomina da SNMP dal menu');
+});
+
+await check('la scheda di un apparato elenca i suoi interventi e ne apre uno nuovo, anche in sola vista', async () => {
+  const doc = { v: 1, current: 'mint', maps: [{ id: 'mint', name: 'Interventi', nodes: [
+    { id: 'nint1', kind: 'nas', name: 'NAS', host: '10.4.2.5', x: 0, y: 0 },
+    { id: 'nint2', kind: 'switch', name: 'Switch', host: '10.4.2.2', x: 300, y: 0 },
+  ], links: [], zones: [], view: { x: 200, y: 160, k: 0.8 } }] };
+  await reset(doc, { interventions: [
+    { map: 'mint', node: 'nint1', sheet: 'aaa111', name: 'NAS · 10/12/2026', date: '2026-12-10', done: true },
+    { map: 'mint', node: 'nint1', sheet: 'bbb222', name: 'NAS · 20/12/2026', date: '2026-12-20', done: false },
+    { map: 'altra', node: 'nint1', sheet: 'ccc333', name: 'di un\'altra mappa', date: '2026-12-21', done: false },
+    { map: 'mint', node: 'nint2', sheet: 'ddd444', name: 'Switch · 01/12/2026', date: '2026-12-01', done: false },
+  ] });
+  await clickNode('nint1');
+  await reveal('.dm-inspector .dm-intervention-new');
+  const names = await page.$$eval('.dm-inspector .dm-intervention .dm-intervention-name', (els) => els.map((el) => el.textContent));
+  assert(JSON.stringify(names) === JSON.stringify(['NAS · 20/12/2026', 'NAS · 10/12/2026']), JSON.stringify(names));
+  assert(await page.$$eval('.dm-inspector .dm-intervention.done', (els) => els.length) === 1, 'quello concluso');
+  await page.click('.dm-inspector .dm-intervention:has-text("NAS · 20/12/2026")');
+  let sent = await messages();
+  assert(sent.some((m) => m.t === 'sheet' && m.id === 'bbb222'), JSON.stringify(sent));
+  await page.click('.dm-inspector .dm-intervention-new');
+  sent = await messages();
+  const asked = sent.find((m) => m.t === 'intervention');
+  assert(asked && asked.map === 'mint' && asked.node === 'nint1' && asked.name === 'NAS' && asked.host === '10.4.2.5', JSON.stringify(sent));
+
+  // arriva un intervento nuovo: la scheda aperta lo mostra
+  await page.evaluate(() => dm.interventions([{ map: 'mint', node: 'nint1', sheet: 'eee555', name: 'NAS · 21/12/2026', date: '2026-12-21', done: false }]));
+  assert((await page.$$eval('.dm-inspector .dm-intervention-name', (els) => els.map((el) => el.textContent))).join() === 'NAS · 21/12/2026', 'non si aggiorna');
+
+  // in sola vista si apre lo stesso: si scrive nella nota, non nella mappa
+  await reset(doc, { mode: 'view' });
+  await clickNode('nint2');
+  await page.click('.dm-inspector .dm-intervention-new');
+  assert((await messages()).some((m) => m.t === 'intervention' && m.node === 'nint2'), 'in sola vista');
 });
 
 await check('senza Monitoraggio la mappa non legge da sola: le letture partono solo quando il modo lo consente', async () => {

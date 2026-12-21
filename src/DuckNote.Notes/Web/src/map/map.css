@@ -1382,3 +1382,17 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-warn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
 .dm-warn-title { color: var(--c-LabelSecondary); font-size: 11.5px; line-height: 15px; }
 .viewing .dm-inspector .dm-access-tools { display: none; }
+
+/* gli interventi di un apparato: i fogli della nota legati a lui, dal piu' recente; un clic li apre */
+.dm-interventions { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.dm-interventions[hidden] { display: none; }
+.dm-intervention { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 4px 8px; border: 0; border-radius: 7px; background: var(--c-BgFieldAlt); color: var(--c-Label); font: inherit; font-size: 12px; text-align: left; cursor: pointer; transition: background-color 120ms ease, transform 120ms ease; }
+.dm-intervention:hover { background: var(--c-BgHover); }
+.dm-intervention:active { transform: scale(0.985); }
+.dm-intervention-mark { flex: none; display: inline-flex; color: var(--c-Accent); }
+.dm-intervention.done .dm-intervention-mark { color: var(--c-Green); }
+.dm-intervention-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-intervention.done .dm-intervention-name { color: var(--c-LabelSecondary); }
+.dm-intervention-date { flex: none; color: var(--c-LabelTertiary); font-variant-numeric: tabular-nums; font-size: 11px; }
+.dm-intervention-new { align-self: flex-start; }
+@media (prefers-reduced-motion: reduce) { .dm-intervention { transition: none; } .dm-intervention:active { transform: none; } }

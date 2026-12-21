@@ -62,7 +62,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         _paper.Bind(Border.BackgroundProperty, _paper.GetResourceObservable("NotePaper"));
         _paper.Bind(Border.BorderBrushProperty, _paper.GetResourceObservable("Separator"));
         _paper.BorderThickness = new Thickness(0, 1, 0, 0);
-        Content = _paper;
+        Content = BuildIntervention(_paper);
 
         _sync.Tick += (_, _) =>
         {
@@ -73,6 +73,8 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         OutlineTree.Restore(ws.Settings.ClosedOutline, _open);
         ws.NoteReplaced += OnNoteReplaced;
         ws.WorkModeChanged += RefreshOutline;
+        // la voce del foglio d'intervento fatta, spostata o tolta (anche dal calendario): la fascia lo dice
+        ws.CalendarChanged += () => Dispatcher.UIThread.Post(ShowIntervention);
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
         ws.TrashRestored += id =>
         {
@@ -279,6 +281,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
     {
         _sheet = sheet;
         _ws.CurrentSheet = sheet;
+        ShowIntervention();
 
         if (sheet is null || !_ready)
         {

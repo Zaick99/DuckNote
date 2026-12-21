@@ -542,6 +542,7 @@ public partial class NetworkPage : UserControl, IDuckPage
         RowAnalyse.IsEnabled = any && !_ws.Session.IsRunning;
         RowCopy.IsEnabled = any;
         RowRemind.IsEnabled = any && !_ws.IsLocked;
+        RowIntervention.IsEnabled = any && !_ws.IsLocked && !_ws.IsDamaged;
         RowHide.IsEnabled = any;
         RowHide.Header = Chosen is { } row ? $"Metti da parte {row.Shown}" : "Metti da parte";
 
@@ -592,6 +593,18 @@ public partial class NetworkPage : UserControl, IDuckPage
         }
 
         ReminderWanted?.Invoke(seed);
+    }
+
+    /// <summary>«Apri intervento» su un host: il foglio da modello nella nota, legato a lui.</summary>
+    public event Action<DuckNote.Notes.Calendar.AgendaLink>? InterventionWanted;
+
+    private void OnRowIntervention(object sender, RoutedEventArgs e)
+    {
+        if (Chosen is { } row)
+        {
+            InterventionWanted?.Invoke(new DuckNote.Notes.Calendar.AgendaLink(
+                DuckNote.Notes.Calendar.AgendaLink.HostKind, row.Shown, Name: row.Label == row.Shown ? string.Empty : row.Label));
+        }
     }
 
     private void OnRowCopy(object sender, RoutedEventArgs e)

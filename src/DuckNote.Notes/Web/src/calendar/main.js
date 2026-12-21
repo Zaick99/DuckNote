@@ -28,6 +28,8 @@ const state = {
   readonly: false,
   hosts: [],
   devices: [],
+  /** I nomi dei fogli degli interventi, per id: { id: nome }. */
+  sheets: {},
   query: '',
   /** day, search, detail, edit, cert */
   view: 'day',
@@ -42,6 +44,10 @@ const state = {
     const host = state.hosts.find((one) => [one.key, one.ip, one.name].some((value) => String(value ?? '').toLowerCase() === key));
     if (!host) return null;
     return ['up', 'down', 'wait'].includes(host.state) ? host.state : 'unknown';
+  },
+  /** Il nome di adesso del foglio di un intervento ('' se non c'e' piu'). */
+  sheetName(id) {
+    return typeof state.sheets[id] === 'string' ? state.sheets[id] : '';
   },
 };
 
@@ -110,6 +116,7 @@ const actions = {
     if (!state.readonly) remove(occurrence.item.id, occurrence.date, anchor);
   },
   reveal: (link) => reveal(link),
+  intervention: (occurrence) => send({ t: 'intervention', id: occurrence.item.id, date: occurrence.date }),
   ignore: (host) => {
     if (change({ op: 'ignore', host, on: true })) {
       back();
@@ -570,6 +577,7 @@ window.dc = {
     state.readonly = !!options.readonly;
     if (Array.isArray(options.hosts)) state.hosts = options.hosts;
     if (Array.isArray(options.devices)) state.devices = options.devices;
+    if (options.sheets && typeof options.sheets === 'object') state.sheets = options.sheets;
     const today = parseDay(options.today);
     if (today) {
       state.today = today;
@@ -633,6 +641,12 @@ window.dc = {
     state.devices = Array.isArray(list) ? list : [];
   },
 
+  /** I nomi dei fogli degli interventi: { id: nome }. */
+  sheets(names) {
+    state.sheets = names && typeof names === 'object' ? names : {};
+    renderPanel();
+  },
+
   theme(vars, dark) {
     applyTheme(vars, dark);
   },
@@ -662,6 +676,7 @@ window.dc = {
     state.doc = normalizeDoc(null);
     state.hosts = [];
     state.devices = [];
+    state.sheets = {};
     state.view = 'day';
     state.editing = null;
     state.query = '';

@@ -193,6 +193,10 @@
               <MenuItem x:Name="RowRemind" Header="Aggiungi un promemoria..." Click="OnRowRemind">
                 <MenuItem.Icon><TextBlock Text="&#xEA8F;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Orange}"/></MenuItem.Icon>
               </MenuItem>
+              <MenuItem x:Name="RowIntervention" Header="Apri intervento" Click="OnRowIntervention"
+                        ToolTip="Un foglio nel libro «Interventi» e una voce da fare nel calendario, legati a questo host">
+                <MenuItem.Icon><TextBlock Text="&#xE9D5;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Accent}"/></MenuItem.Icon>
+              </MenuItem>
               <MenuItem x:Name="RowGroups" Header="Gruppi">
                 <MenuItem.Icon><TextBlock Text="&#xE81E;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource AccentRing}"/></MenuItem.Icon>
               </MenuItem>

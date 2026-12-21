@@ -74,7 +74,8 @@ public sealed class NoteTrashTests
         ArchivedPage copy = now.Pages.Single(page => page.Id == Assert.Single(back));
         Assert.Equal("Rete", copy.Name);
         Assert.Equal("vol001", copy.VolumeId);
-        Assert.NotEqual("pag001", copy.Id);
+        // il foglio torna col suo id (i legami per id lo ritrovano), il riquadro con uno nuovo
+        Assert.Equal("pag001", copy.Id);
         // il riquadro torna con un id nuovo, e il foglio lo indica
         string newInset = Assert.Single(now.Insets.Keys, key => key != "riquadri/ins001.disegno" && key.EndsWith(".disegno", StringComparison.Ordinal));
         Assert.Equal([1, 2, 3], now.Insets[newInset]);
@@ -91,6 +92,15 @@ public sealed class NoteTrashTests
         ArchivedVolume book = other.Volumes.Single(volume => volume.Id == other.Pages.Single(page => page.Id == restored).VolumeId);
         Assert.Equal("Casa", book.Name);
         Assert.NotEqual("vol002", book.Id);
+
+        // se l'id nel frattempo e' di un altro foglio, il foglio rimesso ne prende uno nuovo
+        NoteArchive taken = Without(before, "pag001");
+        NoteTrash third = new();
+        third.Collect(before, taken, Now);
+        taken.Pages.Add(new ArchivedPage("pag001", "Altro", Encoding.UTF8.GetBytes("<FlowDocument/>"), "vol001"));
+        string other2 = Assert.Single(third.Restore(third.Items[0].Id, taken));
+        Assert.NotEqual("pag001", other2);
+        Assert.Equal(2, taken.Pages.Count(page => page.VolumeId == "vol001" && (page.Id == "pag001" || page.Id == other2)));
     }
 
     [Fact]

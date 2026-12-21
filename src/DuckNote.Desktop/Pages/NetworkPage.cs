@@ -127,6 +127,9 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     /// <summary>"Aggiungi un promemoria" su un host: una voce nuova del calendario legata a lui.</summary>
     public event Action<object>? ReminderWanted;
 
+    /// <summary>«Apri intervento» su un host: il foglio da modello nella nota, legato a lui.</summary>
+    public event Action<DuckNote.Notes.Calendar.AgendaLink>? InterventionWanted;
+
     /// <summary>"Mostra sulla mappa": l'host com'e' scritto sull'apparato della mappa.</summary>
     public event Action<string>? MapWanted;
 
@@ -886,6 +889,16 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 if (Chosen is { } chosen)
                 {
                     ReminderWanted?.Invoke(Reminder(chosen));
+                }
+
+                return Task.CompletedTask;
+            }));
+            menu.Items.Add(MenuEntry("Apri intervento", "todo", "Accent", any && !_ws.IsLocked && !_ws.IsDamaged, () =>
+            {
+                if (Chosen is { } chosen)
+                {
+                    InterventionWanted?.Invoke(new DuckNote.Notes.Calendar.AgendaLink(
+                        DuckNote.Notes.Calendar.AgendaLink.HostKind, chosen.Shown, Name: chosen.Label == chosen.Shown ? string.Empty : chosen.Label));
                 }
 
                 return Task.CompletedTask;

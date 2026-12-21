@@ -157,6 +157,27 @@ public sealed class Book
         return sheet;
     }
 
+    /// <summary>
+    /// Un foglio gia' scritto (un intervento da modello), in fondo al libro col nome dato; il
+    /// libro si fa, in fondo, se non c'e'.
+    /// </summary>
+    public Sheet Insert(string volumeName, FlowDocument document, string name)
+    {
+        NoteVolume volume = Volumes.FirstOrDefault(one => one.Title.Equals(volumeName, StringComparison.OrdinalIgnoreCase)) ?? Shelve(volumeName);
+        Palette.Retint(document);
+        Sheet sheet = new(PageIds.Fresh(), document, name) { VolumeId = volume.Id };
+        int last = _sheets.FindLastIndex(other => other.VolumeId == volume.Id);
+        _sheets.Insert(last < 0 ? _sheets.Count : last + 1, sheet);
+        return sheet;
+    }
+
+    private NoteVolume Shelve(string name)
+    {
+        NoteVolume volume = NoteVolume.Fresh(name);
+        Volumes.Add(volume);
+        return volume;
+    }
+
     /// <summary>Toglie una pagina. L'ultima di un libro resta: per toglierla si toglie il libro.</summary>
     public bool Remove(Sheet sheet) => _sheets.Count(other => other.VolumeId == sheet.VolumeId) > 1 && _sheets.Remove(sheet);
 

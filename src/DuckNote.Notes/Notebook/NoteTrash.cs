@@ -238,9 +238,10 @@ public sealed partial class NoteTrash
     public bool Remove(string id) => Items.RemoveAll(item => item.Id == id) > 0;
 
     /// <summary>
-    /// Rimette una voce nella nota, come copia: fogli e riquadri con id nuovi (cosi' non si
-    /// scontrano con quello che c'e'), nel libro da cui veniva se c'e' ancora, altrimenti in un
-    /// libro nuovo col suo nome. Torna gli id dei fogli rimessi (vuoto se la voce non c'e').
+    /// Rimette una voce nella nota, come copia: i fogli col loro id se e' ancora libero (cosi' i
+    /// legami per id li ritrovano), i riquadri con id nuovi (cosi' non si scontrano con quello che
+    /// c'e'), nel libro da cui veniva se c'e' ancora, altrimenti in un libro nuovo col suo nome.
+    /// Torna gli id dei fogli rimessi (vuoto se la voce non c'e').
     /// </summary>
     public IReadOnlyList<string> Restore(string id, NoteArchive into)
     {
@@ -276,7 +277,11 @@ public sealed partial class NoteTrash
                 xaml = xaml.Replace("ducknote://riquadro/" + old, "ducknote://riquadro/" + renamed, StringComparison.Ordinal);
             }
 
-            string pageId = PageIds.Fresh();
+            // il foglio torna col suo id, se nessuno l'ha preso: i legami per id (la voce del
+            // calendario di un intervento) lo ritrovano; se no uno nuovo
+            string pageId = PageIds.IsValid(page.Id) && !into.Pages.Any(other => other.Id == page.Id) && !restored.Contains(page.Id)
+                ? page.Id
+                : PageIds.Fresh();
             into.Pages.Add(new ArchivedPage(pageId, page.Name, Encoding.UTF8.GetBytes(xaml), bookId));
             restored.Add(pageId);
         }

@@ -13,6 +13,7 @@ using DuckNote.Notes.Maps;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Scanning;
 using DuckNote.Notes.Settings;
+using DuckNote.Notes.Sheets;
 
 namespace DuckNote.App;
 
@@ -1055,6 +1056,135 @@ public sealed class Workspace
         Book.Calendar = Calendar.Write();
         Touch();
         CalendarChanged?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ interventi
+
+    /// <summary>
+    /// «Apri intervento» (dalla mappa, da Rete, da una voce del calendario): un foglio da modello
+    /// nel libro «Interventi» e, se non nasce da una voce, una voce «Da fare» di oggi legata
+    /// all'apparato o all'host; la voce tiene il foglio per id. Se la voce ha gia' il suo foglio,
+    /// torna quello. Null a nota chiusa o rovinata. <paramref name="fresh"/> dice se il foglio e' nuovo.
+    /// </summary>
+    public Sheet? OpenIntervention(AgendaLink? link, string? itemId, out bool fresh)
+    {
+        fresh = false;
+
+        if (IsLocked || IsDamaged)
+        {
+            return null;
+        }
+
+        AgendaItem? item = itemId is { Length: > 0 } ? Calendar.Find(itemId) : null;
+
+        if (item is { Sheet.Length: > 0 } && Book.ById(item.Sheet) is { } open)
+        {
+            return open;
+        }
+
+        AgendaLink? linked = Intervention.Current(item?.Link ?? link, NetworkMap.DeviceList(Book.Map));
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+        string subject = Intervention.Subject(linked, item?.Title ?? string.Empty);
+        SheetDoc template = Intervention.Template(subject, linked, today, item?.Title ?? string.Empty, item?.Notes ?? string.Empty);
+        Sheet sheet = Book.Insert(Intervention.VolumeName, Doc.FromXaml(SheetXaml.Write(template)) ?? Doc.Empty(), Intervention.SheetName(subject, today));
+
+        if (item is null)
+        {
+            item = new AgendaItem
+            {
+                Id = Agenda.NewId(),
+                Kind = AgendaKinds.Todo,
+                Title = Intervention.ItemTitle(subject),
+                Date = today,
+                Link = linked
+            };
+            Calendar.Items.Add(item);
+        }
+
+        item.Sheet = sheet.Id;
+        fresh = true;
+        SaveCalendar();
+        SaveNote();
+        return sheet;
+    }
+
+    /// <summary>La voce di un foglio d'intervento e il suo apparato col nome di adesso; null se il foglio non e' un intervento.</summary>
+    public (AgendaItem Item, AgendaLink? Link, bool Gone)? InterventionOf(string sheetId)
+    {
+        if (IsLocked || Intervention.Of(Calendar, sheetId) is not { } item)
+        {
+            return null;
+        }
+
+        List<Dictionary<string, string>> devices = NetworkMap.DeviceList(Book.Map);
+        AgendaLink? link = Intervention.Current(item.Link, devices);
+        return (item, link, link is not null && !Intervention.Exists(link, devices));
+    }
+
+    /// <summary>«Concludi»: la volta da fare della voce del foglio diventa fatta. Torna il giorno, o null.</summary>
+    public DateOnly? ConcludeIntervention(string sheetId)
+    {
+        if (IsLocked || IsDamaged || Intervention.Of(Calendar, sheetId) is not { } item
+            || Intervention.Pending(item, DateOnly.FromDateTime(DateTime.Now)) is not { } day
+            || !Calendar.SetDone(item.Id, day, true))
+        {
+            return null;
+        }
+
+        SaveCalendar();
+        return day;
+    }
+
+    /// <summary>Gli interventi legati agli apparati, per la scheda dell'apparato sulla mappa.</summary>
+    public List<Dictionary<string, object>> InterventionList()
+    {
+        List<Dictionary<string, object>> list = [];
+
+        if (IsLocked)
+        {
+            return list;
+        }
+
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+
+        foreach (AgendaItem item in Calendar.Items)
+        {
+            if (item is { Sheet.Length: > 0, Link.Kind: AgendaLink.NodeKind } && Book.ById(item.Sheet) is { } sheet)
+            {
+                list.Add(new Dictionary<string, object>
+                {
+                    ["map"] = item.Link.Map,
+                    ["node"] = item.Link.Node,
+                    ["sheet"] = sheet.Id,
+                    ["name"] = sheet.Title,
+                    ["date"] = Agenda.Iso(item.Date),
+                    ["done"] = Intervention.Pending(item, today) is null
+                });
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>I nomi di adesso dei fogli degli interventi, per id (per il calendario).</summary>
+    public Dictionary<string, string> InterventionSheets()
+    {
+        Dictionary<string, string> names = new(StringComparer.Ordinal);
+
+        if (IsLocked)
+        {
+            return names;
+        }
+
+        foreach (AgendaItem item in Calendar.Items)
+        {
+            if (item.Sheet.Length > 0 && Book.ById(item.Sheet) is { } sheet)
+            {
+                names[item.Sheet] = sheet.Title;
+            }
+        }
+
+        return names;
     }
 
     /// <summary>

@@ -150,6 +150,25 @@ public partial class MainWindow
             if (_current != "notes") Navigate("notes");
         };
         notes.SidebarWanted += WantSidebar;
+        // dalla fascia di un foglio d'intervento: il suo apparato (o host) e la sua voce
+        notes.InterventionLinkWanted += link =>
+        {
+            if (link.Kind == DuckNote.Notes.Calendar.AgendaLink.NodeKind)
+            {
+                Navigate("map");
+                (Page("map") as MapPage)?.Reveal(link.Node);
+            }
+            else
+            {
+                Navigate("network");
+                (Page("network") as NetworkPage)?.Reveal(link.Host);
+            }
+        };
+        notes.InterventionItemWanted += (item, day) =>
+        {
+            Navigate("calendar");
+            (Page("calendar") as CalendarPage)?.Show(day, item + "@" + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        };
 
         // la sidebar resta come la si e' lasciata: nascosta, tutta la finestra e' del foglio
         ShowSidebarButton();
@@ -256,6 +275,7 @@ public partial class MainWindow
     {
         NetworkPage network = new(_ws);
         network.ReminderWanted += Compose;
+        network.InterventionWanted += link => Notes()?.OpenIntervention(link, null);
         network.MapWanted += host =>
         {
             Navigate("map");
@@ -269,6 +289,8 @@ public partial class MainWindow
         MapPage map = new(_ws);
         map.WindowKey += OnMapKey;
         map.ReminderWanted += Compose;
+        map.InterventionWanted += link => Notes()?.OpenIntervention(link, null);
+        map.SheetWanted += id => Notes()?.ShowSheet(id);
         map.NetworkWanted += host =>
         {
             Navigate("network");
@@ -335,6 +357,7 @@ public partial class MainWindow
             Navigate("map");
             (Page("map") as MapPage)?.Reveal(device);
         };
+        calendar.InterventionWanted += item => Notes()?.OpenIntervention(null, item);
         return calendar;
     }
 
@@ -359,6 +382,9 @@ public partial class MainWindow
     }
 
     /// <summary>Una voce nuova chiesta da Rete o dalla mappa, gia' legata all'host o all'apparato.</summary>
+    /// <summary>La pagina delle note (gli interventi si aprono li'); null a nota chiusa.</summary>
+    private NotesPage? Notes() => _ws.IsLocked ? null : Open("notes") as NotesPage;
+
     private void Compose(object seed)
     {
         if (_ws.IsLocked)

@@ -134,6 +134,8 @@ export function normalizeItem(raw) {
     done: [...new Set(days(raw.done))].sort(),
     skip: repeat ? [...new Set(days(raw.skip))].sort() : [],
     link: readLink(raw.link),
+    // il foglio dell'intervento, per id (come PageIds.IsValid)
+    sheet: /^[A-Za-z0-9]{1,32}$/.test(str(raw.sheet)) ? raw.sheet : '',
   };
 }
 
@@ -183,6 +185,7 @@ export function writeItem(item) {
     for (const key of ['host', 'map', 'node', 'name']) if (item.link[key]) link[key] = item.link[key];
     out.link = link;
   }
+  if (item.sheet) out.sheet = item.sheet;
   return out;
 }
 

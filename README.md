@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-973-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-978-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -919,6 +919,17 @@ for the day). Each can:
   promemoria** in the right-click menu of **Rete**, and **Promemoria** in the
   card of a device, start an item already linked.
 
+**Interventions, one sheet each.** **Apri intervento** — in the card of a
+device on the map (group **Interventi**), in the right-click menu of a host in
+**Rete**, in the card of a calendar item — writes a sheet in the book
+**Interventi** from a template: date, device or host, **Motivo**,
+**Procedura**, **Esito**, **Prossimo controllo**. The calendar keeps a to-do
+for it (or the item it started from), linked to the device and to the sheet by
+id: renaming the device, renaming or moving the sheet, or putting it back from
+the trash keeps them together. A strip over the sheet goes to the device and
+to the item, and **Concludi** marks the item done; the card of a device lists
+its interventions.
+
 **Reminders while DuckNote is open.** When one comes due, a card stays in the
 corner until you answer it: a click opens the item in the calendar, **×**
 closes the card, and its right-click menu has **Fatto** (done) and **Rimanda**
@@ -1211,7 +1222,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               973 tests, including the fixtures written by the
+tests/               978 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

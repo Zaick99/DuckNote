@@ -275,6 +275,12 @@ const inspector = new Inspector(store, {
   remind: (node) => {
     if (node) send({ t: 'remind', map: store.map.id, node: node.id, name: node.name, host: node.host });
   },
+  intervention: (node) => {
+    if (node) send({ t: 'intervention', map: store.map.id, node: node.id, name: node.name, host: node.host });
+  },
+  openSheet: (sheet) => {
+    if (sheet) send({ t: 'sheet', id: sheet });
+  },
 });
 
 const zoomLabel = h('button', { class: 'dm-zoom-value', type: 'button', title: 'Zoom al 100%', onclick: () => zoomTo(1) });
@@ -2412,6 +2418,7 @@ window.dm = {
     if (options.hosts) store.setHosts(options.hosts, options.groups);
     // le letture da sole solo se il modo di lavoro le consente (Monitoraggio); senza dirlo si', come prima
     automatic = options.automatic !== false;
+    inspector.setInterventions(options.interventions);
     if (options.access) store.setAccess(options.access, options.snmpDefault);
     else if (options.snmpDefault) store.setSnmpDefault(options.snmpDefault);
     store.load(raw);
@@ -2449,6 +2456,11 @@ window.dm = {
 
   /** La finestra nasconde la pagina (un'altra pagina in primo piano). */
   /** Il modo di lavorare e' cambiato: con false la mappa non rilegge piu' da sola i suoi apparati. */
+  /** I fogli degli interventi legati agli apparati: [{ map, node, sheet, name, date, done }]. */
+  interventions(list) {
+    inspector.setInterventions(list);
+  },
+
   automatic(on) {
     automatic = !!on;
     if (automatic) setTimeout(snmpTick, 400);

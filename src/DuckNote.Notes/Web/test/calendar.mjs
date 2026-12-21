@@ -458,6 +458,32 @@ await check('Esporta: un file .ics, di serie riservato', async () => {
   assert(again.length === 1 && again[0].details === true, JSON.stringify(again));
 });
 
+await check('una voce apre il suo intervento: il foglio per id resta nella voce, anche dopo una modifica', async () => {
+  const fresh = item({ kind: 'todo', title: 'Controllare il NAS', date: TODAY, link: { kind: 'node', map: 'm1', node: 'n1', name: 'NAS', host: '10.0.0.5' } });
+  await load({ items: [fresh] });
+  await page.click(`${cell(TODAY)} .dc-pill`);
+  await page.click('.dc-detail .dm-button:has-text("Apri intervento")');
+  const asked = (await messages()).filter((m) => m.t === 'intervention');
+  assert(asked.length === 1 && asked[0].id === fresh.id && asked[0].date === TODAY, JSON.stringify(asked));
+
+  // la finestra lega il foglio: la voce lo dice col nome di adesso, e il pulsante diventa il foglio
+  const linked = { ...fresh, sheet: 'abc123def456' };
+  await load({ items: [linked] }, { sheets: { abc123def456: 'NAS · 14/04/2027' } });
+  await page.click(`${cell(TODAY)} .dc-pill`);
+  assert((await page.textContent('.dc-detail .dc-facts')).includes('NAS · 14/04/2027'), 'il foglio nella scheda');
+  assert(!(await page.isVisible('.dc-detail .dm-button:has-text("Apri intervento")')), 'il pulsante resta anche col foglio');
+  await page.click('.dc-detail .dc-facts button:has-text("NAS · 14/04/2027")');
+  const opened = (await messages()).filter((m) => m.t === 'intervention');
+  assert(opened.length === 1 && opened[0].id === fresh.id, JSON.stringify(opened));
+
+  // modificata e salvata, la voce tiene il suo foglio
+  await page.click('.dc-detail .dc-edit');
+  await page.fill('.dc-editor input[aria-label="Titolo"]', 'Controllare il NAS (rinviato)');
+  await page.click('.dc-editor .dm-button.primary');
+  const [put] = (await ops()).filter((op) => op.op === 'put');
+  assert(put && put.item.sheet === 'abc123def456' && put.item.title === 'Controllare il NAS (rinviato)', JSON.stringify(put));
+});
+
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);
 await browser.close();
 if (failed) {

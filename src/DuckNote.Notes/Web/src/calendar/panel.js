@@ -25,6 +25,7 @@ export function itemRow(occurrence, state, actions, { showDate = false } = {}) {
     item.repeat ? h('span', { class: 'dc-row-bit', title: repeatLabel(item, thisYear) }, icon(uiIcons.repeat, 11)) : null,
     item.remind.length ? h('span', { class: 'dc-row-bit', title: item.remind.map((m) => reminderLabel(m, !item.time)).join(', ') }, icon(uiIcons.bell, 11)) : null,
     item.link ? h('span', { class: 'dc-row-bit link' }, host ? h('span', { class: `dm-dot st-${host}` }) : icon(item.link.kind === 'node' ? uiIcons.map : uiIcons.network, 11), item.link.name || item.link.host) : null,
+    item.sheet ? h('span', { class: 'dc-row-bit', title: 'Ha il foglio dell\'intervento' }, icon(uiIcons.note, 11)) : null,
   ];
   const tone = toneOf(item);
   const row = h('div', {
@@ -140,6 +141,13 @@ export function detailView(state, occurrence, actions) {
     host ? h('span', { class: `dm-dot st-${host}` }) : icon(item.link.kind === 'node' ? uiIcons.map : uiIcons.network, 12),
     h('span', { class: 'dc-link-name' }, item.link.name || item.link.host),
     item.link.name && item.link.host ? h('span', { class: 'dc-link-host' }, item.link.host) : null)] : null,
+    // il foglio dell'intervento: si apre nella nota (il legame e' per id, il nome lo dice la finestra)
+    item.sheet ? ['Intervento', h('button', {
+      class: 'dc-detail-link',
+      type: 'button',
+      title: 'Apri il foglio dell\'intervento nella nota',
+      onclick: () => actions.intervention(occurrence),
+    }, icon(uiIcons.note, 12), h('span', { class: 'dc-link-name' }, state.sheetName?.(item.sheet) || 'Foglio dell\'intervento'))] : null,
   ].filter(Boolean);
 
   return h('div', { class: 'dc-view dc-detail' },
@@ -163,6 +171,13 @@ export function detailView(state, occurrence, actions) {
         type: 'button',
         onclick: () => actions.done(occurrence, !occurrence.done),
       }, icon(uiIcons.check, 12), h('span', {}, occurrence.done ? 'Da fare di nuovo' : 'Fatto')) : null,
+      // l'intervento: un foglio da modello nella nota, legato a questa voce (e al suo apparato)
+      state.readonly || item.cert || item.sheet ? null : h('button', {
+        class: 'dm-button small dc-intervention',
+        type: 'button',
+        title: 'Un foglio nel libro «Interventi»: data, motivo, procedura, esito, prossimo controllo',
+        onclick: () => actions.intervention(occurrence),
+      }, icon(uiIcons.note, 12), h('span', {}, 'Apri intervento')),
       state.readonly ? null : h('button', {
         class: 'dm-button small danger dc-delete',
         type: 'button',
