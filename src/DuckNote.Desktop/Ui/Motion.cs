@@ -242,6 +242,34 @@ public static class Motion
     }
 
     /// <summary>Un segno che si accende (il passo corrente di una procedura): cresce con un piccolo rimbalzo.</summary>
+    /// <summary>
+    /// Il saltello della papera del marchio: su e giu' due volte, con un dondolio, in meno di un
+    /// secondo; appoggiata in basso, come se saltasse davvero. Con «riduci movimento» niente.
+    /// </summary>
+    public static void Hop(Control duck)
+    {
+        if (Still)
+        {
+            return;
+        }
+
+        Avalonia.Media.TranslateTransform move = new();
+        Avalonia.Media.RotateTransform turn = new();
+        duck.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 1, Avalonia.RelativeUnit.Relative);
+        duck.RenderTransform = new Avalonia.Media.TransformGroup { Children = { turn, move } };
+        Tween(duck, 0, 1, 760, t =>
+        {
+            // due salti (il secondo piu' basso) e un dondolio che si spegne
+            double y = t < 0.47 ? -10 * Math.Sin(t / 0.47 * Math.PI) : t < 0.82 ? -4 * Math.Sin((t - 0.47) / 0.35 * Math.PI) : 0;
+            move.Y = y;
+            turn.Angle = 9 * Math.Sin(t * Math.PI * 3) * (1 - t);
+        }, () =>
+        {
+            move.Y = 0;
+            turn.Angle = 0;
+        }, t => t);
+    }
+
     public static void Pop(Control control, int ms = 360)
     {
         ScaleTransform scale = control.RenderTransform as ScaleTransform ?? new ScaleTransform();

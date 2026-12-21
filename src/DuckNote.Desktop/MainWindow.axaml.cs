@@ -734,6 +734,7 @@ public sealed partial class MainWindow : Window
     private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
     [
         ("Riepilogo", "Cosa chiede attenzione oggi", "digest"),
+        ("Modalità scrittura", "Solo il foglio, in una colonna al centro", "writing"),
         ("Spazi di lavoro…", "Un cliente o una sede per spazio", "spaces"),
         ("Nuovo foglio", "⌘N", "new-sheet"),
         ("Nuovo libro", "Note", "new-book"),
@@ -827,6 +828,9 @@ public sealed partial class MainWindow : Window
             case "digest":
                 OpenDigest();
                 break;
+            case "writing":
+                ToggleWriting();
+                break;
             case "spaces":
                 OpenSpaces();
                 break;
@@ -847,6 +851,32 @@ public sealed partial class MainWindow : Window
     }
 
     private DigestWindow? _digest;
+
+    private bool _writing;
+    private bool _sidebarBeforeWriting = true;
+
+    /// <summary>
+    /// La modalita' scrittura: la barra laterale si toglie e il testo sta in una colonna comoda
+    /// al centro; di nuovo, e tutto torna com'era.
+    /// </summary>
+    private void ToggleWriting()
+    {
+        _writing = !_writing;
+
+        if (_writing)
+        {
+            _sidebarBeforeWriting = _sidebarShown;
+            Navigate("notes");
+            SetSidebar(false);
+        }
+        else
+        {
+            SetSidebar(_sidebarBeforeWriting);
+        }
+
+        _notes.Writing(_writing);
+        _notices.Status(_writing ? "Modalità scrittura: solo il foglio. Dalla palette (⌘P) o dal menu Vista si torna come prima." : "Modalità scrittura finita.");
+    }
 
     private void OnSpaceChip(object? sender, RoutedEventArgs e) => OpenSpaces();
 
@@ -1041,6 +1071,9 @@ public sealed partial class MainWindow : Window
         NativeMenuItem sidebar = new("Mostra o nascondi la barra laterale") { Gesture = new KeyGesture(Key.Oem5, KeyModifiers.Meta) };
         sidebar.Click += (_, _) => OnWindowKey("sidebar");
         view.Menu!.Add(sidebar);
+        NativeMenuItem writing = new("Modalità scrittura");
+        writing.Click += (_, _) => ToggleWriting();
+        view.Menu!.Add(writing);
         NativeMenuItem palette = new("Vai a…") { Gesture = new KeyGesture(Key.P, KeyModifiers.Meta) };
         palette.Click += (_, _) => OnWindowKey("palette");
         view.Menu!.Add(palette);
@@ -1368,16 +1401,32 @@ public sealed partial class MainWindow : Window
     // ------------------------------------------------------------------ calendario
 
     /// <summary>Il numero accanto a Calendario: le voci di oggi e quelle rimaste indietro (rosso se ce n'e').</summary>
+    /// <summary>Il numero del calendario all'ultimo conteggio (-1: non ancora contato, o nota chiusa).</summary>
+    private int _lastCount = -1;
+
+    /// <summary>Il saluto delle feste, una volta per apertura di DuckNote.</summary>
+    private bool _greeted;
+
     private void ShowCalendarCount()
     {
         if (_ws.IsLocked || _ws.IsDamaged)
         {
             BadgeCalendar.IsVisible = false;
+            _lastCount = -1;
             return;
         }
 
         AgendaSummary summary = _ws.Calendar.Summary(DateTime.Now);
         int count = summary.Today.Count + summary.Overdue.Count;
+
+        // l'ultima cosa di oggi (o in ritardo) appena spuntata: la papera fa un saltello
+        if (DuckNote.Notes.Calendar.DuckMoments.AllDone(_lastCount, count))
+        {
+            Motion.Hop(BrandLogo);
+            _notices.Status("Tutto fatto per oggi: niente in ritardo, niente da fare. La papera approva.");
+        }
+
+        _lastCount = count;
         BadgeCalendar.IsVisible = count > 0;
         BadgeCalendarText.Text = count > 99 ? "99+" : count.ToString(CultureInfo.CurrentCulture);
         string tone = summary.Overdue.Count > 0 ? "Red" : "Orange";
@@ -1527,8 +1576,17 @@ public sealed partial class MainWindow : Window
     /// <summary>All'apertura della nota: cosa c'e' oggi, cosa e' rimasto indietro, cosa arriva.</summary>
     private void Summarize(AgendaSummary summary)
     {
+        // aperta la nota il numero si conta da capo: non e' «tutto fatto»
+        _lastCount = -1;
         ShowCalendarCount();
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+
+        if (!_greeted && DuckNote.Notes.Calendar.DuckMoments.Greeting(today) is { } greeting)
+        {
+            _greeted = true;
+            Motion.Hop(BrandLogo);
+            _notices.Status(greeting);
+        }
 
         // una volta al giorno: dopo uno sblocco, o fatta una delle cose, torna solo con qualcosa di nuovo
         if (summary.IsEmpty || (summary.Today.Count == 0 && summary.Overdue.Count == 0 && summary.Certificates.Count == 0)

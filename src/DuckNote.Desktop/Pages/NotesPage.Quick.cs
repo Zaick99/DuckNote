@@ -16,6 +16,15 @@ public sealed partial class NotesPage
     private readonly StackPanel _quick = new() { Margin = new Thickness(10, 0, 10, 4), IsVisible = false };
     private string _quickShown = string.Empty;
 
+    private bool _writing;
+
+    /// <summary>La modalita' scrittura: il testo in una colonna comoda al centro (la barra laterale la toglie la finestra).</summary>
+    public void Writing(bool on)
+    {
+        _writing = on;
+        Call($"dn.writing({(on ? "true" : "false")})");
+    }
+
     private void ShowQuick()
     {
         (IReadOnlyList<Sheet> favorites, IReadOnlyList<Sheet> recent) = _ws.Shelf();

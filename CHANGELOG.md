@@ -4,12 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.0.45] - 2026-12-20
 
-**Sheets can be dragged to another place, also into another book; the search
-of the sidebar is smaller and slides open; frames and code blocks have icons
-and are chosen without the browser's highlight; a done reminder goes away;
-lists move all the way down; and three quiet ways of losing work are closed: a
-map with only VLANs or people, an item being edited in the calendar, a snoozed
-reminder.**
+**DuckNote becomes a working notebook: a trash for sheets and books, a diary
+of interventions tied to devices and calendar items, lines that become to-dos,
+links between sheets, one search for everything (Ctrl+P), an optional summary
+of what needs attention, workspaces per customer, three ways of working (only
+notes, manual checks, monitoring), a book in Markdown, a map copy safe for a
+ticket and the calendar in iCalendar; sheets move between books, devices that
+change state and new cables show it, and several quiet ways of losing work are
+closed.**
 
 ### Added
 
@@ -149,6 +151,15 @@ reminder.**
   open one, not the favourites). Both follow the sheet by id, so renaming or
   moving it keeps it there; a removed sheet leaves the list. Each workspace
   has its own, and while searching the sheets they step aside.
+- **Writing mode.** **Modalità scrittura** in the palette (or **F11** on
+  Windows, **Vista** › **Modalità scrittura** on the Mac) hides the sidebar and
+  sets the text in a comfortable column in the middle of the window, without
+  the margin line; the same command brings everything back as it was, sidebar
+  included.
+- **The duck has its moments.** When the last thing of today (or the last late
+  one) is ticked, the duck of the logo hops and the bottom line says that all
+  is done; on Christmas and New Year it hops once at opening with a greeting.
+  Never with reduced motion.
 
 ### Changed
 

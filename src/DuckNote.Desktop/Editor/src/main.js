@@ -636,6 +636,12 @@ window.dn = {
 
   focus() { view?.focus(); },
 
+  /** La modalita' scrittura: il testo in una colonna comoda al centro. */
+  writing(on) {
+    document.documentElement.classList.toggle('dn-writing', !!on);
+    return true;
+  },
+
   /** La tastiera va altrove (la ricerca nei fogli): l'editor lascia il cursore. */
   blur() {
     view?.dom.blur();

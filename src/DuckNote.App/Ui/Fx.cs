@@ -355,6 +355,40 @@ public static class Fx
         tt.BeginAnimation(TranslateTransform.YProperty, Anim(tt.Y, p.Y, 620, Spring(7)));
     }
 
+    // ---------------------------------------------------------------- la papera
+
+    /// <summary>
+    /// Il saltello della papera del marchio: su e giu' due volte, con un dondolio, in meno di un
+    /// secondo; appoggiata in basso, come se saltasse davvero. Con «riduci movimento» niente.
+    /// </summary>
+    public static void Hop(FrameworkElement duck)
+    {
+        if (Motion.Still)
+        {
+            return;
+        }
+
+        TranslateTransform move = new();
+        RotateTransform turn = new();
+        duck.RenderTransformOrigin = new Point(0.5, 1);
+        duck.RenderTransform = new TransformGroup { Children = { turn, move } };
+
+        DoubleAnimationUsingKeyFrames up = new() { Duration = TimeSpan.FromMilliseconds(760) };
+        foreach ((double at, double y) in (ReadOnlySpan<(double, double)>)[(0, 0), (0.17, -10), (0.36, 0), (0.5, -4), (0.62, 0)])
+        {
+            up.KeyFrames.Add(new EasingDoubleKeyFrame(y, KeyTime.FromPercent(at / 0.76 > 1 ? 1 : at / 0.76), new SineEase { EasingMode = y < 0 ? EasingMode.EaseOut : EasingMode.EaseIn }));
+        }
+
+        DoubleAnimationUsingKeyFrames wiggle = new() { Duration = TimeSpan.FromMilliseconds(760) };
+        foreach ((double at, double angle) in (ReadOnlySpan<(double, double)>)[(0, 0), (0.14, -9), (0.3, 8), (0.46, -5), (0.6, 3), (0.76, 0)])
+        {
+            wiggle.KeyFrames.Add(new EasingDoubleKeyFrame(angle, KeyTime.FromPercent(at / 0.76), new SineEase { EasingMode = EasingMode.EaseInOut }));
+        }
+
+        move.BeginAnimation(TranslateTransform.YProperty, up);
+        turn.BeginAnimation(RotateTransform.AngleProperty, wiggle);
+    }
+
     // ---------------------------------------------------------------- festa
     /// <summary>Fine procedura: l'illustrazione salta, ondeggia e spara coriandoli nei colori del tema.</summary>
     public static void Celebrate(FrameworkElement anchor)

@@ -49,6 +49,10 @@ body {
   padding: 16px var(--right) 36px var(--left);
 }
 
+/* modalita' scrittura: una colonna comoda al centro, senza la linea del margine */
+:root.dn-writing .dn-page { max-width: calc(820px * var(--zoom)); margin: 0 auto; }
+:root.dn-writing .dn-margin { display: none; }
+
 /* il titolo della pagina, scritto sul foglio: scorre via col testo */
 .dn-header { margin: 0 0 8px -3px; }
 

@@ -26,7 +26,7 @@
           <Panel DockPanel.Dock="Top" Height="46" Background="Transparent" PointerPressed="OnTitleDrag" DoubleTapped="OnTitleDouble"/>
 
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,0,12,12" Spacing="10">
-            <Image Source="avares://DuckNote/Assets/duck.png" Width="34" Height="34" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+            <Image x:Name="BrandLogo" Source="avares://DuckNote/Assets/duck.png" Width="34" Height="34" RenderOptions.BitmapInterpolationMode="HighQuality"/>
             <StackPanel VerticalAlignment="Center">
               <TextBlock Text="DuckNote" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Label}"/>
               <!-- lo spazio di lavoro, se non e' il principale: un clic apre gli spazi -->

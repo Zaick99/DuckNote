@@ -156,7 +156,7 @@
 
       <Grid x:Name="Sheet" ClipToBounds="True">
           <!-- il margine colorato del quaderno -->
-          <Rectangle Width="2" HorizontalAlignment="Left" Margin="28,1,0,1" Fill="{DynamicResource NoteMargin}" Opacity="0.7"/>
+          <Rectangle x:Name="NoteMarginLine" Width="2" HorizontalAlignment="Left" Margin="28,1,0,1" Fill="{DynamicResource NoteMargin}" Opacity="0.7"/>
 
           <!-- Il testo occupa tutto il foglio. I margini della pagina stanno nel documento
                (PagePadding, li mette PlacePage): cosi' scorrono via col testo, e in cima
