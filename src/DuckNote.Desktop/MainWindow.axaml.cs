@@ -261,6 +261,7 @@ public sealed partial class MainWindow : Window
         _ws.Locked += () => Dispatcher.UIThread.Post(() =>
         {
             _palette?.Close();
+            _digest?.Close();
             _beforeJump = null;
         });
         // il blocco automatico passa dall'editor: il testo appena scritto entra nella nota prima
@@ -729,6 +730,7 @@ public sealed partial class MainWindow : Window
 
     private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
     [
+        ("Riepilogo", "Cosa chiede attenzione oggi", "digest"),
         ("Nuovo foglio", "⌘N", "new-sheet"),
         ("Nuovo libro", "Note", "new-book"),
         ("Vai alle note", "Fogli e libri", "page:notes"),
@@ -818,6 +820,9 @@ public sealed partial class MainWindow : Window
             case "back":
                 GoBack();
                 break;
+            case "digest":
+                OpenDigest();
+                break;
             case "lock":
                 OnWindowKey("lock");
                 break;
@@ -830,6 +835,70 @@ public sealed partial class MainWindow : Window
                     Navigate(target[5..]);
                 }
 
+                break;
+        }
+    }
+
+    private DigestWindow? _digest;
+
+    /// <summary>Il riepilogo facoltativo: dalla palette o dall'avviso dell'apertura.</summary>
+    private void OpenDigest()
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        _digest?.Close();
+        _digest = new DigestWindow(_ws.DigestRows(), _ws.Settings.WorkMode != DuckNote.Notes.Settings.WorkModes.Notes);
+        _digest.Acted += (row, what) => Dispatcher.UIThread.Post(() => DigestAct(row, what));
+        _digest.Finished += rows => _ws.DigestRead(rows);
+        _digest.Closed += (_, _) => _digest = null;
+        _digest.ShowOver(this);
+    }
+
+    private void DigestAct(DigestRow row, string what)
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        if (what == "later")
+        {
+            _ws.DigestLater(row);
+            return;
+        }
+
+        // il certificato di un host: l'intervento si lega all'host
+        DuckNote.Notes.Calendar.AgendaLink? host = row.Kind switch
+        {
+            DigestKind.Down or DigestKind.Stale => new(DuckNote.Notes.Calendar.AgendaLink.HostKind, row.Target),
+            DigestKind.Renewal when row.Target.StartsWith(Agenda.CertificatePrefix, StringComparison.Ordinal) => new(DuckNote.Notes.Calendar.AgendaLink.HostKind, row.Target[Agenda.CertificatePrefix.Length..]),
+            _ => null
+        };
+
+        if (what == "intervention")
+        {
+            _notes.OpenIntervention(host, host is null ? row.Target : null);
+            return;
+        }
+
+        switch (row.Kind)
+        {
+            case DigestKind.Late or DigestKind.Today or DigestKind.Renewal when Agenda.Day(row.Extra) is { } day:
+                Navigate("calendar");
+                _calendar.Show(day, row.Target + "@" + row.Extra);
+                break;
+            case DigestKind.Intervention:
+                _notes.ShowSheet(row.Target);
+                break;
+            case DigestKind.Down or DigestKind.Stale:
+                Navigate("network");
+                _network.Reveal(row.Target);
+                break;
+            default:
+                Navigate("network");
                 break;
         }
     }
@@ -1382,8 +1451,9 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            // un clic apre il riepilogo: cosa chiede attenzione, con Apri, Crea intervento e Rimanda
             _notices.Toast("calendar", tone, AgendaText.SummaryTitle(summary), AgendaText.SummaryText(summary, today),
-                () => Navigate("calendar"));
+                OpenDigest);
             Attention.Request(this, insist: false);
         };
         later.Start();

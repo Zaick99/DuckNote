@@ -38,6 +38,7 @@ public partial class MainWindow
         _ws.Locked += () => Dispatcher.BeginInvoke(() =>
         {
             _palette?.Close();
+            _digest?.Close();
             _beforeJump = null;
         });
         _ws.VaultChanged += () => Dispatcher.BeginInvoke(() =>
@@ -373,6 +374,7 @@ public partial class MainWindow
 
     private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
     [
+        ("Riepilogo", "Cosa chiede attenzione oggi", "digest"),
         ("Nuovo foglio", "Ctrl+N", "new-sheet"),
         ("Nuovo libro", "Note", "new-book"),
         ("Vai alle note", "Fogli e libri", "page:notes"),
@@ -462,6 +464,9 @@ public partial class MainWindow
             case "back":
                 GoBack();
                 break;
+            case "digest":
+                OpenDigest();
+                break;
             case "lock" when _ws.Vault.IsOpen:
                 LockNow();
                 break;
@@ -471,6 +476,72 @@ public partial class MainWindow
                     Navigate(target[5..]);
                 }
 
+                break;
+        }
+    }
+
+    private DuckNote.App.Dialogs.DigestWindow? _digest;
+
+    /// <summary>Il riepilogo facoltativo: dalla palette o dall'avviso dell'apertura.</summary>
+    private void OpenDigest()
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        _digest?.Close();
+        _digest = new DuckNote.App.Dialogs.DigestWindow(_ws.DigestRows(), _ws.Settings.WorkMode != DuckNote.Notes.Settings.WorkModes.Notes, this);
+        _digest.Acted += (row, what) => Dispatcher.BeginInvoke(() => DigestAct(row, what));
+        _digest.Finished += rows => _ws.DigestRead(rows);
+        _digest.Closed += (_, _) => _digest = null;
+        _digest.Show();
+    }
+
+    private void DigestAct(DuckNote.Notes.Calendar.DigestRow row, string what)
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        if (what == "later")
+        {
+            _ws.DigestLater(row);
+            return;
+        }
+
+        // il certificato di un host: l'intervento si lega all'host
+        DuckNote.Notes.Calendar.AgendaLink? host = row.Kind switch
+        {
+            DuckNote.Notes.Calendar.DigestKind.Down or DuckNote.Notes.Calendar.DigestKind.Stale => new(DuckNote.Notes.Calendar.AgendaLink.HostKind, row.Target),
+            DuckNote.Notes.Calendar.DigestKind.Renewal when row.Target.StartsWith(DuckNote.Notes.Calendar.Agenda.CertificatePrefix, StringComparison.Ordinal)
+                => new(DuckNote.Notes.Calendar.AgendaLink.HostKind, row.Target[DuckNote.Notes.Calendar.Agenda.CertificatePrefix.Length..]),
+            _ => null
+        };
+
+        if (what == "intervention")
+        {
+            Notes()?.OpenIntervention(host, host is null ? row.Target : null);
+            return;
+        }
+
+        switch (row.Kind)
+        {
+            case DuckNote.Notes.Calendar.DigestKind.Late or DuckNote.Notes.Calendar.DigestKind.Today or DuckNote.Notes.Calendar.DigestKind.Renewal
+                when DuckNote.Notes.Calendar.Agenda.Day(row.Extra) is { } day:
+                Navigate("calendar");
+                (Page("calendar") as CalendarPage)?.Show(day, row.Target + "@" + row.Extra);
+                break;
+            case DuckNote.Notes.Calendar.DigestKind.Intervention:
+                Notes()?.ShowSheet(row.Target);
+                break;
+            case DuckNote.Notes.Calendar.DigestKind.Down or DuckNote.Notes.Calendar.DigestKind.Stale:
+                Navigate("network");
+                (Page("network") as NetworkPage)?.Reveal(row.Target);
+                break;
+            default:
+                Navigate("network");
                 break;
         }
     }
@@ -700,8 +771,9 @@ public partial class MainWindow
                 return;
             }
 
+            // un clic apre il riepilogo: cosa chiede attenzione, con Apri, Crea intervento e Rimanda
             Toast.Show("Chip" + tone, tone, "\uE787", AgendaText.SummaryTitle(summary), AgendaText.SummaryText(summary, today),
-                () => Navigate("calendar"));
+                OpenDigest);
             Attention.Request(this, insist: false);
         };
         later.Start();
