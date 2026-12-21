@@ -4,6 +4,14 @@ using DuckNote.Scan.Probes;
 
 namespace DuckNote.Scan.Tests;
 
+// La prova cronometrata usa il tempo reale: evitiamo che le altre classi di test
+// contendano le risorse del runner. Restano invariati il limite e le asserzioni.
+[CollectionDefinition(nameof(SocketBudgetTiming), DisableParallelization = true)]
+public sealed class SocketBudgetTiming
+{
+}
+
+[Collection(nameof(SocketBudgetTiming))]
 public class SocketBudgetTests
 {
     [Fact]
