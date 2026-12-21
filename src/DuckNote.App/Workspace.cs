@@ -1058,6 +1058,59 @@ public sealed class Workspace
         CalendarChanged?.Invoke();
     }
 
+    // ------------------------------------------------------------------ riepilogo
+
+    /// <summary>
+    /// Il riepilogo facoltativo (vedi <see cref="Digest"/>): dal calendario e dallo stato che Rete
+    /// conosce gia', senza controlli nuovi; gli host no in «Solo appunti». Vuoto a nota chiusa.
+    /// </summary>
+    public List<DigestRow> DigestRows()
+    {
+        if (IsLocked)
+        {
+            return [];
+        }
+
+        HashSet<string> seen = new(Settings.DigestSeen, StringComparer.Ordinal);
+        string today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        IEnumerable<DigestHost> hosts = Session.Rows.Select(row => new DigestHost(row.Shown, row.Label, row.Rank, row.LastSeen));
+        return Digest.Build(Calendar, hosts, DateTime.Now, Settings.WorkMode != WorkModes.Notes,
+            key => seen.Contains(Digest.Mark(key)),
+            key => Settings.DigestLater.TryGetValue(Digest.Mark(key), out string? until) && string.CompareOrdinal(until, today) > 0);
+    }
+
+    /// <summary>Le righe viste: la prossima volta ci sono ancora (se vale ancora), ma non come nuove.</summary>
+    public void DigestRead(IEnumerable<DigestRow> rows)
+    {
+        List<string> marks = [.. rows.Where(row => row.Fresh).Select(row => Digest.Mark(row.Key))];
+
+        if (marks.Count == 0 || IsLocked)
+        {
+            return;
+        }
+
+        Settings.DigestSeen.AddRange(marks.Where(mark => !Settings.DigestSeen.Contains(mark)));
+
+        if (Settings.DigestSeen.Count > 600)
+        {
+            Settings.DigestSeen.RemoveRange(0, Settings.DigestSeen.Count - 600);
+        }
+
+        Settings.Save();
+    }
+
+    /// <summary>«Rimanda»: la riga non si vede fino a domani.</summary>
+    public void DigestLater(DigestRow row)
+    {
+        if (IsLocked)
+        {
+            return;
+        }
+
+        Settings.DigestLater[Digest.Mark(row.Key)] = DateTime.Now.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        Settings.Save();
+    }
+
     // ------------------------------------------------------------------ palette dei comandi
 
     /// <summary>

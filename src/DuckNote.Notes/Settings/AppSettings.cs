@@ -97,6 +97,15 @@ public sealed class AppSettings
     /// </summary>
     public List<string> ClosedOutline { get; set; } = [];
 
+    /// <summary>
+    /// Le righe del riepilogo gia' lette (impronte, vedi <see cref="Calendar.Digest.Mark"/>: niente
+    /// nomi di host o titoli in chiaro): restano, ma non piu' come nuove.
+    /// </summary>
+    public List<string> DigestSeen { get; set; } = [];
+
+    /// <summary>Le righe del riepilogo rimandate (impronta -> fino a quel giorno, yyyy-MM-dd).</summary>
+    public Dictionary<string, string> DigestLater { get; set; } = [];
+
     /// <summary>La barra laterale e' nascosta: tutta la finestra e' del foglio (F9 la riporta).</summary>
     public bool SidebarHidden { get; set; }
     public int InspectorWidth { get; set; } = 330;
@@ -290,6 +299,10 @@ public sealed class AppSettings
         LastRange ??= string.Empty;
         IgnoredHosts ??= string.Empty;
         ClosedOutline = [.. (ClosedOutline ?? []).OfType<string>().Where(key => key.Length is > 2 and <= 80).Distinct(StringComparer.Ordinal).Take(Outline.OutlineTree.MostClosed)];
+        DigestSeen = [.. (DigestSeen ?? []).OfType<string>().Where(mark => mark.Length == 24 && mark.All(char.IsAsciiHexDigitLower)).Distinct(StringComparer.Ordinal).TakeLast(600)];
+        string todayIso = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        DigestLater = (DigestLater ?? []).Where(pair => pair.Key.Length == 24 && pair.Key.All(char.IsAsciiHexDigitLower) && pair.Value is { Length: 10 } && string.CompareOrdinal(pair.Value, todayIso) > 0)
+            .Take(300).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
 
         return this;
     }

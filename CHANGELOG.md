@@ -122,6 +122,17 @@ reminder.**
   on its day. **Alt+←** (⌘[ on the Mac) goes back to where you were. The index
   is made in memory when the palette opens and dropped when it closes; with the
   note locked the palette does not open, and locking closes it.
+- **A summary of what needs attention, when you want it.** A click on the
+  notification of the day, or **Riepilogo** in the palette, opens a window —
+  not another page — with what is late, what is on today, certificates to
+  renew in the next 30 days, interventions still open, and, outside **Solo
+  appunti**, the hosts that are down, those last seen more than a day ago (an
+  old reading, said as such) and how many were never checked (an unknown
+  state, not a down one). Each row has **Apri**, **Crea intervento** where it
+  makes sense, and **Rimanda** (until tomorrow). A row is marked **Nuovo** the
+  first time only; a host that goes down again after answering is new again.
+  It reads only what DuckNote already knows — it starts no checks — and what it
+  has shown is remembered as fingerprints, not as host names or titles.
 
 ### Changed
 
