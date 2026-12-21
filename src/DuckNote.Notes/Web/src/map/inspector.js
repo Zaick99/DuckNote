@@ -440,6 +440,7 @@ const SECTION_ICONS = {
   Apparato: [uiIcons.chip],
   Linea: [uiIcons.pulse],
   Note: [uiIcons.note],
+  Interventi: [uiIcons.todo],
   Porte: [uiIcons.jack],
   Collegamenti: [uiIcons.link],
   Dischi: [kindIcons.nas, 24],
@@ -528,6 +529,8 @@ export class Inspector {
     this.key = null;
     this.visible = false;
     this.ups = [];
+    // i fogli degli interventi della nota legati agli apparati: [{ map, node, sheet, name, date, done }]
+    this.interventions = [];
     // la linguetta scelta nella scheda di un apparato: resta passando da un apparato all'altro
     this.tab = 'general';
     this.tabs = null;
@@ -862,6 +865,46 @@ export class Inspector {
     return h('button', { class: `dm-button small dm-press${keep ? ' keep' : ' edit'}${danger ? ' danger' : ''}${primary ? ' primary' : ''}`, type: 'button', title, onclick }, path ? icon(path, 13) : null, h('span', {}, label));
   }
 
+  /**
+   * Gli interventi dell'apparato: i fogli della nota legati a lui (per id: rinominato, resta suo),
+   * dal piu' recente; un clic apre il foglio. «Apri intervento» ne fa uno nuovo da modello, anche
+   * in sola vista (si scrive nella nota, non nella mappa).
+   */
+  interventionsSection(id) {
+    const list = h('div', { class: 'dm-interventions' });
+    const open = this.button(uiIcons.add, 'Apri intervento', () => this.actions.intervention?.(this.store.find(id)), {
+      keep: true,
+      title: 'Un foglio nel libro «Interventi» (data, motivo, procedura, esito, prossimo controllo) e una voce da fare nel calendario, legati a questo apparato',
+    });
+    open.classList.add('dm-intervention-new');
+    const section = this.section('Interventi', null, list, open);
+    const mapId = () => this.store.map?.id ?? '';
+    const paint = () => {
+      const mine = this.interventions
+        .filter((one) => one.node === id && (!one.map || one.map === mapId()))
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      list.replaceChildren(...mine.slice(0, 8).map((one) => h('button', {
+        class: `dm-intervention dm-press keep${one.done ? ' done' : ''}`,
+        type: 'button',
+        title: 'Apri il foglio dell\'intervento',
+        onclick: () => this.actions.openSheet?.(one.sheet),
+      },
+      h('span', { class: 'dm-intervention-mark' }, icon(one.done ? uiIcons.check : uiIcons.todo, 12)),
+      h('span', { class: 'dm-intervention-name' }, one.name || 'Intervento'),
+      h('span', { class: 'dm-intervention-date' }, one.date ? one.date.split('-').reverse().join('/') : ''))));
+      list.hidden = mine.length === 0;
+    };
+    paint();
+    this.ups.push(paint);
+    return section;
+  }
+
+  /** I fogli degli interventi cambiati (uno nuovo, uno concluso, rinominato): la scheda si ridipinge. */
+  setInterventions(list) {
+    this.interventions = Array.isArray(list) ? list.filter((one) => one && typeof one.sheet === 'string' && typeof one.node === 'string') : [];
+    for (const up of this.ups) up();
+  }
+
   // ------------------------------------------------------------------ un apparato
 
   /**
@@ -920,7 +963,7 @@ export class Inspector {
     // i gruppi, divisi per linguetta: Generale (proposte, rete, apparato, linea, note), Porte (e
     // cavi), Dischi o Batteria, Lettura (com'e' andata, Internet, salute), Avvisi
     const tabs = this.tabBar(id, {
-      general: [this.offersSection(id), this.networkSection(id), this.deviceSection(id), this.lineSection(id), notes],
+      general: [this.offersSection(id), this.networkSection(id), this.deviceSection(id), this.lineSection(id), notes, this.interventionsSection(id)],
       ports: [this.portSection(id), this.linksSection(id)],
       hardware: [this.storageSection(id), this.powerSection(id)],
       read: [this.readSection(id), this.wanSection(id), this.discoverySection(id), this.healthSection(id)],

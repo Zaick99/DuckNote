@@ -89,6 +89,9 @@ public sealed class CalendarPage : UserControl, IDuckPage
     /// <summary>Un legame con un apparato: lo si vede sulla mappa (identificativo dell'apparato o indirizzo).</summary>
     public event Action<string>? DeviceWanted;
 
+    /// <summary>«Apri intervento» su una voce: il suo foglio (nuovo da modello, o quello che ha).</summary>
+    public event Action<string>? InterventionWanted;
+
     public void OnShown()
     {
         _front = true;
@@ -99,6 +102,8 @@ public sealed class CalendarPage : UserControl, IDuckPage
             Call("dc.shown(false)");
             PushHosts();
             PushDevices();
+            // i fogli degli interventi rinominati nel frattempo
+            Call($"dc.sheets({Js(_ws.InterventionSheets())})");
             _web.Focus();
             Call("dc.focus()");
         }
@@ -297,6 +302,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
         if (_ready && !_ws.IsLocked)
         {
             Call($"dc.data({_ws.Calendar.Json()})");
+            Call($"dc.sheets({Js(_ws.InterventionSheets())})");
         }
     }
 
@@ -318,7 +324,8 @@ public sealed class CalendarPage : UserControl, IDuckPage
         {
             ["readonly"] = _ws.IsDamaged,
             ["hosts"] = MapFeed.Hosts(_ws.Session, _ws.Groups),
-            ["devices"] = NetworkMap.DeviceList(_ws.Book.Map)
+            ["devices"] = NetworkMap.DeviceList(_ws.Book.Map),
+            ["sheets"] = _ws.InterventionSheets()
         });
 
         Call($"dc.load({_ws.Calendar.Json()}, {options})");
@@ -390,6 +397,10 @@ public sealed class CalendarPage : UserControl, IDuckPage
                     DeviceWanted?.Invoke(node.Length > 0 ? node : address);
                 }
 
+                break;
+
+            case "intervention" when message["id"]?.GetValue<string>() is { Length: > 0 } item:
+                InterventionWanted?.Invoke(item);
                 break;
 
             case "export" when message["format"]?.GetValue<string>() == "ics":

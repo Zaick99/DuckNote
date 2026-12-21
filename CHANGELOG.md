@@ -41,7 +41,9 @@ reminder.**
   can be put back (**Rimetti nella nota**) or removed for good (**Elimina per
   sempre…**), and **Svuota il cestino…** empties it. What comes back is a copy,
   in its book if it is still there or in a new one with its name, and opens at
-  once; nothing else in the note changes. The trash fills by itself at every
+  once; nothing else in the note changes. A sheet comes back with its own id
+  when no other sheet has taken it, so what points to it by id (the calendar
+  item of an intervention) finds it again. The trash fills by itself at every
   save, whatever removed the sheet, and keeps up to about 48 MB, dropping the
   oldest first.
 - **Choose how much DuckNote does by itself.** **Impostazioni** › **Scansione**
@@ -57,6 +59,20 @@ reminder.**
   an existing installation keeps **Monitoraggio**. Outside it the sidebar shows
   the way of working next to the count of the sheets, and turning on the
   monitoring of a group switches to **Monitoraggio**.
+- **A diary of interventions.** **Apri intervento** — in the card of a device
+  on the map (the new **Interventi** group), in the right-click menu of a host
+  in **Rete**, and in the card of a calendar item — writes a sheet from a
+  template in the book **Interventi**, made the first time: the date, the
+  device or host, then **Motivo**, **Procedura** (with a check box), **Esito**
+  and **Prossimo controllo**; from a calendar item the reason is already its
+  title and notes. When it does not start from an item, a to-do of today joins
+  it in the calendar. The item holds the device and the sheet by id, so
+  renaming the device, renaming or moving the sheet, or putting it back from
+  the trash keeps them together. Over the sheet a strip shows the device (a
+  click shows it on the map, or in **Rete**) and the calendar item (a click
+  opens it), and **Concludi** marks the item as done; the card of a device
+  lists its interventions, the latest first, and the card of an item opens its
+  sheet.
 
 ### Changed
 

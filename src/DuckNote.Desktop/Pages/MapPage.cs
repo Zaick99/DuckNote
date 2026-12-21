@@ -69,6 +69,7 @@ public sealed class MapPage : UserControl, IDuckPage
             }
         };
         ws.AccessChanged += () => Dispatcher.UIThread.Post(PushAccess);
+        ws.CalendarChanged += () => Dispatcher.UIThread.Post(PushInterventions);
         // un accesso rinominato: gli apparati della pagina che lo usavano prendono il nome nuovo
         ws.AccessRenamed += (from, to) => Dispatcher.UIThread.Post(() =>
         {
@@ -106,6 +107,21 @@ public sealed class MapPage : UserControl, IDuckPage
     /// <summary>"Promemoria" sulla scheda di un apparato: una voce nuova del calendario legata a lui.</summary>
     public event Action<object>? ReminderWanted;
 
+    /// <summary>«Apri intervento» dalla scheda di un apparato: il foglio da modello, legato a lui.</summary>
+    public event Action<DuckNote.Notes.Calendar.AgendaLink>? InterventionWanted;
+
+    /// <summary>Un foglio d'intervento scelto nella scheda di un apparato.</summary>
+    public event Action<string>? SheetWanted;
+
+    /// <summary>I fogli degli interventi (uno nuovo, uno concluso, un foglio rinominato) nella scheda degli apparati.</summary>
+    private void PushInterventions()
+    {
+        if (_ready && !_ws.IsLocked)
+        {
+            Call($"dm.interventions({Js(_ws.InterventionList())})");
+        }
+    }
+
     public void OnShown()
     {
         _front = true;
@@ -115,6 +131,7 @@ public sealed class MapPage : UserControl, IDuckPage
             // la vista nativa compare di colpo: la pagina entra da se' (dissolvenza breve)
             Call("dm.shown(true)");
             PushHosts();
+            PushInterventions();
             GiveKeyboard();
             Call("dm.focus()");
         }
@@ -436,7 +453,9 @@ public sealed class MapPage : UserControl, IDuckPage
             ["access"] = DuckNote.Notes.Settings.AccessProfiles.ForPage(_ws.Settings.AccessProfiles),
             ["snmpDefault"] = DuckNote.Notes.Settings.AccessProfiles.DefaultForPage(_ws.Settings),
             // con i controlli a mano la mappa non rilegge da sola i suoi apparati
-            ["automatic"] = _ws.AutomaticAllowed
+            ["automatic"] = _ws.AutomaticAllowed,
+            // i fogli degli interventi legati agli apparati, per la loro scheda
+            ["interventions"] = _ws.InterventionList()
         });
 
         Call($"dm.load({_ws.MapJson ?? "null"}, {options})");
@@ -557,6 +576,19 @@ public sealed class MapPage : UserControl, IDuckPage
 
             case "reveal" when message["host"]?.GetValue<string>() is { Length: > 0 } host:
                 NetworkWanted?.Invoke(host);
+                break;
+
+            case "intervention" when message["node"]?.GetValue<string>() is { Length: > 0 } node:
+                InterventionWanted?.Invoke(new DuckNote.Notes.Calendar.AgendaLink(
+                    DuckNote.Notes.Calendar.AgendaLink.NodeKind,
+                    message["host"]?.GetValue<string>() ?? string.Empty,
+                    message["map"]?.GetValue<string>() ?? string.Empty,
+                    node,
+                    message["name"]?.GetValue<string>() ?? string.Empty));
+                break;
+
+            case "sheet" when message["id"]?.GetValue<string>() is { Length: > 0 } sheet:
+                SheetWanted?.Invoke(sheet);
                 break;
 
             case "remind" when message["node"]?.GetValue<string>() is { Length: > 0 } node:

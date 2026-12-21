@@ -219,6 +219,40 @@
             <TextBox x:Name="TitleBox" Style="{StaticResource TitleField}" Tag="Senza titolo"
                      KeyDown="OnTitleKey" LostKeyboardFocus="OnTitleDone" ToolTip="Il nome della pagina: lo decidi tu"/>
             <TextBlock x:Name="Meta" Style="{StaticResource TxtCaption}" Margin="2,4,0,0" IsHitTestVisible="False"/>
+            <!-- un foglio d'intervento: di quale apparato, quale voce del calendario, e Concludi
+                 (NotesPage.Intervention.cs). Sta nel titolo: scorre con lui e gli fa posto -->
+            <Border x:Name="InterventionBar" Visibility="Collapsed" Margin="0,8,0,0" Padding="3" CornerRadius="9"
+                    Background="{DynamicResource BgFieldAlt}" HorizontalAlignment="Left">
+              <WrapPanel Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,4,0">
+                  <TextBlock Text="&#xE9D5;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                  <TextBlock Text="Intervento" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Label}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Button x:Name="InterventionDevice" Style="{StaticResource Toolbtn}" Height="24" Click="OnInterventionDevice">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="InterventionDeviceIcon" Text="&#xE774;" Style="{StaticResource Icon}" FontSize="11" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="InterventionDeviceText" Margin="5,0,0,0" FontSize="12" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="InterventionItem" Style="{StaticResource Toolbtn}" Height="24" Click="OnInterventionItem">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE787;" Style="{StaticResource Icon}" FontSize="11" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="InterventionItemText" Margin="5,0,0,0" FontSize="12" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="InterventionDone" Style="{StaticResource SoftBtn}" Height="24" Padding="10,0" Margin="4,0,0,0" Click="OnInterventionDone"
+                        ToolTip="Segna come fatta la voce del calendario">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="11" VerticalAlignment="Center"/>
+                    <TextBlock Text="Concludi" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <StackPanel x:Name="InterventionClosed" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,8,0" Visibility="Collapsed">
+                  <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Green}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="InterventionClosedText" Margin="5,0,0,0" FontSize="12" Foreground="{DynamicResource LabelSecondary}" VerticalAlignment="Center"/>
+                </StackPanel>
+              </WrapPanel>
+            </Border>
           </StackPanel>
 
           <!-- le barre dei blocchi di codice (nome, lingua, chiudi/apri, Copia, Elimina): stanno

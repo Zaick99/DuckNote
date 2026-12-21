@@ -70,6 +70,12 @@ public sealed class AgendaItem
 
     public AgendaLink? Link { get; set; }
 
+    /// <summary>
+    /// Il foglio dell'intervento (il suo id, vedi <see cref="Intervention"/>): "" se la voce non
+    /// ne ha. Per id, non per titolo: il foglio si rinomina e si sposta, il legame resta.
+    /// </summary>
+    public string Sheet { get; set; } = string.Empty;
+
     /// <summary>La scadenza di un certificato vista da un'analisi.</summary>
     public bool Certificate { get; init; }
 }
@@ -316,7 +322,8 @@ public sealed class Agenda
             Remind = written["remind"] is JsonArray remind ? Reminders(remind) : [],
             Repeat = repeat is "day" or "week" or "month" or "year" ? repeat : string.Empty,
             Every = written["every"] is JsonValue every && every.TryGetValue(out int n) ? Math.Clamp(n, 1, 99) : 1,
-            Link = written["link"] is JsonObject link ? ReadLink(link) : null
+            Link = written["link"] is JsonObject link ? ReadLink(link) : null,
+            Sheet = DuckNote.Notes.Notebook.PageIds.IsValid(Text(written["sheet"])) ? Text(written["sheet"]) : string.Empty
         };
 
         if (item.Repeat.Length > 0 && Day(Text(written["until"])) is { } until && until >= date)
@@ -394,6 +401,7 @@ public sealed class Agenda
             written["link"] = linked;
         }
 
+        AddText(written, "sheet", item.Sheet);
         return written;
     }
 

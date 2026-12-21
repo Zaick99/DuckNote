@@ -320,6 +320,25 @@ public sealed partial class MainWindow : Window
         };
         _notes.WindowKey += OnWindowKey;
         _notes.SidebarWanted += () => SetSidebar(true);
+        // dalla fascia di un foglio d'intervento: il suo apparato (o host) e la sua voce
+        _notes.InterventionLinkWanted += link =>
+        {
+            if (link.Kind == DuckNote.Notes.Calendar.AgendaLink.NodeKind)
+            {
+                Navigate("map");
+                _map.Reveal(link.Node);
+            }
+            else
+            {
+                Navigate("network");
+                _network.Reveal(link.Host);
+            }
+        };
+        _notes.InterventionItemWanted += (item, day) =>
+        {
+            Navigate("calendar");
+            _calendar.Show(day, item + "@" + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        };
         _map.WindowKey += OnWindowKey;
         _map.NetworkWanted += host =>
         {
@@ -331,6 +350,8 @@ public sealed partial class MainWindow : Window
             }
         };
         _map.ReminderWanted += Compose;
+        _map.InterventionWanted += link => _notes.OpenIntervention(link, null);
+        _map.SheetWanted += _notes.ShowSheet;
         // l'avviso della fine di un'esplorazione: si torna sulla mappa, sull'apparato di partenza
         _map.ShowWanted += host =>
         {
@@ -344,6 +365,7 @@ public sealed partial class MainWindow : Window
             _settings.ShowAccesses();
         };
         _network.ReminderWanted += Compose;
+        _network.InterventionWanted += link => _notes.OpenIntervention(link, null);
         _network.MapWanted += host =>
         {
             Navigate("map");
@@ -360,6 +382,7 @@ public sealed partial class MainWindow : Window
             Navigate("map");
             _map.Reveal(device);
         };
+        _calendar.InterventionWanted += item => _notes.OpenIntervention(null, item);
 
         Lock.Opened += () =>
         {

@@ -54,6 +54,8 @@ public partial class NotesPage : UserControl, IDuckPage
         ws.Caret = () => _watcher.CaretRow is { } row ? (row, Doc.OffsetOf(row, Editor.CaretPosition)) : (null, -1);
         ws.NoteReplaced += OnNoteReplaced;
         ws.WorkModeChanged += RefreshOutline;
+        // la voce del foglio d'intervento fatta, spostata o tolta (anche dal calendario): la fascia lo dice
+        ws.CalendarChanged += () => Dispatcher.BeginInvoke(ShowIntervention);
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
         ws.TrashRestored += id =>
         {
@@ -202,6 +204,7 @@ public partial class NotesPage : UserControl, IDuckPage
         _finder.Look(string.Empty, false);
         Unmark();
         _anchor = null;
+        ShowIntervention();
         PlacePage();
 
         // il foglio puo' cominciare con un blocco chiuso: si scrive sotto, non dentro
