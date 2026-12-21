@@ -20,6 +20,7 @@ export function segments(items, onChange) {
       class: 'dm-segment-item',
       type: 'button',
       role: 'radio',
+      'aria-label': item.label,
       title: item.title,
       onclick: () => {
         if (value !== item.id) {

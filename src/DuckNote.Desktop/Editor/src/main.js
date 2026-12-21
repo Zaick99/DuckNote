@@ -64,7 +64,9 @@ function wake() {
   for (const name of wakeEvents) window.removeEventListener(name, wake, true);
 }
 
+let arrivalTimer;
 function pageAway() {
+  clearTimeout(arrivalTimer);
   const root = document.documentElement;
   root.classList.remove('dn-arrive');
   root.classList.add('dn-away');
@@ -74,11 +76,12 @@ function pageAway() {
 function pageArrive(fade) {
   const root = document.documentElement;
   wake();
-  if (!fade || still()) return;
+  clearTimeout(arrivalTimer);
   root.classList.remove('dn-arrive');
+  if (!fade || still()) return;
   void root.offsetWidth;
   root.classList.add('dn-arrive');
-  setTimeout(() => root.classList.remove('dn-arrive'), 320);
+  arrivalTimer = setTimeout(() => root.classList.remove('dn-arrive'), 320);
 }
 
 const titleBox = document.querySelector('.dn-title');

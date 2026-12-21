@@ -820,6 +820,63 @@ await page.evaluate(() => dn.hosts({ '192.168.1.1': 'up', 'nas.casa.lan': 'down'
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${out}aspetto.png` });
 
+await check('con movimento ridotto la ricerca appare e si chiude subito, anche sulla pagina bianca', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await reset();
+    const state = await page.evaluate(() => {
+      dn.cmd('findText', 'Riunione');
+      const bar = document.querySelector('.dn-findbar');
+      const animations = [bar, document.querySelector('.dn-empty')].map((e) => getComputedStyle(e).animationName);
+      dn.cmd('find');
+      return { animations, hidden: bar.hidden };
+    });
+    assert(state.hidden && state.animations.every((x) => x === 'none'), JSON.stringify(state));
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+});
+
+await check('una nuova apertura senza effetto annulla la dissolvenza precedente', async () => {
+  const active = await page.evaluate(() => {
+    dn.shown(true);
+    dn.shown(false);
+    return document.documentElement.classList.contains('dn-arrive');
+  });
+  assert(!active, 'animazione residua');
+});
+
+await check('la ricerca riaperta e Sostituisci restano interamente visibili nei pannelli stretti', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await reset();
+    await page.evaluate(() => {
+      dn.cmd('findText', 'Prima');
+      dn.cmd('find');
+      dn.cmd('findText', 'Seconda');
+    });
+    // Aspetta la fine dell'ingresso, oltre la scadenza della chiusura precedente (160 ms).
+    await page.locator('.dn-findbar').evaluate((bar) => Promise.all(bar.getAnimations().map((a) => a.finished)));
+    assert(await page.isVisible('.dn-findbar'), 'la vecchia chiusura ha nascosto la ricerca riaperta');
+    await page.click('.dn-findbar [data-act="swap"]');
+    for (const width of [360, 320, 420]) {
+      await page.setViewportSize({ width, height: 480 });
+      const ok = await page.evaluate(() => {
+        const bar = document.querySelector('.dn-findbar');
+        const box = bar.getBoundingClientRect();
+        return !bar.hidden && box.left >= 0 && box.right <= innerWidth && bar.querySelector('.dn-find-input').value === 'Seconda'
+          && [...bar.querySelectorAll('button, input')].every((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.left >= 0 && r.right <= innerWidth && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          });
+      });
+      assert(ok, `ricerca tagliata a ${width} px`);
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
 if (errors.length) { failed++; console.log('ERRORI JS:', errors.join('\n')); }
 await browser.close();
 console.log(failed ? `${failed} prove fallite` : 'tutte le prove passate');

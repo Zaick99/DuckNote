@@ -1834,6 +1834,7 @@ await check('Esplora la rete da qui: UDM SE, switch e access point a cascata, ho
   const busy = await exploreState();
   assert(busy === 'off: in corso', `si riparte mentre esplora: ${busy}`);
   assert((await page.textContent('.dm-statusline')).includes('Esplorazione SNMP: 1 letto…'), await page.textContent('.dm-statusline'));
+  assert(await page.$eval('.dm-statusline .dm-explore-spin', (el) => getComputedStyle(el).animationName === 'none'), 'rotazione con movimento ridotto');
   await step(usw, 2, 2, 0);
   await page.evaluate(() => dm.snmpExplore({ state: 'running', seed: '10.3.0.1', address: '10.3.0.40', done: 2, waiting: 1, silent: 1, name: '', vendors: {} }));
   await step(ap, 3, 0, 1);
@@ -2348,6 +2349,7 @@ await check('un apparato che cambia stato accende un anello per un attimo, un ca
     await page.click('.dm-inspector button:has-text("Collega a…")');
     await page.keyboard.type('swi');
     await page.keyboard.press('Enter');
+    await page.waitForSelector('.dm-links .dm-link-line', { state: 'attached', timeout: 3000 });
     const drawing = await page.evaluate(() => [...document.querySelectorAll('.dm-links .dm-link-line')].map((el) => el.getAnimations().map((a) => a.effect?.getKeyframes?.()[0]?.strokeDashoffset ?? '').join()));
     assert(drawing.length === 1 && drawing[0] !== '', `il cavo non si traccia: ${JSON.stringify(drawing)}`);
     await reset(JSON.parse(await page.evaluate(() => dm.doc())));
@@ -2381,6 +2383,8 @@ await check('senza Monitoraggio la mappa non legge da sola: le letture partono s
 await check('un apparato in Automatico porta con la lettura le console UniFi della mappa, e una lettura fallita dice come è stata chiesta', async () => {
   // la Dream Machine si legge con un accesso API UniFi senza indirizzo (la console e' lei); l'AP e il
   // NAS sono appena aggiunti, in «Automatico» e con un accesso SNMP v3; il MikroTik e' un'altra API
+  // Altre prove usano lo stesso indirizzo: load conserva letture e richieste in corso.
+  await page.evaluate(() => dm.clear());
   await resetKeepingReads({ v: 1, current: 'mcons', maps: [{ id: 'mcons', name: 'Console', nodes: [
     { id: 'ncudm', kind: 'router', name: 'Dream Machine', host: '10.4.0.1', access: 'UniFi casa', snmp: true, x: 0, y: 0 },
     { id: 'ncap', kind: 'ap', name: 'AP', host: '10.4.0.20', mac: '00:11:22:aa:00:20', model: 'Ubiquiti Inc.', snmp: true, x: 320, y: 0 },
@@ -4714,6 +4718,110 @@ await check('collegamento automatico: niente cavo quando non è chiaro (porta co
   m = await until((x) => cableTo(x, '10.6.0.5'), 'lo switch nuovo non si è collegato');
   const lab = cableTo(m, '10.6.0.5');
   assert(lab.a === 'ns2' && lab.pa === 'Gi1/0/6' && lab.auto === true, JSON.stringify(lab));
+});
+
+await check('barra compatta: nome lungo, VLAN, Adatta e Fine restano visibili', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await reset({ v: 1, current: 'mapbar', maps: [{ id: 'mapbar', name: 'Uffici e laboratorio dello stabilimento principale',
+      vlans: [{ id: 4094, name: 'Rete' }], nodes: [{ id: 'pcbar', name: 'Laboratorio', kind: 'pc', x: 0, y: 0 }], links: [], zones: [] }] });
+    await page.click('.dm-toolbar button:has-text("VLAN")');
+    await page.click('.dm-menu-row:has-text("VLAN 4094")');
+    for (const width of [980, 861, 760, 680, 661, 560, 440, 360]) {
+      await page.setViewportSize({ width, height: 620 });
+      const problems = await page.evaluate(() => {
+        const bar = document.querySelector('.dm-toolbar');
+        const bad = [...document.querySelectorAll('.dm-toolbar button, .dm-zoom button')].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.width && (!b.innerText.trim() && !b.querySelector('svg') || r.left < 0 || r.right > innerWidth ||
+            !b.contains(document.elementFromPoint(r.right - 4, r.top + r.height / 2)));
+        }).map((b) => b.title);
+        if (bar.scrollWidth > bar.clientWidth) bad.push('barra');
+        return bad;
+      });
+      assert(!problems.length, `${width}: ${problems.join(', ')}`);
+      assert(await page.isVisible('.dm-tool:has-text("VLAN") span') && await page.isVisible('.dm-fit span'), 'manca il testo');
+    }
+    await page.click('.dm-toolbar button:has-text("VLAN 4094")');
+    await page.click('.dm-menu-row:has-text("Tutte")');
+    await page.click('.dm-edit-toggle');
+    await page.fill('.dm-search', 'Lab');
+    await page.waitForSelector('.dm-search-hit', { timeout: 2500 });
+    const r = await page.locator('.dm-search-results').boundingBox();
+    assert(r.x >= 0 && r.x + r.width <= 360, JSON.stringify(r));
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('schede: la mappa attiva resta visibile e Spazio apre quella a fuoco', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 680, height: 550 });
+    const maps = Array.from({ length: 7 }, (_, i) => ({ id: `mappa0${i}`, name: `Sede ${i} e laboratorio`,
+      nodes: [{ id: `nodo0${i}`, name: 'Ufficio', kind: 'pc', x: 0, y: 0 }], links: [], zones: [] }));
+    await reset({ v: 1, current: maps.at(-1).id, maps }, { mode: 'view' });
+    await frame();
+    const inView = () => page.$eval('.dm-map-tab.on', (tab) => {
+      const r = tab.getBoundingClientRect();
+      const strip = tab.parentElement.getBoundingClientRect();
+      return r.left >= strip.left - 1 && r.right <= strip.right + 1;
+    });
+    assert(await inView(), 'ultima mappa fuori dalla barra');
+    await page.focus('.dm-map-tab');
+    await page.keyboard.press('Space');
+    await frame();
+    assert((await map()).id === maps[0].id, 'Spazio non apre la scheda');
+    assert(await inView() && await page.evaluate(() => document.activeElement.matches('.dm-map-tab.on[aria-current="page"]')), 'fuoco perso');
+    await page.setViewportSize({ width: 440, height: 550 });
+    await frame();
+    assert(await inView(), 'mappa fuori vista dopo il ridimensionamento');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('con movimento ridotto i pulsanti e le barre dei valori non si muovono', async () => {
+  await reset();
+  await page.hover('.dm-zoom-value');
+  const button = page.locator('.dm-fit');
+  await button.hover();
+  try {
+    await page.mouse.down();
+    assert(await button.evaluate((el) => !el.style.transform), 'il pulsante si restringe');
+    const still = await page.evaluate(() => {
+      const group = document.createElement('div');
+      const bar = document.createElement('span');
+      group.append(bar);
+      document.body.append(group);
+      const times = ['dm-volume-bar', 'dm-meter-bar'].map((name) => {
+        group.className = name;
+        return getComputedStyle(bar).transitionDuration;
+      });
+      bar.className = 'dm-ups-fill';
+      group.className = 'dm-ups-gauge';
+      times.push(getComputedStyle(bar).transitionDuration);
+      group.remove();
+      return times.every((v) => v === '0s');
+    });
+    assert(still, 'le barre continuano ad animarsi');
+  } finally {
+    await page.mouse.up();
+  }
+});
+
+await check('sola lettura: avviso e scheda si dividono la prima riga della barra stretta', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 360, height: 560 });
+    await reset({ v: 1, current: 'mapro', maps: [{ id: 'mapro', name: 'Sede e laboratorio con nome lungo',
+      nodes: [{ id: 'pcro', kind: 'pc', name: 'Studio', x: 0, y: 0 }], links: [], zones: [] }] }, { readonly: true });
+    const chip = await page.locator('.dm-toolbar .dm-chip').boundingBox();
+    const tab = await page.locator('.dm-map-tab.on').boundingBox();
+    assert(chip && tab && chip.y < tab.y + tab.height && tab.x + tab.width <= chip.x + 1, 'avviso su una terza riga');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
 });
 
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);
