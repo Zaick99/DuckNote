@@ -80,10 +80,14 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      # le prove della scansione fanno ping a 127.0.0.1: sul runner un processo normale non puo'
-      # mandare ICMP finche' il sistema non lo permette (sullo stesso computer, su Windows e sul Mac, si')
-      - name: Allow ping without root
-        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      # le prove della scansione fanno ping a 127.0.0.1. Su Linux .NET pinga da se' solo con il
+      # permesso dei socket grezzi, altrimenti passa dal programma ping, che sul runner non va:
+      # il permesso lo prende l'eseguibile dotnet di questa macchina usa e getta, non DuckNote
+      - name: Let dotnet ping
+        run: |
+          command -v setcap >/dev/null || sudo apt-get install -y -qq libcap2-bin
+          sudo setcap cap_net_raw+ep "$(readlink -f "$(command -v dotnet)")"
+          getcap "$(readlink -f "$(command -v dotnet)")"
 
       - name: .NET tests
         shell: bash
