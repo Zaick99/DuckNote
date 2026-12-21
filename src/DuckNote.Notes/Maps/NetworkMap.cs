@@ -237,6 +237,14 @@ public static class NetworkMap
         return devices;
     }
 
+    /// <summary>Le mappe: id, nome e quanti apparati (per la palette dei comandi).</summary>
+    public static List<(string Id, string Name, int Devices)> Maps(byte[]? json)
+    {
+        List<(string Id, string Name, int Devices)> maps = [];
+        Visit(json, map => maps.Add((Text(map, "id"), Text(map, "name"), Count(map, "nodes"))));
+        return maps;
+    }
+
     /// <summary>Quante mappe, quanti apparati e quanti cavi in tutto.</summary>
     public static (int Maps, int Devices, int Cables) Totals(byte[]? json)
     {

@@ -138,6 +138,15 @@ public sealed class MapPage : UserControl, IDuckPage
         }
     }
 
+    /// <summary>Una mappa per id (dalla palette dei comandi).</summary>
+    public void OpenMap(string id)
+    {
+        if (_ready)
+        {
+            Call($"dm.openMap({Js(id)})");
+        }
+    }
+
     public void OnShown()
     {
         _front = true;

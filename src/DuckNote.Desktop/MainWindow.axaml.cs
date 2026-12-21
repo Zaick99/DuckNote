@@ -257,6 +257,12 @@ public sealed partial class MainWindow : Window
         _ws.MonitorChanged += ShowMonitor;
         _ws.Status += message => Dispatcher.UIThread.Post(() => _notices.Status(message));
         _ws.Locked += () => Dispatcher.UIThread.Post(ShowLock);
+        // a nota bloccata la palette se ne va col suo indice, e non si torna indietro
+        _ws.Locked += () => Dispatcher.UIThread.Post(() =>
+        {
+            _palette?.Close();
+            _beforeJump = null;
+        });
         // il blocco automatico passa dall'editor: il testo appena scritto entra nella nota prima
         _ws.LockRequested += reason => Dispatcher.UIThread.Post(async () =>
         {
@@ -674,6 +680,16 @@ public sealed partial class MainWindow : Window
             OnWindowKey("settings");
             e.Handled = true;
         }
+        else if (e.Key == Key.P && e.KeyModifiers == command)
+        {
+            OnWindowKey("palette");
+            e.Handled = true;
+        }
+        else if ((e.Key == Key.OemOpenBrackets && e.KeyModifiers == KeyModifiers.Meta) || (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt && !OperatingSystem.IsMacOS()))
+        {
+            OnWindowKey("back");
+            e.Handled = true;
+        }
     }
 
     /// <summary>I tasti della finestra, anche quando arrivano dall'editor della nota.</summary>
@@ -695,6 +711,146 @@ public sealed partial class MainWindow : Window
             case "settings" when !_ws.IsLocked:
                 OnSettings(null, new RoutedEventArgs());
                 break;
+            case "palette" when !_ws.IsLocked:
+                OpenPalette();
+                break;
+            case "back" when !_ws.IsLocked:
+                GoBack();
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ palette dei comandi
+
+    private CommandPalette? _palette;
+
+    /// <summary>Dove si era prima dell'ultimo salto dalla palette: la pagina e il foglio (⌘[ ci torna).</summary>
+    private (string Page, string? Sheet)? _beforeJump;
+
+    private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
+    [
+        ("Nuovo foglio", "⌘N", "new-sheet"),
+        ("Nuovo libro", "Note", "new-book"),
+        ("Vai alle note", "Fogli e libri", "page:notes"),
+        ("Vai a Rete", "Gli host e le analisi", "page:network"),
+        ("Vai alla mappa", "Apparati e cavi", "page:map"),
+        ("Vai al calendario", "Voci e scadenze", "page:calendar"),
+        ("Impostazioni", "⌘,", "page:settings"),
+        ("Torna indietro", "⌘[ dopo un salto dalla palette", "back"),
+        ("Blocca la nota", "⌘L", "lock")
+    ];
+
+    /// <summary>⌘P: la palette, con un indice in memoria fatto adesso (e buttato quando si chiude o si blocca).</summary>
+    private void OpenPalette()
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        _palette?.Close();
+        IEnumerable<DuckNote.Notes.Search.PaletteEntry> commands = PaletteCommands
+            .Where(command => (command.Target != "lock" || _ws.Vault.IsOpen) && (command.Target != "back" || _beforeJump is not null))
+            .Select(command => new DuckNote.Notes.Search.PaletteEntry(DuckNote.Notes.Search.PaletteKind.Command, command.Title, command.Detail, string.Empty, command.Target));
+        _palette = new CommandPalette(_ws.PaletteFor(commands));
+        _palette.Chosen += (entry, query) => Dispatcher.UIThread.Post(() => Go(entry, query));
+        _palette.Closed += (_, _) => _palette = null;
+        _palette.ShowOver(this);
+    }
+
+    private void Go(DuckNote.Notes.Search.PaletteEntry entry, string query)
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        if (entry.Target != "back")
+        {
+            _beforeJump = (_current, _ws.CurrentSheet?.Id);
+        }
+
+        switch (entry.Kind)
+        {
+            case DuckNote.Notes.Search.PaletteKind.Command:
+                RunCommand(entry.Target);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Sheet:
+                _notes.ShowSheet(entry.Target);
+                _notes.FindInSheet(query);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Device:
+                Navigate("map");
+                _map.Reveal(entry.Target);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Map:
+                Navigate("map");
+                _map.OpenMap(entry.Target);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Item when DuckNote.Notes.Calendar.Agenda.Day(entry.Extra) is { } day:
+                Navigate("calendar");
+                _calendar.Show(day, entry.Target + "@" + entry.Extra);
+                break;
+
+            case DuckNote.Notes.Search.PaletteKind.Host:
+                Navigate("network");
+                _network.Reveal(entry.Target);
+                break;
+        }
+    }
+
+    private void RunCommand(string target)
+    {
+        switch (target)
+        {
+            case "new-sheet":
+                Navigate("notes");
+                _notes.NewSheet();
+                break;
+            case "new-book":
+                Navigate("notes");
+                _notes.NewBook();
+                break;
+            case "back":
+                GoBack();
+                break;
+            case "lock":
+                OnWindowKey("lock");
+                break;
+            case "page:settings":
+                OnWindowKey("settings");
+                break;
+            default:
+                if (target.StartsWith("page:", StringComparison.Ordinal))
+                {
+                    Navigate(target[5..]);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>⌘[: la pagina e il foglio di prima dell'ultimo salto dalla palette.</summary>
+    private void GoBack()
+    {
+        if (_beforeJump is not { } before)
+        {
+            return;
+        }
+
+        _beforeJump = null;
+
+        if (before.Sheet is { } sheet && before.Page == "notes")
+        {
+            _notes.ShowSheet(sheet);
+        }
+        else
+        {
+            Navigate(before.Page);
         }
     }
 
@@ -717,6 +873,12 @@ public sealed partial class MainWindow : Window
         NativeMenuItem sidebar = new("Mostra o nascondi la barra laterale") { Gesture = new KeyGesture(Key.Oem5, KeyModifiers.Meta) };
         sidebar.Click += (_, _) => OnWindowKey("sidebar");
         view.Menu!.Add(sidebar);
+        NativeMenuItem palette = new("Vai a…") { Gesture = new KeyGesture(Key.P, KeyModifiers.Meta) };
+        palette.Click += (_, _) => OnWindowKey("palette");
+        view.Menu!.Add(palette);
+        NativeMenuItem back = new("Torna indietro") { Gesture = new KeyGesture(Key.OemOpenBrackets, KeyModifiers.Meta) };
+        back.Click += (_, _) => OnWindowKey("back");
+        view.Menu!.Add(back);
 
         NativeMenuItem note = new("Nota") { Menu = new NativeMenu() };
         NativeMenuItem lockItem = new("Blocca la nota") { Gesture = new KeyGesture(Key.L, KeyModifiers.Meta) };

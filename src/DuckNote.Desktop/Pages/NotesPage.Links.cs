@@ -181,6 +181,17 @@ public sealed partial class NotesPage
         return false;
     }
 
+    /// <summary>Dalla palette: la ricerca nel foglio aperto, con le parole cercate, sulla prima.</summary>
+    public void FindInSheet(string text)
+    {
+        if (text.Trim().Length > 0)
+        {
+            Call($"dn.cmd('findText', {Js(text.Trim())})");
+        }
+    }
+
+    public void NewBook() => AddBook();
+
     /// <summary>Dal calendario: il foglio dell'attivita', col cursore sulla sua riga.</summary>
     public void ShowRow(string itemId)
     {

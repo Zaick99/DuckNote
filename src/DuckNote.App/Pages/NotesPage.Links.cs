@@ -226,6 +226,23 @@ public partial class NotesPage
         return false;
     }
 
+    /// <summary>Dalla palette: la ricerca nel foglio aperto, con le parole cercate, sulla prima.</summary>
+    public void FindInSheet(string text)
+    {
+        if (text.Trim().Length == 0)
+        {
+            return;
+        }
+
+        FindBox.Text = text.Trim();
+        DuckNote.App.Ui.Fx.SlideVisible(FindBar, true, -14);
+        Search(jump: true);
+    }
+
+    public void NewSheet() => OnAddPage(this, new RoutedEventArgs());
+
+    public void NewBook() => OnAddBook(this, new RoutedEventArgs());
+
     /// <summary>Dal calendario: il foglio dell'attivita', col cursore sulla sua riga.</summary>
     public void ShowRow(string itemId)
     {

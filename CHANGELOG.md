@@ -112,6 +112,16 @@ reminder.**
   (devices and links, one per line, ready to paste). The copy is rebuilt from
   a list of the fields it may carry, so a field added later stays out until it
   is allowed; the map itself does not change.
+- **One search for everything: Ctrl+P (⌘P).** A palette opens over the
+  window and finds, as you type, sheets (also by what they say inside, with the
+  words around the match), devices and maps, calendar items and certificate
+  deadlines, hosts of **Rete**, and commands (**Nuovo foglio**, **Vai alla
+  mappa**, **Blocca la nota**…), grouped and best first, without minding
+  capitals or accents. Arrows and **Enter** go to the place: the sheet opens
+  with its find bar on the words, the device shows on its map, the item opens
+  on its day. **Alt+←** (⌘[ on the Mac) goes back to where you were. The index
+  is made in memory when the palette opens and dropped when it closes; with the
+  note locked the palette does not open, and locking closes it.
 
 ### Changed
 

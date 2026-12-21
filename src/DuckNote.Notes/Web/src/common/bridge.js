@@ -46,6 +46,9 @@ export function windowKey(event) {
   else if (mod && !event.shiftKey && (key === 'l' || key === 'L')) name = 'lock';
   else if (mod && event.shiftKey && (key === 'f' || key === 'F')) name = 'searchSheets';
   else if (mod && key === ',') name = 'settings';
+  // la palette dei comandi, e Indietro (dopo un salto dalla palette): ⌘[ sul Mac, Alt+← altrove
+  else if (mod && !event.shiftKey && !event.altKey && (key === 'p' || key === 'P')) name = 'palette';
+  else if ((event.metaKey && !event.ctrlKey && key === '[') || (event.altKey && !mod && key === 'ArrowLeft')) name = 'back';
   if (!name) return false;
   event.preventDefault();
   send({ t: 'key', key: name });
