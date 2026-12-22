@@ -92,7 +92,7 @@
 .no-library .dm-library { display: none; }
 /* finestre strette: la libreria si apre sopra la mappa, solo quando la si chiede */
 .narrow .dm-main { position: relative; }
-.narrow .dm-library { display: none; position: absolute; z-index: 25; top: 0; bottom: 0; left: 0; box-shadow: 10px 0 28px var(--c-Shadow); }
+.narrow .dm-library { display: none; width: min(222px, 85vw); position: absolute; z-index: 25; top: 0; bottom: 0; left: 0; box-shadow: 10px 0 28px var(--c-Shadow); }
 .narrow.library-open .dm-library { display: flex; }
 /* le due linguette della libreria: gli apparati e gli host, le VLAN della mappa */
 .dm-library-tabs { display: flex; width: 100%; margin: 0 0 8px; }
@@ -154,7 +154,20 @@
 .dm-section.grow { flex: 1; margin-top: 10px; }
 .dm-section-title { display: flex; align-items: center; min-height: 22px; padding: 0 4px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 
-.dm-kinds { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+.dm-books { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.dm-books .dm-disclosure { flex: none; min-height: 28px; padding: 0 2px; gap: 3px; }
+.dm-network-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.dm-network-head .dm-disclosure { flex: 1 0 auto; }
+.dm-network-head .dm-disclosure[aria-expanded="false"] + .dm-link-button { display: none; }
+.dm-network-head .dm-link-button { margin-left: auto; }
+.dm-network-body { display: flex; flex: 1 0 auto; flex-direction: column; gap: 8px; }
+.dm-network-body .dm-hosts { flex: none; overflow: visible; }
+.dm-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; flex: none; margin-bottom: 6px; }
+.dm-kinds .dm-kind-tile { gap: 4px; padding: 2px 3px; height: auto; min-height: 36px; }
+.dm-kinds .dm-kind-tile.wide { grid-column: 1 / -1; }
+.dm-kinds .dm-kind-tile-icon { width: 23px; height: 24px; }
+.dm-kinds .dm-kind-tile-label { font-size: 11px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+.dm-kinds .dm-kind-tile:focus-visible { outline: 2px solid var(--c-AccentRing); outline-offset: -2px; }
 .dm-kind-tile {
   display: flex;
   align-items: center;
@@ -202,7 +215,7 @@
 .dm-host-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .dm-host-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-LabelTertiary); font-size: 11px; }
 .dm-host-check { color: var(--c-Green); }
-.dm-hosts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 6px 4px; color: var(--c-LabelTertiary); font-size: 12px; }
+.dm-no-match, .dm-hosts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 6px 4px; color: var(--c-LabelTertiary); font-size: 12px; }
 
 /* quello che si trascina dalla libreria */
 .dm-ghost {

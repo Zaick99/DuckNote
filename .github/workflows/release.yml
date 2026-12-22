@@ -117,7 +117,7 @@ jobs:
   mac:
     needs: version
     if: needs.version.outputs.exists == '0'
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     env:
       # con un certificato Developer ID nei segreti del repository l'app si firma e si notarizza:
       # si apre al primo doppio clic. Senza, resta la firma ad hoc (Privacy e sicurezza > Apri comunque)

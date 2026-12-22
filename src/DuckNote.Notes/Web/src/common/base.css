@@ -78,6 +78,19 @@ input, textarea, select { font: inherit; color: inherit; user-select: text; -web
 
 /* ------------------------------------------------------------------ pulsanti */
 
+.dm-disclosure {
+  display: flex; align-items: center; gap: 5px; padding: 0 4px; min-height: 28px;
+  border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer;
+}
+.dm-disclosure:hover { background: var(--c-BgHover); }
+.dm-disclosure:focus-visible { outline: 2px solid var(--c-AccentRing); outline-offset: -2px; }
+.dm-disclosure .dm-count { margin-left: 0; }
+.dm-disclosure[aria-expanded="true"] .dm-icon { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .dm-disclosure .dm-icon { transition: transform 140ms ease-out; }
+  .dm-disclosure { transition: background-color 120ms ease-out; }
+}
+
 .dm-tool {
   display: inline-flex;
   align-items: center;

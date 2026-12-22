@@ -52,6 +52,25 @@ export function icon(path, size = 16, grid = 16) {
     s('path', { d: path }));
 }
 
+// Conserviamo solo lo stato della vista, mai le voci o i nomi della nota.
+const collapsed = new Set();
+export function disclosure(id, target, classes, label, count) {
+  target.id = id;
+  const button = h('button', { type: 'button', class: `dm-disclosure ${classes}`, 'aria-controls': id },
+    icon('M6,3.5 L10.5,8 L6,12.5', 13), h('span', {}, label), count);
+  function update() {
+    target.hidden = collapsed.has(id);
+    button.setAttribute('aria-expanded', String(!target.hidden));
+  }
+  button.addEventListener('click', () => {
+    if (target.hidden) collapsed.delete(id);
+    else collapsed.add(id);
+    update();
+  });
+  update();
+  return button;
+}
+
 /** Imposta un attributo solo se cambia: il disegno si rifa' spesso, il DOM no. */
 export function attr(el, name, value) {
   const text = value == null ? null : String(value);

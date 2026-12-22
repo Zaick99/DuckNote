@@ -4824,6 +4824,69 @@ await check('sola lettura: avviso e scheda si dividono la prima riga della barra
   }
 });
 
+await check('libreria compatta: apparati e host indipendenti, comandi raggiungibili anche in basso', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await reset();
+    await page.evaluate(() => dm.hosts([]));
+    const kinds = page.locator('[aria-controls="dm-kinds"]');
+    const hosts = page.locator('[aria-controls="dm-network"]');
+    assert(await kinds.count() && await hosts.count(), 'sezioni non richiudibili');
+    await page.setViewportSize({ width: 560, height: 360 });
+    await frame();
+    const toggle = page.locator('[aria-controls="dm-library"]');
+    await toggle.click();
+    await page.click('.dm-library-tabs button:has-text("Libreria")');
+    assert(await toggle.getAttribute('aria-expanded') === 'true', 'libreria non annunciata');
+    await kinds.press('Space');
+    assert(await page.isHidden('.dm-kinds') && await page.isVisible('.dm-hosts-empty'), 'host nascosti con gli apparati');
+    await hosts.click();
+    assert(await page.isHidden('.dm-hosts-empty'), 'sezione rete aperta');
+    await kinds.click();
+    const last = page.locator('.dm-kinds button').last();
+    await last.scrollIntoViewIfNeeded();
+    assert(await last.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + 5, r.bottom - 5));
+    }), 'ultimo apparato tagliato');
+    await hosts.click();
+    await page.keyboard.press('Escape');
+    assert(await page.isHidden('.dm-library') && await toggle.evaluate((el) => el === document.activeElement), 'Esc non restituisce il fuoco');
+    assert(!(await map()).nodes.length, 'il pannello ha modificato la mappa');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('libreria: i nomi degli apparati sono leggibili e Invio aggiunge una sola volta', async () => {
+  await reset();
+  await page.click('.dm-library-tabs button:has-text("Libreria")');
+  const cut = await page.$$eval('.dm-kinds .dm-kind-tile-label', (labels) =>
+    labels.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent));
+  assert(!cut.length, `nomi tagliati: ${cut.join(', ')}`);
+  await page.press('.dm-kinds button:has-text("Router")', 'Enter');
+  const nodes = (await map()).nodes;
+  assert(nodes.length === 1 && nodes[0].kind === 'router', 'Invio non aggiunge il router una volta sola');
+});
+
+await check('libreria: filtro recuperabile in un gruppo piccolo e azioni nascoste con la sezione', async () => {
+  await reset();
+  await page.click('.dm-library-tabs button:has-text("Libreria")');
+  await page.evaluate(() => dm.hosts(Array.from({ length: 9 }, (_, i) => ({ ip: `10.0.0.${i + 1}` }))));
+  const filter = page.locator('.dm-books input[type=search]');
+  await filter.fill('inesistente');
+  await page.evaluate(() => dm.hosts([{ ip: '10.0.0.1' }]));
+  assert(await filter.isVisible() && await page.isVisible('.dm-no-match'), 'filtro nascosto o nessuna spiegazione');
+  await filter.fill('');
+  assert(await page.isVisible('.dm-host') && await page.isHidden('.dm-no-match'), 'host non recuperato');
+  const network = page.locator('[aria-controls="dm-network"]');
+  const all = page.locator('.dm-network-head .dm-link-button');
+  assert(await all.isVisible(), 'manca Aggiungi tutti');
+  await network.click();
+  assert(await all.isHidden(), 'aggiunta in blocco a sezione chiusa');
+  await network.click();
+});
+
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);
 await browser.close();
 if (failed) {

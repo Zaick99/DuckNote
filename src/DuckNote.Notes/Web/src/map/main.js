@@ -94,6 +94,7 @@ const pointer = new Pointer(scene, store, {
 // ------------------------------------------------------------------ barra in alto
 
 const libraryToggle = toolButton(uiIcons.library, 'Mostra o nascondi la libreria', () => (app.classList.contains('narrow') ? openLibrary(!app.classList.contains('library-open')) : setLibrary(app.classList.contains('no-library'))));
+libraryToggle.setAttribute('aria-controls', 'dm-library');
 // in vista le mappe della nota sono schede, come in Vantage; in modifica il menu col nome
 const mapTabs = h('nav', { class: 'dm-map-tabs', 'aria-label': 'Le mappe della nota' });
 const mapButton = h('button', { class: 'dm-tool wide dm-map-button dm-press', type: 'button', title: 'Le mappe della nota' },
@@ -452,6 +453,7 @@ function setEditing(on) {
     popups.close();
     setMode('move');
   }
+  if (!editing && app.classList.contains('library-open')) openLibrary(false);
   app.classList.toggle('viewing', !editing);
   if (editing) toolbar.append(editButton);
   else zoom.append(editButton);
@@ -632,9 +634,14 @@ function zoneDrawn(rect, at) {
   inspector.focus('name');
 }
 
+function markLibrary(shown) {
+  libraryToggle.classList.toggle('on', shown);
+  libraryToggle.setAttribute('aria-expanded', String(shown));
+}
+
 function setLibrary(shown) {
   app.classList.toggle('no-library', !shown);
-  libraryToggle.classList.toggle('on', shown);
+  markLibrary(shown);
   try {
     localStorage.setItem('dm-library', shown ? '1' : '0');
   } catch { /* senza memoria del browser: si ricomincia con la libreria aperta */ }
@@ -1226,7 +1233,10 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     removeSelection();
   } else if (key === 'Escape') {
-    if (mode === 'connect' || mode === 'zone') setMode('move');
+    if (app.classList.contains('library-open')) {
+      openLibrary(false);
+      libraryToggle.focus();
+    } else if (mode === 'connect' || mode === 'zone') setMode('move');
     else if (scene.filter.text || scene.filter.vlan != null || scene.filter.person) clearFilters();
     else store.deselect();
   } else if (key.startsWith('Arrow')) {
@@ -2803,7 +2813,7 @@ try {
 const narrow = window.matchMedia?.('(max-width: 960px)');
 function openLibrary(open) {
   app.classList.toggle('library-open', open);
-  libraryToggle.classList.toggle('on', open);
+  markLibrary(open);
 }
 function fitWidth() {
   const tight = !!narrow?.matches;
@@ -2811,7 +2821,7 @@ function fitWidth() {
   if (tight) openLibrary(false);
   else {
     app.classList.remove('library-open');
-    libraryToggle.classList.toggle('on', !app.classList.contains('no-library'));
+    markLibrary(!app.classList.contains('no-library'));
   }
 }
 narrow?.addEventListener?.('change', fitWidth);

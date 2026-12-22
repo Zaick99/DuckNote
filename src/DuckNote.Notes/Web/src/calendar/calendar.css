@@ -9,6 +9,8 @@
 /* ------------------------------------------------------------------ barra */
 
 .dc-toolbar { gap: 2px; }
+.dc-toolbar [aria-controls="dc-day"] { margin-left: 2px; }
+.dc-toolbar [aria-controls="dc-day"]:disabled { opacity: 0.6; }
 .dc-title { margin: 0 10px 0 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 .dc-toolbar .dm-chip { margin-left: 4px; }
 .dc-new { margin-left: 6px; }
@@ -133,6 +135,10 @@
 .dc-sections { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--c-SeparatorSoft); }
 .dc-section-title { display: flex; align-items: center; min-height: 22px; color: var(--c-LabelSecondary); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .dc-section-title.late { color: var(--c-Red); }
+.dc-section-title.dm-disclosure { min-height: 28px; margin-inline: -4px; }
+.dc-section-title.late .dm-count { color: inherit; background: var(--c-RedSoft); }
+.dc-day-head .dm-button { color: var(--c-AccentInk); background: var(--c-AccentSoft); border-color: transparent; }
+.dc-day-head .dm-button:hover:not(:disabled) { border-color: var(--c-AccentRing); background: var(--c-AccentSoft); }
 
 /* ------------------------------------------------------------------ la scheda di una voce */
 
@@ -245,11 +251,16 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
   .dc-toolbar .dm-search-box { width: 130px; flex-basis: 130px; }
   .dc-toolbar .dc-new:disabled { display: none; }
 }
+@media (min-width: 621px) and (max-width: 710px) {
+  .dc-toolbar { padding-inline: 6px; }
+  .dc-toolbar .dm-search-box { min-width: 72px; }
+  .dc-title { margin-inline: 4px; font-size: 14px; }
+}
 @media (max-width: 620px) {
   .dc-toolbar { height: auto; flex-wrap: wrap; padding: 6px 8px; }
   .dc-title { font-size: 14px; margin-inline: 4px; }
   .dc-toolbar .dm-spacer { flex: 0 0 100%; height: 0; }
-  .dc-toolbar .dm-search-box { flex: 1 1 0; margin-left: 0; }
+  .dc-toolbar .dm-search-box { flex: 1 1 0; min-width: 66px; margin-left: 0; }
   .dc-toolbar .dm-chip { margin-left: auto; }
   .dc-body { flex-direction: column; }
   .dc-month { flex: 1 1 60%; padding: 6px 8px; min-height: 0; }

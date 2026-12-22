@@ -1,7 +1,7 @@
 // La barra in alto e la libreria a sinistra: gli apparati da trascinare sulla mappa e gli host
 // che la scansione di DuckNote ha gia' trovato.
 
-import { h, icon, fill, shortcut } from '../common/dom.js';
+import { h, icon, fill, shortcut, disclosure } from '../common/dom.js';
 import { ui as uiIcons, kinds as kindIcons } from '../common/icons.js';
 import { KINDS, CARD_W, CARD_H, TAB_RAISE, hostKey, kindFromScan, nameFromScan } from './model.js';
 import { segments } from '../common/segments.js';
@@ -104,11 +104,15 @@ export class Library {
     const kinds = h('div', { class: 'dm-kinds' });
     for (const kind of KINDS) {
       const tile = h('button', {
-        class: 'dm-kind-tile dm-press',
+        class: `dm-kind-tile dm-press${['hypervisor', 'vm'].includes(kind.id) ? ' wide' : ''}`,
         type: 'button',
         title: `${kind.label}: trascinalo sulla mappa, o clic per metterlo al centro`,
         style: { '--tone': `var(--c-${kind.tone})`, '--tone-soft': `var(--t-${kind.tone}-soft)` },
       }, h('span', { class: 'dm-kind-tile-icon' }, icon(kindIcons[kind.id], 20, 24)), h('span', { class: 'dm-kind-tile-label' }, kind.label));
+      // Il puntatore passa già da dragOut; tastiera e tecnologie assistive generano solo click.
+      tile.addEventListener('click', (event) => {
+        if (event.detail === 0 && !this.store.readonly) actions.addKind(kind.id);
+      });
       tile.addEventListener('pointerdown', (event) => {
         if (this.store.readonly) return;
         dragOut(event, {
@@ -145,14 +149,12 @@ export class Library {
 
     // due linguette: gli apparati e gli host (la libreria) e le VLAN della mappa
     this.vlans = new VlanPanel(store, popups, { vlan: () => actions.vlan?.() ?? null, pickVlan: (id) => actions.pickVlan?.(id) });
-    this.books = h('div', { class: 'dm-library-page' },
-      h('div', { class: 'dm-section' }, h('div', { class: 'dm-section-title' }, 'Apparati'), kinds),
-      h('div', { class: 'dm-section grow' },
-        h('div', { class: 'dm-section-title' }, h('span', {}, 'Dalla rete'), this.count, h('span', { class: 'dm-spacer' }), this.allButton),
-        this.groupButton,
-        this.search,
-        this.list,
-        this.empty));
+    this.noMatch = h('div', { class: 'dm-no-match', hidden: true, role: 'status' }, 'Nessun host corrisponde al filtro.');
+    const network = h('div', { class: 'dm-network-body' }, this.groupButton, this.search, this.list, this.noMatch, this.empty);
+    this.books = h('div', { class: 'dm-library-page dm-books' },
+      disclosure('dm-kinds', kinds, 'dm-section-title', 'Apparati'), kinds,
+      h('div', { class: 'dm-network-head' },
+        disclosure('dm-network', network, 'dm-section-title', 'Dalla rete', this.count), this.allButton), network);
     this.vlanPage = h('div', { class: 'dm-library-page', hidden: true }, this.vlans.el);
     // le persone della mappa: chi ha quali apparati, chi e' a casa
     this.people = new PeoplePanel(store, popups, {
@@ -169,7 +171,7 @@ export class Library {
     ], (value) => this.showTab(value));
     this.tabs.el.classList.add('dm-library-tabs');
     this.tabs.set('library', true);
-    this.el = h('aside', { class: 'dm-library', 'aria-label': 'Libreria' }, this.tabs.el, this.books, this.vlanPage, this.peoplePage);
+    this.el = h('aside', { id: 'dm-library', class: 'dm-library', 'aria-label': 'Libreria' }, this.tabs.el, this.books, this.vlanPage, this.peoplePage);
   }
 
   /** La linguetta: 'library' (apparati e host), 'vlans' (le VLAN della mappa) o 'people' (le persone). */
@@ -247,7 +249,8 @@ export class Library {
     this.groupButton.classList.toggle('chosen', this.group !== ALL);
     this.empty.hidden = hosts.length > 0;
     this.emptyText.textContent = all.length === 0 ? 'Nessun host trovato finora.' : 'Nessun host in questo gruppo, per ora: analizzalo dalla pagina Rete.';
-    this.search.hidden = hosts.length < 8;
+    this.search.hidden = hosts.length < 8 && !q && document.activeElement !== this.search;
+    this.noMatch.hidden = !hosts.length || !!shown.length;
 
     const rows = shown.slice(0, 400).map((host) => {
       const key = hostKey(host.key || host.ip);

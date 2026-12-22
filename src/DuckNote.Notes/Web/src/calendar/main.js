@@ -96,13 +96,38 @@ const newButton = h('button', { class: 'dm-button primary dm-press dc-new', type
   icon(uiIcons.add, 13), h('span', {}, 'Nuovo'));
 const readonlyChip = h('span', { class: 'dm-chip tone-Orange', hidden: true }, 'Sola lettura');
 
+// La preferenza riguarda solo il giorno: risultati, schede e bozze devono restare visibili.
+let dayShown = true;
+const dayToggle = tool('M2,2 H14 V14 H2 Z M9.5,2 V14', 'Pannello del giorno', () => {
+  dayShown = panel.hidden;
+  if (state.view !== 'day') {
+    search.value = state.query = '';
+    back();
+  } else syncPanel();
+});
+dayToggle.setAttribute('aria-controls', 'dc-day');
 const toolbar = h('header', { class: 'dm-toolbar dc-toolbar' },
-  prevButton, nextButton, todayButton, title, readonlyChip, h('span', { class: 'dm-spacer' }), searchBox, exportButton, certButton, newButton);
+  prevButton, nextButton, todayButton, title, readonlyChip, h('span', { class: 'dm-spacer' }), searchBox, exportButton, certButton, dayToggle, newButton);
 
-const panel = h('aside', { class: 'dc-panel', 'aria-label': 'Giorno' });
+const panel = h('aside', { id: 'dc-day', class: 'dc-panel', 'aria-label': 'Giorno' });
+
+function syncPanel() {
+  const visible = dayShown || state.view !== 'day';
+  dayToggle.disabled = state.view === 'edit';
+  dayToggle.title = dayToggle.disabled ? 'Concludi la modifica prima di nascondere il pannello'
+    : visible ? 'Nascondi il pannello del giorno' : 'Mostra il pannello del giorno';
+  dayToggle.setAttribute('aria-label', dayToggle.title);
+  dayToggle.setAttribute('aria-expanded', String(visible));
+  dayToggle.classList.toggle('on', visible);
+  panel.hidden = !visible;
+}
 
 const actions = {
-  pick: (day) => pick(day),
+  pick: (day, more) => {
+    if (more) dayShown = true;
+    pick(day);
+    if (more) panel.scrollTop = 0;
+  },
   open: (occurrence) => open(occurrence),
   create: (day) => create(day),
   move: (item, day) => {
@@ -156,6 +181,7 @@ function render() {
 }
 
 function renderPanel() {
+  if (state.view !== 'day') syncPanel();
   if (state.view === 'edit' && state.editing) return;
   if (state.view === 'detail') {
     const occurrence = findOccurrence(state.detail);
@@ -178,6 +204,7 @@ function renderPanel() {
     return;
   }
   state.view = 'day';
+  syncPanel();
   fill(panel, dayView(state, actions));
 }
 
