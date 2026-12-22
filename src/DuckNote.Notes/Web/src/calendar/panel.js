@@ -1,7 +1,7 @@
 // Il pannello a destra: il giorno scelto con le sue voci, quello che e' rimasto indietro e quello
 // che arriva; oppure i risultati della ricerca, la scheda di un certificato, l'editor.
 
-import { h, icon } from '../common/dom.js';
+import { h, icon, disclosure } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
 import {
   addDays, partsOf, occurrences, allItems, nextDate, longDay, shortDay, relative, repeatLabel,
@@ -73,7 +73,7 @@ export function dayView(state, actions) {
     h('div', { class: 'dc-day-titles' },
       h('div', { class: 'dc-day-name' }, WEEKDAYS[weekday(day)]),
       h('div', { class: 'dc-day-sub' }, `${MONTHS[m - 1]} ${y}`, h('span', { class: 'dc-relative' }, relative(day, state.today)))),
-    state.readonly ? null : h('button', { class: 'dm-button small primary', type: 'button', title: 'Una voce nuova in questo giorno (N)', onclick: () => actions.create(day) },
+    state.readonly ? null : h('button', { class: 'dm-button small dm-press', type: 'button', title: 'Una voce nuova in questo giorno (N)', onclick: () => actions.create(day) },
       icon(uiIcons.add, 12), h('span', {}, 'Aggiungi')));
 
   const body = list.length
@@ -87,13 +87,14 @@ export function dayView(state, actions) {
 
   const sections = [];
   if (late.length) {
-    sections.push(h('div', { class: 'dc-section-title late' }, h('span', {}, 'In ritardo'), h('span', { class: 'dm-count' }, String(late.length))));
-    sections.push(h('div', { class: 'dc-list', role: 'list' }, late.map((o) => itemRow(o, state, actions, { showDate: true }))));
+    const overdue = h('div', { class: 'dc-list', role: 'list' }, late.map((o) => itemRow(o, state, actions, { showDate: true })));
+    sections.push(disclosure('dc-overdue', overdue, 'dc-section-title late', 'In ritardo', h('span', { class: 'dm-count' }, String(late.length))), overdue);
   }
-  sections.push(h('div', { class: 'dc-section-title' }, h('span', {}, `Prossimi ${UPCOMING_DAYS} giorni`), h('span', { class: 'dm-count' }, ahead.length ? String(ahead.length) : '')));
-  sections.push(ahead.length
+  const upcoming = ahead.length
     ? h('div', { class: 'dc-list', role: 'list' }, ahead.slice(0, 60).map((o) => itemRow(o, state, actions, { showDate: true })))
-    : h('div', { class: 'dc-empty small' }, 'Niente in arrivo.'));
+    : h('div', { class: 'dc-empty small' }, 'Niente in arrivo.');
+  sections.push(disclosure('dc-upcoming', upcoming, 'dc-section-title', `Prossimi ${UPCOMING_DAYS} giorni`,
+    h('span', { class: 'dm-count' }, ahead.length ? String(ahead.length) : '')), upcoming);
 
   return h('div', { class: 'dc-view' }, head, body, h('div', { class: 'dc-sections' }, sections));
 }

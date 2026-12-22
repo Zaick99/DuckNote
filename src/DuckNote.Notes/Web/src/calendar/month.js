@@ -26,16 +26,14 @@ export class Month {
       const lines = this.fitLines();
       if (lines !== this.lines) {
         this.lines = lines;
-        this.render();
-      } else if (this.grid.contains(document.activeElement)) {
-        return this.reveal(false, document.activeElement);
+        this.render(true);
       }
-      this.reveal();
+      this.reveal(false, this.grid.contains(document.activeElement) ? document.activeElement : undefined);
     }).observe(this.grid);
 
     this.grid.addEventListener('click', (event) => {
       const cell = event.target.closest('.dc-cell');
-      if (cell && !event.target.closest('.dc-pill')) actions.pick(cell.dataset.day);
+      if (cell && !event.target.closest('.dc-pill')) actions.pick(cell.dataset.day, !!event.target.closest('.dc-more'));
     });
     this.grid.addEventListener('dblclick', (event) => {
       const cell = event.target.closest('.dc-cell');
@@ -93,7 +91,7 @@ export class Month {
     return addDays(first, -weekday(first));
   }
 
-  render() {
+  render(resizing = false) {
     const { state } = this;
     const first = this.firstDay();
     const last = addDays(first, 41);
@@ -130,14 +128,22 @@ export class Month {
       toggleClass(cell, 'past', day < state.today);
       cells.push(cell);
     }
-    const focused = this.grid.contains(document.activeElement);
+    const active = document.activeElement;
+    const focused = this.grid.contains(active);
     // le celle stanno in righe, una per settimana (per i lettori di schermo una griglia vera); le
     // righe non si vedono: per il disegno contano solo le celle
     const weeks = [];
     for (let row = 0; row < 6; row++) weeks.push(h('div', { class: 'dc-week', role: 'row' }, cells.slice(row * 7, row * 7 + 7)));
     fill(this.grid, weeks);
-    // dopo un cambio di mese da tastiera il fuoco resta sul giorno scelto
-    if (focused || this.lastDay !== state.selected) this.reveal(focused);
+    // Solo un ridimensionamento ricrea le stesse voci: conserva il fuoco, anche su un
+    // giorno diverso da quello selezionato. Se la voce non entra più, passa al suo +N.
+    if (resizing && focused && active.matches('button')) {
+      const cell = cells.find((el) => el.dataset.day === active.closest('.dc-cell')?.dataset.day);
+      const buttons = Array.from(cell?.querySelectorAll('button') ?? []);
+      const next = buttons.find((el) => el.dataset.key === active.dataset.key) ?? buttons.at(-1);
+      if (next) next.focus({ preventScroll: true });
+      else this.reveal(true);
+    } else if (focused || this.lastDay !== state.selected) this.reveal(focused);
     this.lastDay = state.selected;
   }
 

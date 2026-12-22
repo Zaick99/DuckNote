@@ -470,7 +470,7 @@ the view.
 | Where | What is there |
 |---|---|
 | top bar | the map menu; **Sposta · Collega** (move, connect); **Zona**; undo and redo; the **VLAN** filter; the search; **Disponi** (lay out); **Esporta** (export) |
-| left, **Apparati** | 18 kinds of device — Internet, firewall, router, switch, access point, server, NAS, PC, laptop, phone, printer, camera, IoT, UPS, virtualizer, virtual machine, container, other. Drag one onto the map, or click it to drop it in the middle |
+| left, **Apparati** | 18 kinds of device — Internet, firewall, router, switch, access point, server, NAS, PC, laptop, phone, printer, camera, IoT, UPS, virtualizer, virtual machine, container, other. Drag one onto the map, or click it or press Enter to drop it in the middle. Click the **Apparati** and **Dalla rete** headings to collapse them independently |
 | left, **Persone** | the people of the map: how many devices each has, who is at home (one of their phones answers); a click lights only their devices |
 | left, **Dalla rete** | the hosts DuckNote knows — written in the sheets or found by a scan — with their state, group by group: **Tutti i gruppi**, **Nota**, a scan group, **Ricerca**. Dragged onto the map, a host arrives with its name, address, MAC, vendor and the kind of device the scan recognised. **Aggiungi tutti** brings in those of the chosen group still missing, each into the zone of its subnet |
 | right | the card of what is selected: a device, a cable, a zone, or several of them. Dragging its left edge widens it up to 640 pixels, never more than 60% of the map, and the width is remembered: fields fill their row, pairs of fields sit side by side, the port grid follows the front panel, the notes grow with their text |
@@ -918,9 +918,9 @@ DuckNote is open.
 
 | Where | What is there |
 |---|---|
-| top bar | previous and next month, **Oggi** (today), the search, **Certificati** (certificates), **Nuovo** (new) |
+| top bar | previous and next month, **Oggi** (today), the search, **Certificati** (certificates), show or hide the day panel, **Nuovo** (new) |
 | the month | six weeks from Monday; each day with its items, timed ones with their hour, and `+N` for the rest. A click chooses the day, a double click adds an item to it, an item that does not repeat is dragged to another day |
-| right | the chosen day; **In ritardo** (late: things to do and deadlines not done, up to 30 days back); the next 14 days. A tick marks a thing to do as done |
+| right | the chosen day; **In ritardo** (late: things to do and deadlines not done, up to 30 days back); the next 14 days. Click either section heading to fold the list and keep the count. A tick marks a thing to do as done |
 | an item | a click opens its card, to read: when, how often, reminders, what it is linked to, notes. The pencil (or `E`) edits it; **Annulla** and **Salva** come back to the card. **Elimina** in the card always asks first |
 
 **Four kinds of item**: **Appuntamento** (an appointment, with its hour),

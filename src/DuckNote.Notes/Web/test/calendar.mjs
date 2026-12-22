@@ -381,8 +381,11 @@ await check('il calendario arriva in cascata, anche quando era nascosto', async 
     await page.evaluate(() => dc.hidden());
     await load();
     assert((await page.$$('.dm-rise')).length === 0, 'la cascata e\' partita a pagina nascosta');
-    await page.evaluate(() => dc.shown(true));
-    assert((await page.$$('.dc-cell.dm-rise')).length === 42 && await page.evaluate(() => document.querySelector('.dc-app').classList.contains('dm-arrive')), 'al ritorno niente entrata');
+    // Leggi entrambe le classi nello stesso fotogramma, prima che termini la breve animazione.
+    assert(await page.evaluate(() => {
+      dc.shown(true);
+      return document.querySelectorAll('.dc-cell.dm-rise').length === 42 && document.querySelector('.dc-app').classList.contains('dm-arrive');
+    }), 'al ritorno niente entrata');
     await page.waitForTimeout(800);
   } finally {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -718,6 +721,72 @@ await check('Riduci movimento ferma anche un rimbalzo o una pressione già in co
     await page.mouse.move(2, 2);
     await page.mouse.up();
     await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
+});
+
+await check('pannello del giorno: più spazio al mese senza perdere le voci o una bozza', async () => {
+  await load({ items: [item({ title: 'Rinnovo' })] });
+  const toggle = page.locator('[aria-controls="dc-day"]');
+  assert(await toggle.count() === 1, 'comando del pannello assente');
+  const width = async () => (await page.locator('.dc-month').boundingBox()).width;
+  const initial = await width();
+  await toggle.press('Space');
+  assert(await page.isHidden('.dc-panel') && await width() > initial, 'il mese non si allarga');
+  assert(await toggle.getAttribute('aria-expanded') === 'false', 'stato non annunciato');
+  await page.click(`${cell(TODAY)} .dc-pill`);
+  assert(await page.isVisible('.dc-detail'), 'scheda nascosta');
+  await page.keyboard.press('Escape');
+  assert(await page.isHidden('.dc-panel'), 'preferenza dimenticata');
+  await page.fill('.dm-search', 'Rinnovo');
+  assert(await page.isVisible('.dc-row-title'), 'risultati nascosti');
+  await page.press('.dm-search', 'Escape');
+  await page.click('.dc-new');
+  await page.keyboard.type('Bozza');
+  assert(await toggle.isDisabled() && await page.isVisible('.dc-editor'), 'bozza nascondibile');
+  await page.click('.dc-editor .dm-button.primary');
+  assert((await ops()).some((op) => op.item?.title === 'Bozza'), 'bozza persa');
+  assert(await page.isHidden('.dc-panel'), 'mese non ripristinato');
+  await toggle.press('Enter');
+  assert(await page.isVisible('.dc-day-head'), 'giorno non riaperto');
+  await toggle.click();
+  await load({ items: Array.from({ length: 10 }, () => item()) });
+  assert(await page.isHidden('.dc-panel'), 'giorno aperto senza richiesta');
+  await page.press(`${cell(TODAY)} .dc-more`, 'Enter');
+  assert(await page.isVisible('.dc-day-head'), 'le altre voci restano nascoste');
+});
+
+await check('sezioni del giorno: contatori visibili, scelta mantenuta cambiando giorno', async () => {
+  await load({ items: [item({ kind: 'todo', date: '2027-04-12' }), item({ date: '2027-04-16' })] });
+  const late = page.locator('.dc-section-title.late');
+  const list = page.locator('.dc-section-title.late + .dc-list');
+  assert(await late.getAttribute('aria-expanded') === 'true', 'sezione non richiudibile');
+  await late.press('Enter');
+  await page.click(cell('2027-04-15'));
+  assert(await list.isHidden() && await late.innerText().then((s) => s.includes('1')), 'conteggio o scelta persi');
+  assert(await page.isVisible('.dc-sections .dc-list:not([hidden])'), 'anche le prossime voci sono scomparse');
+  await late.press('Space');
+  assert(await list.isVisible(), 'sezione non riaperta');
+});
+
+await check('il ridimensionamento del mese conserva il fuoco sulla voce o sul suo +N', async () => {
+  const viewport = page.viewportSize();
+  const day = '2027-04-15';
+  const entry = page.locator(`${cell(day)} .dc-pill`).last();
+  const more = page.locator(`${cell(day)} .dc-more`);
+  try {
+    await load({ items: [item({ date: day, title: 'Alfa' }), item({ date: day, title: 'Beta' })] });
+    await entry.focus();
+    const key = await entry.getAttribute('data-key');
+    await page.setViewportSize({ width: 980, height: 640 });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert(await page.evaluate(() => document.activeElement.dataset.key) === key, 'persa la voce attiva');
+    await page.setViewportSize({ width: 980, height: 360 });
+    await more.waitFor();
+    assert(await more.evaluate((el) => el === document.activeElement), 'il +N non ha il fuoco');
+    await page.keyboard.press('Enter');
+    assert(await page.isVisible(`${cell(day)}.selected`), 'Invio non apre il giorno');
+  } finally {
+    await page.setViewportSize(viewport);
   }
 });
 

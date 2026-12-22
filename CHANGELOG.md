@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.0.46] - 2026-12-21
+## [0.0.46] - 2026-12-22
 
 **More room for the map and calendar in smaller windows.**
 
@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Map controls make room for a long map name and wrap on narrow screens. **VLAN**, **Adatta** and **Fine** remain usable. The active map stays in view when several maps share a note.
 - Calendar cells adapt to their actual width, keeping the title when possible and using markers in the smallest cells. The day panel still shows full details. On narrow screens the panel moves below the month; short windows can scroll through all six weeks.
+- Hide the day panel for a wider month, or collapse **In ritardo** and **Prossimi 14 giorni** separately. Search results and entry details open when needed. The panel stays visible while you edit.
+- Collapse **Apparati** or **Dalla rete** in the map library. Device names fit, Enter adds a device, and a filter stays accessible even if the group shrinks. Esc closes the overlay in narrow windows.
 - Calendar buttons now respond to a press like those on the map. A keyboard focus ring distinguishes the active control from a selected day.
 
 ### Fixed
