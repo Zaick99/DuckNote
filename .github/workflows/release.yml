@@ -7,6 +7,9 @@
 # "[rebuild-release]" in the commit message recreates the release (and its tag) of the current
 # version from the commit just pushed - an extraordinary step: ask before using it.
 # Every job only reads the repository; only "publish", which builds nothing, may write a release.
+# The release is authored by the account the token belongs to: the built-in token makes the
+# release come from github-actions[bot]. Set the RELEASE_PAT secret (a PAT or GitHub App token
+# of the owner) and the release is authored by that account instead; without it, the bot.
 # Actions are pinned to the commit of a verified tag.
 name: Build and release
 
@@ -65,7 +68,9 @@ jobs:
           "rebuild=$([int]$rebuild)" >> $env:GITHUB_OUTPUT
           $global:LASTEXITCODE = 0   # "release not found" is not a failure of this step
         env:
-          GH_TOKEN: ${{ github.token }}
+          # RELEASE_PAT (optional): when set, the release is created as that account;
+          # without it the built-in token creates it as github-actions[bot]
+          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
 
   # the three .NET suites and the Chromium scenarios of the map, the calendar and the editor
@@ -240,7 +245,7 @@ jobs:
         if: needs.version.outputs.rebuild == '1'
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
         run: |
           $v = '${{ needs.version.outputs.version }}'
           Write-Host "Recreating v${v}: deleting the current release and tag"
@@ -276,7 +281,7 @@ jobs:
       - name: Release
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
         run: |
           $v = '${{ needs.version.outputs.version }}'
           $wanted = @($env:EXE_NAME, "$env:APP_NAME-$v-setup.exe", "$env:APP_NAME-$v-macos-arm64.dmg", "$env:APP_NAME-$v-macos-x64.dmg", 'SHA256SUMS.txt')
