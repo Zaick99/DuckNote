@@ -2459,7 +2459,7 @@ function exploreReview(anchor = null) {
 /** Senza un pulsante da cui scendere: in mezzo alla mappa, accanto alla scheda aperta (non sopra). */
 function popWhere() {
   const { left, top, w, h: height } = scene.size;
-  const side = app.classList.contains('inspecting') ? Math.max(0, left + w - inspector.el.getBoundingClientRect().left) : covered();
+  const side = app.classList.contains('inspecting') ? inspector.el.offsetWidth + 12 : covered();
   return { x: left + Math.max(16, (w - side) / 2 - 195), y: top + Math.max(16, height / 2 - 220) };
 }
 

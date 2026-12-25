@@ -14,7 +14,7 @@ namespace DuckNote.App.Ui;
 /// Animazioni dell'interfaccia. Solo trasformazioni di rendering (mai layout) e curve
 /// esponenziali/a molla: fluide anche a 120 Hz, interrompibili in qualunque momento.
 /// </summary>
-public static class Fx
+public static partial class Fx
 {
     private static readonly HashSet<string> CardStyles = ["Card", "GroupCard", "StatTile"];
     private static readonly HashSet<string> PressStyles = ["PrimaryBtn", "SoftBtn", "QuietBtn", "DangerBtn", "GhostBtn", "Toolbtn", "SideItem"];
@@ -237,6 +237,15 @@ public static class Fx
         c.Opacity = 0.25;
         c.BeginAnimation(UIElement.OpacityProperty, Anim(0.25, 1, 200, Smooth(), delay));
         t.BeginAnimation(TranslateTransform.YProperty, Anim(5, 0, 240, Expo(), delay));
+    }
+
+    /// <summary>Un pezzo di pagina che sale (o scende) al suo posto mentre compare.</summary>
+    public static void Rise(FrameworkElement e, double from, int ms = 280, int delay = 0)
+    {
+        var (_, t) = Xf(e);
+        e.Opacity = 0;
+        e.BeginAnimation(UIElement.OpacityProperty, Anim(0, 1, ms * 3 / 4, Smooth(), delay));
+        t.BeginAnimation(TranslateTransform.YProperty, Anim(from, 0, ms, Smooth(), delay));
     }
 
     /// <summary>Una voce che arriva in una lista: dissolvenza e uno scivolo da destra.</summary>

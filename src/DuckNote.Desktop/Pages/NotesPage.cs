@@ -73,7 +73,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         OutlineTree.Restore(ws.Settings.ClosedOutline, _open);
         ws.NoteReplaced += OnNoteReplaced;
         ws.WorkModeChanged += RefreshOutline;
-        ws.ShelfChanged += () => Dispatcher.UIThread.Post(ShowQuick);
+        ws.ShelfChanged += () => Dispatcher.UIThread.Post(() => RefreshOutline());
         // la voce del foglio d'intervento fatta, spostata o tolta (anche dal calendario): la fascia lo dice
         ws.CalendarChanged += () => Dispatcher.UIThread.Post(ShowIntervention);
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
@@ -567,7 +567,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
     private void Zoom(int percent)
     {
         _ws.Settings.EditorZoom = Math.Clamp(percent, 50, 300);
-        _ws.Settings.Save();
+        _ = _ws.Settings.SaveAside();
         PushZoom();
         ShowMeta();
     }

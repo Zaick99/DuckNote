@@ -422,6 +422,7 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-inspector.tabbed .dm-insp-top { padding-bottom: 0; border-bottom: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); }
 .dm-insp-top.lifted { box-shadow: 0 8px 12px -10px var(--c-Shadow); }
 .dm-insp-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.dm-inspector.settling .dm-insp-scroll { overflow-y: hidden; }
 .dm-insp-body { display: flex; flex-direction: column; gap: 18px; padding: 14px 14px 16px; }
 .dm-insp-top:not([hidden]) + .dm-insp-scroll .dm-insp-body { padding-top: 14px; }
 .dm-insp-foot { position: relative; z-index: 2; flex: none; padding: 10px 14px 12px; border-top: 1px solid var(--c-SeparatorSoft, var(--c-Separator)); background: var(--c-BgContent); transition: box-shadow 0.2s ease-out; }
@@ -494,6 +495,18 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-node-head .dm-insp-name > .dm-field.big { width: calc(100% - 34px); }
 .dm-insp-state { display: inline-flex; min-width: 0; }
 .dm-insp-state:empty { display: none; }
+/* lo stato dell'apparato scelto e' vivo: due aloni del suo colore si allargano dal pallino e
+   svaniscono, uno a meta' strada dell'altro, senza fermarsi */
+@media (prefers-reduced-motion: no-preference) {
+  .dm-insp-state .dm-dot:is(.st-up, .st-down, .st-wait) { position: relative; }
+  .dm-insp-state .dm-dot:is(.st-up, .st-down, .st-wait)::before,
+  .dm-insp-state .dm-dot:is(.st-up, .st-down, .st-wait)::after {
+    content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit; pointer-events: none;
+    animation: dm-halo 2.6s cubic-bezier(0.22, 0.61, 0.36, 1) infinite both;
+  }
+  .dm-insp-state .dm-dot:is(.st-up, .st-down, .st-wait)::after { animation-delay: -1.3s; }
+}
+@keyframes dm-halo { from { opacity: 0.5; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
 .dm-insp-state .dm-chip { height: 24px; max-width: 100%; gap: 5px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; }
 .dm-quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -2px; }
 .dm-quick-button {

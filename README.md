@@ -13,7 +13,7 @@ For Windows and macOS. One file, nothing to install.
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
 ![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-995-2ea043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-1034-2ea043?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
@@ -49,7 +49,7 @@ For Windows and macOS. One file, nothing to install.
    manuali** (hosts are checked when you ask; the default) or **Monitoraggio**
    (an address typed in the text, `192.168.1.10` or `nas.example.local`, turns
    green or red a moment after you stop, and the hosts of the note are checked
-   at intervals). **Impostazioni** › **Scansione** › **Come lavori** changes it.
+   at intervals). **Impostazioni** › **Monitoraggio** › **Come lavori** changes it.
 2. **Write.** The first sheet is ready in the first book. Write as in any
    editor.
 3. **Make books.** The book button over the sidebar (**Nuovo libro**) adds a
@@ -91,8 +91,8 @@ on Windows, and on the Mac the app (ad-hoc signed) is opened the first time from
 **System Settings › Privacy & Security › Open Anyway**. Only the first
 installation needs it: the versions DuckNote downloads and installs itself open
 directly. The SHA-256 of every file is published with each release, and the
-running executable shows its own in **Impostazioni › Sistema** (Settings ›
-System).
+running executable shows its own in **Impostazioni › Aggiornamenti** (Settings ›
+Updates).
 
 **DuckNote updates itself.** A few seconds after startup it asks GitHub for
 the latest release; if it is newer, it downloads the file for this installation
@@ -134,12 +134,12 @@ system, illustrations in the style of the duck.
 
 | Where | What is there |
 |---|---|
-| top left | the traffic lights and the button that **hides the sidebar** (`F9`) |
-| top, middle | **Fogli**, **Rete**, **Mappa** and **Calendario**. The tabs stay visible when the sidebar is hidden. Use Left/Right or Home/End while a tab has focus. |
-| top right | save status, **Vai a** (search for sheets and commands), **padlock** (vault and quit), **Impostazioni** (press again to go back) and day/night. Wider windows also show the version and secondary counts. |
-| below the tabs | the formatting bar, only while a sheet is open |
-| sidebar | **Libri** (Books): the books, each on a tile of its own colour, with its sheets in the same colour and their H1/H2 titles always at hand — what is folded stays folded at the next start; 🔍 searches them, the book button adds a book, + a sheet; a book or a sheet dragged up or down changes place, a sheet also into another book |
+| top left | the traffic lights, the button that **hides the sidebar** (`F9`) and the DuckNote logo |
+| top right | save status, version, **Vai a** (search for sheets and commands), **padlock** (vault and quit), **Impostazioni** (press again to go back) and day/night |
+| sidebar, top | **Fogli**, **Rete**, **Mappa** and **Calendario**, with the hosts that are down and the items due today or late. A running scan shows as a thin bar under **Rete**, and nowhere else. With the sidebar hidden the same four buttons move next to the logo, as icons. Use Left/Right or Home/End while one has focus. |
+| sidebar | **Preferiti** and **Recenti** (favourites and last sheets opened, with their book), then **Libri** (Books): the books, each on a tile of its own colour, with its sheets in the same colour, the first line of each sheet under its name and their H1/H2 titles always at hand — what is folded stays folded at the next start; 🔍 searches them, the book button adds a book, + a sheet; a book or a sheet dragged up or down changes place, a sheet also into another book |
 | sidebar, bottom | the monitoring card, with the button that checks the hosts of the note |
+| above the page | the formatting bar, only while a sheet is open |
 | the rest | the open sheet, or the **Rete**, **Mappa**, **Calendario** or **Impostazioni** page |
 
 **All the room to the sheet.** `F9` (or `Ctrl+\`, or the button next to the
@@ -148,10 +148,20 @@ the same key brings it back. While it is hidden, resting the mouse on the left
 edge makes it **peek** over the page for as long as you use it, and
 `Ctrl+Shift+F` brings it up with the cursor in the search.
 
+**Settings are a list with a search.** On the left the sections in three groups —
+**DuckNote** (**Aspetto**, **Scrittura**), **Rete** (**Monitoraggio**,
+**Scansione**, **Raccolta**, **Accessi**) and **Dati** (**Cassaforte**,
+**Aggiornamenti**, **Sistema**) —, on the right one column of settings. Type in
+**Cerca** (`Ctrl+F`) to find a setting by any word; Enter opens its section and
+points at its row. In a narrow window the list shrinks to its icons.
+
 **Movement says what happened.** Buttons press in and spring back, the
-segmented controls slide their pill to the chosen item, pages and cards fade
+segmented controls slide their pill to the chosen item, books, sheets, groups
+and code blocks open and close in height, pages, cards, menus and warnings fade
 in: the same curves on Windows and on the Mac, written out by hand where the
-platform has none of its own. Every page arrives in a quick fade — the sheet,
+platform has none of its own. The card of a device slides in from the right and
+its groups follow one after another; the circle of its state keeps breathing,
+in the colour of the state. Every page arrives in a quick fade — the sheet,
 the map and the calendar too, which on the Mac are web pages that fade by
 themselves. The map arrives in a wave, from Internet down to the last device,
 its cables behind them; the calendar day by day; the hosts of **Rete** in a
@@ -287,7 +297,7 @@ later), copy it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/network-dark.png">
-  <img src="assets/readme/network-light.png" alt="The Rete page: the hosts table with state, address, name, response time, system and ports, an iPhone, an Android phone and a MacBook recognised as such, and the card of the MacBook with its model, macOS version, what it was recognised from and its mDNS services" width="900">
+  <img src="assets/readme/network-light.png" alt="The Rete page: the hosts table with state, address, name, response time, system and ports, an iPhone and a MacBook recognised as such, and the card of the MacBook with its model, macOS version, what it was recognised from and its mDNS services" width="900">
 </picture>
 
 *The hosts of the note and of the map; the card says what a device is and how DuckNote knows.*
@@ -388,7 +398,7 @@ under it, indented like the headings under a sheet (a click opens one), and
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/groups-dark.png">
-  <img src="assets/readme/groups-light.png" alt="The Rete page: on the left the groups Tutti, Nota, Server, Telecamere, Laboratorio and Ricerca as sidebar rows with their tiles, red and green pills and Ping switches; Server chosen, so the table shows its two hosts and the filters count inside it; Laboratorio opened, with its hosts and the commands Analizza and Modifica" width="900">
+  <img src="assets/readme/groups-light.png" alt="The Rete page: on the left the groups Tutti, Nota, Mappa, Server, Telecamere, Laboratorio and Ricerca as sidebar rows with their tiles, red and green pills and Ping switches; Server chosen, so the table shows its two hosts and the filters count inside it; Laboratorio opened, with its hosts and the commands Analizza and Modifica" width="900">
 </picture>
 
 *The groups on the left: Server chosen, Laboratorio opened.*
@@ -1043,7 +1053,7 @@ itself have their own there: highlight `⇧⌘H`, quote `⌥⌘4`, clear formatt
 | `Ctrl+L` | lock now |
 | `Ctrl+S` | save now (and retry after a failed write) |
 | `Ctrl+N` | new sheet |
-| `Ctrl+F`, `F3`, `Shift+F3`, `Esc` | find in the sheet, next, previous, close |
+| `Ctrl+F`, `F3`, `Shift+F3`, `Esc` | find in the sheet, next, previous, close; in **Impostazioni** `Ctrl+F` finds a setting |
 | `Ctrl+Shift+F` | search the sheets in the sidebar (it peeks out if it is hidden) |
 | `Ctrl+Alt+0` / `1` / `2` / `3` | normal text, title H1, H2, H3 |
 | `Ctrl+B`, `Ctrl+I`, `Ctrl+U`, `Ctrl+Shift+X` | bold, italic, underline, strikethrough |
@@ -1135,7 +1145,7 @@ overwritten first; the books folder goes only if nothing else is left in it).
 Nothing leaves the computer. The only connections are towards the hosts you
 scan, the devices of the map read via SNMP or through their API (local
 addresses only) and, a few seconds after startup, one anonymous request to
-GitHub to see whether a newer version exists — **Impostazioni › Sistema ›
+GitHub to see whether a newer version exists — **Impostazioni ›
 Aggiornamenti** turns it off. **Impostazioni › Sistema** also tells the
 version, the system, the runtime, the web engine, what the note holds and how
 much the data folder takes; **Copia** copies it, without paths or names, for a
@@ -1167,7 +1177,7 @@ dotnet publish src/DuckNote.App -c Release -r win-x64 --self-contained true `
 The installer, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
 ```powershell
-ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.47 /DSourceExe=..\dist\DuckNote.exe
+ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.48 /DSourceExe=..\dist\DuckNote.exe
 ```
 
 The Mac application, as `DuckNote.app` in a disk image (ad-hoc signed when
@@ -1176,7 +1186,7 @@ built on a Mac; elsewhere the same bundle comes out in a zip). The script sets
 set it yourself for other builds of `src/DuckNote.Desktop`:
 
 ```bash
-packaging/macos/build-app.sh osx-arm64 0.0.47 dist    # or osx-x64
+packaging/macos/build-app.sh osx-arm64 0.0.48 dist    # or osx-x64
 ```
 
 Two small web bundles are built into the applications and kept in the
@@ -1246,7 +1256,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Rete table and the map
   Views/               lock screen, dialogs
-tests/               995 tests, including the fixtures written by the
+tests/               1034 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

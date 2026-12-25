@@ -108,11 +108,13 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     private readonly TextBlock _emptyTitle;
     private readonly TextBlock _emptyText;
     private readonly TextBlock _footer = Caption(string.Empty);
-    private readonly ProgressBar _progress = new() { Width = 220, Maximum = 1, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
 
     private readonly StackPanel _cardEmpty;
     private readonly Grid _card;
-    private readonly Ellipse _cardDot = new() { Width = 14, Height = 14 };
+    private readonly Halo _cardHalo = new();
+    private readonly Grid _cardActions;
+    private readonly ScrollViewer _cardScroll;
+    private DateTime _picked;
     private readonly TextBlock _cardTitle;
     private readonly TextBlock _cardSub;
     private readonly Border _cardChip;
@@ -281,7 +283,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         {
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(14, 8),
-            Child = new Grid { Children = { Trimmed(_footer, new Thickness(0, 0, 240, 0)), _progress } }
+            Child = Trimmed(_footer, default)
         };
         footer.Bind(Border.BorderBrushProperty, footer.GetResourceObservable("SeparatorSoft"));
 
@@ -319,7 +321,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _cardSub.Classes.Add("caption");
         _cardChip = new Border { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0), Padding = new Thickness(8, 1), CornerRadius = new CornerRadius(9), Child = _cardStatus };
 
-        Border dotWell = new() { Width = 44, Height = 44, CornerRadius = new CornerRadius(22), VerticalAlignment = VerticalAlignment.Center, Child = _cardDot };
+        Border dotWell = new() { Width = 44, Height = 44, CornerRadius = new CornerRadius(22), VerticalAlignment = VerticalAlignment.Center, Child = _cardHalo };
         dotWell.Bind(Border.BackgroundProperty, dotWell.GetResourceObservable("BgFieldAlt"));
 
         Button close = new() { Theme = Themes.Of("Tool"), Width = 26, Height = 26, MinWidth = 26, Content = Icon("close", 11), VerticalAlignment = VerticalAlignment.Top };
@@ -353,6 +355,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _cardMore.Click += (_, _) => OnMoreMenu(_cardMore);
 
         Grid actions = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), Margin = new Thickness(0, 12, 0, 0) };
+        _cardActions = actions;
         actions.Children.Add(_cardCheck);
         actions.Children.Add(Cell(_cardOpen, 1, new Thickness(6, 0, 0, 0)));
         actions.Children.Add(Cell(_cardRemind, 3));
@@ -375,7 +378,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         _card = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), IsVisible = false };
         _card.Children.Add(headBar);
-        _card.Children.Add(Row(new ScrollViewer { Content = _cardBody, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 1));
+        _cardScroll = new ScrollViewer { Content = _cardBody, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        _card.Children.Add(Row(_cardScroll, 1));
 
         _hostCard = new Border { Child = new Grid { Children = { _cardEmpty, _card } }, ClipToBounds = true };
         _hostCard.Classes.Add("card");
@@ -615,21 +619,20 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _note.IsEnabled = !running;
         _range.IsEnabled = !running;
         _export.IsEnabled = _visible.Count > 0 || session.Rows.Count > 0;
-        _progress.IsVisible = session.IsRunning;
-        _progress.Value = session.Progress;
 
         Fill();
         FillGroups();
 
         int shown = _visible.Count;
-        _empty.IsVisible = shown == 0;
+        Motion.Appear(_empty, shown == 0, 8, 240);
         _emptyTitle.Text = session.Rows.Count == 0 ? "Nessun host da mostrare" : "Nessun host corrisponde ai filtri";
         _emptyText.Text = session.Rows.Count == 0
             ? "Scrivi un intervallo e premi Analizza, oppure scrivi degli indirizzi in una pagina della nota."
             : "Cambia filtro o ricerca per vederne altri.";
 
+        // l'avanzamento dell'analisi si vede solo nel menu, sulla voce Rete
         _footer.Text = session.IsRunning
-            ? session.Message
+            ? string.Create(culture, $"{shown} di {session.Rows.Count} mostrati")
             : string.Create(culture, $"{shown} di {session.Rows.Count} mostrati · {session.Message}");
 
         if (_shown is not null && !session.Rows.Contains(_shown))
@@ -675,20 +678,72 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
     private void Show(HostRow? row)
     {
-        bool fresh = !ReferenceEquals(row, _shown);
+        HostRow? before = _shown;
+        bool fresh = !ReferenceEquals(row, before);
         _shown = row;
-        _cardEmpty.IsVisible = row is null;
-        _card.IsVisible = row is not null;
-        Place();
+        Motion.Appear(_cardEmpty, row is null, 8, 240);
 
-        if (row is not null)
+        if (row is null)
         {
-            FillCard(row);
+            Motion.Hide(_card, 8, 150);
+            Place();
+            return;
+        }
 
-            if (fresh)
-            {
-                Motion.Show(_card, rise: 8, ms: 220);
-            }
+        if (fresh)
+        {
+            Motion.Calm(_card);
+        }
+
+        _card.IsVisible = true;
+        Place();
+        FillCard(row);
+
+        if (fresh)
+        {
+            _cardScroll.Offset = default;
+            Present(first: before is null, down: before is null || _visible.IndexOf(row) >= _visible.IndexOf(before));
+        }
+    }
+
+    /// <summary>
+    /// La scheda di un altro host si presenta: il cerchio dello stato fa uno scatto, il nome e i
+    /// comandi scivolano al loro posto e i gruppi salgono uno dopo l'altro; andando in su
+    /// nell'elenco scendono. La prima volta arriva da destra tutta la scheda. Con la freccia tenuta
+    /// premuta gli host scorrono e basta.
+    /// </summary>
+    private void Present(bool first, bool down)
+    {
+        DateTime now = DateTime.UtcNow;
+        bool hurry = now - _picked < TimeSpan.FromMilliseconds(200);
+        _picked = now;
+
+        if (hurry)
+        {
+            return;
+        }
+
+        int start = 0;
+
+        if (first && _docked)
+        {
+            Motion.Arrive(_card, 320, 28);
+            start = 60;
+        }
+
+        _cardHalo.Greet();
+        Control[] said = [_cardTitle, _cardSub, _cardChip];
+
+        for (int i = 0; i < said.Length; i++)
+        {
+            Motion.Arrive(said[i], 300, 14, start + (30 * i));
+        }
+
+        Motion.Show(_cardActions, 0, 260, start + 80);
+
+        for (int i = 0; i < Math.Min(7, _cardBody.Children.Count); i++)
+        {
+            Motion.Show(_cardBody.Children[i], down ? 14 : -14, 320, start + 60 + (40 * i));
         }
     }
 
@@ -703,7 +758,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _cardSub.Text = string.Join("  ·  ", ((string[])[row.Name.Length > 0 ? row.IP : string.Empty, row.DeviceType]).Where(part => part.Length > 0));
         _cardSub.IsVisible = _cardSub.Text.Length > 0;
         _cardStatus.Text = row.Status.ToUpperInvariant();
-        _cardDot.Bind(Shape.FillProperty, _cardDot.GetResourceObservable(row.Tone));
+        _cardHalo.Show(row.Tone);
         _cardStatus.Bind(TextBlock.ForegroundProperty, _cardStatus.GetResourceObservable(row.Tone));
         _cardChip.Bind(Border.BackgroundProperty, _cardChip.GetResourceObservable(row.Tone + "Soft"));
 
@@ -760,7 +815,9 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         TextBlock header = new() { Text = title.ToUpperInvariant(), Margin = new Thickness(0, 16, 0, 6) };
         header.Classes.Add("section");
         header.Margin = new Thickness(0, 16, 0, 6);
-        _cardBody.Children.Add(header);
+        // un gruppo e' un pezzo solo: entra tutto insieme (Present)
+        StackPanel part = new() { Children = { header } };
+        _cardBody.Children.Add(part);
 
         foreach ((string label, string value) in shown)
         {
@@ -786,7 +843,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                     await CopyField(line, name, label, value);
                 }
             };
-            _cardBody.Children.Add(line);
+            part.Children.Add(line);
         }
     }
 
@@ -1280,6 +1337,14 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _hostCard.IsVisible = _docked || _shown is not null;
         _tableCard.IsVisible = !view;
 
+        // una al posto dell'altra: la scheda arriva da destra, la tabella torna da sinistra
+        if (view != was)
+        {
+            Motion.Calm(_hostCard);
+            Motion.Calm(_tableCard);
+            Motion.Arrive(view ? _hostCard : _tableCard, 320, view ? 36 : -36);
+        }
+
         // la scheda al posto della tabella: il fuoco va con lei (la riga scelta non si vede piu'),
         // cosi' Esc e Tab lavorano nella scheda
         if (view && !was)
@@ -1296,7 +1361,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     {
         HostRow? row = _shown;
         _shown = null;
-        _cardEmpty.IsVisible = true;
+        Motion.Appear(_cardEmpty);
+        Motion.Calm(_card);
         _card.IsVisible = false;
         Place();
 
@@ -1540,7 +1606,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         {
             Header = "Indirizzo",
             Width = new DataGridLength(1.5, DataGridLengthUnitType.Star),
-            MinWidth = 150,
+            // ci stanno lo stato, l'indirizzo piu' lungo e le due icone (nella nota, sulla mappa)
+            MinWidth = 180,
             SortMemberPath = nameof(HostRow.SortKey),
             CellTemplate = new FuncDataTemplate<HostRow>((_, _) =>
             {

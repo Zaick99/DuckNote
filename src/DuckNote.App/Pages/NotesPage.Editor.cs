@@ -545,7 +545,7 @@ public partial class NotesPage
         Editor.LayoutTransform = new System.Windows.Media.ScaleTransform(zoom / 100.0, zoom / 100.0);
         PlacePage();
         ShowCounts();
-        _ws.Settings.Save();
+        _ = _ws.Settings.SaveAside();
     }
 
     /// <summary>Un collegamento si apre con Ctrl+clic, e solo se e' http, https o mailto.</summary>

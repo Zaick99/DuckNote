@@ -92,7 +92,7 @@ public sealed partial class MainWindow : Window
 
         Palette.Changed += _ => ShowTheme();
         ShowTheme();
-        MainTabs.AddHandler(KeyDownEvent, OnTabKey, RoutingStrategies.Tunnel);
+        WireNav();
         ToolTip.SetTip(BtnPalette, OperatingSystem.IsMacOS() ? "Vai a un foglio o a un comando (⌘P)" : "Vai a un foglio o a un comando (Ctrl+P)");
         SizeChanged += (_, _) => FitTitle();
         AppMenu();
@@ -123,7 +123,6 @@ public sealed partial class MainWindow : Window
             Lights.IsVisible = false;
             TitleLeft.Margin = new Thickness(12, 0, 0, 0);
             TitleRight.Margin = new Thickness(0, 0, 150, 0);
-            TitleGap.Width = 58;
         }
         else
         {
@@ -577,11 +576,7 @@ public sealed partial class MainWindow : Window
             Motion.Show(page, 10, 260);
         }
 
-        foreach (RadioButton tab in MainTabs.Children.OfType<RadioButton>())
-        {
-            tab.IsChecked = Equals(tab.Tag, key);
-            tab.IsTabStop = tab.IsChecked == true || (key == "settings" && tab == NavNotes);
-        }
+        ShowNav(key);
         BtnSettings.Classes.Set("current", key == "settings");
         ShowToolbar(key == "notes");
         (page as IDuckPage)?.OnShown();
@@ -593,32 +588,6 @@ public sealed partial class MainWindow : Window
         else ToolbarHost.IsVisible = false;
     }
 
-    private void OnTab(object? sender, RoutedEventArgs e)
-    {
-        if (sender is RadioButton { Tag: string key } && key != _current) Navigate(key);
-    }
-
-    private void OnTabKey(object? sender, KeyEventArgs e)
-    {
-        if (e.Source is not RadioButton current || e.KeyModifiers != KeyModifiers.None) return;
-        var tabs = MainTabs.Children.OfType<RadioButton>().ToArray();
-        int index = Array.IndexOf(tabs, current);
-        if (index < 0) return;
-        int next = e.Key switch
-        {
-            Key.Left => (index + tabs.Length - 1) % tabs.Length,
-            Key.Right => (index + 1) % tabs.Length,
-            Key.Home => 0,
-            Key.End => tabs.Length - 1,
-            Key.Enter => index,
-            _ => -1
-        };
-        if (next < 0 || tabs[next].Tag is not string key) return;
-        e.Handled = true;
-        if (key != _current) Navigate(key);
-        tabs[next].Focus(NavigationMethod.Directional);
-    }
-
     private void OnPalette(object? sender, RoutedEventArgs e) => OpenPalette();
 
     private bool _compactTitle;
@@ -628,7 +597,7 @@ public sealed partial class MainWindow : Window
         bool compact = Bounds.Width < 1100;
         if (compact == _compactTitle) return;
         _compactTitle = compact;
-        Version.IsVisible = OptionalUp.IsVisible = OptionalMap.IsVisible = !compact;
+        Version.IsVisible = !compact;
         ShowSaved();
     }
 
@@ -658,6 +627,7 @@ public sealed partial class MainWindow : Window
 
         _sidebarShown = shown;
         _notes.SidebarShown = shown;
+        DockNav(shown, animate);
         double from = Shell.ColumnDefinitions[0].ActualWidth;
         double to = shown ? SideWidth : 0;
         Sidebar.IsEnabled = shown;
@@ -1283,7 +1253,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowVault()
     {
-        Shell.IsEnabled = BtnSidebar.IsVisible = !_ws.IsLocked;
+        Shell.IsEnabled = NavMenu.IsEnabled = BtnSidebar.IsVisible = !_ws.IsLocked;
         string state = VaultWords.Of(VaultSession.Exists, _ws.Vault.IsOpen);
         LockGlyph.Kind = _ws.Vault.IsOpen || _ws.IsLocked ? "lock" : "unlock";
         LockGlyph.Bind(Glyph.ForegroundProperty, LockGlyph.GetResourceObservable(_ws.Vault.IsOpen ? "Orange" : "LabelSecondary"));
@@ -1375,13 +1345,9 @@ public sealed partial class MainWindow : Window
 
     private void ShowHosts()
     {
-        int down = _ws.Session.DownCount, up = _ws.Session.UpCount;
-        BadgeDown.IsVisible = down > 0;
-        BadgeDownText.Text = down > 999 ? "999+" : down.ToString(CultureInfo.CurrentCulture);
-        ToolTip.SetTip(BadgeDown, down == 1 ? "1 host spento" : $"{down} host spenti");
-        BadgeUp.IsVisible = up > 0;
-        BadgeUpText.Text = up > 999 ? "999+" : up.ToString(CultureInfo.CurrentCulture);
-        ToolTip.SetTip(BadgeUp, up == 1 ? "1 host attivo" : $"{up} host attivi");
+        int down = _ws.Session.DownCount;
+        Badge(BadgeDown, BadgeDownText, down);
+        ShowNetworkTip();
     }
 
     // ------------------------------------------------------------------ calendario
@@ -1396,7 +1362,8 @@ public sealed partial class MainWindow : Window
     {
         if (_ws.IsLocked || _ws.IsDamaged)
         {
-            BadgeCalendar.IsVisible = false;
+            Badge(BadgeCalendar, BadgeCalendarText, 0);
+            NavTip(NavCalendar, "Agenda e scadenze");
             _lastCount = -1;
             return;
         }
@@ -1407,17 +1374,17 @@ public sealed partial class MainWindow : Window
         if (DuckNote.Notes.Calendar.DuckMoments.AllDone(_lastCount, count))
         {
             _notices.Status("Tutto fatto per oggi.");
+            Motion.Hop(BrandLogo);
         }
 
         _lastCount = count;
-        BadgeCalendar.IsVisible = count > 0;
-        BadgeCalendarText.Text = count > 99 ? "99+" : count.ToString(CultureInfo.CurrentCulture);
         string tone = summary.Overdue.Count > 0 ? "Red" : "Orange";
-        BadgeCalendar.Bind(Border.BackgroundProperty, BadgeCalendar.GetResourceObservable(tone + "Soft"));
-        BadgeCalendarText.Bind(TextBlock.ForegroundProperty, BadgeCalendarText.GetResourceObservable(tone));
-        ToolTip.SetTip(BadgeCalendar, summary.Overdue.Count > 0
+        BadgeCalendar.Bind(Border.BackgroundProperty, BadgeCalendar.GetResourceObservable(tone));
+        BadgeCalendarText.Bind(TextBlock.ForegroundProperty, BadgeCalendarText.GetResourceObservable(tone == "Red" ? "LabelOnAccent" : "AccentText"));
+        Badge(BadgeCalendar, BadgeCalendarText, count);
+        NavTip(NavCalendar, summary.Overdue.Count > 0
             ? $"Oggi {summary.Today.Count}, in ritardo {summary.Overdue.Count}"
-            : summary.Today.Count == 1 ? "1 voce oggi" : $"{summary.Today.Count} voci oggi");
+            : count == 0 ? "Agenda e scadenze" : summary.Today.Count == 1 ? "1 voce oggi" : $"{summary.Today.Count} voci oggi");
     }
 
     /// <summary>Una voce nuova chiesta da Rete o dalla mappa, gia' legata all'host o all'apparato.</summary>
@@ -1580,6 +1547,7 @@ public sealed partial class MainWindow : Window
         {
             _greeted = true;
             _notices.Status(greeting);
+            Motion.Hop(BrandLogo);
         }
 
         // una volta al giorno: dopo uno sblocco, o fatta una delle cose, torna solo con qualcosa di nuovo
@@ -1612,16 +1580,8 @@ public sealed partial class MainWindow : Window
 
     private void ShowMapCount()
     {
-        if (_ws.IsLocked)
-        {
-            BadgeMap.IsVisible = false;
-            return;
-        }
-
-        int devices = DuckNote.Notes.Maps.NetworkMap.Devices(_ws.Book.Map);
-        BadgeMap.IsVisible = devices > 0;
-        BadgeMapText.Text = devices > 999 ? "999+" : devices.ToString(CultureInfo.CurrentCulture);
-        ToolTip.SetTip(BadgeMap, devices == 1 ? "1 apparato sulla mappa" : $"{devices} apparati sulla mappa");
+        int devices = _ws.IsLocked ? 0 : DuckNote.Notes.Maps.NetworkMap.Devices(_ws.Book.Map);
+        NavTip(NavMap, devices == 0 ? "Apri la mappa di rete" : devices == 1 ? "1 apparato sulla mappa" : $"{devices} apparati sulla mappa");
     }
 
     /// <summary>La scheda in fondo alla sidebar: monitoraggio a riposo, oppure la scansione in corso.</summary>
@@ -1647,7 +1607,8 @@ public sealed partial class MainWindow : Window
 
         if (mode == DuckNote.Notes.Settings.WorkModes.Notes)
         {
-            StatusCard.IsVisible = false;
+            Motion.Reveal(StatusCard, false);
+            ShowScan(null);
             return;
         }
 
@@ -1665,14 +1626,13 @@ public sealed partial class MainWindow : Window
 
     private void Card(string title, string text, double? progress, string dot, string right)
     {
-        StatusCard.IsVisible = true;
+        Motion.Reveal(StatusCard, true);
         CardTitle.Text = title;
         ToolTip.SetTip(StatusCard, text);
         CardText.IsVisible = progress is not null;
         CardText.Text = text;
         CardRight.Text = right;
-        CardProgress.IsVisible = progress is not null;
-        CardProgress.Value = progress ?? 0;
+        ShowScan(progress);
         CardDot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, CardDot.GetResourceObservable(dot));
     }
 

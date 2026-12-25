@@ -54,7 +54,9 @@ public partial class NotesPage : UserControl, IDuckPage
         ws.Caret = () => _watcher.CaretRow is { } row ? (row, Doc.OffsetOf(row, Editor.CaretPosition)) : (null, -1);
         ws.NoteReplaced += OnNoteReplaced;
         ws.WorkModeChanged += RefreshOutline;
-        ws.ShelfChanged += () => Dispatcher.BeginInvoke(ShowQuick);
+        // un preferito in piu' o in meno: cambiano le sezioni in cima e la stella sulla riga
+        ws.ShelfChanged += () => Dispatcher.BeginInvoke(RefreshOutline);
+        WirePlate();
         // la voce del foglio d'intervento fatta, spostata o tolta (anche dal calendario): la fascia lo dice
         ws.CalendarChanged += () => Dispatcher.BeginInvoke(ShowIntervention);
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
@@ -191,6 +193,7 @@ public partial class NotesPage : UserControl, IDuckPage
         _ws.CurrentSheet = sheet;
         _ws.VisitSheet(sheet.Id);
         _swapping = true;
+        StopRoll();
 
         try
         {
@@ -276,6 +279,12 @@ public partial class NotesPage : UserControl, IDuckPage
             _swapping = false;
         }
 
+        // le tessere dell'indice hanno il colore del tema con cui sono nate: si rifanno
+        foreach (OutlineItem item in _outline)
+        {
+            item.Repaint();
+        }
+
         _watcher.Hosts.Refresh();
     }
 
@@ -315,7 +324,7 @@ public partial class NotesPage : UserControl, IDuckPage
 
         bool blank = text.Trim().Length == 0 && !Doc.Deep(_sheet.Document.Blocks).Any(block => block is Table)
             && InsetRafts.Frames(_sheet.Document).Length == 0;
-        EmptyHint.Visibility = blank ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Appear(EmptyHint, blank, 0, 240);
 
         IReadOnlyList<string> hosts = _ws.NoteHosts(settled: true);
         int up = hosts.Count(host => _ws.StateOf(host) == true);

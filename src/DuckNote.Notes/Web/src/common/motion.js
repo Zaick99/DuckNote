@@ -140,6 +140,8 @@ export function tween(owner, channel, from, to, ms, step, done, curve = Curves.c
       done?.();
     }
   };
+  // gia' al punto di partenza: chi compare non si vede per un fotogramma dove arrivera'
+  step(from);
   requestAnimationFrame(frame);
 }
 

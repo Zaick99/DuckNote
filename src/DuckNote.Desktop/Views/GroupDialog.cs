@@ -68,7 +68,7 @@ public static class GroupDialog
             IReadOnlyList<string> list = ScanGroups.Split(targets.Text);
             string? wrong = list.Select(ScanGroups.Problem).FirstOrDefault(text => text is not null);
             problem.Text = wrong ?? string.Empty;
-            problem.IsVisible = wrong is not null;
+            Motion.Appear(problem, wrong is not null);
             targets.Classes.Set("error", wrong is not null);
             summary.Text = Summary(list);
         }
@@ -108,7 +108,7 @@ public static class GroupDialog
         void Refuse(string text, Control field)
         {
             problem.Text = text;
-            problem.IsVisible = true;
+            Motion.Appear(problem);
             field.Focus();
             Kit.Shake(field);
         }

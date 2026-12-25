@@ -9,38 +9,38 @@
         FontSize="12.5"
         Icon="avares://DuckNote/Assets/duck.ico">
   <Window.Resources>
-    <ControlTheme x:Key="WorkspaceTab" TargetType="RadioButton">
+    <!-- una voce del menu delle sezioni: l'icona e, sotto, il suo nome. Il fondo della voce
+         scelta e' la pillola che scorre dietro (NavPill, la muove MainWindow.Nav.cs) -->
+    <ControlTheme x:Key="NavItem" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Height" Value="34"/>
       <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="Template">
         <Setter.Value>
         <ControlTemplate>
-          <Border CornerRadius="8" Padding="10,0" Background="{TemplateBinding Background}"
-                  BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
-            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
           </Border>
         </ControlTemplate>
         </Setter.Value>
       </Setter>
-        <Style Selector="^:pointerover">
-          <Setter Property="Background" Value="{DynamicResource BgHover}"/>
-        </Style>
-        <Style Selector="^:checked">
-          <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
-          <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
-          <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
-        </Style>
-        <Style Selector="^:focus-visible">
-          <Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/>
-        </Style>
+      <Style Selector="^:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+        <Setter Property="Background" Value="{DynamicResource BgHover}"/>
+      </Style>
+      <Style Selector="^:checked">
+        <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="^:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/>
+      </Style>
     </ControlTheme>
   </Window.Resources>
-  <!-- Le sezioni restano nel titolo anche con la sidebar chiusa.
+  <!-- In alto il marchio, accanto al pulsante della barra laterale, e a destra i comandi globali.
+    Le sezioni (Fogli, Rete, Mappa, Calendario) sono un menu solo, NavMenu: sta in cima alla barra
+    laterale e, quando la barra si chiude, passa nel titolo accanto al marchio con le sole icone.
     Sul Mac i semafori sono quelli del sistema; altrove li disegna DuckNote.
     La nota e' un WebView: niente della finestra puo' stargli sopra (sarebbe nascosto), quindi
     avvisi e menu sono finestrelle a parte e la sidebar, quando entra, spinge il foglio.
@@ -52,6 +52,8 @@
       <Border x:Name="Sidebar" Grid.Row="1" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource Separator}" BorderThickness="0,0,1,0"
               ClipToBounds="True">
         <DockPanel Width="265" HorizontalAlignment="Left">
+          <ContentControl x:Name="SideNavHost" DockPanel.Dock="Top" Height="58" Margin="12,2,12,6" Focusable="False"
+                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"/>
           <Button x:Name="SpaceChip" DockPanel.Dock="Top" Theme="{StaticResource Tool}" IsVisible="False"
                   Margin="12,4,12,0" Padding="8,0" Height="28" HorizontalAlignment="Left" Focusable="True" Click="OnSpaceChip">
             <TextBlock x:Name="SpaceChipText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}" TextTrimming="CharacterEllipsis"/>
@@ -67,8 +69,6 @@
                 <TextBlock x:Name="CardRight" Grid.Column="1" Classes="caption" VerticalAlignment="Center" Margin="6,0,4,0"/>
                 <ContentControl x:Name="CommandsHost" Grid.Column="2" VerticalAlignment="Center"/>
               </Grid>
-              <ProgressBar x:Name="CardProgress" Margin="0,8,0,6" Maximum="1" Height="4" MinHeight="4" IsVisible="False"
-                           Foreground="{DynamicResource Accent}" Background="{DynamicResource BgPressed}"/>
               <TextBlock x:Name="CardText" Classes="caption" TextWrapping="Wrap" Margin="0,3,0,0"/>
             </StackPanel>
           </Border>
@@ -80,54 +80,6 @@
 
       <!-- Sezioni e comandi globali -->
       <Grid x:Name="TitleStrip" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,Auto" Background="Transparent" PointerPressed="OnTitleDrag" DoubleTapped="OnTitleDouble">
-        <Panel x:Name="TitleGap" Width="124"/>
-        <StackPanel x:Name="MainTabs" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
-                    AutomationProperties.Name="Sezioni di DuckNote">
-          <RadioButton x:Name="NavNotes" GroupName="workspace" Tag="notes" Theme="{StaticResource WorkspaceTab}"
-                       AutomationProperties.Name="Fogli" ToolTip.Tip="Scrivi e modifica gli appunti" Click="OnTab">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <ui:Glyph Kind="note" Width="16" Height="16"/>
-              <TextBlock Text="Fogli" Margin="6,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavNetwork" GroupName="workspace" Tag="network" Theme="{StaticResource WorkspaceTab}"
-                       AutomationProperties.Name="Rete" ToolTip.Tip="Dispositivi e controlli di rete" Click="OnTab">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <ui:Glyph Kind="network" Width="16" Height="16"/>
-              <TextBlock Text="Rete" Margin="6,0,0,0" VerticalAlignment="Center"/>
-              <Border x:Name="BadgeDown" Classes="badge" Background="{DynamicResource RedSoft}" Margin="5,0,0,0" IsVisible="False">
-                <TextBlock x:Name="BadgeDownText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Red}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <Grid x:Name="OptionalUp">
-                <Border x:Name="BadgeUp" Classes="badge" Background="{DynamicResource GreenSoft}" Margin="5,0,0,0" IsVisible="False">
-                  <TextBlock x:Name="BadgeUpText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Green}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-              </Grid>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavMap" GroupName="workspace" Tag="map" Theme="{StaticResource WorkspaceTab}"
-                       AutomationProperties.Name="Mappa" ToolTip.Tip="Apri la mappa di rete" Click="OnTab">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <ui:Glyph Kind="map" Width="16" Height="16"/>
-              <TextBlock Text="Mappa" Margin="6,0,0,0" VerticalAlignment="Center"/>
-              <Grid x:Name="OptionalMap">
-                <Border x:Name="BadgeMap" Classes="badge" Background="{DynamicResource BgFieldAlt}" Margin="5,0,0,0" IsVisible="False">
-                  <TextBlock x:Name="BadgeMapText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LabelSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-              </Grid>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavCalendar" GroupName="workspace" Tag="calendar" Theme="{StaticResource WorkspaceTab}"
-                       AutomationProperties.Name="Calendario" ToolTip.Tip="Agenda e scadenze" Click="OnTab">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <ui:Glyph Kind="calendar" Width="16" Height="16"/>
-              <TextBlock Text="Calendario" Margin="6,0,0,0" VerticalAlignment="Center"/>
-              <Border x:Name="BadgeCalendar" Classes="badge" Background="{DynamicResource OrangeSoft}" Margin="5,0,0,0" IsVisible="False">
-                <TextBlock x:Name="BadgeCalendarText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Orange}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-            </StackPanel>
-          </RadioButton>
-        </StackPanel>
           <StackPanel x:Name="TitleRight" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
             <!-- lo stato del salvataggio in parole: «Salvataggio…», «Salvato alle 11.39»,
                  «Salvataggio non riuscito · Riprova» (allora e' anche il pulsante che riprova) -->
@@ -168,13 +120,113 @@
       <Button x:Name="BtnSidebar" Focusable="True" AutomationProperties.Name="Barra laterale" Theme="{StaticResource Tool}" Width="30" VerticalAlignment="Center" Margin="4,0,0,0" Click="OnSidebarToggle">
         <ui:Glyph Kind="sidebar"/>
       </Button>
+      <!-- il marchio: la papera e il nome, sempre in vista; da qui la finestra si trascina -->
+      <StackPanel x:Name="Brand" Orientation="Horizontal" VerticalAlignment="Center" Spacing="7" Background="Transparent"
+                  PointerPressed="OnTitleDrag" DoubleTapped="OnTitleDouble">
+        <Image x:Name="BrandLogo" Source="avares://DuckNote/Assets/duck.png" Width="26" Height="26" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+        <TextBlock x:Name="BrandName" Text="DuckNote" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource Label}"/>
+      </StackPanel>
+      <ContentControl x:Name="TitleNavHost" VerticalAlignment="Center" Margin="6,0,0,0" Focusable="False"/>
     </StackPanel>
+
+    <!-- il menu delle sezioni: dichiarato qui, MainWindow.Nav.cs lo mette nella barra laterale o nel titolo -->
+    <Border x:Name="NavMenu" Classes="well nav" Padding="3" CornerRadius="11">
+      <Panel>
+        <Border x:Name="NavPill" CornerRadius="8" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0"
+                Background="{DynamicResource AccentFill}" BoxShadow="0 1 5 0 #26000000"/>
+        <UniformGrid x:Name="MainTabs" Rows="1" Columns="4" AutomationProperties.Name="Sezioni di DuckNote">
+          <RadioButton x:Name="NavNotes" GroupName="workspace" Tag="notes" Theme="{StaticResource NavItem}"
+                       AutomationProperties.Name="Fogli" ToolTip.Tip="Scrivi e modifica gli appunti" Click="OnTab">
+            <Panel>
+              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <ui:Glyph Classes="navglyph" Kind="note" Width="17" Height="17" HorizontalAlignment="Center"/>
+                <TextBlock Classes="navlabel" Text="Fogli"/>
+              </StackPanel>
+            </Panel>
+          </RadioButton>
+          <RadioButton x:Name="NavNetwork" GroupName="workspace" Tag="network" Theme="{StaticResource NavItem}"
+                       AutomationProperties.Name="Rete" ToolTip.Tip="Dispositivi e controlli di rete" Click="OnTab">
+            <Panel>
+              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <ui:Glyph Classes="navglyph" Kind="network" Width="17" Height="17" HorizontalAlignment="Center"/>
+                <TextBlock Classes="navlabel" Text="Rete"/>
+              </StackPanel>
+              <Border x:Name="BadgeDown" Classes="navbadge" Background="{DynamicResource Red}" IsVisible="False">
+                <TextBlock x:Name="BadgeDownText" Foreground="{DynamicResource LabelOnAccent}"/>
+              </Border>
+              <!-- l'analisi in corso: l'unica barra di avanzamento della finestra -->
+              <Border x:Name="NavScan" Height="3" Width="30" CornerRadius="1.5" ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                      Margin="0,0,0,2" Background="{DynamicResource BgPressed}" IsVisible="False" IsHitTestVisible="False">
+                <Border x:Name="NavScanFill" Height="3" Width="0" CornerRadius="1.5" HorizontalAlignment="Left" Background="{DynamicResource Accent}"/>
+              </Border>
+            </Panel>
+          </RadioButton>
+          <RadioButton x:Name="NavMap" GroupName="workspace" Tag="map" Theme="{StaticResource NavItem}"
+                       AutomationProperties.Name="Mappa" ToolTip.Tip="Apri la mappa di rete" Click="OnTab">
+            <Panel>
+              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <ui:Glyph Classes="navglyph" Kind="map" Width="17" Height="17" HorizontalAlignment="Center"/>
+                <TextBlock Classes="navlabel" Text="Mappa"/>
+              </StackPanel>
+            </Panel>
+          </RadioButton>
+          <RadioButton x:Name="NavCalendar" GroupName="workspace" Tag="calendar" Theme="{StaticResource NavItem}"
+                       AutomationProperties.Name="Calendario" ToolTip.Tip="Agenda e scadenze" Click="OnTab">
+            <Panel>
+              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <ui:Glyph Classes="navglyph" Kind="calendar" Width="17" Height="17" HorizontalAlignment="Center"/>
+                <TextBlock Classes="navlabel" Text="Calendario"/>
+              </StackPanel>
+              <Border x:Name="BadgeCalendar" Classes="navbadge" Background="{DynamicResource Orange}" IsVisible="False">
+                <TextBlock x:Name="BadgeCalendarText" Foreground="{DynamicResource LabelOnAccent}"/>
+              </Border>
+            </Panel>
+          </RadioButton>
+        </UniformGrid>
+      </Panel>
+    </Border>
 
     <!-- la schermata di sblocco: copre tutta la finestra (il foglio, che e' un WebView, si nasconde) -->
     <views:LockScreen x:Name="Lock" IsVisible="False"/>
   </Panel>
 
   <Window.Styles>
+    <Style Selector="Border.nav RadioButton"><Setter Property="Height" Value="50"/></Style>
+    <Style Selector="Border.nav TextBlock.navlabel">
+      <Setter Property="FontSize" Value="10.5"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Margin" Value="0,3,0,0"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.nav RadioButton:checked TextBlock.navlabel"><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <!-- nel titolo, a barra laterale chiusa: le sole icone, i nomi restano nei suggerimenti -->
+    <Style Selector="Border.nav.compact RadioButton">
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Width" Value="38"/>
+    </Style>
+    <Style Selector="Border.nav.compact ui|Glyph.navglyph">
+      <Setter Property="Width" Value="15"/>
+      <Setter Property="Height" Value="15"/>
+    </Style>
+    <Style Selector="Border.nav.compact TextBlock.navlabel"><Setter Property="IsVisible" Value="False"/></Style>
+    <!-- il numero sull'angolo dell'icona: pieno, col bordo del fondo, come i badge del Dock -->
+    <Style Selector="Border.navbadge">
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Top"/>
+      <Setter Property="Margin" Value="24,3,0,0"/>
+      <Setter Property="MinWidth" Value="15"/>
+      <Setter Property="Height" Value="15"/>
+      <Setter Property="Padding" Value="4,0"/>
+      <Setter Property="CornerRadius" Value="7.5"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+    </Style>
+    <Style Selector="Border.navbadge > TextBlock">
+      <Setter Property="FontSize" Value="9.5"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.nav.compact Border.navbadge"><Setter Property="Margin" Value="22,0,0,0"/></Style>
     <Style Selector="Button#BtnSettings.current">
       <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
       <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>

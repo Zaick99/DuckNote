@@ -72,7 +72,7 @@ public partial class PasswordDialog : Window
 
         using SecureString typed = Pwd.SecurePassword;
         Strength.Show(typed);
-        Problem.Visibility = Visibility.Collapsed;
+        Fx.Appear(Problem, false);
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -110,7 +110,7 @@ public partial class PasswordDialog : Window
         BtnOk.IsEnabled = false;
         BtnCancel.IsEnabled = false;
         Form.IsEnabled = false;
-        Forging.Visibility = Visibility.Visible;
+        Fx.Appear(Forging);
 
         byte[] salt = VaultSession.FreshSalt();
         Stopwatch clock = Stopwatch.StartNew();
@@ -136,7 +136,7 @@ public partial class PasswordDialog : Window
         finally
         {
             tick.Stop();
-            Forging.Visibility = Visibility.Collapsed;
+            Fx.Appear(Forging, false);
         }
     }
 
@@ -151,7 +151,7 @@ public partial class PasswordDialog : Window
     private void Complain(string message)
     {
         ProblemText.Text = message;
-        Problem.Visibility = Visibility.Visible;
+        Fx.Appear(Problem);
         Fx.Shake(Pwd);
     }
 }

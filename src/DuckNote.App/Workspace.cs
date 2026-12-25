@@ -1076,7 +1076,7 @@ public sealed class Workspace
         if (DateTime.UtcNow - _shelfSaved > TimeSpan.FromSeconds(30))
         {
             _shelfSaved = DateTime.UtcNow;
-            Settings.Save();
+            _ = Settings.SaveAside();
         }
 
         ShelfChanged?.Invoke();
@@ -1086,7 +1086,7 @@ public sealed class Workspace
     public bool ToggleFavorite(string id)
     {
         bool on = DuckNote.Notes.Outline.SheetShelf.Toggle(Settings.FavoriteSheets, id);
-        Settings.Save();
+        _ = Settings.SaveAside();
         ShelfChanged?.Invoke();
         return on;
     }
@@ -1144,7 +1144,7 @@ public sealed class Workspace
             Settings.DigestSeen.RemoveRange(0, Settings.DigestSeen.Count - 600);
         }
 
-        Settings.Save();
+        _ = Settings.SaveAside();
     }
 
     /// <summary>«Rimanda»: la riga non si vede fino a domani.</summary>

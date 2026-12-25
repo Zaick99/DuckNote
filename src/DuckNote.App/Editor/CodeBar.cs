@@ -5,6 +5,8 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using DuckNote.App.Theme;
+using DuckNote.App.Ui;
 using DuckNote.Notes.Code;
 
 namespace DuckNote.App.Editor;
@@ -24,7 +26,6 @@ public sealed class CodeBar : Border
     /// <summary>L'altezza della barra, in punti del documento (con lo zoom cresce insieme al testo).</summary>
     public const double Tall = 30;
 
-    private const string Open = "";
     private const string Shut = "";
     private const string CopyGlyph = "\uE8C8";
     private const string CopiedGlyph = "\uE73E";
@@ -61,7 +62,7 @@ public sealed class CodeBar : Border
         SnapsToDevicePixels = true;
         Focusable = false;
 
-        _chevron = new TextBlock { Text = Open, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        _chevron = new TextBlock { Text = Shut, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center };
         _chevron.SetResourceReference(StyleProperty, "Icon");
         _chevron.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
 
@@ -185,13 +186,21 @@ public sealed class CodeBar : Border
             return;
         }
 
+        bool turned = _shown && head.Folded != _head.Folded;
         _shown = true;
         _head = head;
         _facts = facts;
         _readOnly = readOnly;
         bool folded = head.Folded;
 
-        _chevron.Text = folded ? Shut : Open;
+        // la freccia gira invece di cambiare, e quel che entra nella barra compare in dissolvenza
+        Fx.Turn(_chevron, !folded);
+
+        if (turned)
+        {
+            (folded ? (UIElement)_count : _language).BeginAnimation(OpacityProperty, Motion.Slide(0, 1, 200, Motion.Ease()));
+        }
+
         string fold = folded ? "Mostra il codice" : "Nascondi il codice (resta il nome)";
         _fold.ToolTip = fold;
         AutomationProperties.SetName(_fold, fold);

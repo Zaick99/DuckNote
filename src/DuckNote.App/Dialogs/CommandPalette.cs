@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using DuckNote.Notes.Search;
+using DuckNote.App.Ui;
 
 namespace DuckNote.App.Dialogs;
 
@@ -174,7 +175,7 @@ public sealed class CommandPalette : Window
             _list.Children.Add(row);
         }
 
-        _empty.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Appear(_empty, _rows.Count == 0, 4, 180);
         Pick(_rows.Count > 0 ? 0 : -1);
     }
 

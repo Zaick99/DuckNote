@@ -43,7 +43,12 @@ public sealed class WindowShellTests
     {
         var shell = Load(name);
         var tabs = Assert.Single(shell.Descendants(), x => Name(x) == "MainTabs");
-        Assert.DoesNotContain(tabs.Ancestors(), x => Name(x) == "Sidebar");
+        Assert.Contains(tabs.Ancestors(), x => Name(x) == "NavMenu");
+        // un menu solo e due posti: uno nella barra laterale, l'altro fuori, per quando e' chiusa
+        var docked = Assert.Single(shell.Descendants(), x => Name(x) == "SideNavHost");
+        var closed = Assert.Single(shell.Descendants(), x => Name(x) == "TitleNavHost");
+        Assert.Contains(docked.Ancestors(), x => Name(x) == "Sidebar");
+        Assert.DoesNotContain(closed.Ancestors(), x => Name(x) == "Sidebar");
         Assert.Equal(new[] { "notes", "network", "map", "calendar" },
             tabs.Elements().Select(x => (string?)x.Attribute("Tag")));
         Assert.Equal(new[] { "Fogli", "Rete", "Mappa", "Calendario" },
@@ -54,12 +59,29 @@ public sealed class WindowShellTests
     [Theory]
     [InlineData("Windows.xaml")]
     [InlineData("Desktop.axaml")]
+    public void Brand_and_scan_progress_have_one_place(string name)
+    {
+        var shell = Load(name);
+        var sidebar = Assert.Single(shell.Descendants(), x => Name(x) == "Sidebar");
+        var brand = Assert.Single(shell.Descendants(), x => Name(x) == "Brand");
+        Assert.DoesNotContain(brand.Ancestors(), x => x == sidebar);
+        Assert.Contains(brand.Descendants(), x => Name(x) == "BrandLogo");
+        Assert.Equal("DuckNote", (string?)Assert.Single(brand.Descendants(), x => Name(x) == "BrandName").Attribute("Text"));
+        // l'avanzamento delle analisi si vede sulla voce Rete, e in nessun altro posto
+        Assert.DoesNotContain(shell.Descendants(), x => x.Name.LocalName == "ProgressBar");
+        var scan = Assert.Single(shell.Descendants(), x => Name(x) == "NavScan");
+        Assert.Contains(scan.Ancestors(), x => Name(x) == "NavNetwork");
+    }
+
+    [Theory]
+    [InlineData("Windows.xaml")]
+    [InlineData("Desktop.axaml")]
     public void Sidebar_contains_books_not_identity_or_global_commands(string name)
     {
         var shell = Load(name);
         var sidebar = Assert.Single(shell.Descendants(), x => Name(x) == "Sidebar");
         Assert.Contains(sidebar.Descendants(), x => Name(x) == "NavigatorHost");
-        Assert.DoesNotContain(shell.Descendants(), x => Name(x) is "BtnAccount" or "AccountPhoto" or "AccountName" or "BrandLogo");
+        Assert.DoesNotContain(shell.Descendants(), x => Name(x) is "BtnAccount" or "AccountPhoto" or "AccountName");
         foreach (var command in new[] { "BtnLock", "BtnSettings", "BtnPalette", "BtnSidebar", "BtnTheme" })
         {
             var button = Assert.Single(shell.Descendants(), x => Name(x) == command);

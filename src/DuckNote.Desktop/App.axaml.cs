@@ -28,6 +28,7 @@ public sealed class App : Application
             Palette.Initialize(settings.ThemePreference);
             // il tocco dei pulsanti del kit Duck, come Fx.RegisterPress nella versione WPF
             Ui.Press.Register();
+            Ui.Motion.RegisterMenus();
 
             _single = OnlyOne.Claim();
 

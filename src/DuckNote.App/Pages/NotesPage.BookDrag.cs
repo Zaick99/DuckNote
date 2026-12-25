@@ -39,8 +39,8 @@ public partial class NotesPage
         _pressedBook = null;
         _dragCancelled = false;
 
-        if (_renaming is not null || _folding || _ws.IsLocked || _ws.IsDamaged
-            || Inside(e.OriginalSource as DependencyObject, "toggle", "rename")
+        if (_renaming is not null || _fold is not null || _ws.IsLocked || _ws.IsDamaged
+            || Inside(e.OriginalSource as DependencyObject, "toggle", "rename", "addhere")
             || Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject) is not { DataContext: OutlineItem item } row)
         {
             return;

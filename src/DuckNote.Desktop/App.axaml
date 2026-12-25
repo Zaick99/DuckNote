@@ -25,6 +25,8 @@
          cella. Il bordo della cella torna solo per chi arriva nella tabella con la tastiera (Tab) -->
     <Style Selector="DataGridCell:focus /template/ :is(Control)#FocusVisual"><Setter Property="IsVisible" Value="False"/></Style>
     <Style Selector="DataGridCell:focus-visible /template/ :is(Control)#FocusVisual"><Setter Property="IsVisible" Value="True"/></Style>
+    <!-- un nome piu' lungo della colonna finisce coi puntini, non tagliato a meta' lettera -->
+    <Style Selector="DataGridCell TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
 
     <!-- testi -->
     <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="11.5"/><Setter Property="Foreground" Value="{DynamicResource LabelTertiary}"/></Style>
@@ -61,6 +63,19 @@
       <Setter Property="HorizontalAlignment" Value="Center"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <!-- barra laterale: su un libro, al passaggio, il numero dei fogli lascia il posto al "+" -->
+    <Style Selector="Border.addhere">
+      <Setter Property="Opacity" Value="0"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.15"/></Transitions></Setter>
+    </Style>
+    <Style Selector="Border.addhere:pointerover"><Setter Property="Background" Value="{DynamicResource BgPressed}"/></Style>
+    <Style Selector="TextBlock.addcount">
+      <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.15"/></Transitions></Setter>
+    </Style>
+    <Style Selector="Button:pointerover Border.addhere"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="Button:pointerover TextBlock.addcount"><Setter Property="Opacity" Value="0"/></Style>
     <Style Selector="Rectangle.sep"><Setter Property="Height" Value="1"/><Setter Property="Fill" Value="{DynamicResource SeparatorSoft}"/></Style>
 
     <!-- un campo della scheda di un host: si accende al passaggio, un clic lo copia e per un attimo
@@ -79,6 +94,29 @@
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="MaxWidth" Value="300"/>
     </Style>
+    <!-- i menu a tendina: la stessa casella dei campi di testo, e l'elenco come i menu -->
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{DynamicResource BgField}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="CornerRadius" Value="9"/>
+      <Setter Property="Padding" Value="10,0,6,0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="ComboBox /template/ Border#Background"><Setter Property="Background" Value="{DynamicResource BgField}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/></Style>
+    <Style Selector="ComboBox:pointerover /template/ Border#Background"><Setter Property="Background" Value="{DynamicResource BgFieldAlt}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/></Style>
+    <Style Selector="ComboBox:focus-visible /template/ Border#Background"><Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Style>
+    <Style Selector="ComboBox /template/ Border#PopupBorder">
+      <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Separator}"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="4"/>
+    </Style>
+    <Style Selector="ComboBoxItem"><Setter Property="Padding" Value="9,6"/><Setter Property="CornerRadius" Value="6"/><Setter Property="FontSize" Value="13"/></Style>
+    <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource BgHover}"/><Setter Property="Foreground" Value="{DynamicResource Label}"/></Style>
+    <Style Selector="ComboBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentSoft}"/><Setter Property="Foreground" Value="{DynamicResource Label}"/></Style>
     <Style Selector="ContextMenu">
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Background" Value="{DynamicResource BgElevated}"/>

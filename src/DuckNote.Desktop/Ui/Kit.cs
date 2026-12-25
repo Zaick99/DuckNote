@@ -12,6 +12,9 @@ namespace DuckNote.Desktop.Ui;
 /// </summary>
 public static class Kit
 {
+    /// <summary>Il nome di una riga e la sua nota: la ricerca delle Impostazioni li legge da qui.</summary>
+    public sealed record Named(string Label, string Note);
+
     public static TextBlock Header(string text, bool first = false)
     {
         TextBlock header = new() { Text = text.ToUpperInvariant() };
@@ -42,7 +45,7 @@ public static class Kit
     /// <summary>Una riga: titolo e nota a sinistra, il controllo a destra.</summary>
     public static Grid Row(string label, string? note, Control? right, string labelTone = "Label")
     {
-        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 11) };
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 11), Tag = new Named(label, note ?? string.Empty) };
         row.Children.Add(Texts(label, note, labelTone));
 
         if (right is not null)
@@ -88,10 +91,102 @@ public static class Kit
         return row;
     }
 
+    /// <summary>
+    /// Una scelta che si legge: l'icona sulla sua tessera, il nome e cosa comporta, il cerchio a
+    /// destra che si accende. Una sotto l'altra dicono da sole la differenza.
+    /// </summary>
+    public static RadioButton Choice(RadioButton radio, string icon, string tone, string label, string note)
+    {
+        Border tile = Tile(icon, tone, 30, soft: true);
+        tile.Margin = new Thickness(0, 0, 12, 0);
+        StackPanel texts = Texts(label, note);
+        Grid inside = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { tile, texts } };
+        Grid.SetColumn(texts, 1);
+        radio.Theme = Themes.Of("ChoiceRow");
+        radio.Content = inside;
+        radio.Tag = new Named(label, note);
+        Avalonia.Automation.AutomationProperties.SetName(radio, label);
+        return radio;
+    }
+
+    /// <summary>L'icona su una tessera colorata, piena (l'elenco delle sezioni) o tenue (le scelte).</summary>
+    public static Border Tile(string icon, string tone, double side, bool soft = false)
+    {
+        Glyph glyph = new() { Kind = icon, Width = side * 0.54, Height = side * 0.54, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        glyph.Bind(Glyph.ForegroundProperty, glyph.GetResourceObservable(soft ? tone : "LabelOnAccent"));
+        Border tile = new() { Width = side, Height = side, CornerRadius = new CornerRadius(side * 0.27), Child = glyph, VerticalAlignment = VerticalAlignment.Center };
+        tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(soft ? tone + "Soft" : tone));
+        return tile;
+    }
+
+    /// <summary>Una casella con la sua unita' di misura accanto.</summary>
+    public static StackPanel Measure(TextBox box, string unit)
+    {
+        TextBlock name = new() { Text = unit, FontSize = 12, MinWidth = 24, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        name.Bind(TextBlock.ForegroundProperty, name.GetResourceObservable("LabelTertiary"));
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { box, name } };
+    }
+
+    /// <summary>Una riga che vale solo se un'altra e' accesa: spenta si attenua e non si tocca.</summary>
+    public static void Follow(Control row, bool on)
+    {
+        if (row.IsEnabled == on)
+        {
+            return;
+        }
+
+        row.IsEnabled = on;
+
+        // la casella si attenua gia' con la sua riga: due volte non si leggerebbe piu'
+        foreach (TextBox box in Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(row).OfType<TextBox>())
+        {
+            box.Opacity = 1;
+        }
+
+        Motion.Tween((row, "follow"), row.Opacity, on ? 1 : 0.45, TopLevel.GetTopLevel(row) is null ? 0 : 200, value => row.Opacity = value);
+    }
+
+    /// <summary>L'impostazione trovata dalla ricerca: un fondo d'accento che pulsa due volte dietro la sua riga.</summary>
+    public static void Spot(Control row)
+    {
+        if (row is not Avalonia.Controls.Panel host)
+        {
+            Motion.Pop(row, 420);
+            return;
+        }
+
+        Border glow = new() { CornerRadius = new CornerRadius(8), Margin = new Thickness(-10, -6), Opacity = 0, IsHitTestVisible = false };
+        glow.Bind(Border.BackgroundProperty, glow.GetResourceObservable("AccentSoft"));
+
+        if (row is Grid { ColumnDefinitions.Count: > 1 } grid)
+        {
+            Grid.SetColumnSpan(glow, grid.ColumnDefinitions.Count);
+        }
+        else if (row is StackPanel)
+        {
+            // una pila non ha un dietro: basta il saltello
+            Motion.Pop(row, 420);
+            return;
+        }
+
+        host.Children.Insert(0, glow);
+
+        if (Motion.Still)
+        {
+            // senza movimento il fondo resta acceso quel tanto che basta a vederlo
+            glow.Opacity = 1;
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => host.Children.Remove(glow), TimeSpan.FromMilliseconds(1600));
+            return;
+        }
+
+        Motion.Tween((row, "spot"), 0, 1, 1500, t => glow.Opacity = Math.Abs(Math.Sin(t * Math.PI * 2)) * (1 - (t * 0.3)), () => host.Children.Remove(glow), Curves.Linear);
+    }
+
     /// <summary>Titolo e nota sopra, i controlli sotto (porte, tema).</summary>
     public static StackPanel Block(string label, string? note, params Control[] below)
     {
         StackPanel block = Texts(label, note, "Label");
+        block.Tag = new Named(label, note ?? string.Empty);
         block.Margin = new Thickness(16, 12);
 
         foreach (Control control in below)

@@ -61,6 +61,9 @@ public partial class VaultPage : UserControl, IDuckPage
         {
             Head.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             Root.Margin = value ? new Thickness(0) : new Thickness(20, 2, 20, 16);
+
+            // la colonna e' quella delle altre sezioni: qui niente margini propri ai lati
+            Root.ColumnDefinitions[0].Width = Root.ColumnDefinitions[2].Width = new GridLength(value ? 0 : 1, value ? GridUnitType.Pixel : GridUnitType.Star);
         }
     }
 
@@ -135,7 +138,7 @@ public partial class VaultPage : UserControl, IDuckPage
     private void OnStep(int index)
     {
         // nella scelta i due pulsanti sono le voci: niente Avanti sotto
-        NavBar.Visibility = index == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Fx.Appear(NavBar, index > 0, 8, 240);
         BtnBack.Visibility = index == 0 ? Visibility.Hidden : Visibility.Visible;
         TxtNext.Text = _wizard.IsLast ? "Attiva cifratura" : "Avanti";
         NextIcon.Text = _wizard.IsLast ? "" : "";

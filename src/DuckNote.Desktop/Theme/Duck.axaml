@@ -222,6 +222,81 @@
     <Style Selector="^:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Style>
   </ControlTheme>
 
+  <!-- una sezione nell'elenco delle Impostazioni: il fondo della voce scelta e' l'evidenza che
+       scivola dietro (SettingsPage.Nav.cs) -->
+  <ControlTheme x:Key="SectionItem" TargetType="ToggleButton">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="Padding" Value="8,0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+          <Border.Transitions><Transitions><BrushTransition Property="Background" Duration="0:0:0.15"/></Transitions></Border.Transitions>
+          <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover:not(:checked) /template/ Border#bd"><Setter Property="Background" Value="{DynamicResource BgHover}"/></Style>
+    <Style Selector="^:checked"><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="^:focus-visible /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Style>
+  </ControlTheme>
+
+  <!-- una scelta con la sua spiegazione, riga intera: si accende il cerchio a destra -->
+  <ControlTheme x:Key="ChoiceRow" TargetType="ToggleButton">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Padding" Value="16,11"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="10" Margin="4,0" Padding="{TemplateBinding Padding}">
+          <Grid ColumnDefinitions="*,Auto">
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+            <Border Name="ring" Grid.Column="1" Width="20" Height="20" CornerRadius="10" BorderThickness="1.5" BorderBrush="{DynamicResource LabelQuaternary}" Margin="16,0,0,0" VerticalAlignment="Center">
+              <Border Name="fill" Margin="-1.5" CornerRadius="10" Background="{DynamicResource AccentFill}" Opacity="0" RenderTransform="scale(0.4)">
+                <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.15"/><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.26" Easing="BackEaseOut"/></Transitions></Border.Transitions>
+                <Path Data="M4.2,8.4 L7,11 L11.8,5.6" Stroke="{DynamicResource AccentText}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+            </Border>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#bd"><Setter Property="Background" Value="{DynamicResource BgHover}"/></Style>
+    <Style Selector="^:checked /template/ Border#fill"><Setter Property="Opacity" Value="1"/><Setter Property="RenderTransform" Value="scale(1)"/></Style>
+    <Style Selector="^:focus-visible /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Style>
+  </ControlTheme>
+
+  <!-- una scelta che si vede (il tema): l'anteprima, col contorno d'accento quando e' quella in uso -->
+  <ControlTheme x:Key="PictureChoice" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Spacing="7">
+          <Border Name="frame" CornerRadius="12" Padding="3" BorderThickness="2" BorderBrush="Transparent" Background="Transparent">
+            <Border.Transitions><Transitions><BrushTransition Property="BorderBrush" Duration="0:0:0.2"/></Transitions></Border.Transitions>
+            <ContentPresenter Content="{TemplateBinding Content}"/>
+          </Border>
+          <TextBlock Text="{TemplateBinding Tag}" HorizontalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#frame"><Setter Property="BorderBrush" Value="{DynamicResource Separator}"/></Style>
+    <Style Selector="^:checked">
+      <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="^:checked /template/ Border#frame"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="^:focus-visible /template/ Border#frame"><Setter Property="Background" Value="{DynamicResource AccentSoft}"/></Style>
+  </ControlTheme>
+
   <!-- interruttore (Ui/Switch): il pomello lo muove il codice, con la curva della versione WPF -->
   <ControlTheme x:Key="Switch" TargetType="ToggleButton">
     <Setter Property="Background" Value="Transparent"/>

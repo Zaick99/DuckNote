@@ -32,7 +32,11 @@ public partial class NotesPage
     private void WireCode()
     {
         CodeLayer.PreviewMouseWheel += OnCodeWheel;
-        Editor.SizeChanged += (_, _) => SyncBarsLater();
+        Editor.SizeChanged += (_, _) =>
+        {
+            StopRoll();
+            SyncBarsLater();
+        };
         Editor.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) => MoveBars()));
         DataObject.AddCopyingHandler(Editor, OnCopying);
     }
@@ -231,6 +235,11 @@ public partial class NotesPage
         }
 
         bool folding = !CodeBlocks.IsFolded(block);
+        Roll(bar, folding, () => Fold(block, folding));
+    }
+
+    private void Fold(Paragraph block, bool folding)
+    {
         TextPointer? land = null;
 
         _commands.Change(() =>

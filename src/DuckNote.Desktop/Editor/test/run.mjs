@@ -36,6 +36,8 @@ const reset = async (json) => {
   await page.click('.ProseMirror');
 };
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+// il blocco di codice ha finito di aprirsi o di chiudersi
+const rolled = () => page.waitForFunction(() => !document.querySelector('.dn-code-moving'), null, { timeout: 3000 });
 
 await check('battitura veloce con Invio resta in ordine', async () => {
   await reset();
@@ -661,6 +663,7 @@ await check('chiuso: restano nome, righe, apri, Copia ed Elimina; il codice rest
   await reset(codeDoc({ language: 'bash', name: 'Pulizia', folded: false }, 'cd /tmp\nrm -f *.log\necho fatto'));
   await page.click('.dn-codebox pre');
   await page.click('.dn-code-fold');
+  await rolled();
   const folded = await page.evaluate(() => ({
     box: document.querySelector('.dn-codebox').classList.contains('dn-code-folded'),
     pre: getComputedStyle(document.querySelector('.dn-codebox pre')).display,
@@ -682,6 +685,90 @@ await check('chiuso: restano nome, righe, apri, Copia ed Elimina; il codice rest
   await page.click('.dn-code-fold');
   const open = await caret();
   assert((await codeNode()).attrs.folded === false && open.parent === 'code_block' && open.offset === 0, JSON.stringify(open));
+});
+
+// quanto e' alto il blocco, dov'e' la barra e dov'e' la riga sotto, fotogramma per fotogramma, dal
+// clic alla fine del movimento (e qualche fotogramma dopo, per vedere se alla fine c'e' uno scatto)
+const watchRoll = (clicks = 1) => page.evaluate((times) => new Promise((done) => {
+  const box = document.querySelector('.dn-codebox');
+  const under = box.nextElementSibling;
+  const steps = [];
+  const start = performance.now();
+  let quiet = 0;
+  const step = () => {
+    steps.push({
+      at: performance.now() - start,
+      tall: box.getBoundingClientRect().height,
+      bar: box.firstElementChild.getBoundingClientRect().top,
+      under: under.getBoundingClientRect().top - box.getBoundingClientRect().bottom,
+      ink: Number(getComputedStyle(box.querySelector('pre')).opacity),
+      moving: box.classList.contains('dn-code-moving'),
+    });
+    if (times > 1 && steps.at(-1).at > 90) { times--; box.querySelector('.dn-code-fold').click(); }
+    quiet = steps.at(-1).moving ? 0 : quiet + 1;
+    if (quiet > 5) done(steps); else requestAnimationFrame(step);
+  };
+  box.querySelector('.dn-code-fold').click();
+  step();
+}), clicks);
+const flows = (steps, dir) => steps.every((x, i) => i === 0 || (x.tall - steps[i - 1].tall) * dir >= -0.5);
+const told = (steps) => JSON.stringify(steps.map((x) => [Math.round(x.at), Math.round(x.tall), +x.ink.toFixed(2)]));
+
+await check('il blocco di codice si apre e si chiude scorrendo: barra ferma, righe sotto attaccate, nessuno scatto', async () => {
+  await reset(codeDoc({ language: 'bash', name: 'Pulizia', folded: false }, Array.from({ length: 12 }, (_, i) => `echo ${i}`).join('\n')));
+  await rolled();
+  const open = await page.$eval('.dn-codebox', (e) => e.getBoundingClientRect().height);
+  for (const dir of [-1, 1]) {
+    const steps = await watchRoll();
+    const last = steps.at(-1);
+    assert(flows(steps, dir), `va avanti e indietro: ${told(steps)}`);
+    assert(new Set(steps.map((x) => Math.round(x.tall))).size >= 5, `troppo pochi passi: ${told(steps)}`);
+    assert(steps.every((x) => Math.abs(x.bar - steps[0].bar) < 0.6), `la barra si sposta: ${steps.map((x) => x.bar.toFixed(1))}`);
+    assert(steps.every((x) => Math.abs(x.under - steps[0].under) < 0.6), 'le righe sotto si staccano dal blocco');
+    const end = steps.filter((x) => x.moving).at(-1);
+    assert(Math.abs(end.tall - last.tall) < (open - 28) * 0.25, `scatto alla fine: ${told(steps)}`);
+    assert(end.at < 450, `troppo lento: ${told(steps)}`);
+    assert(dir < 0 ? last.tall < 36 : Math.abs(last.tall - open) < 0.6, told(steps));
+  }
+  assert(await page.evaluate(() => document.querySelector('.dn-codebox').getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSTransition)).length === 0), 'animazioni rimaste');
+});
+
+await check('un secondo clic a meta\' strada riparte da dov\'e\', e uno script lunghissimo ci mette uguale', async () => {
+  await reset(codeDoc({ language: 'bash', name: '', folded: true }, Array.from({ length: 1500 }, (_, i) => `echo ${i}`).join('\n')));
+  let steps = await watchRoll();
+  const window_ = page.viewportSize().height;
+  assert(steps.filter((x) => x.moving).every((x) => x.tall <= window_), `si muove anche quel che non si vede: ${told(steps)}`);
+  assert(steps.at(-1).tall > 10000 && steps.filter((x) => x.moving).at(-1).at < 600, told(steps));
+  assert(await page.evaluate(() => window.scrollY) === 0, 'il foglio e\' scappato via');
+  steps = await watchRoll(2);
+  const top = Math.min(...steps.map((x) => x.tall));
+  const at = steps.findIndex((x) => x.tall === top);
+  assert(top > 36 && flows(steps.slice(0, at + 1), -1) && flows(steps.slice(at), 1), `doveva tornare indietro da meta': ${told(steps)}`);
+  assert((await codeNode()).attrs.folded === false, 'due clic: aperto come prima');
+});
+
+await check('la ricerca apre il blocco chiuso gia\' alto com\'e\' (il codice entra in dissolvenza) e porta alla parola', async () => {
+  await reset(codeDoc({ language: 'bash', name: '', folded: true }, `${Array.from({ length: 200 }, (_, i) => `echo ${i}`).join('\n')}\nuniqueword`));
+  const state = await page.evaluate(() => {
+    dn.cmd('findText', 'uniqueword');
+    const box = document.querySelector('.dn-codebox');
+    return { tall: box.getBoundingClientRect().height, moving: box.classList.contains('dn-code-moving'), scroll: window.scrollY };
+  });
+  assert(state.tall > 2000 && state.moving, JSON.stringify(state));
+  await rolled();
+  await page.waitForFunction(() => document.querySelector('.dn-codebox').getBoundingClientRect().bottom < window.innerHeight, null, { timeout: 3000 });
+  await page.evaluate(() => dn.cmd('find'));
+});
+
+await check('con movimento ridotto il blocco di codice si apre e si chiude subito', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await reset(codeDoc({ language: 'bash', name: '', folded: false }, 'uno\ndue\ntre'));
+    const steps = await watchRoll();
+    assert(steps.every((x) => !x.moving && x.tall < 36), told(steps));
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
 });
 
 await check('il cursore non entra in un blocco chiuso, da sopra e da sotto', async () => {

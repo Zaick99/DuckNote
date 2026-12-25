@@ -1,13 +1,52 @@
 <UserControl x:Class="DuckNote.App.Pages.SettingsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="clr-namespace:DuckNote.App.Ui">
-  <!-- Generato da gen_settings.py. Un blocco centrato, largo al massimo 1100, con i gruppi su
-       due colonne: a finestra normale nessuna scheda deve scorrere. Ogni riga ha il testo a
-       sinistra e il controllo a destra (SetRow). Ogni modifica vale subito: niente tasto Salva.
-       La scheda Cassaforte ospita la VaultPage senza la sua intestazione. -->
+             PreviewKeyDown="OnPageKey">
+  <!-- A sinistra l'elenco delle sezioni con la ricerca (SettingsPage.Nav.cs lo riempie dalle
+       SettingsSections, le stesse del Mac), a destra la sezione scelta: i gruppi in una colonna
+       sola, al centro, ogni riga col testo a sinistra e il controllo a destra (SetRow). Ogni
+       modifica vale subito: niente tasto Salva. La Cassaforte ospita la VaultPage. -->
   <UserControl.Resources>
-    <!-- le righe della scheda Informazioni: l'etichetta a sinistra, il valore a destra (si seleziona e si copia) -->
+    <!-- la colonna di una sezione, e il suo scorrimento: la barra sta sopra il margine, cosi' la
+         colonna non si sposta quando compare e resta in riga con l'intestazione -->
+    <Style x:Key="SettingsColumn" TargetType="StackPanel">
+      <Setter Property="MaxWidth" Value="720"/>
+      <Setter Property="Margin" Value="24,0,24,24"/>
+    </Style>
+    <Style x:Key="SettingsScroll" TargetType="ScrollViewer">
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollViewer">
+            <Grid Background="Transparent">
+              <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}"/>
+              <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Maximum="{TemplateBinding ScrollableHeight}"
+                         ViewportSize="{TemplateBinding ViewportHeight}" Value="{TemplateBinding VerticalOffset}"
+                         Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- l'unita' di misura accanto a una casella: larga uguale per tutte, cosi' le caselle sono in riga -->
+    <Style x:Key="UnitText" TargetType="TextBlock" BasedOn="{StaticResource TxtCaption}">
+      <Setter Property="MinWidth" Value="24"/>
+      <Setter Property="Margin" Value="7,0,0,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="KeyChip" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource BgPressed}"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="8,2"/>
+      <Setter Property="Margin" Value="5,0,0,0"/>
+    </Style>
+    <Style x:Key="KeyText" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource FMono}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+    </Style>
+    <!-- le righe delle informazioni: l'etichetta a sinistra, il valore a destra (si seleziona e si copia) -->
     <Style x:Key="FactRow" TargetType="DockPanel">
       <Setter Property="MinHeight" Value="36"/>
       <Setter Property="Margin" Value="16,3"/>
@@ -15,7 +54,7 @@
     </Style>
     <Style x:Key="FactLabel" TargetType="TextBlock" BasedOn="{StaticResource SetLabel}">
       <Setter Property="DockPanel.Dock" Value="Left"/>
-      <Setter Property="Width" Value="112"/>
+      <Setter Property="Width" Value="120"/>
       <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     </Style>
     <Style x:Key="FactValue" TargetType="TextBox" BasedOn="{StaticResource ReadOnlyValue}">
@@ -25,675 +64,730 @@
       <Setter Property="FontSize" Value="12"/>
     </Style>
   </UserControl.Resources>
-  <Grid Margin="20,2,20,16">
+  <Grid SizeChanged="OnPageSize">
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*"/>
-      <ColumnDefinition Width="30*" MaxWidth="1100"/>
+      <ColumnDefinition Width="Auto"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-    </Grid.RowDefinitions>
 
-    <Grid Grid.Column="1">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="*"/>
-      </Grid.ColumnDefinitions>
-      <Image x:Name="SectionArt" Source="/Assets/art/settings.png" Width="52" Height="52" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
-      <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
-        <TextBlock x:Name="SectionTitle" Style="{StaticResource TxtOverline}" Foreground="{DynamicResource AccentInk}"/>
-        <TextBlock Text="Impostazioni" Style="{StaticResource PageTitle}"/>
-        <TextBlock x:Name="SectionSub" Style="{StaticResource PageSub}"/>
-      </StackPanel>
-    </Grid>
-
-    <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource WellBox}" ui:Seg.Slide="True" Padding="3" HorizontalAlignment="Left" Margin="0,12,0,2">
-      <StackPanel Orientation="Horizontal">
-        <RadioButton x:Name="SecLook" Style="{StaticResource SegSlide}" Content="Aspetto" GroupName="sec" IsChecked="True" Checked="OnSection"/>
-        <RadioButton x:Name="SecNote" Style="{StaticResource SegSlide}" Content="Nota" GroupName="sec" Checked="OnSection"/>
-        <RadioButton x:Name="SecScan" Style="{StaticResource SegSlide}" Content="Scansione" GroupName="sec" Checked="OnSection"/>
-        <RadioButton x:Name="SecProbe" Style="{StaticResource SegSlide}" Content="Raccolta" GroupName="sec" Checked="OnSection"/>
-        <RadioButton x:Name="SecAccess" Style="{StaticResource SegSlide}" Content="Accessi" GroupName="sec" Checked="OnSection"/>
-        <RadioButton x:Name="SecVault" Style="{StaticResource SegSlide}" Content="Cassaforte" GroupName="sec" Checked="OnSection"/>
-        <RadioButton x:Name="SecSystem" Style="{StaticResource SegSlide}" Content="Sistema" GroupName="sec" Checked="OnSection"/>
-      </StackPanel>
+    <Border x:Name="Side" Width="212" Padding="10,14,10,10" BorderBrush="{DynamicResource SeparatorSoft}" BorderThickness="0,0,1,0"
+            IsKeyboardFocusWithinChanged="OnSideFocus">
+      <DockPanel>
+        <Button x:Name="BtnFind" DockPanel.Dock="Top" Style="{StaticResource Toolbtn}" Width="36" Height="30" Padding="0" Margin="0,0,0,10"
+                HorizontalAlignment="Center" Visibility="Collapsed" Click="OnFind" ToolTip="Cerca un'impostazione (Ctrl+F)"
+                AutomationProperties.Name="Cerca un'impostazione">
+          <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="13"/>
+        </Button>
+        <TextBox x:Name="Search" DockPanel.Dock="Top" Style="{StaticResource SearchField}" Tag="Cerca" Margin="0,0,0,10"
+                 TextChanged="OnSearch" PreviewKeyDown="OnSearchKey" AutomationProperties.Name="Cerca un'impostazione"/>
+        <ScrollViewer Style="{StaticResource SettingsScroll}">
+          <Grid>
+            <Grid x:Name="ListHost" VerticalAlignment="Top">
+              <!-- l'evidenza e' una sola: scivola sulla sezione scelta -->
+              <Border x:Name="Plate" CornerRadius="8" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top" Height="0" Opacity="0" IsHitTestVisible="False"/>
+              <StackPanel x:Name="SectionList" KeyboardNavigation.TabNavigation="Once" PreviewKeyDown="OnListKey" AutomationProperties.Name="Sezioni delle impostazioni"/>
+            </Grid>
+            <StackPanel x:Name="FoundList" VerticalAlignment="Top" Visibility="Collapsed" AutomationProperties.Name="Impostazioni trovate"/>
+          </Grid>
+        </ScrollViewer>
+      </DockPanel>
     </Border>
 
-    <Grid Grid.Row="2" Grid.Column="1" ClipToBounds="True">
-      <ScrollViewer x:Name="PanelLook" VerticalScrollBarVisibility="Auto">
-        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="*"/>
-          </Grid.ColumnDefinitions>
-          <StackPanel>
-        <TextBlock Text="TEMA" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <StackPanel Margin="16,12">
-              <TextBlock Style="{StaticResource SetLabel}" Text="Aspetto"/>
-              <TextBlock Style="{StaticResource SetNote}" Text="Come Windows segue il sistema anche a finestra aperta."/>
-              <Border Style="{StaticResource WellBox}" ui:Seg.Slide="True" Padding="3" HorizontalAlignment="Left" Margin="0,10,0,0">
-                <StackPanel Orientation="Horizontal">
-                  <RadioButton x:Name="ThemeSystem" Style="{StaticResource SegSlideSmall}" Content="Come Windows" GroupName="theme" Checked="OnTheme"/>
-                  <RadioButton x:Name="ThemeLight" Style="{StaticResource SegSlideSmall}" Content="Chiaro" GroupName="theme" Checked="OnTheme"/>
-                  <RadioButton x:Name="ThemeDark" Style="{StaticResource SegSlideSmall}" Content="Scuro" GroupName="theme" Checked="OnTheme"/>
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+      <Grid MaxWidth="720" Margin="24,14,24,8">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Image x:Name="SectionArt" Width="44" Height="44" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+          <TextBlock x:Name="SectionTitle" Style="{StaticResource PageTitle}" FontSize="19" AutomationProperties.HeadingLevel="Level1"/>
+          <TextBlock x:Name="SectionSub" Style="{StaticResource PageSub}"/>
+        </StackPanel>
+      </Grid>
+
+      <Grid Grid.Row="1" ClipToBounds="True">
+        <ScrollViewer x:Name="PanelLook" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="TEMA" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <StackPanel Margin="16,12" Tag="voce">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Colori"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="Con «Come Windows» DuckNote cambia insieme al sistema, anche a finestra aperta."/>
+                  <WrapPanel Margin="-5,12,0,0">
+                    <RadioButton x:Name="ThemeSystem" Style="{StaticResource PictureChoice}" Tag="Come Windows" GroupName="theme" Checked="OnTheme"/>
+                    <RadioButton x:Name="ThemeLight" Style="{StaticResource PictureChoice}" Tag="Chiaro" GroupName="theme" Checked="OnTheme"/>
+                    <RadioButton x:Name="ThemeDark" Style="{StaticResource PictureChoice}" Tag="Scuro" GroupName="theme" Checked="OnTheme"/>
+                  </WrapPanel>
                 </StackPanel>
-              </Border>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-          <StackPanel Grid.Column="2">
-        <TextBlock Text="PAPERE SULLO SFONDO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Ducks" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnDucks">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Papere che nuotano dietro alle pagine"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Si fermano mentre scrivi."/>
               </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="DuckCount" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="22"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnDuckNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Quante"/>
-              </StackPanel>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="DuckOpacity" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="4"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnDuckNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Intensità (%)"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Al 4% sono forti quanto una filigrana."/>
-              </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-        </Grid>
-      </ScrollViewer>
-      <ScrollViewer x:Name="PanelNote" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="*"/>
-          </Grid.ColumnDefinitions>
-          <StackPanel>
-        <TextBlock Text="SALVATAGGIO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Autosave" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Salvataggio automatico"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Senza, la nota si salva comunque alla chiusura e al blocco."/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="AutosaveMs" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="1200"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Attesa prima di salvare (ms)"/>
-              </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-          <StackPanel Grid.Column="2">
-        <TextBlock Text="INDIRIZZI NEL TESTO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="HostMs" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="5000"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Una parola diventa host dopo (ms)"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="L'indirizzo sotto il cursore è una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa."/>
-              </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-        </Grid>
-      </ScrollViewer>
-      <ScrollViewer x:Name="PanelScan" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="*"/>
-          </Grid.ColumnDefinitions>
-          <StackPanel>
-        <TextBlock Text="COME LAVORI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}">
-          <StackPanel Margin="16,12">
-            <TextBlock Style="{StaticResource SetLabel}" Text="Quanto fa DuckNote da solo verso la rete"/>
-            <TextBlock x:Name="WorkModeNote" Style="{StaticResource SetNote}" TextWrapping="Wrap"/>
-            <Border Style="{StaticResource WellBox}" ui:Seg.Slide="True" Padding="3" HorizontalAlignment="Left" Margin="0,10,0,0">
-              <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="WorkNotes" Style="{StaticResource SegSlideSmall}" Content="Solo appunti" GroupName="workmode" Checked="OnWorkMode"/>
-                <RadioButton x:Name="WorkManual" Style="{StaticResource SegSlideSmall}" Content="Controlli manuali" GroupName="workmode" Checked="OnWorkMode"/>
-                <RadioButton x:Name="WorkMonitor" Style="{StaticResource SegSlideSmall}" Content="Monitoraggio" GroupName="workmode" Checked="OnWorkMode"/>
+            </Border>
+            <TextBlock Text="PAPERE SULLO SFONDO" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Ducks" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnDucks" AutomationProperties.Name="Papere che nuotano dietro alle pagine">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Papere che nuotano dietro alle pagine"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Si fermano mentre scrivi."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel x:Name="DuckCountRow" Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="DuckCount" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="22" LostFocus="OnDuckNumbers" AutomationProperties.Name="Quante"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text=""/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Quante"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel x:Name="DuckOpacityRow" Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="DuckOpacity" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="4" LostFocus="OnDuckNumbers" AutomationProperties.Name="Intensità"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text="%"/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Intensità"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Al 4% sono forti quanto una filigrana."/>
+                  </StackPanel>
+                </DockPanel>
               </StackPanel>
             </Border>
           </StackPanel>
-        </Border>
-        <TextBlock Text="MONITORAGGIO" Style="{StaticResource SetHeader}" Margin="16,18,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Monitor" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Controlla da solo gli host della nota"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Senza notifiche: il risultato si vede nei colori degli indirizzi."/>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PanelNote" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="SALVATAGGIO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Autosave" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Salvataggio automatico">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Salvataggio automatico"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Senza, la nota si salva comunque alla chiusura e al blocco."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel x:Name="AutosaveRow" Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="AutosaveMs" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="1200" LostFocus="OnNumbers" AutomationProperties.Name="Attesa prima di salvare"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text="ms"/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Attesa prima di salvare"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Da quando smetti di scrivere."/>
+                  </StackPanel>
+                </DockPanel>
               </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="MonitorSec" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="60"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Ogni quanti secondi"/>
+            </Border>
+            <TextBlock Text="INDIRIZZI NEL TESTO" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="HostMs" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="5000" LostFocus="OnNumbers" AutomationProperties.Name="Una parola diventa host dopo"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text="ms"/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Una parola diventa host dopo"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="L'indirizzo sotto il cursore è una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa."/>
+                  </StackPanel>
+                </DockPanel>
               </StackPanel>
-            </DockPanel>
+            </Border>
+            <TextBlock Text="SCORCIATOIE" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl+P"/></Border>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Vai a un foglio o a un comando"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl+L"/></Border>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Blocca la nota"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="F9"/></Border>
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl+\"/></Border>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Barra laterale"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl+Maiusc+F"/></Border>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Cerca nei fogli"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl+F"/></Border>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Cerca nel foglio"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl++"/></Border>
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl+-"/></Border>
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="Ctrl+0"/></Border>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Zoom della nota"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Border Style="{StaticResource KeyChip}"><TextBlock Style="{StaticResource KeyText}" Text="F11"/></Border>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Modalità scrittura"/>
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </Border>
           </StackPanel>
-        </Border>
-        <TextBlock Text="PORTE" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <StackPanel Margin="16,12">
-              <TextBlock Style="{StaticResource SetLabel}" Text="Porte da provare su ogni host"/>
-              <TextBox x:Name="Ports" Style="{StaticResource HintArea}" Height="64" TextWrapping="Wrap" Tag="22, 80, 443" Margin="0,8,0,0" LostFocus="OnPorts"/>
-              <TextBlock x:Name="PortsInfo" Style="{StaticResource SetNote}" Margin="0,6,0,0"/>
-            </StackPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="DeadHosts" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Analizza anche chi non risponde al ping"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Molti firewall scartano il ping ma rispondono sulle porte: più lento, più completo."/>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PanelMonitor" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="COME LAVORI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <RadioButton x:Name="WorkNotes" Style="{StaticResource ChoiceRow}" GroupName="workmode" Checked="OnWorkMode"/>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <RadioButton x:Name="WorkManual" Style="{StaticResource ChoiceRow}" GroupName="workmode" Checked="OnWorkMode"/>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <RadioButton x:Name="WorkMonitor" Style="{StaticResource ChoiceRow}" GroupName="workmode" Checked="OnWorkMode"/>
               </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="OfflinePorts" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Verifica le porte degli host offline"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: è acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio."/>
+            </Border>
+            <TextBlock Text="CONTROLLO AUTOMATICO" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Monitor" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Controlla da solo gli host della nota">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Controlla da solo gli host della nota"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Senza notifiche: il risultato si vede nei colori degli indirizzi."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel x:Name="MonitorRow" Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="MonitorSec" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="60" LostFocus="OnNumbers" AutomationProperties.Name="Intervallo fra i controlli"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text="s"/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Intervallo fra i controlli"/>
+                  </StackPanel>
+                </DockPanel>
               </StackPanel>
-              </CheckBox>
-            </DockPanel>
+            </Border>
           </StackPanel>
-        </Border>
-          </StackPanel>
-          <StackPanel Grid.Column="2">
-        <TextBlock Text="RITMO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="Threads" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="256"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Host analizzati insieme"/>
-              </StackPanel>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="Sockets" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="900"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Connessioni aperte insieme"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Windows ha un numero finito di porte: alzare gli host senza alzare le connessioni non rende."/>
-              </StackPanel>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="PingCount" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="2"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Ping per host"/>
-              </StackPanel>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="PingMs" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="800"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Attesa del ping (ms)"/>
-              </StackPanel>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="PortMs" DockPanel.Dock="Right" Style="{StaticResource HintField}" Width="90" TextAlignment="Right" Tag="500"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnNumbers"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Attesa di una porta (ms)"/>
-              </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-        </Grid>
-      </ScrollViewer>
-      <ScrollViewer x:Name="PanelProbe" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="*"/>
-          </Grid.ColumnDefinitions>
-          <StackPanel>
-        <TextBlock Text="NOMI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Dns" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Nome host via DNS inverso"/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <TextBox x:Name="DnsServer" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="1.1.1.1"
-                       VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Server DNS"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Vuoto: quello di sistema."/>
-              </StackPanel>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="NetBios" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Nome, gruppo e MAC via NetBIOS"/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Mdns" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Nome via mDNS (Bonjour)"/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-        <TextBlock Text="PRODUTTORI DEI MAC" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <Button x:Name="BtnOui" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Aggiorna" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnOui"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Database IEEE"/>
-                <TextBlock x:Name="OuiInfo" Style="{StaticResource SetNote}"/>
-              </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-          <StackPanel Grid.Column="2">
-        <TextBlock Text="SERVIZI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Ssdp" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Descrizione via SSDP/UPnP"/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Banners" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Banner, titolo web e certificato TLS"/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Snmp" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Interrogazione SNMP"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Con l'SNMP predefinito della scheda Accessi."/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Shares" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Condivisioni SMB"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Più lento."/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="Wmi" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Inventario via WMI/WinRM"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Credenziali dell'utente corrente; fuori dominio serve un account locale."/>
-              </StackPanel>
-              </CheckBox>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-        </Grid>
-      </ScrollViewer>
-      <ScrollViewer x:Name="PanelAccess" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="*"/>
-          </Grid.ColumnDefinitions>
-          <StackPanel>
-        <TextBlock Text="ACCESSI PER APPARATO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <StackPanel x:Name="AccessList"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <Button x:Name="BtnAddAccess" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Aggiungi un accesso" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnAddAccess"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock x:Name="AccessCount" Style="{StaticResource SetLabel}"/>
-                <TextBlock x:Name="AccessNote" Style="{StaticResource SetNote}"/>
-              </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-        <TextBlock Text="COME SI SCEGLIE" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="16,12,16,14">
-            <DockPanel Margin="0,0,0,8">
-              <Border DockPanel.Dock="Left" Style="{StaticResource ChipBlue}" Width="22" Height="22" CornerRadius="11" Padding="0" Margin="0,0,10,0" VerticalAlignment="Top">
-                <TextBlock Text="1" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Blue}"/>
-              </Border>
-              <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,2,0,0"
-                         Text="L'accesso scelto sulla scheda dell'apparato, nella mappa (SNMP o API › Accesso): vale per qualunque apparato, router e firewall compresi."/>
-            </DockPanel>
-            <DockPanel Margin="0,0,0,8">
-              <Border DockPanel.Dock="Left" Style="{StaticResource ChipBlue}" Width="22" Height="22" CornerRadius="11" Padding="0" Margin="0,0,10,0" VerticalAlignment="Top">
-                <TextBlock Text="2" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Blue}"/>
-              </Border>
-              <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,2,0,0"
-                         Text="Altrimenti il primo accesso che, con «Vale per», copre il suo indirizzo, la sua rete o il suo nome."/>
-            </DockPanel>
-            <DockPanel Margin="0,0,0,10">
-              <Border DockPanel.Dock="Left" Style="{StaticResource ChipBlue}" Width="22" Height="22" CornerRadius="11" Padding="0" Margin="0,0,10,0" VerticalAlignment="Top">
-                <TextBlock Text="3" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Blue}"/>
-              </Border>
-              <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,2,0,0"
-                         Text="Altrimenti l'SNMP predefinito, qui a destra."/>
-            </DockPanel>
-            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap"
-                       Text="Esplora da una console UniFi letta con l'API: arrivano tutti i suoi apparati, con porte, uplink, client e reti. Da uno switch o un router letti via SNMP o con l'API MikroTik: i vicini LLDP, CDP e MNDP, ognuno col suo accesso."/>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-          <StackPanel Grid.Column="2">
-        <TextBlock Text="SNMP PREDEFINITO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <ComboBox x:Name="SnmpVersionBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="184"
-                        VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice"
-                        AutomationProperties.Name="Versione SNMP"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Versione SNMP"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Per la mappa e l'analisi. Gli apparati UniFi usano v3 con SHA e AES-128."/>
-              </StackPanel>
-            </DockPanel>
-            <StackPanel x:Name="SnmpCommunityRows">
-              <Rectangle Style="{StaticResource SetSep}"/>
-              <DockPanel Style="{StaticResource SetRow}">
-                <TextBox x:Name="Community" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="public"
-                         VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Community SNMP"/>
-                <StackPanel Style="{StaticResource SetText}">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Community SNMP"/>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PanelScan" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="PORTE" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <StackPanel Margin="16,12" Tag="voce">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="Porte da provare su ogni host"/>
+                  <TextBox x:Name="Ports" Style="{StaticResource HintArea}" Height="64" TextWrapping="Wrap" Tag="22, 80, 443" Margin="0,8,0,0" LostFocus="OnPorts"
+                           AutomationProperties.Name="Porte da provare su ogni host"/>
+                  <TextBlock x:Name="PortsInfo" Style="{StaticResource SetNote}" Margin="0,6,0,0"/>
                 </StackPanel>
-              </DockPanel>
-            </StackPanel>
-            <StackPanel x:Name="SnmpV3Rows">
-              <Rectangle Style="{StaticResource SetSep}"/>
-              <DockPanel Style="{StaticResource SetRow}">
-                <TextBox x:Name="SnmpUser" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="utente"
-                         VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Utente SNMPv3"/>
-                <StackPanel Style="{StaticResource SetText}">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Utente SNMPv3"/>
-                </StackPanel>
-              </DockPanel>
-              <Rectangle Style="{StaticResource SetSep}"/>
-              <DockPanel Style="{StaticResource SetRow}">
-                <ComboBox x:Name="SnmpAuthBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="150"
-                          VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice"
-                          AutomationProperties.Name="Autenticazione SNMPv3"/>
-                <StackPanel Style="{StaticResource SetText}">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Autenticazione"/>
-                  <TextBlock Style="{StaticResource SetNote}" Text="Automatica: la cerca DuckNote."/>
-                </StackPanel>
-              </DockPanel>
-              <Rectangle Style="{StaticResource SetSep}"/>
-              <DockPanel Style="{StaticResource SetRow}">
-                <PasswordBox x:Name="SnmpAuthPwd" DockPanel.Dock="Right" Style="{StaticResource PwdField}" Width="150"
-                             VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Password di autenticazione SNMPv3"/>
-                <StackPanel Style="{StaticResource SetText}">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Password"/>
-                  <TextBlock Style="{StaticResource SetNote}" Text="Vuota: niente firma né cifratura. Cifrata sul disco solo con la cassaforte."/>
-                </StackPanel>
-              </DockPanel>
-              <Rectangle Style="{StaticResource SetSep}"/>
-              <DockPanel Style="{StaticResource SetRow}">
-                <ComboBox x:Name="SnmpPrivBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="150"
-                          VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice"
-                          AutomationProperties.Name="Cifratura SNMPv3"/>
-                <StackPanel Style="{StaticResource SetText}">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Cifratura"/>
-                </StackPanel>
-              </DockPanel>
-              <Rectangle Style="{StaticResource SetSep}"/>
-              <DockPanel Style="{StaticResource SetRow}">
-                <PasswordBox x:Name="SnmpPrivPwd" DockPanel.Dock="Right" Style="{StaticResource PwdField}" Width="150"
-                             VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Password di cifratura SNMPv3"/>
-                <StackPanel Style="{StaticResource SetText}">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Password di cifratura"/>
-                  <TextBlock Style="{StaticResource SetNote}" Text="Vuota: la stessa dell'autenticazione."/>
-                </StackPanel>
-              </DockPanel>
-              <Rectangle Style="{StaticResource SetSep}"/>
-              <DockPanel Style="{StaticResource SetRow}">
-                <TextBox x:Name="SnmpContext" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="150" Tag="nessuno"
-                         VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Contesto SNMPv3"/>
-                <StackPanel Style="{StaticResource SetText}">
-                  <TextBlock Style="{StaticResource SetLabel}" Text="Contesto"/>
-                  <TextBlock Style="{StaticResource SetNote}" Text="Quasi sempre vuoto."/>
-                </StackPanel>
-              </DockPanel>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-        <TextBlock Text="SICUREZZA" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="16,12,16,14">
-            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="Le credenziali restano nelle Impostazioni, cifrate con la cassaforte quando c'è. Sulla mappa e nella nota c'è solo il nome dell'accesso."/>
-            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="SNMP e API solo verso indirizzi della rete locale (privati), senza proxy né redirezioni: le credenziali non escono dalla rete."/>
-            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="Le console e i router con un certificato fatto da sé: il primo che si vede si ricorda per il suo indirizzo, poi vale solo quello (come SSH)."/>
-            <TextBlock Style="{StaticResource SetNote}" TextWrapping="Wrap"
-                       Text="Meglio utenti di sola lettura: SNMPv3 con autenticazione e cifratura, un utente del gruppo read su MikroTik, una chiave UniFi solo per DuckNote."/>
-          </StackPanel>
-        </Border>
-          </StackPanel>
-        </Grid>
-      </ScrollViewer>
-      <ScrollViewer x:Name="PanelSystem" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-          </Grid.RowDefinitions>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="*"/>
-          </Grid.ColumnDefinitions>
-          <StackPanel>
-        <TextBlock Text="INFORMAZIONI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="DuckNote"/>
-              <TextBox x:Name="FactVersion" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="Sistema"/>
-              <TextBox x:Name="FactSystem" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="Runtime"/>
-              <TextBox x:Name="FactRuntime" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="Motore web"/>
-              <TextBox x:Name="FactEngine" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="Nella nota"/>
-              <TextBox x:Name="FactNote" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="Indirizzi"/>
-              <TextBox x:Name="FactHosts" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="Cassaforte"/>
-              <TextBox x:Name="FactVault" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource FactRow}">
-              <TextBlock Style="{StaticResource FactLabel}" Text="Salvataggio"/>
-              <TextBox x:Name="FactSaved" Style="{StaticResource FactValue}"/>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <Button DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Copia" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnCopyFacts"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Copia le informazioni"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Versione, sistema e contenuto della nota, senza percorsi né nomi: da incollare in una segnalazione."/>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="DeadHosts" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Analizza anche chi non risponde al ping">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Analizza anche chi non risponde al ping"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Molti firewall scartano il ping ma rispondono sulle porte: più lento, più completo."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="OfflinePorts" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Verifica le porte degli host offline">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Verifica le porte degli host offline"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: è acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
               </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-        <TextBlock Text="DATI" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <Button DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Apri" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnOpenFolder"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Cartella dei dati"/>
-                <TextBlock x:Name="DataFolder" Style="{StaticResource SetNote}" FontFamily="{StaticResource FMono}"/>
-                <TextBlock x:Name="DataSize" Style="{StaticResource SetNote}"/>
+            </Border>
+            <TextBlock Text="RITMO" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="Threads" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="256" LostFocus="OnNumbers" AutomationProperties.Name="Host analizzati insieme"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text=""/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Host analizzati insieme"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="Sockets" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="900" LostFocus="OnNumbers" AutomationProperties.Name="Connessioni aperte insieme"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text=""/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Connessioni aperte insieme"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Windows ha un numero finito di porte: alzare gli host senza alzare le connessioni non rende."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="PingCount" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="2" LostFocus="OnNumbers" AutomationProperties.Name="Ping per host"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text=""/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Ping per host"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="PingMs" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="800" LostFocus="OnNumbers" AutomationProperties.Name="Attesa del ping"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text="ms"/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Attesa del ping"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <TextBox x:Name="PortMs" Style="{StaticResource HintField}" Width="80" TextAlignment="Right" Tag="500" LostFocus="OnNumbers" AutomationProperties.Name="Attesa di una porta"/>
+                    <TextBlock Style="{StaticResource UnitText}" Text="ms"/>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Attesa di una porta"/>
+                  </StackPanel>
+                </DockPanel>
               </StackPanel>
-            </DockPanel>
+            </Border>
           </StackPanel>
-        </Border>
-        <TextBlock Style="{StaticResource SetFooter}" Text="La variabile DUCKNOTE_HOME sposta tutto altrove, per esempio su una chiavetta accanto all'eseguibile."/>
-          </StackPanel>
-          <StackPanel Grid.Column="2">
-        <TextBlock Text="AGGIORNAMENTI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <CheckBox x:Name="CheckUpdates" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch">
-                <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Controlla all'avvio"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Una richiesta anonima a GitHub per sapere se c'è una versione nuova: se c'è, si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer."/>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PanelProbe" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="NOMI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Dns" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Nome host via DNS inverso">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Nome host via DNS inverso"/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel x:Name="DnsRow" Style="{StaticResource SetRow}">
+                  <TextBox x:Name="DnsServer" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="160" Tag="1.1.1.1"
+                           VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Server DNS"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Server DNS"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Vuoto: quello di sistema."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="NetBios" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Nome, gruppo e MAC via NetBIOS">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Nome, gruppo e MAC via NetBIOS"/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Mdns" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Nome via mDNS (Bonjour)">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Nome via mDNS (Bonjour)"/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
               </StackPanel>
-              </CheckBox>
-            </DockPanel>
-            <Rectangle Style="{StaticResource SetSep}"/>
-            <DockPanel Style="{StaticResource SetRow}">
-              <Button x:Name="BtnUpdate" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Controlla adesso" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnUpdate"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock x:Name="UpdateVersion" Style="{StaticResource SetLabel}"/>
-                <TextBlock x:Name="UpdateText" Style="{StaticResource SetNote}"/>
+            </Border>
+            <TextBlock Text="SERVIZI" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Ssdp" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Descrizione via SSDP/UPnP">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Descrizione via SSDP/UPnP"/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Banners" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Banner, titolo web e certificato TLS">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Banner, titolo web e certificato TLS"/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Snmp" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Interrogazione SNMP">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Interrogazione SNMP"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Con l'SNMP predefinito della sezione Accessi."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Shares" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Condivisioni SMB">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Condivisioni SMB"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Più lento."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="Wmi" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Inventario via WMI/WinRM">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Inventario via WMI/WinRM"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Credenziali dell'utente corrente; fuori dominio serve un account locale."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
               </StackPanel>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-        <TextBlock Text="VERIFICA DEL CODICE" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" >
-          <StackPanel Margin="0,4">
-            <StackPanel Margin="16,12">
-              <TextBlock Style="{StaticResource SetLabel}" Text="SHA-256 dell'eseguibile in uso"/>
-              <TextBlock Style="{StaticResource SetNote}" Text="Da confrontare con le somme pubblicate con ogni release."/>
-              <TextBox x:Name="Fingerprint" Style="{StaticResource ReadOnlyValue}" FontFamily="{StaticResource FMono}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
-              <TextBlock x:Name="FingerprintPath" Style="{StaticResource SetNote}" FontFamily="{StaticResource FMono}"/>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-        <TextBlock Text="DISINSTALLAZIONE" Style="{StaticResource SetHeader}"/>
-        <Border Style="{StaticResource GroupCard}" BorderBrush="{DynamicResource RedBorder}" >
-          <StackPanel Margin="0,4">
-            <DockPanel Style="{StaticResource SetRow}">
-              <Button DockPanel.Dock="Right" Style="{StaticResource DangerBtn}" Content="Cancella tutto..." VerticalAlignment="Center" Margin="16,0,0,0" Click="OnWipe"/>
-              <StackPanel Style="{StaticResource SetText}">
-                <TextBlock Style="{StaticResource SetLabel}" Text="Cancella tutti i dati"/>
-                <TextBlock Style="{StaticResource SetNote}" Text="Nota, copie, impostazioni, scansioni e cassaforte: i byte vengono sovrascritti, poi i file rimossi. Non si torna indietro."/>
+            </Border>
+            <TextBlock Text="PRODUTTORI DEI MAC" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Button x:Name="BtnOui" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Aggiorna" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnOui"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Database IEEE"/>
+                    <TextBlock x:Name="OuiInfo" Style="{StaticResource SetNote}"/>
+                  </StackPanel>
+                </DockPanel>
               </StackPanel>
-            </DockPanel>
+            </Border>
           </StackPanel>
-        </Border>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PanelAccess" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="ACCESSI PER APPARATO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <StackPanel x:Name="AccessList"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Button x:Name="BtnAddAccess" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Aggiungi un accesso" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnAddAccess"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock x:Name="AccessCount" Style="{StaticResource SetLabel}"/>
+                    <TextBlock x:Name="AccessNote" Style="{StaticResource SetNote}"/>
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="SNMP PREDEFINITO" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <ComboBox x:Name="SnmpVersionBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="184"
+                            VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice" AutomationProperties.Name="Versione SNMP"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Versione SNMP"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Per la mappa e l'analisi. Gli apparati UniFi usano v3 con SHA e AES-128."/>
+                  </StackPanel>
+                </DockPanel>
+                <StackPanel x:Name="SnmpCommunityRows">
+                  <Rectangle Style="{StaticResource SetSep}"/>
+                  <DockPanel Style="{StaticResource SetRow}">
+                    <TextBox x:Name="Community" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="160" Tag="public"
+                             VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Community SNMP"/>
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Community SNMP"/>
+                    </StackPanel>
+                  </DockPanel>
+                </StackPanel>
+                <StackPanel x:Name="SnmpV3Rows">
+                  <Rectangle Style="{StaticResource SetSep}"/>
+                  <DockPanel Style="{StaticResource SetRow}">
+                    <TextBox x:Name="SnmpUser" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="160" Tag="utente"
+                             VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Utente SNMPv3"/>
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Utente SNMPv3"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <Rectangle Style="{StaticResource SetSep}"/>
+                  <DockPanel Style="{StaticResource SetRow}">
+                    <ComboBox x:Name="SnmpAuthBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="160"
+                              VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice" AutomationProperties.Name="Autenticazione SNMPv3"/>
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Autenticazione"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Automatica: la cerca DuckNote."/>
+                    </StackPanel>
+                  </DockPanel>
+                  <Rectangle Style="{StaticResource SetSep}"/>
+                  <DockPanel Style="{StaticResource SetRow}">
+                    <PasswordBox x:Name="SnmpAuthPwd" DockPanel.Dock="Right" Style="{StaticResource PwdField}" Width="160"
+                                 VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Password di autenticazione SNMPv3"/>
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Password"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Vuota: niente firma né cifratura. Cifrata sul disco solo con la cassaforte."/>
+                    </StackPanel>
+                  </DockPanel>
+                  <Rectangle Style="{StaticResource SetSep}"/>
+                  <DockPanel Style="{StaticResource SetRow}">
+                    <ComboBox x:Name="SnmpPrivBox" DockPanel.Dock="Right" Style="{StaticResource Combo}" Width="160"
+                              VerticalAlignment="Center" Margin="16,0,0,0" SelectionChanged="OnSnmpChoice" AutomationProperties.Name="Cifratura SNMPv3"/>
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Cifratura"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <Rectangle Style="{StaticResource SetSep}"/>
+                  <DockPanel Style="{StaticResource SetRow}">
+                    <PasswordBox x:Name="SnmpPrivPwd" DockPanel.Dock="Right" Style="{StaticResource PwdField}" Width="160"
+                                 VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Password di cifratura SNMPv3"/>
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Password di cifratura"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Vuota: la stessa dell'autenticazione."/>
+                    </StackPanel>
+                  </DockPanel>
+                  <Rectangle Style="{StaticResource SetSep}"/>
+                  <DockPanel Style="{StaticResource SetRow}">
+                    <TextBox x:Name="SnmpContext" DockPanel.Dock="Right" Style="{StaticResource HintMono}" Width="160" Tag="nessuno"
+                             VerticalAlignment="Center" Margin="16,0,0,0" LostFocus="OnTexts" AutomationProperties.Name="Contesto SNMPv3"/>
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Contesto"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Quasi sempre vuoto."/>
+                    </StackPanel>
+                  </DockPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="COME SI SCEGLIE" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE707;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource Blue}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Scelto sulla scheda"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="L'accesso scelto sulla scheda dell'apparato, nella mappa (SNMP o API › Accesso): vale per qualunque apparato, router e firewall compresi."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE774;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource Blue}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Che vale per il suo indirizzo"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Altrimenti il primo accesso che, con «Vale per», copre il suo indirizzo, la sua rete o il suo nome."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE713;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource Blue}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="L'SNMP predefinito"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Altrimenti quello qui sopra."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE721;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource AccentInk}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Esplora"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Da una console UniFi letta con l'API arrivano tutti i suoi apparati, con porte, uplink, client e reti. Da uno switch o un router: i vicini LLDP, CDP e MNDP, ognuno col suo accesso."/>
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="SICUREZZA" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource Green}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Credenziali nelle Impostazioni"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Cifrate con la cassaforte quando c'è. Sulla mappa e nella nota c'è solo il nome dell'accesso."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xEA18;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource Green}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Solo la rete locale"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="SNMP e API solo verso indirizzi privati, senza proxy né redirezioni: le credenziali non escono dalla rete."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE8D7;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource Green}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Certificati ricordati"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Il primo certificato fatto da sé di una console o di un router si ricorda per il suo indirizzo; poi vale solo quello, come con SSH."/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE77B;" Style="{StaticResource Icon}" FontSize="16" Width="18" Foreground="{DynamicResource Orange}" Margin="0,0,14,0"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Utenti di sola lettura"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="SNMPv3 con autenticazione e cifratura, un utente del gruppo read su MikroTik, una chiave UniFi solo per DuckNote."/>
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </Border>
           </StackPanel>
-        </Grid>
-      </ScrollViewer>
-      <ContentControl x:Name="PanelVault" Focusable="False" Visibility="Collapsed"/>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PanelUpdates" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="VERSIONE" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Button x:Name="BtnUpdate" DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Controlla adesso" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnUpdate"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock x:Name="UpdateVersion" Style="{StaticResource SetLabel}"/>
+                    <TextBlock x:Name="UpdateText" Style="{StaticResource SetNote}"/>
+                  </StackPanel>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <CheckBox x:Name="CheckUpdates" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="OnSwitch" AutomationProperties.Name="Controlla all'avvio">
+                    <StackPanel Style="{StaticResource SetText}">
+                      <TextBlock Style="{StaticResource SetLabel}" Text="Controlla all'avvio"/>
+                      <TextBlock Style="{StaticResource SetNote}" Text="Una richiesta anonima a GitHub per sapere se c'è una versione nuova: se c'è, si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer."/>
+                    </StackPanel>
+                  </CheckBox>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="VERIFICA DEL CODICE" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <StackPanel Margin="16,12" Tag="voce">
+                  <TextBlock Style="{StaticResource SetLabel}" Text="SHA-256 dell'eseguibile in uso"/>
+                  <TextBlock Style="{StaticResource SetNote}" Text="Da confrontare con le somme pubblicate con ogni release."/>
+                  <TextBox x:Name="Fingerprint" Style="{StaticResource ReadOnlyValue}" FontFamily="{StaticResource FMono}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
+                           AutomationProperties.Name="SHA-256 dell'eseguibile in uso"/>
+                  <TextBlock x:Name="FingerprintPath" Style="{StaticResource SetNote}" FontFamily="{StaticResource FMono}"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+        <ScrollViewer x:Name="PanelSystem" Style="{StaticResource SettingsScroll}" Visibility="Collapsed">
+          <StackPanel Style="{StaticResource SettingsColumn}">
+            <TextBlock Text="INFORMAZIONI" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="DuckNote"/>
+                  <TextBox x:Name="FactVersion" Style="{StaticResource FactValue}" AutomationProperties.Name="DuckNote"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="Sistema"/>
+                  <TextBox x:Name="FactSystem" Style="{StaticResource FactValue}" AutomationProperties.Name="Sistema"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="Runtime"/>
+                  <TextBox x:Name="FactRuntime" Style="{StaticResource FactValue}" AutomationProperties.Name="Runtime"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="Motore web"/>
+                  <TextBox x:Name="FactEngine" Style="{StaticResource FactValue}" AutomationProperties.Name="Motore web"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="Nella nota"/>
+                  <TextBox x:Name="FactNote" Style="{StaticResource FactValue}" AutomationProperties.Name="Nella nota"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="Indirizzi"/>
+                  <TextBox x:Name="FactHosts" Style="{StaticResource FactValue}" AutomationProperties.Name="Indirizzi"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="Cassaforte"/>
+                  <TextBox x:Name="FactVault" Style="{StaticResource FactValue}" AutomationProperties.Name="Cassaforte"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource FactRow}">
+                  <TextBlock Style="{StaticResource FactLabel}" Text="Salvataggio"/>
+                  <TextBox x:Name="FactSaved" Style="{StaticResource FactValue}" AutomationProperties.Name="Salvataggio"/>
+                </DockPanel>
+                <Rectangle Style="{StaticResource SetSep}"/>
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Copia" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnCopyFacts"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Copia le informazioni"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Versione, sistema e contenuto della nota, senza percorsi né nomi: da incollare in una segnalazione."/>
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="DATI" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource SoftBtn}" Content="Apri" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnOpenFolder"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Cartella dei dati"/>
+                    <TextBlock x:Name="DataFolder" Style="{StaticResource SetNote}" FontFamily="{StaticResource FMono}"/>
+                    <TextBlock x:Name="DataSize" Style="{StaticResource SetNote}"/>
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource SetFooter}" Text="La variabile DUCKNOTE_HOME sposta tutto altrove, per esempio su una chiavetta accanto all'eseguibile."/>
+            <TextBlock Text="DISINSTALLAZIONE" Style="{StaticResource SetHeader}"/>
+            <Border Style="{StaticResource GroupCard}" BorderBrush="{DynamicResource RedBorder}">
+              <StackPanel Margin="0,4">
+                <DockPanel Style="{StaticResource SetRow}">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource DangerBtn}" Content="Cancella tutto..." VerticalAlignment="Center" Margin="16,0,0,0" Click="OnWipe"/>
+                  <StackPanel Style="{StaticResource SetText}">
+                    <TextBlock Style="{StaticResource SetLabel}" Text="Cancella tutti i dati"/>
+                    <TextBlock Style="{StaticResource SetNote}" Text="Nota, copie, impostazioni, scansioni e cassaforte: i byte vengono sovrascritti, poi i file rimossi. Non si torna indietro."/>
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+        <ContentControl x:Name="PanelVault" Focusable="False" MaxWidth="720" Margin="24,0,24,12" Visibility="Collapsed"/>
+      </Grid>
     </Grid>
   </Grid>
 </UserControl>

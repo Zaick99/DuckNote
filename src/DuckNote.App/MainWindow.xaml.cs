@@ -51,6 +51,7 @@ public partial class MainWindow : Window
 
         RegisterPages();
         WireWorkspace();
+        WireNav();
         WireSidebar();
         SizeChanged += (_, _) => FitTitle();
 
@@ -77,32 +78,6 @@ public partial class MainWindow : Window
         _pages.Add(new("settings", "Impostazioni", () => new SettingsPage(_ws)));
     }
 
-    private void OnTab(object? sender, RoutedEventArgs e)
-    {
-        if (sender is RadioButton { Tag: string key } && key != _current) Navigate(key);
-    }
-
-    private void OnTabKey(object? sender, KeyEventArgs e)
-    {
-        if (e.Source is not RadioButton current || Keyboard.Modifiers != ModifierKeys.None) return;
-        var tabs = MainTabs.Children.OfType<RadioButton>().ToArray();
-        int index = Array.IndexOf(tabs, current);
-        if (index < 0) return;
-        int next = e.Key switch
-        {
-            Key.Left => (index + tabs.Length - 1) % tabs.Length,
-            Key.Right => (index + 1) % tabs.Length,
-            Key.Home => 0,
-            Key.End => tabs.Length - 1,
-            Key.Enter => index,
-            _ => -1
-        };
-        if (next < 0 || tabs[next].Tag is not string key) return;
-        e.Handled = true;
-        if (key != _current) Navigate(key);
-        tabs[next].Focus();
-    }
-
     private void OnPalette(object? sender, RoutedEventArgs e) => OpenPalette();
 
     private bool _compactTitle;
@@ -112,28 +87,8 @@ public partial class MainWindow : Window
         bool compact = ActualWidth < 1100;
         if (compact == _compactTitle) return;
         _compactTitle = compact;
-        StatusRight.Visibility = OptionalUp.Visibility = OptionalMap.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        StatusRight.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ShowSaved();
-    }
-
-    private void SetBadge(string key, int count, string tone, string? tooltip = null)
-    {
-        (Border box, TextBlock text) = (key, tone) switch
-        {
-            ("network", "Red") => (BadgeDown, BadgeDownText),
-            ("network", "Green") => (BadgeUp, BadgeUpText),
-            ("map", _) => (BadgeMap, BadgeMapText),
-            ("calendar", _) => (BadgeCalendar, BadgeCalendarText),
-            _ => throw new ArgumentOutOfRangeException(nameof(key))
-        };
-        if (box == BadgeCalendar)
-        {
-            box.SetResourceReference(Border.BackgroundProperty, tone + "Soft");
-            text.SetResourceReference(TextBlock.ForegroundProperty, tone);
-        }
-        box.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        text.Text = count > 999 ? "999+" : count.ToString(System.Globalization.CultureInfo.CurrentCulture);
-        box.ToolTip = tooltip;
     }
 
     // ---------------------------------------------------------------- navigazione
@@ -158,11 +113,7 @@ public partial class MainWindow : Window
 
         UpdateWelcome(key);
         _current = key;
-        foreach (RadioButton tab in MainTabs.Children.OfType<RadioButton>())
-        {
-            tab.IsChecked = Equals(tab.Tag, key);
-            tab.IsTabStop = tab.IsChecked == true || (key == "settings" && tab == NavNotes);
-        }
+        ShowNav(key);
         SettingsGlyph.SetResourceReference(TextBlock.ForegroundProperty, key == "settings" ? "AccentInk" : "LabelSecondary");
         if (key == "settings") BtnSettings.SetResourceReference(BackgroundProperty, "AccentSoft");
         else BtnSettings.ClearValue(BackgroundProperty);
@@ -236,14 +187,13 @@ public partial class MainWindow : Window
     /// <summary>Scheda in fondo alla sidebar. progress: 0..1 oppure null per nasconderla. dotToken: Green | Blue | Orange | Red.</summary>
     public void SetStatusCard(string title, string text, double? progress, string dotToken = "Green", string right = "", bool pulse = false)
     {
-        StatusCard.Visibility = Visibility.Visible;
+        Fx.Reveal(StatusCard, true);
         CardTitle.Text = title;
         StatusCard.ToolTip = text;
         CardText.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
         CardText.Text = text;
         CardRight.Text = right;
-        CardProgress.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
-        CardProgress.Value = progress ?? 0;
+        ShowScan(progress);
         CardDot.SetResourceReference(Shape.FillProperty, dotToken);
         Fx.Pulse(CardDot, pulse);
     }

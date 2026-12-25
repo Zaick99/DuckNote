@@ -11,7 +11,7 @@ import {
   KIND, PORTED, PORT_PRESETS, CABLES, SPEEDS, TONES, membersOf, parseCidr, inCidr, isIpv4, portOf, zeroBased, physical, hostKey,
   linkAtPort, portLabel, kindFromScan, nameFromScan, publicUrl, BANDS, BAY_KINDS, MOST_BAYS,
 } from './model.js';
-import { show, hide } from '../common/motion.js';
+import { show, hide, cascade, tween, stop, Curves } from '../common/motion.js';
 import { segments } from '../common/segments.js';
 import { vlanPicker } from './vlans.js';
 import { kindPicker } from './picker.js';
@@ -550,6 +550,8 @@ export class Inspector {
       'aria-valuemin': String(WIDTH.least),
       title: 'Trascina per allargare o stringere la scheda; doppio clic per la larghezza normale',
     });
+    this.told = null;
+    this.toldAt = -Infinity;
     this.el = h('aside', { class: 'dm-inspector', hidden: true, 'aria-label': 'Scheda' }, this.grip, this.top, this.scroller, this.foot);
     // l'ombra sotto le linguette quando si e' scesi, e sopra i comandi quando c'e' altro sotto
     this.scroller.addEventListener('scroll', () => this.edges(), { passive: true });
@@ -639,13 +641,19 @@ export class Inspector {
       this.key = null;
       if (this.visible) {
         this.visible = false;
-        hide(this.el, { dx: 10, dy: 0 });
+        hide(this.el, { dx: 24, dy: 0, ms: 170 });
       }
       return;
     }
     const key = ids.join(',') + (this.store.readonly ? '#ro' : '');
     if (key !== this.key || what === 'doc' || (what === 'map' && ids.some((id) => !this.store.find(id)))) {
       const other = key !== this.key;
+      // un apparato solo, diverso da quello di prima: la scheda lo presenta (enter, settle)
+      const fresh = ids.length === 1 && ids[0] !== this.told;
+      const before = this.visible && fresh ? this.el.offsetHeight : 0;
+      const hurry = performance.now() - this.toldAt < 180;
+      this.told = ids.length === 1 ? ids[0] : null;
+      this.toldAt = performance.now();
       this.key = key;
       this.build(ids);
       // un'altra scelta si legge dall'inizio
@@ -654,11 +662,51 @@ export class Inspector {
       // anche se stava ancora sparendo: la scheda torna (la nuova animazione ferma la vecchia)
       if (!this.visible) {
         this.visible = true;
-        show(this.el, { dx: 10, dy: 0, ms: 240 });
+        this.rest();
+        show(this.el, { dx: 28, dy: 0, ms: 300 });
+        for (const fit of this.fits) fit();
+        if (fresh) this.enter(60);
+        return;
+      }
+      for (const fit of this.fits) fit();
+      if (fresh && !hurry) {
+        this.settle(before);
+        this.enter(0);
       }
       return;
     }
     for (const up of this.ups) up();
+  }
+
+  /**
+   * Le parti della scheda arrivano una dopo l'altra, dall'alto: il segno dell'apparato con un
+   * piccolo scatto, poi il nome, i comandi, le linguette e i gruppi che si vedono.
+   */
+  enter(base) {
+    const shown = (list) => [...list].filter((el) => !el.hidden && el.offsetHeight > 0);
+    const panel = this.body.querySelector(':scope > .dm-tab-panel:not([hidden])');
+    const parts = [...shown(this.top.children), ...shown((panel ?? this.body).children)].slice(0, 9);
+    cascade(parts, (_, index) => base + index * 28, { ms: 300 });
+    const tile = this.top.querySelector('.dm-insp-tile');
+    if (tile) tween(tile, 'pop', 0.7, 1, 380, (v) => { tile.style.transform = `scale(${v})`; }, () => { tile.style.transform = ''; }, Curves.backOut(0.5));
+  }
+
+  /** Da un apparato all'altro la scheda cresce o si accorcia fino alla misura nuova, invece di saltarci. */
+  settle(before) {
+    this.rest();
+    const after = this.el.offsetHeight;
+    if (Math.abs(after - before) < 2) return;
+    // senza barra di scorrimento a meta' strada, se alla fine non serve
+    this.el.classList.toggle('settling', this.scroller.scrollHeight <= this.scroller.clientHeight + 1);
+    tween(this.el, 'height', before, after, 260, (v) => { this.el.style.height = `${v}px`; }, () => this.rest());
+  }
+
+  /** L'altezza torna quella di quel che c'e' scritto. */
+  rest() {
+    stop(this.el, 'height');
+    this.el.style.height = '';
+    this.el.classList.remove('settling');
+    this.edges();
   }
 
   /** Il cursore nel campo dato (doppio clic sulla mappa, F2): se e' in un'altra linguetta, prima quella. */
@@ -678,6 +726,7 @@ export class Inspector {
    */
   build(ids) {
     this.ups = [];
+    this.fits = [];
     this.tabs = null;
     const types = ids.map((id) => this.store.typeOf(id));
     let view;
@@ -810,6 +859,8 @@ export class Inspector {
       el.style.height = `${Math.min(el.scrollHeight + 2, 320)}px`;
       fitted = el.value;
     };
+    // appena scritto nella scheda non si vede ancora: si misura quando la scheda c'e' (refresh)
+    this.fits.push(fit);
     el.addEventListener('input', () => {
       this.store.update(id, { notes: el.value }, `${id}:notes`);
       fit();
@@ -942,7 +993,12 @@ export class Inspector {
       tile.querySelector('path').setAttribute('d', kindIcons[node.kind] ?? kindIcons.other);
       kindIcon.querySelector('path').setAttribute('d', kindIcons[node.kind] ?? kindIcons.other);
       kindName.textContent = kind.label;
-      fill(state, ...this.stateChip(node));
+      // si rifa' solo se cambia: l'alone dello stato non riparte a ogni aggiornamento
+      const chip = this.stateChip(node);
+      const said = chip.map((el) => el.title + el.className + el.textContent).join();
+      if (state.dataset.said === said) return;
+      state.dataset.said = said;
+      fill(state, ...chip);
     });
 
     const notes = this.section('Note', null, this.notes(id, true));
@@ -1079,6 +1135,8 @@ export class Inspector {
       button.tabIndex = on ? 0 : -1;
       tabs.panels.get(one).hidden = !on;
     }
+    // le note nate in una linguetta chiusa prendono la loro altezza adesso
+    if (changed) for (const fit of this.fits) fit();
     if (changed && user) {
       this.scroller.scrollTop = 0;
       const panel = tabs.panels.get(key);
