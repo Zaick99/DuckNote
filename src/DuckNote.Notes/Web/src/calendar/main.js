@@ -5,8 +5,8 @@
 
 import { h, icon, fill, typingIn, modKey } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
-import { Popups } from '../common/popups.js';
-import { show as appear, hide as vanish, pageAway, pageArrive, cascade, pressable } from '../common/motion.js';
+import { Popups, showToast } from '../common/popups.js';
+import { show as appear, pageAway, pageArrive, cascade, pressable } from '../common/motion.js';
 import { send, takeOutbox, activity, windowKey, applyTheme } from '../common/bridge.js';
 import {
   normalizeDoc, applyOp, writeItem, normalizeItem, localToday, parseDay, addDays, addMonths, partsOf,
@@ -73,7 +73,7 @@ function enter() {
 
 const app = h('div', { class: 'dm-app dc-app' });
 const popupLayer = h('div', { class: 'dm-popups' });
-const toastLayer = h('div', { class: 'dc-toasts', 'aria-live': 'polite' });
+const toastLayer = h('div', { class: 'dm-toasts dc-toasts', role: 'status' });
 document.body.append(app, popupLayer, toastLayer);
 pressable(document.body);
 const popups = new Popups(popupLayer);
@@ -503,13 +503,7 @@ function refreshCertSettings() {
 // ------------------------------------------------------------------ avvisi della pagina
 
 function toast(text, undo) {
-  const close = () => vanish(el, { dy: 8, ms: 160, done: () => el.remove() });
-  const el = h('div', { class: 'dc-toast', role: 'status' },
-    h('span', { class: 'dc-toast-text' }, text),
-    undo ? h('button', { class: 'dm-link-button', type: 'button', onclick: () => { undo(); close(); } }, 'Annulla') : null);
-  toastLayer.replaceChildren(el);
-  appear(el, { dy: 10, ms: 240 });
-  setTimeout(close, 6000);
+  showToast(toastLayer, text, { className: 'dc-toast', undo });
 }
 
 // ------------------------------------------------------------------ ricerca e tastiera
@@ -603,6 +597,7 @@ window.dc = {
   /** Il calendario della nota (il JSON di calendario.json) e quello che serve per i legami. */
   load(doc, options = {}) {
     popups.close();
+    toastLayer.replaceChildren();
     state.doc = normalizeDoc(parse(doc));
     state.readonly = !!options.readonly;
     if (Array.isArray(options.hosts)) state.hosts = options.hosts;

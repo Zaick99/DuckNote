@@ -8,105 +8,62 @@
         Background="{DynamicResource BgWindow}"
         FontSize="12.5"
         Icon="avares://DuckNote/Assets/duck.ico">
-  <!--
-    La shell di DuckNote: sidebar a tutta altezza (DuckNote, l'utente, Rete, i fogli con i loro
-    titoli, il monitoraggio), a destra la fascia del titolo (la barra di formattazione della nota,
-    il pallino del salvataggio, versione, lucchetto, Impostazioni, giorno/notte) e sotto la pagina.
+  <Window.Resources>
+    <ControlTheme x:Key="WorkspaceTab" TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+        <ControlTemplate>
+          <Border CornerRadius="8" Padding="10,0" Background="{TemplateBinding Background}"
+                  BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource BgHover}"/>
+        </Style>
+        <Style Selector="^:checked">
+          <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+          <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+        </Style>
+        <Style Selector="^:focus-visible">
+          <Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/>
+        </Style>
+    </ControlTheme>
+  </Window.Resources>
+  <!-- Le sezioni restano nel titolo anche con la sidebar chiusa.
     Sul Mac i semafori sono quelli del sistema; altrove li disegna DuckNote.
     La nota e' un WebView: niente della finestra puo' stargli sopra (sarebbe nascosto), quindi
     avvisi e menu sono finestrelle a parte e la sidebar, quando entra, spinge il foglio.
   -->
   <Panel>
-    <Grid x:Name="Shell" ColumnDefinitions="266,*">
+    <Grid x:Name="Shell" RowDefinitions="46,*" ColumnDefinitions="266,*">
 
       <!-- ===================== sidebar ===================== -->
-      <Border x:Name="Sidebar" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource Separator}" BorderThickness="0,0,1,0"
+      <Border x:Name="Sidebar" Grid.Row="1" Background="{DynamicResource BgSidebar}" BorderBrush="{DynamicResource Separator}" BorderThickness="0,0,1,0"
               ClipToBounds="True">
         <DockPanel Width="265" HorizontalAlignment="Left">
-          <Panel DockPanel.Dock="Top" Height="46" Background="Transparent" PointerPressed="OnTitleDrag" DoubleTapped="OnTitleDouble"/>
-
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,0,12,12" Spacing="10">
-            <Image x:Name="BrandLogo" Source="avares://DuckNote/Assets/duck.png" Width="34" Height="34" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="DuckNote" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Label}"/>
-              <!-- lo spazio di lavoro, se non e' il principale: un clic apre gli spazi -->
-              <Button x:Name="SpaceChip" Theme="{StaticResource Tool}" IsVisible="False" Padding="0" Height="18" HorizontalAlignment="Left" Click="OnSpaceChip">
-                <TextBlock x:Name="SpaceChipText" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
-              </Button>
-            </StackPanel>
-          </StackPanel>
-
-          <!-- chi sta usando DuckNote, con la sua papera e lo stato della cassaforte -->
-          <Button x:Name="BtnAccount" DockPanel.Dock="Top" Theme="{StaticResource MenuRow}" Margin="12,0,12,10" Padding="10,9"
-                  Background="{DynamicResource BgFieldAlt}" Click="OnAccount">
-            <Grid ColumnDefinitions="Auto,*">
-              <Panel Width="38" Height="38" VerticalAlignment="Center">
-                <Ellipse x:Name="AccountPhoto" Width="38" Height="38"/>
-                <Border x:Name="AccountBadge" Width="17" Height="17" CornerRadius="8.5" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                        Margin="0,0,-3,-3" BorderThickness="2" BorderBrush="{DynamicResource BgFieldAlt}" Background="{DynamicResource LabelQuaternary}">
-                  <ui:Glyph x:Name="AccountBadgeGlyph" Kind="unlock" Width="9" Height="9" Foreground="{DynamicResource LabelOnAccent}" Thickness="1.6"/>
-                </Border>
-              </Panel>
-              <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
-                <TextBlock x:Name="AccountName" FontWeight="SemiBold" Foreground="{DynamicResource Label}" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="AccountSub" Classes="caption" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="AccountVault" Classes="caption" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
-              </StackPanel>
-            </Grid>
+          <Button x:Name="SpaceChip" DockPanel.Dock="Top" Theme="{StaticResource Tool}" IsVisible="False"
+                  Margin="12,4,12,0" Padding="8,0" Height="28" HorizontalAlignment="Left" Focusable="True" Click="OnSpaceChip">
+            <TextBlock x:Name="SpaceChipText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}" TextTrimming="CharacterEllipsis"/>
           </Button>
-
-          <!-- Rete, con gli host spenti (rosso) e attivi (verde) -->
-          <Button x:Name="NavNetwork" DockPanel.Dock="Top" Theme="{StaticResource Nav}" Click="OnNetwork">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-              <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource Blue}">
-                <ui:Glyph Kind="network" Width="14" Height="14" Foreground="White"/>
-              </Border>
-              <TextBlock Grid.Column="1" Text="Rete" Margin="10,0,0,0" VerticalAlignment="Center"/>
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
-                <Border x:Name="BadgeDown" Classes="badge" Background="{DynamicResource RedSoft}" IsVisible="False">
-                  <TextBlock x:Name="BadgeDownText" Foreground="{DynamicResource Red}"/>
-                </Border>
-                <Border x:Name="BadgeUp" Classes="badge" Background="{DynamicResource GreenSoft}" IsVisible="False">
-                  <TextBlock x:Name="BadgeUpText" Foreground="{DynamicResource Green}"/>
-                </Border>
-              </StackPanel>
-            </Grid>
-          </Button>
-
-          <!-- Mappa: il disegno della rete, col numero degli apparati -->
-          <Button x:Name="NavMap" DockPanel.Dock="Top" Theme="{StaticResource Nav}" Click="OnMap">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-              <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource Teal}">
-                <ui:Glyph Kind="map" Width="14" Height="14" Foreground="White"/>
-              </Border>
-              <TextBlock Grid.Column="1" Text="Mappa" Margin="10,0,0,0" VerticalAlignment="Center"/>
-              <Border x:Name="BadgeMap" Grid.Column="2" Classes="badge" Background="{DynamicResource BgFieldAlt}" IsVisible="False">
-                <TextBlock x:Name="BadgeMapText" Foreground="{DynamicResource LabelSecondary}"/>
-              </Border>
-            </Grid>
-          </Button>
-
-          <!-- Calendario: appuntamenti, cose da fare e scadenze (anche dei certificati), col numero di oggi -->
-          <Button x:Name="NavCalendar" DockPanel.Dock="Top" Theme="{StaticResource Nav}" Click="OnCalendar">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-              <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource Orange}">
-                <ui:Glyph Kind="calendar" Width="14" Height="14" Foreground="White"/>
-              </Border>
-              <TextBlock Grid.Column="1" Text="Calendario" Margin="10,0,0,0" VerticalAlignment="Center"/>
-              <Border x:Name="BadgeCalendar" Grid.Column="2" Classes="badge" Background="{DynamicResource OrangeSoft}" IsVisible="False">
-                <TextBlock x:Name="BadgeCalendarText" Foreground="{DynamicResource Orange}"/>
-              </Border>
-            </Grid>
-          </Button>
-
           <!-- in fondo: il monitoraggio, con il pulsante che controlla gli host dei fogli -->
           <Border x:Name="StatusCard" DockPanel.Dock="Bottom" Classes="well" Margin="12,6,12,12" Padding="11,8">
             <StackPanel>
               <Grid ColumnDefinitions="*,Auto,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
                   <Ellipse x:Name="CardDot" Width="8" Height="8" Fill="{DynamicResource Green}" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="CardTitle" Text="Monitoraggio" FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Label}"/>
-                </StackPanel>
+                  <TextBlock x:Name="CardTitle" Grid.Column="1" Margin="7,0,0,0" TextTrimming="CharacterEllipsis" Text="Monitoraggio" FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Label}"/>
+              </Grid>
                 <TextBlock x:Name="CardRight" Grid.Column="1" Classes="caption" VerticalAlignment="Center" Margin="6,0,4,0"/>
                 <ContentControl x:Name="CommandsHost" Grid.Column="2" VerticalAlignment="Center"/>
               </Grid>
@@ -115,19 +72,62 @@
               <TextBlock x:Name="CardText" Classes="caption" TextWrapping="Wrap" Margin="0,3,0,0"/>
             </StackPanel>
           </Border>
-          <Rectangle DockPanel.Dock="Bottom" Classes="sep" Margin="16,0"/>
 
           <!-- al centro: i fogli con i loro titoli H1/H2 -->
           <ContentControl x:Name="NavigatorHost"/>
         </DockPanel>
       </Border>
 
-      <!-- ===================== contenuto ===================== -->
-      <Grid Grid.Column="1" RowDefinitions="46,*">
-        <Grid x:Name="TitleStrip" ColumnDefinitions="Auto,*,Auto" Background="Transparent" PointerPressed="OnTitleDrag" DoubleTapped="OnTitleDouble">
-          <!-- a sidebar nascosta: lo spazio dei semafori e del pulsante della sidebar -->
-          <Panel x:Name="TitleGap" Width="0"/>
-          <ContentControl x:Name="ToolbarHost" Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center"/>
+      <!-- Sezioni e comandi globali -->
+      <Grid x:Name="TitleStrip" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,Auto" Background="Transparent" PointerPressed="OnTitleDrag" DoubleTapped="OnTitleDouble">
+        <Panel x:Name="TitleGap" Width="124"/>
+        <StackPanel x:Name="MainTabs" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    AutomationProperties.Name="Sezioni di DuckNote">
+          <RadioButton x:Name="NavNotes" GroupName="workspace" Tag="notes" Theme="{StaticResource WorkspaceTab}"
+                       AutomationProperties.Name="Fogli" ToolTip.Tip="Scrivi e modifica gli appunti" Click="OnTab">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:Glyph Kind="note" Width="16" Height="16"/>
+              <TextBlock Text="Fogli" Margin="6,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavNetwork" GroupName="workspace" Tag="network" Theme="{StaticResource WorkspaceTab}"
+                       AutomationProperties.Name="Rete" ToolTip.Tip="Dispositivi e controlli di rete" Click="OnTab">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:Glyph Kind="network" Width="16" Height="16"/>
+              <TextBlock Text="Rete" Margin="6,0,0,0" VerticalAlignment="Center"/>
+              <Border x:Name="BadgeDown" Classes="badge" Background="{DynamicResource RedSoft}" Margin="5,0,0,0" IsVisible="False">
+                <TextBlock x:Name="BadgeDownText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Red}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <Grid x:Name="OptionalUp">
+                <Border x:Name="BadgeUp" Classes="badge" Background="{DynamicResource GreenSoft}" Margin="5,0,0,0" IsVisible="False">
+                  <TextBlock x:Name="BadgeUpText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Green}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+              </Grid>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavMap" GroupName="workspace" Tag="map" Theme="{StaticResource WorkspaceTab}"
+                       AutomationProperties.Name="Mappa" ToolTip.Tip="Apri la mappa di rete" Click="OnTab">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:Glyph Kind="map" Width="16" Height="16"/>
+              <TextBlock Text="Mappa" Margin="6,0,0,0" VerticalAlignment="Center"/>
+              <Grid x:Name="OptionalMap">
+                <Border x:Name="BadgeMap" Classes="badge" Background="{DynamicResource BgFieldAlt}" Margin="5,0,0,0" IsVisible="False">
+                  <TextBlock x:Name="BadgeMapText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource LabelSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+              </Grid>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="NavCalendar" GroupName="workspace" Tag="calendar" Theme="{StaticResource WorkspaceTab}"
+                       AutomationProperties.Name="Calendario" ToolTip.Tip="Agenda e scadenze" Click="OnTab">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <ui:Glyph Kind="calendar" Width="16" Height="16"/>
+              <TextBlock Text="Calendario" Margin="6,0,0,0" VerticalAlignment="Center"/>
+              <Border x:Name="BadgeCalendar" Classes="badge" Background="{DynamicResource OrangeSoft}" Margin="5,0,0,0" IsVisible="False">
+                <TextBlock x:Name="BadgeCalendarText" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Orange}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
           <StackPanel x:Name="TitleRight" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
             <!-- lo stato del salvataggio in parole: «Salvataggio…», «Salvato alle 11.39»,
                  «Salvataggio non riuscito · Riprova» (allora e' anche il pulsante che riprova) -->
@@ -138,18 +138,22 @@
               </StackPanel>
             </Button>
             <TextBlock x:Name="Version" Classes="caption" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <Button x:Name="BtnLock" Theme="{StaticResource Tool}" Width="30" Click="OnLockButton">
+            <Button x:Name="BtnPalette" Theme="{StaticResource Tool}" Width="30" Focusable="True" AutomationProperties.Name="Vai a" Click="OnPalette">
+              <ui:Glyph Kind="search"/>
+            </Button>
+            <Button x:Name="BtnLock" Focusable="True" AutomationProperties.Name="Cassaforte e uscita" Theme="{StaticResource Tool}" Width="30" Click="OnLockButton">
               <ui:Glyph x:Name="LockGlyph" Kind="unlock"/>
             </Button>
-            <Button x:Name="BtnSettings" Theme="{StaticResource Tool}" Width="30" Click="OnSettings" ToolTip.Tip="Impostazioni (premuto di nuovo torna alla pagina di prima)">
-              <ui:Glyph Kind="settings"/>
+            <Button x:Name="BtnSettings" Focusable="True" AutomationProperties.Name="Impostazioni" Theme="{StaticResource Tool}" Width="30" Click="OnSettings" ToolTip.Tip="Impostazioni (premuto di nuovo torna alla pagina di prima)">
+              <ui:Glyph x:Name="SettingsGlyph" Kind="settings"/>
             </Button>
-            <Button x:Name="BtnTheme" Theme="{StaticResource Tool}" Width="30" Click="OnTheme" ToolTip.Tip="Aspetto chiaro / scuro">
+            <Button x:Name="BtnTheme" Focusable="True" AutomationProperties.Name="Cambia tema" Theme="{StaticResource Tool}" Width="30" Click="OnTheme" ToolTip.Tip="Aspetto chiaro / scuro">
               <ui:Glyph x:Name="ThemeGlyph" Kind="moon"/>
             </Button>
           </StackPanel>
         </Grid>
-
+      <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
+        <ContentControl x:Name="ToolbarHost" IsVisible="False" Focusable="False" Height="40" Margin="10,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch"/>
         <Panel x:Name="PageHost" Grid.Row="1"/>
       </Grid>
     </Grid>
@@ -161,7 +165,7 @@
         <Button Classes="light" Background="#FEBC2E" Click="OnMinimize" ToolTip.Tip="Riduci a icona"/>
         <Button Classes="light" Background="#28C840" Click="OnMaximize" ToolTip.Tip="Ingrandisci"/>
       </StackPanel>
-      <Button x:Name="BtnSidebar" Theme="{StaticResource Tool}" Width="30" VerticalAlignment="Center" Margin="4,0,0,0" Click="OnSidebarToggle">
+      <Button x:Name="BtnSidebar" Focusable="True" AutomationProperties.Name="Barra laterale" Theme="{StaticResource Tool}" Width="30" VerticalAlignment="Center" Margin="4,0,0,0" Click="OnSidebarToggle">
         <ui:Glyph Kind="sidebar"/>
       </Button>
     </StackPanel>
@@ -171,6 +175,10 @@
   </Panel>
 
   <Window.Styles>
+    <Style Selector="Button#BtnSettings.current">
+      <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+    </Style>
     <Style Selector="Button.light">
       <Setter Property="Width" Value="12"/>
       <Setter Property="Height" Value="12"/>

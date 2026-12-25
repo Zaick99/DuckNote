@@ -2,6 +2,22 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.47] - 2026-12-25
+
+**Faster access to sheets, network, map and calendar.**
+
+### Changed
+
+- **Fogli**, **Rete**, **Mappa** and **Calendario** are now tabs at the top. They stay visible with the sidebar closed. The sheet formatting bar sits below them only when needed.
+- The sidebar starts with the books and sheets instead of a profile picture, user name and computer name. Use the padlock for vault options and **Esci**, and the magnifier for **Vai a**.
+- Use Left, Right, Home and End to change tabs or a segmented selection. Map and calendar menus support keyboard navigation and return focus on Escape.
+- Notification cards show the source, time and a separate **Azioni** button when there are choices. Timed messages pause while hovered or focused. Map and calendar messages have a close button.
+
+### Fixed
+
+- In smaller windows, network controls and filters use separate rows when necessary. Settings stack vertically so the last option stays reachable.
+- The initial work mode notification no longer covers the vault choice. The sidebar no longer repeats the same monitoring state next to the manual controls.
+
 ## [0.0.46] - 2026-12-22
 
 **More room for the map and calendar in smaller windows.**

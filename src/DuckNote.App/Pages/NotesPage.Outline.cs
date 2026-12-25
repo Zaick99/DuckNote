@@ -86,7 +86,8 @@ public partial class NotesPage
             many += " · " + DuckNote.Notes.Settings.WorkModes.Label(_ws.Settings.WorkMode);
         }
 
-        OutlineFoot.Text = rows.Count == 0 ? $"{many}, niente che corrisponda" : many;
+        OutlineFoot.Text = DuckNote.Notes.Status.OutlineStatus.Caption(pages, rows.Count == 0 && !string.IsNullOrWhiteSpace(OutlineFilter.Text));
+        OutlineFoot.ToolTip = many;
 
         // nell'indice e' evidenziato il foglio aperto (o un suo titolo), non quello di prima
         if (_front && _sheet is not null && (OutlineList.SelectedItem as OutlineItem)?.Row.PageId != _sheet.Id

@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -41,6 +43,25 @@ public static class Segments
             Child = host
         };
         well.Classes.Add("well");
+        well.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Source is not RadioButton current || e.KeyModifiers != KeyModifiers.None) return;
+            var choices = radios.Where(r => r.IsEffectivelyEnabled && r.IsEffectivelyVisible && r.GroupName == current.GroupName).ToArray();
+            int index = Array.IndexOf(choices, current);
+            if (index < 0) return;
+            int next = e.Key switch
+            {
+                Key.Left => (index + choices.Length - 1) % choices.Length,
+                Key.Right => (index + 1) % choices.Length,
+                Key.Home => 0,
+                Key.End => choices.Length - 1,
+                _ => -1
+            };
+            if (next < 0) return;
+            e.Handled = true;
+            choices[next].IsChecked = true;
+            choices[next].Focus(NavigationMethod.Directional);
+        }, RoutingStrategies.Tunnel);
 
         RadioButton? Chosen() => radios.FirstOrDefault(radio => radio.IsChecked == true);
 

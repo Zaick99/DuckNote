@@ -20,6 +20,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../src/DuckNote.App/MainWindow.xaml" LogicalName="Windows.xaml" />
+    <EmbeddedResource Include="../../src/DuckNote.Desktop/MainWindow.axaml" LogicalName="Desktop.axaml" />
     <Using Include="Xunit" />
   </ItemGroup>
 

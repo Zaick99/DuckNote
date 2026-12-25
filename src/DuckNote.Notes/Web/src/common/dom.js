@@ -71,6 +71,24 @@ export function disclosure(id, target, classes, label, count) {
   return button;
 }
 
+/** Frecce e Inizio/Fine fra i pulsanti attivi, senza muovere anche la mappa o il calendario. */
+export function focusByKey(event, buttons, axis = 'vertical') {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const key = event.key;
+  const next = (axis !== 'horizontal' && key === 'ArrowDown') || (axis !== 'vertical' && key === 'ArrowRight');
+  const prev = (axis !== 'horizontal' && key === 'ArrowUp') || (axis !== 'vertical' && key === 'ArrowLeft');
+  if (!next && !prev && key !== 'Home' && key !== 'End') return;
+  const list = [...buttons].filter((button) => !button.disabled && !button.hidden);
+  if (!list.length) return;
+  const at = list.indexOf(document.activeElement);
+  const last = list.length - 1;
+  const index = next ? (at + 1) % list.length : prev ? (at <= 0 ? last : at - 1) : key === 'End' ? last : 0;
+  event.preventDefault();
+  event.stopPropagation();
+  list[index].focus();
+  return list[index];
+}
+
 /** Imposta un attributo solo se cambia: il disegno si rifa' spesso, il DOM no. */
 export function attr(el, name, value) {
   const text = value == null ? null : String(value);

@@ -1,7 +1,7 @@
 // Le linguette con la pillola che scorre, come i segmentati delle app (Seg.Slide su Windows,
 // Segments.Well sul Mac): la mappa e il calendario le usano uguali.
 
-import { h, icon } from './dom.js';
+import { h, icon, focusByKey } from './dom.js';
 import { tween, Curves, stop } from './motion.js';
 
 /**
@@ -32,6 +32,9 @@ export function segments(items, onChange) {
     buttons.set(item.id, button);
     wrap.append(button);
   }
+  wrap.addEventListener('keydown', (event) => {
+    if (!wrap.classList.contains('disabled')) focusByKey(event, buttons.values(), 'both')?.click();
+  });
   const place = (immediate) => {
     const button = buttons.get(value);
     if (!button || !button.offsetWidth) return;
@@ -57,7 +60,10 @@ export function segments(items, onChange) {
   };
   const set = (id, immediate = false) => {
     value = id;
+    // Se il protocollo è automatico nessun segmento è selezionato: si entra dal primo.
+    const entry = buttons.get(id) ?? buttons.values().next().value;
     for (const [key, button] of buttons) {
+      button.tabIndex = button === entry ? 0 : -1;
       button.classList.toggle('on', key === id);
       button.setAttribute('aria-checked', String(key === id));
     }

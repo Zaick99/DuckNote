@@ -84,6 +84,9 @@
       <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Separator}"/>
     </Style>
-    <Style Selector="MenuItem"><Setter Property="FontSize" Value="12.5"/></Style>
+    <Style Selector="MenuItem">
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="MinHeight" Value="32"/>
+    </Style>
   </Application.Styles>
 </Application>

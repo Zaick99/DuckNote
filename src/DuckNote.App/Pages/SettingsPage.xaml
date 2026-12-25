@@ -64,7 +64,11 @@
 
     <Grid Grid.Row="2" Grid.Column="1" ClipToBounds="True">
       <ScrollViewer x:Name="PanelLook" VerticalScrollBarVisibility="Auto">
-        <Grid Margin="0,0,4,8">
+        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="18"/>
@@ -123,7 +127,11 @@
         </Grid>
       </ScrollViewer>
       <ScrollViewer x:Name="PanelNote" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8">
+        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="18"/>
@@ -170,7 +178,11 @@
         </Grid>
       </ScrollViewer>
       <ScrollViewer x:Name="PanelScan" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8">
+        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="18"/>
@@ -291,7 +303,11 @@
         </Grid>
       </ScrollViewer>
       <ScrollViewer x:Name="PanelProbe" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8">
+        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="18"/>
@@ -400,7 +416,11 @@
         </Grid>
       </ScrollViewer>
       <ScrollViewer x:Name="PanelAccess" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8">
+        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="18"/>
@@ -547,7 +567,11 @@
         </Grid>
       </ScrollViewer>
       <ScrollViewer x:Name="PanelSystem" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-        <Grid Margin="0,0,4,8">
+        <Grid Margin="0,0,4,8" SizeChanged="OnColumnsSize">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="18"/>
