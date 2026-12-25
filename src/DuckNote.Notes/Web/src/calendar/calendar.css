@@ -11,7 +11,13 @@
 .dc-toolbar { gap: 2px; }
 .dc-toolbar [aria-controls="dc-day"] { margin-left: 2px; }
 .dc-toolbar [aria-controls="dc-day"]:disabled { opacity: 0.6; }
-.dc-title { margin: 0 10px 0 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.dc-title { min-width: 0; margin: 0 10px 0 8px; overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+/* quando il posto finisce (un carattere di sistema largo, una lingua piu' lunga) cede prima la
+   ricerca, poi il titolo: i pulsanti non si tagliano mai. Il numero e' cosi' grande perche' al
+   titolo non tocchi nemmeno una frazione di pixel, che basterebbe a mettergli i puntini */
+.dc-toolbar > * { flex-shrink: 0; }
+.dc-toolbar .dm-search-box { flex-shrink: 1000000; min-width: 72px; }
+.dc-toolbar .dc-title { flex-shrink: 1; }
 .dc-toolbar .dm-chip { margin-left: 4px; }
 .dc-new { margin-left: 6px; }
 .dc-new .dm-icon { stroke-width: 2; }
@@ -421,6 +427,11 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
   .dc-pill.done::after { content: '✓'; font-weight: 700; }
   .dc-more { align-self: center; }
 }
+@media (max-width: 960px) {
+  /* di «Sola lettura» resta il lucchetto; le parole le dice il suggerimento, e un lettore le legge */
+  .dc-toolbar .dm-chip { padding-inline: 5px; }
+  .dc-toolbar .dm-chip > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @media (max-width: 860px) {
   .dc-panel { width: 290px; }
   .dc-day-head { gap: 8px; }
@@ -432,7 +443,6 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 }
 @media (min-width: 621px) and (max-width: 710px) {
   .dc-toolbar { padding-inline: 6px; }
-  .dc-toolbar .dm-search-box { min-width: 72px; }
   .dc-title { margin-inline: 4px; font-size: 14px; }
 }
 @media (max-width: 620px) {

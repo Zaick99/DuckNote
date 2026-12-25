@@ -127,7 +127,7 @@ const optionsButton = h('button', { class: 'dm-tool dm-press', type: 'button', t
 optionsButton.dataset.menuAlign = 'right';
 const newButton = h('button', { class: 'dm-button primary dm-press dc-new', type: 'button', title: L.T('Una voce nuova nel giorno scelto (N)'), 'aria-label': L.T('Nuovo'), onclick: () => create(state.selected) },
   icon(uiIcons.add, 13), h('span', {}, L.T('Nuovo')));
-const readonlyChip = h('span', { class: 'dm-chip tone-Orange', hidden: true }, L.T('Sola lettura'));
+const readonlyChip = h('span', { class: 'dm-chip tone-Orange', title: L.T('Sola lettura'), hidden: true }, icon(uiIcons.lock, 11), h('span', {}, L.T('Sola lettura')));
 
 // La preferenza riguarda solo il giorno: risultati, schede e bozze devono restare visibili.
 let dayShown = true;
@@ -229,6 +229,7 @@ function render() {
   const [y, m] = partsOf(`${state.month}-01`);
   const name = weekly ? weekLabel(week.firstDay()) : `${MONTHS[m - 1]} ${y}`;
   title.textContent = name.charAt(0).toUpperCase() + name.slice(1);
+  title.title = title.textContent;
   readonlyChip.hidden = !state.readonly;
   newButton.disabled = state.readonly;
   say(prevButton, weekly ? L.T('Settimana prima (Pag su)') : L.T('Mese prima (Pag su)'));

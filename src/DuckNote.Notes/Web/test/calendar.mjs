@@ -704,6 +704,30 @@ await check('mese compatto: Oggi, data e appuntamenti leggibili anche in sola le
   }
 });
 
+await check('la barra non taglia nessun pulsante, a ogni larghezza e anche con un carattere di sistema largo', async () => {
+  const viewport = page.viewportSize();
+  // le lettere piu' larghe: come farebbe un carattere di sistema largo, senza doverlo avere
+  const wide = await page.addStyleTag({ content: '.dc-toolbar.larga { letter-spacing: 0.06em; }' });
+  try {
+    for (const readonly of [true, false]) for (const view of ['month', 'week']) {
+      await load({ items: [] }, { today: '2027-09-29', readonly, view });
+      for (const large of [false, true]) for (let width = 360; width <= 1000; width += 40) {
+        await page.setViewportSize({ width, height: 620 });
+        const cut = await page.evaluate((on) => {
+          const bar = document.querySelector('.dc-toolbar');
+          bar.classList.toggle('larga', on);
+          return bar.scrollWidth - bar.clientWidth;
+        }, large);
+        assert(cut <= 0, `tagliata di ${cut} px a ${width} px (${view}, ${readonly ? 'sola lettura' : 'modificabile'}${large ? ', carattere largo' : ''})`);
+      }
+    }
+  } finally {
+    await wide.evaluate((style) => style.remove());
+    await page.evaluate(() => document.querySelector('.dc-toolbar').classList.remove('larga'));
+    await page.setViewportSize(viewport);
+  }
+});
+
 await check('mese basso: le voci e +N restano dentro la lista, anche al limite delle due righe', async () => {
   const viewport = page.viewportSize();
   try {
