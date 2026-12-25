@@ -227,7 +227,7 @@ public sealed class VaultStore : IDisposable
         if (IsDamaged)
         {
             throw new InvalidOperationException(
-                "Il contenitore è danneggiato: recupera da store.bin.bak prima di salvare.");
+                L.T("Il contenitore è danneggiato: recupera da store.bin.bak prima di salvare."));
         }
 
         byte[] serialised = _sections.Serialise();
@@ -325,7 +325,7 @@ public sealed class VaultStore : IDisposable
 
         if (IsDamaged)
         {
-            throw new InvalidOperationException("Il contenitore è danneggiato: prima si recupera dalla copia.");
+            throw new InvalidOperationException(L.T("Il contenitore è danneggiato: prima si recupera dalla copia."));
         }
 
         SecretKey previous = _key;
@@ -424,8 +424,7 @@ public sealed class VaultStore : IDisposable
             if (File.Exists(_path))
             {
                 File.Copy(_path, BackupPath, overwrite: true);
-                SecureFile.PinTimestamps(BackupPath);
-                _lastBackup = DateTime.UtcNow;
+                    _lastBackup = DateTime.UtcNow;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -444,7 +443,6 @@ public sealed class VaultStore : IDisposable
         try
         {
             File.Copy(_path, BackupPath, overwrite: true);
-            SecureFile.PinTimestamps(BackupPath);
             _lastBackup = now;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

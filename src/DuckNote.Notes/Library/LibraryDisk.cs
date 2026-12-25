@@ -44,6 +44,43 @@ internal static class LibraryDisk
         || name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)
         || name.Equals(".DS_Store", StringComparison.Ordinal);
 
+    private const string AsideSuffix = ".rovinato";
+
+    /// <summary>Un file che non si apriva e che DuckNote ha messo da parte.</summary>
+    public static bool IsAside(string path) => path.EndsWith(AsideSuffix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Il nome che aveva un file messo da parte.</summary>
+    public static string BeforeAside(string path)
+    {
+        string name = path[..^AsideSuffix.Length];
+        int dot = name.LastIndexOf('.');
+        return dot > 0 && name[(dot + 1)..].All(char.IsAsciiDigit) && Path.HasExtension(name[..dot]) ? name[..dot] : name;
+    }
+
+    /// <summary>
+    /// Un file che non si apre non si butta e non si copre: resta accanto, con un nome che la
+    /// lettura salta e che non prende il posto di uno messo da parte prima.
+    /// </summary>
+    public static bool SetAside(string path)
+    {
+        try
+        {
+            string aside = path + AsideSuffix;
+
+            for (int n = 2; File.Exists(aside); n++)
+            {
+                aside = $"{path}.{n}{AsideSuffix}";
+            }
+
+            File.Move(path, aside);
+            return true;
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public static IEnumerable<string> Files(string folder)
     {
         try

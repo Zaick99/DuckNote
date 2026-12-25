@@ -2,7 +2,8 @@ namespace DuckNote.Notes.Scanning;
 
 /// <summary>
 /// Il filtro della tabella degli host. Testo libero cerca dappertutto; "campo:valore" cerca
-/// in un campo solo (ip: nome: mac: porta: os: tipo: produttore: gruppo: web: nota:). Piu'
+/// in un campo solo (ip: nome: mac: porta: os: tipo: produttore: gruppo: web: nota: stato:, o in
+/// inglese name: port: type: vendor: group: note: state:). Piu'
 /// condizioni devono valere tutte. Un valore fra virgolette puo' contenere spazi.
 /// </summary>
 public sealed class HostQuery
@@ -20,7 +21,17 @@ public sealed class HostQuery
         ["gruppo"] = "gruppo",
         ["web"] = "web",
         ["nota"] = "nota",
-        ["stato"] = "stato"
+        ["stato"] = "stato",
+        // gli stessi in inglese: valgono sempre tutti e due
+        ["name"] = "nome",
+        ["port"] = "porte",
+        ["ports"] = "porte",
+        ["type"] = "tipo",
+        ["vendor"] = "produttore",
+        ["group"] = "gruppo",
+        ["note"] = "nota",
+        ["state"] = "stato",
+        ["status"] = "stato"
     };
 
     private readonly List<(string? Field, string Value)> _terms = [];

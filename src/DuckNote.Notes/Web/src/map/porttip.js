@@ -10,6 +10,7 @@
 import { h, fill } from '../common/dom.js';
 import { mapVlans } from './model.js';
 import { PORT_STATES, durationText, mbpsText, wattsText, bytesText, diskProblems, diskOtherProblems, diskHealthText, diskHeat, levelOf } from './snmp.js';
+import { L } from '../common/words.js';
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const whole = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -58,7 +59,7 @@ export class PortTip {
     const used = this.scene.layout?.ports?.get(node.id)?.get(key) ?? null;
     // la porta letta via SNMP, se l'apparato si legge: com'e' davvero
     const live = this.scene.liveOf?.(node)?.get(key) ?? null;
-    const name = `${kind === 'cage' ? 'SFP' : 'Porta'} ${n}`;
+    const name = `${kind === 'cage' ? 'SFP' : L.T('Porta')} ${n}`;
     const lines = [];
     let state;
     if (live) {
@@ -72,14 +73,14 @@ export class PortTip {
     const label = used?.label || (live ? live.iface.name || live.iface.descr : '');
     lines.push(h('span', { class: 'dm-tip-head' }, name, label ? h('span', { class: 'dm-tip-port' }, ` · ${label}`) : null, state));
     if (used) {
-      lines.push(h('span', { class: 'dm-tip-line' }, 'Collegata a ', h('b', {}, used.other || 'un apparato'), used.otherPort ? h('span', { class: 'dm-tip-port' }, ` · ${used.otherPort}`) : null));
+      lines.push(h('span', { class: 'dm-tip-line' }, L.T('Collegata a '), h('b', {}, used.other || L.T('un apparato')), used.otherPort ? h('span', { class: 'dm-tip-port' }, ` · ${used.otherPort}`) : null));
       const names = vlanNames(this.store.map);
       const vlan = (id) => (names.has(id) ? `${id} · ${names.get(id)}` : String(id));
-      const text = used.vlans.all ? 'Tutte le VLAN (trunk)'
-        : `${used.vlans.untagged != null ? `Non taggata VLAN ${vlan(used.vlans.untagged)}` : 'Nessuna VLAN non taggata'}${used.vlans.tagged.length ? ` · taggate ${used.vlans.tagged.join(', ')}` : ''}`;
+      const text = used.vlans.all ? L.T('Tutte le VLAN (trunk)')
+        : `${used.vlans.untagged != null ? L.T`Non taggata VLAN ${vlan(used.vlans.untagged)}` : L.T('Nessuna VLAN non taggata')}${used.vlans.tagged.length ? L.T` · taggate ${used.vlans.tagged.join(', ')}` : ''}`;
       lines.push(h('span', { class: 'dm-tip-line muted' }, text));
     } else {
-      lines.push(h('span', { class: 'dm-tip-line muted' }, live?.state === 'up' ? 'Collegata, ma sulla mappa non c\'è il cavo' : 'Libera'));
+      lines.push(h('span', { class: 'dm-tip-line muted' }, live?.state === 'up' ? L.T('Collegata, ma sulla mappa non c\'è il cavo') : L.T('Libera')));
     }
     if (live) lines.push(...this.liveLines(live, this.store.snmpOf?.(node)?.errorWindow ?? 0));
     this.place(jack, lines);
@@ -108,32 +109,32 @@ export class PortTip {
   liveLines(live, window) {
     const { iface } = live;
     const out = [];
-    if (live.state === 'absent') return [h('span', { class: 'dm-tip-line' }, 'Nessun modulo nella gabbia')];
-    const since = iface.since != null ? ` da ${durationText(iface.since)}` : '';
-    const said = live.state === 'disabled' ? ' (spenta da chi gestisce l\'apparato)' : '';
+    if (live.state === 'absent') return [h('span', { class: 'dm-tip-line' }, L.T('Nessun modulo nella gabbia'))];
+    const since = iface.since != null ? L.T` da ${durationText(iface.since)}` : '';
+    const said = live.state === 'disabled' ? L.T(' (spenta da chi gestisce l\'apparato)') : '';
     out.push(h('span', { class: 'dm-tip-line' }, `${capital(PORT_STATES[live.state])}${since}${said}`));
     if (live.state === 'up' && (iface.speed || iface.duplex)) {
       // la velocita' in giallo se e' un problema (10 Mbit/s, una porta Gigabit ferma a 100, ...)
       const slow = (live.problems ?? []).some((one) => one.rule === 'port-slow' && one.level !== 'info');
-      out.push(h('span', { class: 'dm-tip-line' }, h('span', { class: slow || iface.speed === 10 ? 'warn' : '' }, mbpsText(iface.speed) || 'Velocità non detta'),
-        iface.duplex ? h('span', { class: iface.duplex === 'half' ? 'warn' : '' }, ` · ${iface.duplex} duplex`) : null));
+      out.push(h('span', { class: 'dm-tip-line' }, h('span', { class: slow || iface.speed === 10 ? 'warn' : '' }, mbpsText(iface.speed) || L.T('Velocità non detta')),
+        iface.duplex ? h('span', { class: iface.duplex === 'half' ? 'warn' : '' }, L.T` · ${iface.duplex} duplex`) : null));
     }
     if (iface.poe === 'on' || iface.poe === 'searching') {
-      out.push(h('span', { class: 'dm-tip-line' }, iface.poe === 'on' ? `PoE: dà corrente${iface.poeWatts ? ` (${wattsText(iface.poeWatts)})` : ''}` : 'PoE: aspetta un apparato da alimentare'));
+      out.push(h('span', { class: 'dm-tip-line' }, iface.poe === 'on' ? L.T`PoE: dà corrente${iface.poeWatts ? ` (${wattsText(iface.poeWatts)})` : ''}` : L.T('PoE: aspetta un apparato da alimentare')));
     }
     // i problemi, dal piu' grave (errori, PoE, Spanning Tree, velocita', scarti, cadute); il cavo su
     // una porta spenta, l'half duplex e i 10 Mbit/s (detti cosi') li dicono gia' le righe di sopra, colorate
     for (const problem of live.problems ?? []) {
-      if (['port-half', 'port-down', 'port-disabled'].includes(problem.rule) || (problem.rule === 'port-slow' && problem.text === 'collegata a 10 Mbit/s')) continue;
+      if (['port-half', 'port-down', 'port-disabled'].includes(problem.rule) || (problem.rule === 'port-slow' && problem.text === L.T('collegata a 10 Mbit/s'))) continue;
       out.push(h('span', { class: `dm-tip-line wrap ${problem.level === 'info' ? 'muted' : problem.level}` }, capital(problem.text)));
     }
     const total = (iface.inErrors ?? 0) + (iface.outErrors ?? 0);
     if (live.errors === 0 && total > 0) {
-      out.push(h('span', { class: 'dm-tip-line muted' }, `Nessun errore nuovo (${whole(total)} in tutto)`));
+      out.push(h('span', { class: 'dm-tip-line muted' }, L.T`Nessun errore nuovo (${whole(total)} in tutto)`));
     } else if (live.errors === null && total > 0) {
-      out.push(h('span', { class: 'dm-tip-line muted' }, `${whole(total)} errori contati dall'apparato`));
+      out.push(h('span', { class: 'dm-tip-line muted' }, L.T`${whole(total)} errori contati dall'apparato`));
     }
-    if (!live.level) out.push(h('span', { class: 'dm-tip-line ok', dataset: { verdict: 'ok' } }, 'Nessun problema'));
+    if (!live.level) out.push(h('span', { class: 'dm-tip-line ok', dataset: { verdict: 'ok' } }, L.T('Nessun problema')));
     return out;
   }
 
@@ -150,42 +151,42 @@ export class PortTip {
     const lines = [];
     if (!disk || disk.state === 'empty') {
       // vuoto solo se la lettura elenca i dischi (come il cassetto tratteggiato sulla scheda)
-      const said = disks.length ? 'Nessun disco nell\'alloggiamento'
-        : report?.ok ? 'La lettura non dice quali dischi ci sono'
-          : 'Non è letto: accendi la lettura dalla scheda per vedere i dischi';
-      lines.push(h('span', { class: 'dm-tip-head' }, `Alloggiamento ${n}`, disks.length ? h('span', { class: 'muted' }, ' · vuoto') : null));
+      const said = disks.length ? L.T('Nessun disco nell\'alloggiamento')
+        : report?.ok ? L.T('La lettura non dice quali dischi ci sono')
+          : L.T('Non è letto: accendi la lettura dalla scheda per vedere i dischi');
+      lines.push(h('span', { class: 'dm-tip-head' }, L.T`Alloggiamento ${n}`, disks.length ? h('span', { class: 'muted' }, L.T(' · vuoto')) : null));
       lines.push(h('span', { class: 'dm-tip-line muted' }, said));
       this.place(bay, lines);
       return;
     }
     const problems = diskProblems(disk);
     const level = levelOf(problems);
-    const STATE = { ok: ['ok', 'funziona'], warning: ['warn', 'da controllare'], failed: ['crit', 'guasto'] };
+    const STATE = { ok: ['ok', L.T('funziona')], warning: ['warn', L.T('da controllare')], failed: ['crit', L.T('guasto')] };
     const [tone, said] = STATE[disk.state] ?? ['muted', ''];
-    lines.push(h('span', { class: 'dm-tip-head' }, `Alloggiamento ${n}`, said ? h('span', { class: tone }, ` · ${said}`) : null));
-    lines.push(h('span', { class: 'dm-tip-line' }, h('b', {}, disk.model || disk.name || 'Disco')));
+    lines.push(h('span', { class: 'dm-tip-head' }, L.T`Alloggiamento ${n}`, said ? h('span', { class: tone }, ` · ${said}`) : null));
+    lines.push(h('span', { class: 'dm-tip-line' }, h('b', {}, disk.model || disk.name || L.T('Disco'))));
     const kind = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' }[disk.kind] ?? '';
-    const role = { spare: 'di riserva', cache: 'cache' }[disk.role] ?? '';
+    const role = { spare: L.T('di riserva'), cache: 'cache' }[disk.role] ?? '';
     const size = [disk.bytes ? bytesText(disk.bytes) : '', kind, role].filter(Boolean).join(' · ');
     if (size) lines.push(h('span', { class: 'dm-tip-line muted' }, size));
-    if (disk.celsius) lines.push(h('span', { class: `dm-tip-line ${diskHeat(disk)}` }, `Temperatura ${disk.celsius} °C`));
-    if (disk.health) lines.push(h('span', { class: `dm-tip-line ${disk.health === 'ok' ? '' : disk.health === 'warning' ? 'warn' : 'crit'}` }, `Salute SMART: ${diskHealthText(disk)}`));
+    if (disk.celsius) lines.push(h('span', { class: `dm-tip-line ${diskHeat(disk)}` }, L.T`Temperatura ${disk.celsius} °C`));
+    if (disk.health) lines.push(h('span', { class: `dm-tip-line ${disk.health === 'ok' ? '' : disk.health === 'warning' ? 'warn' : 'crit'}` }, L.T`Salute SMART: ${diskHealthText(disk)}`));
     if (disk.badSectors != null) {
-      const fresh = disk.newBadSectors ? ` (${whole(disk.newBadSectors)} ${disk.newBadSectors === 1 ? 'nuovo' : 'nuovi'})` : '';
-      lines.push(h('span', { class: `dm-tip-line ${disk.newBadSectors ? 'crit' : disk.badSectors ? 'warn' : ''}` }, `Settori danneggiati: ${whole(disk.badSectors)}${fresh}`));
+      const fresh = disk.newBadSectors ? ` (${whole(disk.newBadSectors)} ${disk.newBadSectors === 1 ? L.T('nuovo') : L.T('nuovi')})` : '';
+      lines.push(h('span', { class: `dm-tip-line ${disk.newBadSectors ? 'crit' : disk.badSectors ? 'warn' : ''}` }, L.T`Settori danneggiati: ${whole(disk.badSectors)}${fresh}`));
     }
     if (disk.retries != null) {
-      const fresh = disk.newRetries ? ` (${whole(disk.newRetries)} ${disk.newRetries === 1 ? 'nuovo' : 'nuovi'})` : '';
-      lines.push(h('span', { class: `dm-tip-line ${disk.newRetries ? 'warn' : 'muted'}` }, `Tentativi di lettura: ${whole(disk.retries)}${fresh}`));
+      const fresh = disk.newRetries ? ` (${whole(disk.newRetries)} ${disk.newRetries === 1 ? L.T('nuovo') : L.T('nuovi')})` : '';
+      lines.push(h('span', { class: `dm-tip-line ${disk.newRetries ? 'warn' : 'muted'}` }, L.T`Tentativi di lettura: ${whole(disk.retries)}${fresh}`));
     }
-    if (disk.life != null) lines.push(h('span', { class: `dm-tip-line ${disk.life <= 5 ? 'crit' : disk.life <= 20 ? 'warn' : ''}` }, `Vita residua: ${disk.life}%`));
-    if (disk.detail && !['normal', 'good', 'ready', 'ok'].includes(disk.detail.toLowerCase())) lines.push(h('span', { class: 'dm-tip-line muted' }, `Il NAS dice: ${disk.detail}`));
+    if (disk.life != null) lines.push(h('span', { class: `dm-tip-line ${disk.life <= 5 ? 'crit' : disk.life <= 20 ? 'warn' : ''}` }, L.T`Vita residua: ${disk.life}%`));
+    if (disk.detail && !['normal', 'good', 'ready', 'ok'].includes(disk.detail.toLowerCase())) lines.push(h('span', { class: 'dm-tip-line muted' }, L.T`Il NAS dice: ${disk.detail}`));
     // l'intestazione dice gia' se e' guasto o da controllare: sotto gli altri problemi
     const others = diskOtherProblems(problems);
     if (others.length) {
-      lines.push(h('span', { class: `dm-tip-line wrap ${levelOf(others)}` }, `${others.length === 1 ? 'Un problema' : `${others.length} problemi`}: ${others.map((one) => one.text).join(', ')}`));
+      lines.push(h('span', { class: `dm-tip-line wrap ${levelOf(others)}` }, `${others.length === 1 ? L.T('Un problema') : L.T`${others.length} problemi`}: ${others.map((one) => one.text).join(', ')}`));
     } else if (!level) {
-      lines.push(h('span', { class: 'dm-tip-line ok', dataset: { verdict: 'ok' } }, 'Nessun problema'));
+      lines.push(h('span', { class: 'dm-tip-line ok', dataset: { verdict: 'ok' } }, L.T('Nessun problema')));
     }
     this.place(bay, lines);
   }

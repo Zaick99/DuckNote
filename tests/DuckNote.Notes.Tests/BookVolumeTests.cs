@@ -30,16 +30,27 @@ public sealed class MacNotebookTests
     }
 
     [Fact]
-    public void The_only_page_of_a_book_stays_until_the_book_goes()
+    public void The_only_page_of_a_book_can_go_and_a_blank_one_takes_its_place()
     {
         MacNotebook book = Two(out NoteVolume first, out NoteVolume second);
         Sheet lone = book.SheetsOf(second).Single();
+        lone.Name = "Rete ufficio";
 
-        Assert.False(book.Remove(lone));
-        Assert.False(book.MoveTo(lone, first));
-        Assert.Equal(second.Id, lone.VolumeId);
+        // spostata: nel libro di prima resta una pagina bianca
+        Assert.True(book.MoveTo(lone, first));
+        Assert.Equal(first.Id, lone.VolumeId);
+        Sheet blank = book.SheetsOf(second).Single();
+        Assert.NotSame(lone, blank);
+        Assert.Equal((string.Empty, string.Empty), (blank.Name, blank.Text.Trim()));
 
-        Assert.Equal([lone], book.RemoveVolume(second));
+        // eliminata: idem, nello stesso posto
+        blank.Name = "Un'altra";
+        Assert.True(book.Remove(blank));
+        Sheet next = book.SheetsOf(second).Single();
+        Assert.Equal(string.Empty, next.Name);
+        Assert.False(book.Remove(blank));
+
+        Assert.Equal([next], book.RemoveVolume(second));
         Assert.Single(book.Volumes);
         Assert.Empty(book.RemoveVolume(first));
         Assert.Single(book.Volumes);
@@ -114,13 +125,15 @@ public sealed class MacNotebookTests
         Assert.Equal([lone, b, more], book.SheetsOf(second));
         Assert.Equal([a], book.SheetsOf(first));
 
-        // l'ultima pagina di un libro non se ne va: si toglie il libro
-        Assert.False(book.MovePage(a, second, 0));
-        Assert.Equal(first.Id, a.VolumeId);
+        // anche l'unica pagina di un libro si sposta: al suo posto ne resta una bianca
+        Assert.True(book.MovePage(a, second, 0));
+        Assert.Equal([a, lone, b, more], book.SheetsOf(second));
+        Sheet blank = book.SheetsOf(first).Single();
+        Assert.Equal(string.Empty, blank.Name);
 
         Assert.True(book.MovePage(more, first, 0));
-        Assert.Equal([more, a], book.SheetsOf(first));
-        Assert.Equal([more, a, lone, b], book.Sheets);
+        Assert.Equal([more, blank], book.SheetsOf(first));
+        Assert.Equal([more, blank, a, lone, b], book.Sheets);
     }
 
     [Fact]

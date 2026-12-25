@@ -53,15 +53,71 @@
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
   </Style>
 
-  <!-- ===== Scrollbar ===== -->
+  <!-- ===== Scrollbar =====
+       Un filo di 4 px sopra il contenuto, che si allarga quando ci si passa sopra. MinWidth e
+       MinHeight a zero: il tema di Windows impone 17 px, e scavalcherebbe la larghezza di qui. -->
   <Style x:Key="ScrollThumb" TargetType="Thumb">
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Thumb">
-          <Border x:Name="t" CornerRadius="4" Background="{DynamicResource LabelQuaternary}" Margin="3,2,3,2"/>
+          <Grid Background="Transparent">
+            <Border x:Name="t" Width="4" HorizontalAlignment="Right" CornerRadius="4" Margin="0,2,3,2"
+                    Background="{DynamicResource LabelQuaternary}"/>
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True">
+              <DataTrigger.EnterActions>
+                <BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="t" Storyboard.TargetProperty="Width" To="7" Duration="0:0:0.15">
+                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                  </DoubleAnimation>
+                </Storyboard></BeginStoryboard>
+              </DataTrigger.EnterActions>
+              <DataTrigger.ExitActions>
+                <BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="t" Storyboard.TargetProperty="Width" To="4" Duration="0:0:0.2">
+                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                  </DoubleAnimation>
+                </Storyboard></BeginStoryboard>
+              </DataTrigger.ExitActions>
               <Setter TargetName="t" Property="Background" Value="{DynamicResource LabelTertiary}"/>
+            </DataTrigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="t" Property="Background" Value="{DynamicResource LabelSecondary}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="ScrollThumbFlat" TargetType="Thumb">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Grid Background="Transparent">
+            <Border x:Name="t" Height="4" VerticalAlignment="Bottom" CornerRadius="4" Margin="2,0,2,3"
+                    Background="{DynamicResource LabelQuaternary}"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True">
+              <DataTrigger.EnterActions>
+                <BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="t" Storyboard.TargetProperty="Height" To="7" Duration="0:0:0.15">
+                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                  </DoubleAnimation>
+                </Storyboard></BeginStoryboard>
+              </DataTrigger.EnterActions>
+              <DataTrigger.ExitActions>
+                <BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="t" Storyboard.TargetProperty="Height" To="4" Duration="0:0:0.2">
+                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                  </DoubleAnimation>
+                </Storyboard></BeginStoryboard>
+              </DataTrigger.ExitActions>
+              <Setter TargetName="t" Property="Background" Value="{DynamicResource LabelTertiary}"/>
+            </DataTrigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="t" Property="Background" Value="{DynamicResource LabelSecondary}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -70,7 +126,10 @@
   </Style>
   <Style TargetType="ScrollBar">
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Width" Value="11"/>
+    <Setter Property="Cursor" Value="Arrow"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Width" Value="13"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ScrollBar">
@@ -90,7 +149,7 @@
     </Setter>
     <Style.Triggers>
       <Trigger Property="Orientation" Value="Horizontal">
-        <Setter Property="Height" Value="11"/>
+        <Setter Property="Height" Value="13"/>
         <Setter Property="Width" Value="Auto"/>
         <Setter Property="Template">
           <Setter.Value>
@@ -100,7 +159,7 @@
                   <Track.DecreaseRepeatButton>
                     <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False"/>
                   </Track.DecreaseRepeatButton>
-                  <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+                  <Track.Thumb><Thumb Style="{StaticResource ScrollThumbFlat}"/></Track.Thumb>
                   <Track.IncreaseRepeatButton>
                     <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False"/>
                   </Track.IncreaseRepeatButton>
@@ -111,6 +170,41 @@
         </Setter>
       </Trigger>
     </Style.Triggers>
+  </Style>
+
+  <!-- Le barre stanno sopra il contenuto: quando compaiono non lo stringono e non lo spostano. -->
+  <Style TargetType="ScrollViewer">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollViewer">
+          <Grid Background="{TemplateBinding Background}">
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}"
+                                    CanContentScroll="{TemplateBinding CanContentScroll}" CanHorizontallyScroll="False" CanVerticallyScroll="False"
+                                    Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Maximum="{TemplateBinding ScrollableHeight}"
+                       ViewportSize="{TemplateBinding ViewportHeight}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"/>
+            <ScrollBar x:Name="PART_HorizontalScrollBar" Orientation="Horizontal" VerticalAlignment="Bottom" Maximum="{TemplateBinding ScrollableWidth}"
+                       ViewportSize="{TemplateBinding ViewportWidth}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                       Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Il contorno di chi si muove con la tastiera: il nostro al posto dei puntini di Windows. Va
+       scritto in ogni stile di comando: la chiave di sistema WPF la cerca solo nei suoi temi, non
+       tra le risorse dell'app. -->
+  <Style x:Key="KitFocus">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Margin="-2" RadiusX="8" RadiusY="8" StrokeThickness="1.5" Stroke="{DynamicResource AccentRing}"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <!-- ===== Semafori della finestra (chiudi / riduci / ingrandisci) ===== -->
@@ -144,6 +238,7 @@
 
   <!-- ===== Bottoni ===== -->
   <Style x:Key="Toolbtn" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     <Setter Property="BorderThickness" Value="0"/>
@@ -224,6 +319,7 @@
 
   <!-- Secondario: pannello morbido con bordo, accende l'accento in hover -->
   <Style x:Key="QuietBtn" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
     <Setter Property="Height" Value="30"/>
     <Setter Property="MinWidth" Value="30"/>
@@ -318,6 +414,7 @@
   </Style>
 
   <Style x:Key="ToolToggle" TargetType="ToggleButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     <Setter Property="Height" Value="28"/>
@@ -351,6 +448,7 @@
 
   <!-- Voce di sidebar: la corrente si riconosce dalla barra d'accento (Tag="Active"), non solo dal tono -->
   <Style x:Key="NavBtn" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     <Setter Property="BorderThickness" Value="0"/>
@@ -385,6 +483,7 @@
   </Style>
 
   <Style x:Key="SegBtn" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     <Setter Property="FontFamily" Value="{StaticResource FText}"/>
     <Setter Property="FontSize" Value="12"/>
@@ -488,6 +587,7 @@
   </Style>
 
   <Style TargetType="CheckBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
     <Setter Property="FontFamily" Value="{StaticResource FText}"/>
     <Setter Property="FontSize" Value="12"/>
@@ -548,6 +648,7 @@
   </Style>
 
   <Style x:Key="PopupListItem" TargetType="ListBoxItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
     <Setter Property="FontFamily" Value="{StaticResource FText}"/>
     <Setter Property="FontSize" Value="12"/>
@@ -574,6 +675,7 @@
   <!-- ComboBox ridotta alla stessa cornice dei campi (niente chrome grigio di Windows).
        Applicare anche ItemContainerStyle="{StaticResource PopupItem}". -->
   <Style x:Key="Combo" TargetType="ComboBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Height" Value="28"/>
     <Setter Property="Padding" Value="10,0"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
@@ -678,6 +780,22 @@
     <Setter Property="Background" Value="{DynamicResource PurpleSoft}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource PurpleBorder}"/>
   </Style>
+  <Style x:Key="ChipTeal" TargetType="Border" BasedOn="{StaticResource Chip}">
+    <Setter Property="Background" Value="{DynamicResource TealSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TealBorder}"/>
+  </Style>
+  <Style x:Key="ChipPink" TargetType="Border" BasedOn="{StaticResource Chip}">
+    <Setter Property="Background" Value="{DynamicResource PinkSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PinkBorder}"/>
+  </Style>
+  <Style x:Key="ChipYellow" TargetType="Border" BasedOn="{StaticResource Chip}">
+    <Setter Property="Background" Value="{DynamicResource YellowSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource YellowBorder}"/>
+  </Style>
+  <Style x:Key="ChipIndigo" TargetType="Border" BasedOn="{StaticResource Chip}">
+    <Setter Property="Background" Value="{DynamicResource IndigoSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource IndigoBorder}"/>
+  </Style>
 
   <!-- ===== Liste ===== -->
   <!-- Ogni elemento e' una card a se': fra una e l'altra si vede il fondo della finestra -->
@@ -748,7 +866,22 @@
     <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
     <Setter Property="FontFamily" Value="{StaticResource FText}"/>
     <Setter Property="FontSize" Value="11.5"/>
-    <Setter Property="Padding" Value="8,5"/>
+    <Setter Property="Padding" Value="9,5"/>
+    <Setter Property="HasDropShadow" Value="False"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToolTip">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                  CornerRadius="6" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter>
+              <ContentPresenter.Resources>
+                <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="MaxWidth" Value="380"/></Style>
+              </ContentPresenter.Resources>
+            </ContentPresenter>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <Style x:Key="Hairline" TargetType="Rectangle">

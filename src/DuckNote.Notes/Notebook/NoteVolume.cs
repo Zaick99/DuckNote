@@ -21,7 +21,7 @@ public sealed class NoteVolume(string id, string name)
 
     public string Title => _name.Length > 0 ? _name : LibraryNames.UntitledVolume;
 
-    public static NoteVolume Fresh(string name = NoteArchive.FirstVolumeName) => new(PageIds.Fresh(), name);
+    public static NoteVolume Fresh(string? name = null) => new(PageIds.Fresh(), name ?? NoteArchive.FirstVolumeName);
 
     public ArchivedVolume Archived() => new(Id, Name);
 

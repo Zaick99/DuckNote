@@ -5,7 +5,7 @@ namespace DuckNote.Notes.Calendar;
 
 /// <summary>
 /// Il calendario in un file iCalendar (.ics, RFC 5545) da aprire in un altro calendario. Di serie
-/// e' riservato: ogni voce porta solo il suo tipo (Appuntamento, Da fare, Scadenza, Appunto) al
+/// e' riservato: ogni voce porta solo il suo tipo (Appuntamento, Ferie, Compleanno, Da fare...) al
 /// posto del titolo, senza appunti ne' legami, cosi' nel file non finiscono nomi di apparati,
 /// indirizzi o clienti; con <c>details</c> ci vanno anche titolo, appunti e legame. Le ore sono
 /// "fluttuanti" (senza fuso): la riunione delle 9:30 resta alle 9:30 anche dopo il cambio d'ora.
@@ -14,7 +14,7 @@ namespace DuckNote.Notes.Calendar;
 /// </summary>
 public static class AgendaIcs
 {
-    /// <summary>Senza ora, una voce dura il suo giorno; con l'ora, un'ora.</summary>
+    /// <summary>Senza ora, una voce dura i suoi giorni; con l'ora e senza una fine, un'ora.</summary>
     private static readonly TimeSpan Length = TimeSpan.FromHours(1);
 
     public static string Write(Agenda agenda, bool details, DateTime nowUtc)
@@ -25,7 +25,7 @@ public static class AgendaIcs
         Line(ics, "VERSION:2.0");
         Line(ics, "PRODID:-//DuckNote//Calendario//IT");
         Line(ics, "CALSCALE:GREGORIAN");
-        Line(ics, "X-WR-CALNAME:" + Escape(details ? "DuckNote" : "DuckNote (riservato)"));
+        Line(ics, "X-WR-CALNAME:" + Escape(details ? "DuckNote" : L.T("DuckNote (riservato)")));
 
         string stamp = nowUtc.ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
 
@@ -39,7 +39,7 @@ public static class AgendaIcs
     }
 
     /// <summary>Il nome che una voce porta nel file riservato: il suo tipo, mai il titolo.</summary>
-    public static string NeutralTitle(AgendaItem item) => item.Certificate ? "Scadenza di un certificato" : AgendaKinds.Label(item.Kind);
+    public static string NeutralTitle(AgendaItem item) => item.Certificate ? L.T("Scadenza di un certificato") : AgendaKinds.Label(item.Kind);
 
     private static void Event(StringBuilder ics, AgendaItem item, bool details, string stamp)
     {
@@ -53,21 +53,28 @@ public static class AgendaIcs
         if (allDay)
         {
             Line(ics, "DTSTART;VALUE=DATE:" + Day(item.Date));
-            Line(ics, "DTEND;VALUE=DATE:" + Day(item.Date.AddDays(1)));
+            Line(ics, "DTEND;VALUE=DATE:" + Day(item.Date.AddDays(item.Days)));
         }
         else
         {
             DateTime start = item.Date.ToDateTime(item.Time!.Value);
             Line(ics, "DTSTART:" + Moment(start));
-            Line(ics, "DTEND:" + Moment(start + Length));
+            // DTEND non puo' stare prima dell'inizio: senza un'ora di fine, un'ora dopo (l'ultimo giorno)
+            DateTime end = item.Date.AddDays(item.Days - 1).ToDateTime(item.Ends ?? item.Time.Value);
+            Line(ics, "DTEND:" + Moment(item.Ends is null ? end + Length : end));
         }
 
         Line(ics, "SUMMARY:" + Escape(title));
-        Line(ics, "CATEGORIES:" + Escape(item.Certificate ? "Certificato" : AgendaKinds.Label(item.Kind)));
+        Line(ics, "CATEGORIES:" + Escape(item.Certificate ? L.T("Certificato") : AgendaKinds.Label(item.Kind)));
 
         if (details)
         {
             List<string> notes = [];
+
+            if (item.Born is { } born)
+            {
+                notes.Add(L.F($"Anno di nascita: {born}"));
+            }
 
             if (item.Notes.Trim().Length > 0)
             {
@@ -77,7 +84,7 @@ public static class AgendaIcs
             if (item.Link is { } link)
             {
                 string name = link.Name.Length > 0 ? $"{link.Name} ({link.Host})" : link.Host;
-                notes.Add((link.Kind == AgendaLink.NodeKind ? "Apparato: " : "Host: ") + name);
+                notes.Add((link.Kind == AgendaLink.NodeKind ? L.T("Apparato: ") : "Host: ") + name);
             }
 
             if (notes.Count > 0)

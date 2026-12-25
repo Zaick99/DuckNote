@@ -59,18 +59,18 @@ public static partial class HostDoors
         if (open.Contains(445) || open.Contains(139))
         {
             doors.Add(mac
-                ? new HostDoor("share", "Condivisioni (Finder)", $"smb://{authority}/")
-                : new HostDoor("share", "Condivisioni (Esplora risorse)", $@"\\{host}"));
+                ? new HostDoor("share", L.T("Condivisioni (Finder)"), $"smb://{authority}/")
+                : new HostDoor("share", L.T("Condivisioni (Esplora risorse)"), $@"\\{host}"));
         }
 
         if (open.Contains(22) && mac)
         {
-            doors.Add(new HostDoor("ssh", "Terminale SSH", $"ssh://{authority}"));
+            doors.Add(new HostDoor("ssh", L.T("Terminale SSH"), $"ssh://{authority}"));
         }
 
         if (open.Contains(3389) && !mac)
         {
-            doors.Add(new HostDoor("rdp", "Desktop remoto", host));
+            doors.Add(new HostDoor("rdp", L.T("Desktop remoto"), host));
         }
 
         return doors;

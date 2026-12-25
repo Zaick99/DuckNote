@@ -19,10 +19,11 @@ namespace DuckNote.Desktop.Pages;
 /// cambiamenti (op) e riceve il calendario aggiornato (dc.data), gli host e gli apparati della
 /// mappa per i legami, il tema. Un legame cliccato apre la pagina Rete o la mappa.
 /// </summary>
-public sealed class CalendarPage : UserControl, IDuckPage
+public sealed class CalendarPage : UserControl, IDuckPage, IWebPage
 {
     private readonly Workspace _ws;
     private readonly NativeWebView _web = new() { Focusable = true };
+    private readonly WebCurtain _curtain;
     private readonly DispatcherTimer _hosts = new() { Interval = TimeSpan.FromMilliseconds(600) };
 
     /// <summary>Quello che si e' chiesto prima che la pagina fosse pronta (una voce da scrivere, un giorno da mostrare).</summary>
@@ -35,6 +36,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
     public CalendarPage(Workspace ws)
     {
         _ws = ws;
+        _curtain = new WebCurtain(_web, "BgContent");
 
         _web.EnvironmentRequested += NotesPage.OnEnvironment;
         _web.WebMessageReceived += (_, e) => OnMessage(e.Body);
@@ -74,7 +76,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
             if (!_navigated)
             {
                 _navigated = true;
-                _web.NavigateToString(CalendarWeb.Html(), new Uri("https://ducknote.invalid/calendario"));
+                _web.NavigateToString(CalendarWeb.Html(new DuckNote.Notes.WebBoot(Palette.Css(), Palette.Effective == "dark")), new Uri("https://ducknote.invalid/calendario"));
             }
         };
     }
@@ -97,11 +99,11 @@ public sealed class CalendarPage : UserControl, IDuckPage
     public void OnShown()
     {
         _front = true;
+        _curtain.Drop();
 
         if (_ready)
         {
-            // la vista nativa compare di colpo: la pagina entra da se' (dissolvenza breve)
-            Call("dc.shown(true)");
+            Enter();
             PushHosts();
             PushDevices();
             // i fogli degli interventi rinominati nel frattempo
@@ -119,6 +121,30 @@ public sealed class CalendarPage : UserControl, IDuckPage
         {
             Call("dc.hidden()");
         }
+    }
+
+    /// <summary>La vista nativa compare di colpo: la pagina entra da se' (dissolvenza breve) e dice quando si puo' guardare.</summary>
+    private void Enter()
+    {
+        _curtain.Expect();
+        // dopo l'impaginazione: la vista ha gia' la sua misura, e il primo disegno la riempie
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_front)
+            {
+                Call("dc.shown(true)");
+            }
+        }, DispatcherPriority.Input);
+    }
+
+    public event Action? Painted;
+
+    public event Action? Warmed;
+
+    void IWebPage.Warm()
+    {
+        _curtain.Drop();
+        Call("dc.warm()");
     }
 
     /// <summary>Una voce nuova gia' avviata, da Rete o dalla mappa: { kind, title, date, link }.</summary>
@@ -182,8 +208,9 @@ public sealed class CalendarPage : UserControl, IDuckPage
         {
             await _web.InvokeScript(script);
         }
-        catch (Exception problem) when (problem is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        catch (Exception problem)
         {
+            // qualunque sia: da un «async void» arriverebbe dritto al sistema, e l'app si chiuderebbe
             System.Diagnostics.Debug.WriteLine($"calendario: {problem.Message}");
         }
     }
@@ -236,7 +263,9 @@ public sealed class CalendarPage : UserControl, IDuckPage
             ["readonly"] = _ws.IsDamaged,
             ["hosts"] = MapFeed.Hosts(_ws.Session, _ws.Groups),
             ["devices"] = NetworkMap.DeviceList(_ws.Book.Map),
-            ["sheets"] = _ws.InterventionSheets()
+            ["sheets"] = _ws.InterventionSheets(),
+            ["view"] = DuckNote.Notes.Calendar.CalendarPrefs.View(_ws.Settings),
+            ["holidays"] = DuckNote.Notes.Calendar.CalendarPrefs.Holidays(_ws.Settings, L.System)
         });
 
         Call($"dc.load({_ws.Calendar.Json()}, {options})");
@@ -268,8 +297,13 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 _ready = true;
                 PushTheme();
                 // la pagina sa se si vede: la cascata dell'apertura aspetta che si veda
-                Call(_front ? "dc.shown(false)" : "dc.hidden()");
+                Call("dc.hidden()");
                 Load();
+
+                if (_front)
+                {
+                    Enter();
+                }
 
                 foreach (string script in _waiting)
                 {
@@ -277,6 +311,19 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 }
 
                 _waiting.Clear();
+                break;
+
+            case "painted":
+                if (_front)
+                {
+                    _curtain.Lift();
+                    Painted?.Invoke();
+                }
+
+                break;
+
+            case "warm":
+                Warmed?.Invoke();
                 break;
 
             case "op" when message["op"] is JsonObject change:
@@ -320,9 +367,63 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 RowWanted?.Invoke(task);
                 break;
 
+            case "prefs":
+                if (DuckNote.Notes.Calendar.CalendarPrefs.Apply(_ws.Settings, message))
+                {
+                    _ws.Settings.Save();
+                }
+
+                break;
+
+            case "import" when message["format"]?.GetValue<string>() == "ics":
+                _ = ImportCalendar();
+                break;
+
             case "export" when message["format"]?.GetValue<string>() == "ics":
                 _ = ExportCalendar(message["details"] is JsonValue details && details.GetValue<bool>());
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Un file .ics di un altro calendario: si legge qui e si manda alla pagina, che dice cosa sta
+    /// per entrare e chiede. Quello che c'e' gia' non raddoppia.
+    /// </summary>
+    private async Task ImportCalendar()
+    {
+        if (_ws.IsLocked || _ws.IsDamaged || TopLevel.GetTopLevel(this)?.StorageProvider is not { CanOpen: true } storage)
+        {
+            return;
+        }
+
+        IReadOnlyList<IStorageFile> picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = L.T("Importa un calendario"),
+            FileTypeFilter = [new FilePickerFileType("iCalendar") { Patterns = ["*.ics", "*.ical"], AppleUniformTypeIdentifiers = ["com.apple.ical.ics"], MimeTypes = ["text/calendar"] }]
+        });
+
+        if (picked.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            string? path = picked[0].TryGetLocalPath();
+            DuckNote.Notes.Calendar.IcsReading? read = path is null ? null : await Task.Run(() => DuckNote.Notes.Calendar.AgendaIcsReader.Open(path));
+
+            if (read is null)
+            {
+                Notices.Current?.Error(L.T("Importazione non riuscita"), L.F($"«{picked[0].Name}» non è un calendario .ics."));
+            }
+            else if (!_ws.IsLocked)
+            {
+                Call($"dc.imported({read.Json(picked[0].Name)})");
+            }
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Notices.Current?.Error(L.T("Importazione non riuscita"), problem.Message);
         }
     }
 
@@ -346,8 +447,8 @@ public sealed class CalendarPage : UserControl, IDuckPage
 
         IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = DuckNote.Notes.Settings.ExportNotice.Title("Esporta il calendario", DuckNote.App.Vault.VaultSession.Exists),
-            SuggestedFileName = details ? "Calendario DuckNote" : "Calendario DuckNote (riservato)",
+            Title = DuckNote.Notes.Settings.ExportNotice.Title(L.T("Esporta il calendario"), DuckNote.App.Vault.VaultSession.Exists),
+            SuggestedFileName = details ? L.T("Calendario DuckNote") : L.T("Calendario DuckNote (riservato)"),
             DefaultExtension = "ics",
             FileTypeChoices = [new FilePickerFileType("iCalendar") { Patterns = ["*.ics"], AppleUniformTypeIdentifiers = ["com.apple.ical.ics"], MimeTypes = ["text/calendar"] }]
         });
@@ -364,11 +465,11 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 await stream.WriteAsync(new System.Text.UTF8Encoding(false).GetBytes(text));
             }
 
-            Notices.Current?.Success("Calendario esportato", DuckNote.Notes.Settings.ExportNotice.Done(file.Name, DuckNote.App.Vault.VaultSession.Exists));
+            Notices.Current?.Success(L.T("Calendario esportato"), DuckNote.Notes.Settings.ExportNotice.Done(file.Name, DuckNote.App.Vault.VaultSession.Exists));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            Notices.Current?.Error("Esportazione non riuscita", problem.Message);
+            Notices.Current?.Error(L.T("Esportazione non riuscita"), problem.Message);
         }
     }
 }

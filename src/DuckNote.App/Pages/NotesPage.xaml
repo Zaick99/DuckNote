@@ -1,12 +1,13 @@
 <UserControl x:Class="DuckNote.App.Pages.NotesPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="clr-namespace:DuckNote.App.Pages"
              xmlns:ui="clr-namespace:DuckNote.App.Ui">
   <!-- La pagina e' il foglio, e nient'altro: tutto lo spazio e' per scrivere. L'indice dei
        fogli (con i titoli H1 e H2), il pulsante degli host e la barra di formattazione stanno
        nella finestra: sono definiti qui sotto, per avere i gestori e i nomi nella pagina, e il
        costruttore li stacca da SideParts perche' la finestra li metta al loro posto (Navigator
-       al centro della sidebar, Commands in basso, Toolbar nella fascia del titolo). -->
+       al centro della sidebar, Toolbar nella fascia del titolo). -->
   <UserControl.Resources>
     <!-- Una riga dell'indice. Quella scelta non si colora da se': l'evidenza e' una sola, dietro
          le righe (PART_Plate), e scivola da una all'altra (NotesPage.Plate.cs) -->
@@ -17,6 +18,7 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource RingFocus}"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
@@ -53,6 +55,107 @@
         </Setter.Value>
       </Setter>
     </Style>
+
+    <DataTemplate x:Key="OutlineRow">
+      <!-- come nelle Note: il libro col suo colore, il nome e quanti fogli ha; il foglio su
+           due righe, titolo e inizio del testo; i titoli lungo il filo del loro foglio -->
+      <Grid Height="{Binding RowHeight}" Background="Transparent">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="16"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Border Width="{Binding Indent}">
+          <Border Width="1" HorizontalAlignment="Left" Margin="{Binding ThreadMargin}" Visibility="{Binding ThreadVis}"
+                  Background="{DynamicResource Separator}" SnapsToDevicePixels="True"/>
+        </Border>
+        <Border x:Name="toggle" Grid.Column="1" Background="Transparent" Cursor="Hand" Visibility="{Binding ToggleVis}"
+                MouseLeftButtonDown="OnOutlineToggle">
+          <Path x:Name="mark" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource LabelTertiary}" StrokeThickness="1.6"
+                StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+            <Path.RenderTransform><RotateTransform Angle="0"/></Path.RenderTransform>
+          </Path>
+        </Border>
+        <Grid Grid.Column="2" Visibility="{Binding LabelVis}" VerticalAlignment="Center">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <Border Visibility="{Binding TileVis}" Background="{Binding Tile}" CornerRadius="6.5"
+                  Width="24" Height="24" Margin="2,0,9,0" VerticalAlignment="Center">
+            <Grid>
+              <Image Source="pack://application:,,,/Assets/book.png" Width="18" Height="18" Visibility="{Binding BookVis}"
+                     RenderOptions.BitmapScalingMode="HighQuality"/>
+              <Path Data="M4,1.5 H10 L13,4.5 V14.5 H4 Z M9.8,1.7 V4.7 H12.8 M6.3,8 H10.7 M6.3,11 H10.7" Stretch="Uniform" Width="14" Height="14"
+                    Stroke="{Binding Ink}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    Visibility="{Binding SheetVis}"/>
+            </Grid>
+          </Border>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Title}" FontSize="{Binding Size}" FontWeight="{Binding Weight}" Foreground="{Binding Tone}"
+                       TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Preview}" Visibility="{Binding SheetVis}" FontSize="11" Margin="0,1,0,0"
+                       Foreground="{DynamicResource LabelTertiary}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </Grid>
+        <TextBox x:Name="rename" Grid.Column="2" Text="{Binding Title, Mode=OneWay}" Visibility="{Binding EditVis}"
+                 Style="{StaticResource HintField}" Height="26" FontSize="12.5" Tag="{Binding Hint}"
+                 KeyDown="OnRenameKey" LostKeyboardFocus="OnRenameDone"/>
+        <Grid Grid.Column="3" VerticalAlignment="Center" Margin="6,0,2,0">
+          <Border Style="{StaticResource Badge}" Visibility="{Binding BadgeVis}" Background="{DynamicResource AccentSoft}">
+            <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="&#xE769;" Style="{StaticResource Icon}" FontSize="10" Foreground="{DynamicResource LabelTertiary}"
+                       Visibility="{Binding QuietVis}" VerticalAlignment="Center" ToolTip="{ui:T 'Controlli di rete sospesi'}"/>
+            <TextBlock Text="&#xE735;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Yellow}" Margin="5,0,0,0"
+                       Visibility="{Binding StarVis}" VerticalAlignment="Center"/>
+          </StackPanel>
+          <!-- quanti fogli ha il libro; al passaggio il numero lascia il posto al "+" -->
+          <TextBlock x:Name="many" Text="{Binding Pages}" FontSize="11.5" Foreground="{DynamicResource LabelTertiary}"
+                     Visibility="{Binding BookVis}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <Border x:Name="addhere" Width="22" Height="22" CornerRadius="6" Background="Transparent" Opacity="0" Cursor="Hand"
+                  Visibility="{Binding BookVis}" ToolTip="{Binding AddTip}" MouseLeftButtonDown="OnAddHere">
+            <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource LabelSecondary}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+        </Grid>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Turned}" Value="True">
+          <DataTrigger.EnterActions>
+            <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="90" Duration="0:0:0.2">
+              <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+            </DoubleAnimation></Storyboard></BeginStoryboard>
+          </DataTrigger.EnterActions>
+          <DataTrigger.ExitActions>
+            <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="0" Duration="0:0:0.2">
+              <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+            </DoubleAnimation></Storyboard></BeginStoryboard>
+          </DataTrigger.ExitActions>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+          <DataTrigger.EnterActions>
+            <BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="addhere" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+              <DoubleAnimation Storyboard.TargetName="many" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+            </Storyboard></BeginStoryboard>
+          </DataTrigger.EnterActions>
+          <DataTrigger.ExitActions>
+            <BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="addhere" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+              <DoubleAnimation Storyboard.TargetName="many" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+            </Storyboard></BeginStoryboard>
+          </DataTrigger.ExitActions>
+        </DataTrigger>
+        <Trigger SourceName="addhere" Property="IsMouseOver" Value="True">
+          <Setter TargetName="addhere" Property="Background" Value="{DynamicResource BgPressed}"/>
+        </Trigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
   </UserControl.Resources>
 
   <Grid>
@@ -68,52 +171,69 @@
           </Grid.ColumnDefinitions>
           <TextBlock x:Name="OutlineFoot" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Label}"
                      VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-          <ToggleButton x:Name="BtnFind" Grid.Column="1" Style="{StaticResource ToolToggle}" AutomationProperties.Name="Cerca nei fogli" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnFilterToggle" ToolTip="Cerca nei fogli (Ctrl+Maiusc+F)">
+          <ToggleButton x:Name="BtnFind" Grid.Column="1" Style="{StaticResource ToolToggle}" AutomationProperties.Name="{ui:T 'Cerca nelle pagine'}" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnFilterToggle" ToolTip="{ui:T 'Cerca nelle pagine (Ctrl+Maiusc+F)'}">
             <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="12"/>
           </ToggleButton>
-          <Button Grid.Column="2" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo libro" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddBook" ToolTip="Nuovo libro: una cartella con le sue pagine" Margin="2,0,0,0">
+          <Button Grid.Column="2" Style="{StaticResource Toolbtn}" AutomationProperties.Name="{ui:T 'Nuovo libro'}" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddBook" ToolTip="{ui:T 'Nuovo libro: una cartella con le sue pagine'}" Margin="2,0,0,0">
             <TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
-          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo foglio" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddPage" ToolTip="Nuovo foglio, nel libro scelto" Margin="2,0,0,0">
+          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" AutomationProperties.Name="{ui:T 'Nuova pagina'}" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddPage" ToolTip="{ui:T 'Nuova pagina, nel libro scelto'}" Margin="2,0,0,0">
             <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
         </Grid>
         <TextBox x:Name="OutlineFilter" DockPanel.Dock="Top" Style="{StaticResource SearchField}" Height="26" FontSize="12" Margin="12,0,12,4"
-                 Tag="Cerca nei fogli" TextChanged="OnOutlineFilter" KeyDown="OnFilterKey" Visibility="Collapsed"/>
+                 Tag="{ui:T 'Cerca nelle pagine'}" TextChanged="OnOutlineFilter" KeyDown="OnFilterKey" Visibility="Collapsed"/>
           <!-- i libri si riordinano trascinandoli: la riga del libro segue il mouse, la linea dice dove va -->
           <Grid ClipToBounds="True">
-            <ListBox x:Name="OutlineList" VirtualizingPanel.IsVirtualizing="False" Background="Transparent" BorderThickness="0" Padding="10,0,10,6"
+            <ListBox x:Name="OutlineList" FocusVisualStyle="{x:Null}" VirtualizingPanel.IsVirtualizing="False" Background="Transparent" BorderThickness="0" Padding="10,0,10,6"
                      ItemContainerStyle="{StaticResource SheetRow}"
                      PreviewMouseLeftButtonDown="OnOutlinePress" PreviewMouseMove="OnOutlineDrag" LostMouseCapture="OnOutlineDragLost"
-                     PreviewMouseLeftButtonUp="OnOutlineClick" MouseDoubleClick="OnOutlineDoubleClick">
+                     PreviewMouseLeftButtonUp="OnOutlineClick" MouseDoubleClick="OnOutlineDoubleClick" KeyDown="OnOutlineKey">
               <ListBox.ContextMenu>
                 <ContextMenu Opened="OnOutlineMenu">
-                  <MenuItem Header="Nuova pagina" Click="OnAddPage">
+                  <MenuItem Header="{ui:T 'Nuova pagina'}" Click="OnAddPage">
                     <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                   </MenuItem>
-                  <MenuItem Header="Nuovo libro" Click="OnAddBook">
+                  <MenuItem Header="{ui:T 'Nuovo libro'}" Click="OnAddBook">
                     <MenuItem.Icon><TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                   </MenuItem>
                   <Separator/>
-                  <MenuItem x:Name="MenuRename" Header="Modifica titolo" Click="OnRenamePage">
+                  <MenuItem x:Name="MenuRename" Header="{ui:T 'Cambia nome'}" Click="OnRenamePage">
                     <MenuItem.Icon><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                   </MenuItem>
-                  <MenuItem x:Name="MenuFavorite" Header="Aggiungi ai preferiti" Click="OnFavorite">
+                  <MenuItem x:Name="MenuFavorite" Header="{ui:T 'Aggiungi ai preferiti'}" Click="OnFavorite">
                     <MenuItem.Icon><TextBlock Text="&#xE734;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Yellow}"/></MenuItem.Icon>
                   </MenuItem>
-                  <MenuItem x:Name="MenuMove" Header="Sposta nel libro" ToolTipService.ShowOnDisabled="True">
+                  <MenuItem x:Name="MenuQuiet" Header="{ui:T 'Sospendi i controlli di rete'}" Click="OnQuiet"
+                            ToolTip="{ui:T 'Gli indirizzi scritti in questa pagina restano testo: DuckNote non li contatta da solo'}">
+                    <MenuItem.Icon><TextBlock Text="&#xE769;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem x:Name="MenuMove" Header="{ui:T 'Sposta nel libro'}" ToolTipService.ShowOnDisabled="True">
                     <MenuItem.Icon><TextBlock Text="&#xE8DE;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                   </MenuItem>
+                  <MenuItem x:Name="MenuVersions" Header="{ui:T 'Versioni precedenti…'}" Click="OnVersions">
+                    <MenuItem.Icon><TextBlock Text="&#xE81C;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                  </MenuItem>
                   <Separator/>
-                  <MenuItem x:Name="MenuDrop" Header="Elimina pagina" Click="OnDropRow">
+                  <MenuItem x:Name="MenuExport" Header="{ui:T 'Esporta'}">
+                    <MenuItem.Icon><TextBlock Text="&#xEDE1;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                    <MenuItem x:Name="MenuPagePdf" Header="{ui:T 'Questa pagina in PDF…'}" Click="OnExportPagePdf"/>
+                    <MenuItem x:Name="MenuBookPdf" Click="OnExportBookPdf"
+                              ToolTip="{ui:T 'Le pagine una dopo l\'altra, con l\'indice, i segnalibri e i numeri di pagina'}"/>
+                    <MenuItem x:Name="MenuExportBook" Click="OnExportMarkdown"
+                              ToolTip="{ui:T 'Un file .zip con un .md per pagina, le immagini e i disegni, e un indice'}"/>
+                  </MenuItem>
+                  <MenuItem x:Name="MenuImport" Header="{ui:T 'Importa da Markdown'}">
+                    <MenuItem.Icon><TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
+                    <MenuItem Header="{ui:T 'File .md o .zip…'}" Click="OnImportFiles"/>
+                    <MenuItem Header="{ui:T 'Una cartella…'}" Click="OnImportFolder"/>
+                  </MenuItem>
+                  <Separator/>
+                  <MenuItem x:Name="MenuDrop" Header="{ui:T 'Elimina pagina'}" Click="OnDropRow">
                     <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Red}"/></MenuItem.Icon>
                   </MenuItem>
-                  <MenuItem x:Name="MenuExportBook" Header="Esporta il libro in Markdown…" Click="OnExportMarkdown"
-                            ToolTip="Un file .zip con un .md per foglio, le immagini e i disegni, e un indice">
-                    <MenuItem.Icon><TextBlock Text="&#xEDE1;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
-                  </MenuItem>
                   <Separator/>
-                  <MenuItem x:Name="MenuTrash" Header="Cestino">
+                  <MenuItem x:Name="MenuTrash" Header="{ui:T 'Cestino'}">
                     <MenuItem.Icon><TextBlock Text="&#xE7A7;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                   </MenuItem>
                 </ContextMenu>
@@ -123,7 +243,7 @@
               <ListBox.Tag>
                 <StackPanel>
                   <StackPanel x:Name="QuickPanel" Visibility="Collapsed"/>
-                  <TextBlock x:Name="BooksHead" Text="Libri" FontSize="11.5" FontWeight="SemiBold" Margin="8,8,0,4"
+                  <TextBlock x:Name="BooksHead" Text="{ui:T 'Libri'}" FontSize="11.5" FontWeight="SemiBold" Margin="8,8,0,4"
                              Foreground="{DynamicResource LabelSecondary}" Visibility="Collapsed"/>
                 </StackPanel>
               </ListBox.Tag>
@@ -145,103 +265,9 @@
                   </ScrollViewer>
                 </ControlTemplate>
               </ListBox.Template>
+              <!-- il contenuto (OutlineRow) arriva quando la riga sta per vedersi: NotesPage.Fill.cs -->
               <ListBox.ItemTemplate>
-                <DataTemplate>
-                  <!-- come nelle Note: il libro col suo colore, il nome e quanti fogli ha; il foglio su
-                       due righe, titolo e inizio del testo; i titoli lungo il filo del loro foglio -->
-                  <Grid Height="{Binding RowHeight}" Background="Transparent">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto"/>
-                      <ColumnDefinition Width="16"/>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Border Width="{Binding Indent}">
-                      <Border Width="1" HorizontalAlignment="Left" Margin="{Binding ThreadMargin}" Visibility="{Binding ThreadVis}"
-                              Background="{DynamicResource Separator}" SnapsToDevicePixels="True"/>
-                    </Border>
-                    <Border x:Name="toggle" Grid.Column="1" Background="Transparent" Cursor="Hand" Visibility="{Binding ToggleVis}"
-                            MouseLeftButtonDown="OnOutlineToggle">
-                      <Path x:Name="mark" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource LabelTertiary}" StrokeThickness="1.6"
-                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                            HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                        <Path.RenderTransform><RotateTransform Angle="0"/></Path.RenderTransform>
-                      </Path>
-                    </Border>
-                    <Grid Grid.Column="2" Visibility="{Binding LabelVis}" VerticalAlignment="Center">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                      </Grid.ColumnDefinitions>
-                      <Border Visibility="{Binding TileVis}" Background="{Binding Tile}" CornerRadius="6.5"
-                              Width="24" Height="24" Margin="2,0,9,0" VerticalAlignment="Center">
-                        <Grid>
-                          <Image Source="pack://application:,,,/Assets/book.png" Width="18" Height="18" Visibility="{Binding BookVis}"
-                                 RenderOptions.BitmapScalingMode="HighQuality"/>
-                          <Path Data="M4,1.5 H10 L13,4.5 V14.5 H4 Z M9.8,1.7 V4.7 H12.8 M6.3,8 H10.7 M6.3,11 H10.7" Stretch="Uniform" Width="14" Height="14"
-                                Stroke="{Binding Ink}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                Visibility="{Binding SheetVis}"/>
-                        </Grid>
-                      </Border>
-                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Title}" FontSize="{Binding Size}" FontWeight="{Binding Weight}" Foreground="{Binding Tone}"
-                                   TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding Preview}" Visibility="{Binding SheetVis}" FontSize="11" Margin="0,1,0,0"
-                                   Foreground="{DynamicResource LabelTertiary}" TextTrimming="CharacterEllipsis"/>
-                      </StackPanel>
-                    </Grid>
-                    <TextBox x:Name="rename" Grid.Column="2" Text="{Binding Title, Mode=OneWay}" Visibility="{Binding EditVis}"
-                             Style="{StaticResource HintField}" Height="26" FontSize="12.5" Tag="{Binding Hint}"
-                             KeyDown="OnRenameKey" LostKeyboardFocus="OnRenameDone"/>
-                    <Grid Grid.Column="3" VerticalAlignment="Center" Margin="6,0,2,0">
-                      <Border Style="{StaticResource Badge}" Visibility="{Binding BadgeVis}" Background="{DynamicResource AccentSoft}">
-                        <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                      <TextBlock Text="&#xE735;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Yellow}"
-                                 Visibility="{Binding StarVis}" VerticalAlignment="Center"/>
-                      <!-- quanti fogli ha il libro; al passaggio il numero lascia il posto al "+" -->
-                      <TextBlock x:Name="many" Text="{Binding Pages}" FontSize="11.5" Foreground="{DynamicResource LabelTertiary}"
-                                 Visibility="{Binding BookVis}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      <Border x:Name="addhere" Width="22" Height="22" CornerRadius="6" Background="Transparent" Opacity="0" Cursor="Hand"
-                              Visibility="{Binding BookVis}" ToolTip="{Binding AddTip}" MouseLeftButtonDown="OnAddHere">
-                        <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource LabelSecondary}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                    </Grid>
-                  </Grid>
-                  <DataTemplate.Triggers>
-                    <DataTrigger Binding="{Binding Turned}" Value="True">
-                      <DataTrigger.EnterActions>
-                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="90" Duration="0:0:0.2">
-                          <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
-                        </DoubleAnimation></Storyboard></BeginStoryboard>
-                      </DataTrigger.EnterActions>
-                      <DataTrigger.ExitActions>
-                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="0" Duration="0:0:0.2">
-                          <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
-                        </DoubleAnimation></Storyboard></BeginStoryboard>
-                      </DataTrigger.ExitActions>
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                      <DataTrigger.EnterActions>
-                        <BeginStoryboard><Storyboard>
-                          <DoubleAnimation Storyboard.TargetName="addhere" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
-                          <DoubleAnimation Storyboard.TargetName="many" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
-                        </Storyboard></BeginStoryboard>
-                      </DataTrigger.EnterActions>
-                      <DataTrigger.ExitActions>
-                        <BeginStoryboard><Storyboard>
-                          <DoubleAnimation Storyboard.TargetName="addhere" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
-                          <DoubleAnimation Storyboard.TargetName="many" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
-                        </Storyboard></BeginStoryboard>
-                      </DataTrigger.ExitActions>
-                    </DataTrigger>
-                    <Trigger SourceName="addhere" Property="IsMouseOver" Value="True">
-                      <Setter TargetName="addhere" Property="Background" Value="{DynamicResource BgPressed}"/>
-                    </Trigger>
-                  </DataTemplate.Triggers>
-                </DataTemplate>
+                <DataTemplate><pages:RowSlot Height="{Binding RowHeight}"/></DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
             <Border x:Name="DropLine" Height="2" CornerRadius="1" Background="{DynamicResource Accent}" VerticalAlignment="Top"
@@ -249,25 +275,15 @@
           </Grid>
       </DockPanel>
 
-      <Button x:Name="CommandsPanel" Style="{StaticResource Toolbtn}" Click="OnScanNote" Height="22" MinWidth="22" Padding="4,0"
-              ToolTip="Controlla adesso gli indirizzi scritti nei fogli">
-        <StackPanel Orientation="Horizontal">
-          <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="11"/>
-          <Border x:Name="HostsChip" Style="{StaticResource ChipBlue}" Padding="5,0" Margin="5,0,0,0" VerticalAlignment="Center">
-            <TextBlock x:Name="HostsChipText" FontSize="10" FontWeight="SemiBold"/>
-          </Border>
-        </StackPanel>
-      </Button>
-
       <!-- la barra di formattazione, che la finestra mette nella fascia del titolo: i pulsanti li
            crea NotesPage.Toolbar.cs dalla sua tabella; qui solo il contenitore e il "⋯" per quello
            che non ci sta -->
       <DockPanel x:Name="ToolHost" LastChildFill="False" ClipToBounds="True">
         <StackPanel x:Name="ToolStrip" DockPanel.Dock="Left" Orientation="Horizontal"
                     KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle"
-                    AutomationProperties.Name="Formattazione"/>
+                    AutomationProperties.Name="{ui:T 'Formattazione'}"/>
         <Button x:Name="BtnMore" DockPanel.Dock="Left" Style="{StaticResource FmtBtn}" Click="OnMoreTools" Visibility="Collapsed"
-                ToolTip="Altri comandi" AutomationProperties.Name="Altri comandi" Margin="2,0,0,0">
+                ToolTip="{ui:T 'Altri comandi'}" AutomationProperties.Name="{ui:T 'Altri comandi'}" Margin="2,0,0,0">
           <TextBlock Text="&#xE712;" Style="{StaticResource FmtGlyph}"/>
         </Button>
       </DockPanel>
@@ -310,39 +326,39 @@
                 <MenuItem x:Name="MenuCopyHost" Click="OnMenuCopyHost">
                   <MenuItem.Icon><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="MenuHiddenList" Header="Host messi da parte">
+                <MenuItem x:Name="MenuHiddenList" Header="{ui:T 'Host messi da parte'}">
                   <MenuItem.Icon><TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Green}"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator x:Name="MenuHostSep"/>
                 <!-- nella tabella sotto al mouse: righe e colonne, come nel menu «Tabella» della barra.
                      L'intestazione (la prima riga) resta: sopra non si aggiunge e non si toglie. -->
-                <MenuItem x:Name="MenuRowAbove" Header="Aggiungi riga sopra" Click="OnMenuRowAbove">
+                <MenuItem x:Name="MenuRowAbove" Header="{ui:T 'Aggiungi riga sopra'}" Click="OnMenuRowAbove">
                   <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="MenuRowBelow" Header="Aggiungi riga sotto" Click="OnMenuRowBelow">
+                <MenuItem x:Name="MenuRowBelow" Header="{ui:T 'Aggiungi riga sotto'}" Click="OnMenuRowBelow">
                   <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="MenuColumnLeft" Header="Aggiungi colonna a sinistra" Click="OnMenuColumnLeft">
+                <MenuItem x:Name="MenuColumnLeft" Header="{ui:T 'Aggiungi colonna a sinistra'}" Click="OnMenuColumnLeft">
                   <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="MenuColumnRight" Header="Aggiungi colonna a destra" Click="OnMenuColumnRight">
+                <MenuItem x:Name="MenuColumnRight" Header="{ui:T 'Aggiungi colonna a destra'}" Click="OnMenuColumnRight">
                   <MenuItem.Icon><TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator x:Name="MenuTableSep"/>
-                <MenuItem x:Name="MenuRemoveRow" Header="Togli riga" Click="OnMenuRemoveRow">
+                <MenuItem x:Name="MenuRemoveRow" Header="{ui:T 'Togli riga'}" Click="OnMenuRemoveRow">
                   <MenuItem.Icon><TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="MenuRemoveColumn" Header="Togli colonna" Click="OnMenuRemoveColumn">
+                <MenuItem x:Name="MenuRemoveColumn" Header="{ui:T 'Togli colonna'}" Click="OnMenuRemoveColumn">
                   <MenuItem.Icon><TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator x:Name="MenuTableEnd"/>
-                <MenuItem x:Name="MenuTask" Header="Crea attività da questa riga">
+                <MenuItem x:Name="MenuTask" Header="{ui:T 'Crea attività da questa riga'}">
                   <MenuItem.Icon><TextBlock Text="&#xE787;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Orange}"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="MenuRelink" Header="Ricollega a un'attività">
+                <MenuItem x:Name="MenuRelink" Header="{ui:T 'Ricollega a un\'attività'}">
                   <MenuItem.Icon><TextBlock Text="&#xE71B;" Style="{StaticResource Icon}" FontSize="12"/></MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="MenuSheetLink" Header="Collega a un foglio">
+                <MenuItem x:Name="MenuSheetLink" Header="{ui:T 'Collega a una pagina'}">
                   <MenuItem.Icon><TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Accent}"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator x:Name="MenuLinkSep"/>
@@ -350,12 +366,12 @@
                   <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Red}"/></MenuItem.Icon>
                 </MenuItem>
                 <Separator x:Name="MenuBlockSep"/>
-                <MenuItem Header="Taglia" Command="ApplicationCommands.Cut" InputGestureText="Ctrl+X"/>
-                <MenuItem Header="Copia" Command="ApplicationCommands.Copy" InputGestureText="Ctrl+C"/>
-                <MenuItem Header="Incolla" Command="ApplicationCommands.Paste" InputGestureText="Ctrl+V"/>
-                <MenuItem Header="Incolla solo testo" Click="OnPastePlain" InputGestureText="Ctrl+Shift+V"/>
+                <MenuItem Header="{ui:T 'Taglia'}" Command="ApplicationCommands.Cut" InputGestureText="Ctrl+X"/>
+                <MenuItem Header="{ui:T 'Copia'}" Command="ApplicationCommands.Copy" InputGestureText="Ctrl+C"/>
+                <MenuItem Header="{ui:T 'Incolla'}" Command="ApplicationCommands.Paste" InputGestureText="Ctrl+V"/>
+                <MenuItem Header="{ui:T 'Incolla solo testo'}" Click="OnPastePlain" InputGestureText="Ctrl+Shift+V"/>
                 <Separator/>
-                <MenuItem Header="Seleziona tutto" Command="ApplicationCommands.SelectAll" InputGestureText="Ctrl+A"/>
+                <MenuItem Header="{ui:T 'Seleziona tutto'}" Command="ApplicationCommands.SelectAll" InputGestureText="Ctrl+A"/>
               </ContextMenu>
             </RichTextBox.ContextMenu>
           </RichTextBox>
@@ -365,8 +381,8 @@
             <StackPanel.RenderTransform>
               <TranslateTransform x:Name="HeaderShift"/>
             </StackPanel.RenderTransform>
-            <TextBox x:Name="TitleBox" Style="{StaticResource TitleField}" Tag="Senza titolo"
-                     KeyDown="OnTitleKey" LostKeyboardFocus="OnTitleDone" ToolTip="Il nome della pagina: lo decidi tu"/>
+            <TextBox x:Name="TitleBox" Style="{StaticResource TitleField}" Tag="{ui:T 'Senza titolo'}"
+                     KeyDown="OnTitleKey" LostKeyboardFocus="OnTitleDone" ToolTip="{ui:T 'Il nome della pagina: lo decidi tu'}"/>
             <TextBlock x:Name="Meta" Style="{StaticResource TxtCaption}" Margin="2,4,0,0" IsHitTestVisible="False"/>
             <!-- un foglio d'intervento: di quale apparato, quale voce del calendario, e Concludi
                  (NotesPage.Intervention.cs). Sta nel titolo: scorre con lui e gli fa posto -->
@@ -375,7 +391,7 @@
               <WrapPanel Orientation="Horizontal">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,4,0">
                   <TextBlock Text="&#xE9D5;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
-                  <TextBlock Text="Intervento" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Label}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                  <TextBlock Text="{ui:T 'Intervento'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Label}" Margin="6,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Button x:Name="InterventionDevice" Style="{StaticResource Toolbtn}" Height="24" Click="OnInterventionDevice">
                   <StackPanel Orientation="Horizontal">
@@ -390,10 +406,10 @@
                   </StackPanel>
                 </Button>
                 <Button x:Name="InterventionDone" Style="{StaticResource SoftBtn}" Height="24" Padding="10,0" Margin="4,0,0,0" Click="OnInterventionDone"
-                        ToolTip="Segna come fatta la voce del calendario">
+                        ToolTip="{ui:T 'Segna come fatta la voce del calendario'}">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="11" VerticalAlignment="Center"/>
-                    <TextBlock Text="Concludi" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{ui:T 'Concludi'}" Margin="5,0,0,0" VerticalAlignment="Center"/>
                   </StackPanel>
                 </Button>
                 <StackPanel x:Name="InterventionClosed" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,8,0" Visibility="Collapsed">
@@ -427,9 +443,8 @@
               <TranslateTransform x:Name="EmptyShift"/>
             </StackPanel.RenderTransform>
             <Image Source="/Assets/art/empty_note.png" Width="110" Height="110" Opacity="0.85" RenderOptions.BitmapScalingMode="HighQuality"/>
-            <TextBlock Text="Una pagina bianca" Style="{StaticResource TxtSub}" HorizontalAlignment="Center" Margin="0,10,0,0"/>
-            <TextBlock Style="{StaticResource TxtMuted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
-                       Text="Scrivi qui. Titoli, elenchi, spunte e tabelle sono nella barra; gli indirizzi che scrivi vengono controllati da soli."/>
+            <TextBlock Text="{ui:T 'Una pagina bianca'}" Style="{StaticResource TxtSub}" HorizontalAlignment="Center" Margin="0,10,0,0"/>
+            <TextBlock x:Name="EmptyText" Style="{StaticResource TxtMuted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"/>
           </StackPanel>
 
           <!-- ricerca: scende sopra l'angolo in alto a destra del testo -->
@@ -449,19 +464,19 @@
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="FindBox" Style="{StaticResource SearchField}" Height="30" Tag="Cerca nella pagina"
+                <TextBox x:Name="FindBox" Style="{StaticResource SearchField}" Height="30" Tag="{ui:T 'Cerca nella pagina'}"
                          TextChanged="OnFindText" KeyDown="OnFindKey"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
                   <TextBlock x:Name="FindCount" Style="{StaticResource TxtCaption}" VerticalAlignment="Center" MinWidth="34" TextAlignment="Center"/>
-                  <Button Style="{StaticResource Toolbtn}" Click="OnFindPrev" ToolTip="Precedente (Maiusc+F3)"><TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="10"/></Button>
-                  <Button Style="{StaticResource Toolbtn}" Click="OnFindNext" ToolTip="Successiva (F3)"><TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="10"/></Button>
-                  <ToggleButton x:Name="FindCase" Style="{StaticResource ToolToggle}" ToolTip="Maiuscole e minuscole contano" Click="OnFindCase">
+                  <Button Style="{StaticResource Toolbtn}" Click="OnFindPrev" ToolTip="{ui:T 'Precedente (Maiusc+F3)'}"><TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="10"/></Button>
+                  <Button Style="{StaticResource Toolbtn}" Click="OnFindNext" ToolTip="{ui:T 'Successiva (F3)'}"><TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="10"/></Button>
+                  <ToggleButton x:Name="FindCase" Style="{StaticResource ToolToggle}" ToolTip="{ui:T 'Maiuscole e minuscole contano'}" Click="OnFindCase">
                     <TextBlock Text="Aa" FontSize="11" FontWeight="SemiBold"/>
                   </ToggleButton>
-                  <ToggleButton x:Name="FindSwap" Style="{StaticResource ToolToggle}" ToolTip="Sostituisci" Click="OnFindSwapToggle">
+                  <ToggleButton x:Name="FindSwap" Style="{StaticResource ToolToggle}" ToolTip="{ui:T 'Sostituisci'}" Click="OnFindSwapToggle">
                     <TextBlock Text="&#xE8AB;" Style="{StaticResource Icon}" FontSize="12"/>
                   </ToggleButton>
-                  <Button Style="{StaticResource Toolbtn}" Click="OnFindClose" ToolTip="Chiudi (Esc)"><TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="10"/></Button>
+                  <Button Style="{StaticResource Toolbtn}" Click="OnFindClose" ToolTip="{ui:T 'Chiudi (Esc)'}"><TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="10"/></Button>
                 </StackPanel>
               </Grid>
               <Grid x:Name="SwapRow" Margin="0,8,0,0" Visibility="Collapsed">
@@ -469,10 +484,10 @@
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="SwapBox" Style="{StaticResource HintField}" Height="30" Tag="Sostituisci con"/>
+                <TextBox x:Name="SwapBox" Style="{StaticResource HintField}" Height="30" Tag="{ui:T 'Sostituisci con'}"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
-                  <Button Style="{StaticResource QuietBtn}" Content="Sostituisci" Click="OnSwapOne" Margin="0,0,6,0"/>
-                  <Button Style="{StaticResource QuietBtn}" Content="Tutte" Click="OnSwapAll"/>
+                  <Button Style="{StaticResource QuietBtn}" Content="{ui:T 'Sostituisci'}" Click="OnSwapOne" Margin="0,0,6,0"/>
+                  <Button Style="{StaticResource QuietBtn}" Content="{ui:T 'Tutte'}" Click="OnSwapAll"/>
                 </StackPanel>
               </Grid>
             </StackPanel>

@@ -15,7 +15,7 @@ namespace DuckNote.Desktop.Ui;
 /// </summary>
 public sealed class SpacesWindow : Window
 {
-    private readonly TextBox _name = new() { PlaceholderText = "Nome del nuovo spazio: un cliente, una sede", MaxLength = 40 };
+    private readonly TextBox _name = new() { PlaceholderText = L.T("Nome del nuovo spazio: un cliente, una sede"), MaxLength = 40 };
     private bool _done;
 
     /// <summary>Lo spazio scelto (id; vuoto: il principale).</summary>
@@ -33,12 +33,12 @@ public sealed class SpacesWindow : Window
         ShowInTaskbar = false;
         Width = 560;
         SizeToContent = SizeToContent.Height;
-        Title = "Spazi di lavoro";
+        Title = L.T("Spazi di lavoro");
 
-        TextBlock title = new() { Text = "Spazi di lavoro", FontSize = 17, FontWeight = FontWeight.SemiBold };
+        TextBlock title = new() { Text = L.T("Spazi di lavoro"), FontSize = 17, FontWeight = FontWeight.SemiBold };
         TextBlock note = new()
         {
-            Text = "Ogni spazio ha nota, cassaforte, impostazioni, accessi, calendario e libri suoi: due clienti con gli stessi indirizzi non si mescolano. Il cambio salva e riapre DuckNote.",
+            Text = L.T("Ogni spazio ha nota, cassaforte, impostazioni, accessi, calendario e libri suoi: due clienti con gli stessi indirizzi non si mescolano. Il cambio salva e riapre DuckNote."),
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 10)
@@ -46,14 +46,14 @@ public sealed class SpacesWindow : Window
         note.Bind(TextBlock.ForegroundProperty, note.GetResourceObservable("LabelSecondary"));
 
         StackPanel list = new() { Spacing = 2 };
-        list.Children.Add(Row(AppSpaces.MainName, "La cartella di sempre", string.Empty, spaces.Current.Length == 0));
+        list.Children.Add(Row(AppSpaces.MainName, L.T("La cartella di sempre"), string.Empty, spaces.Current.Length == 0));
 
         foreach (WorkSpace space in spaces.Spaces)
         {
             list.Children.Add(Row(space.Name, space.Library, space.Id, space.Id == spaces.Current));
         }
 
-        Button make = new() { Theme = Themes.Of("Primary"), Content = "Crea e passa", Margin = new Thickness(8, 0, 0, 0), IsEnabled = spaces.Spaces.Count < AppSpaces.Most };
+        Button make = new() { Theme = Themes.Of("Primary"), Content = L.T("Crea e passa"), Margin = new Thickness(8, 0, 0, 0), IsEnabled = spaces.Spaces.Count < AppSpaces.Most };
         make.Click += (_, _) => Make();
         _name.KeyDown += (_, e) =>
         {
@@ -136,13 +136,13 @@ public sealed class SpacesWindow : Window
 
         if (active)
         {
-            TextBlock now = new() { Text = "Attivo", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            TextBlock now = new() { Text = L.T("Attivo"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             now.Bind(TextBlock.ForegroundProperty, now.GetResourceObservable("Accent"));
             right = now;
         }
         else
         {
-            Button go = new() { Theme = Themes.Of("Soft"), Content = "Passa", Height = 26, Padding = new Thickness(12, 0) };
+            Button go = new() { Theme = Themes.Of("Soft"), Content = L.T("Passa"), Height = 26, Padding = new Thickness(12, 0) };
             go.Click += (_, _) =>
             {
                 Finish();

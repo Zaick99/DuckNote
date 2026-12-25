@@ -54,8 +54,9 @@ LicenseFile=
 MinVersion=10.0
 
 [Languages]
-Name: "italiano"; MessagesFile: "compiler:Languages\Italian.isl"
+; la prima vale quando la lingua di Windows non e' tra queste
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "italiano"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"

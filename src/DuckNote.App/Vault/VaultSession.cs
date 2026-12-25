@@ -48,7 +48,7 @@ public sealed class VaultSession : IDisposable
     public VaultUpgradeResult Upgrade(byte[] keyEncryptionKey, KdfParameters kdf, byte[] salt, Func<VaultHeader, byte[]> deriveFromDisk) =>
         _store is { } store
             ? VaultUpgrade.Run(store, keyEncryptionKey, kdf, salt, deriveFromDisk)
-            : new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, "La cassaforte non è aperta.");
+            : new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, L.T("La cassaforte non è aperta."));
 
     /// <summary>La copia del formato 2 lasciata dalla migrazione, se c'e'.</summary>
     public static string LegacyCopy => AppPaths.Store + ".v2";
@@ -104,7 +104,7 @@ public sealed class VaultSession : IDisposable
 
             if (VaultStore.Open(AppPaths.Store, keyForBackup) is not { IsDamaged: false } restored)
             {
-                throw new IOException("La copia di sicurezza scritta al posto del contenitore non si rilegge.");
+                throw new IOException(L.T("La copia di sicurezza scritta al posto del contenitore non si rilegge."));
             }
 
             _store?.Dispose();
@@ -123,8 +123,7 @@ public sealed class VaultSession : IDisposable
     /// chiusura: accanto al contenitore, o (se la cartella non scrive) nella cartella temporanea.
     /// Si apre solo con la password, come il contenitore.
     /// </summary>
-    public static IReadOnlyList<string> RescuePaths =>
-        [AppPaths.Store + ".recupero", Path.Combine(Path.GetTempPath(), "DuckNote-recupero.bin")];
+    public static IReadOnlyList<string> RescuePaths => AppPaths.RescueStores;
 
     /// <summary>
     /// Apre il contenitore. Una copia di recupero piu' nuova (quella tenuta in memoria al blocco,
@@ -231,7 +230,7 @@ public sealed class VaultSession : IDisposable
 
             if (check is not { IsDamaged: false } || !check.SameContent(store))
             {
-                throw new IOException("La cassaforte appena scritta non si rilegge uguale.");
+                throw new IOException(L.T("La cassaforte appena scritta non si rilegge uguale."));
             }
         }
         catch
@@ -255,7 +254,7 @@ public sealed class VaultSession : IDisposable
     {
         if (_store is not { } store)
         {
-            throw new InvalidOperationException("La cassaforte non è aperta.");
+            throw new InvalidOperationException(L.T("La cassaforte non è aperta."));
         }
 
         store.ChangePassword(keyEncryptionKey, kdf, salt);
@@ -291,12 +290,12 @@ public sealed class VaultSession : IDisposable
     {
         if (_store is null)
         {
-            throw new InvalidOperationException("La cassaforte è chiusa: la nota non si scrive.");
+            throw new InvalidOperationException(L.T("La cassaforte è chiusa: la nota non si scrive."));
         }
 
         if (_store.IsDamaged)
         {
-            throw new InvalidOperationException("Il contenuto della cassaforte è danneggiato: la nota non si scrive per non coprire quello che c'è.");
+            throw new InvalidOperationException(L.T("Il contenuto della cassaforte è danneggiato: la nota non si scrive per non coprire quello che c'è."));
         }
 
         _store.RotatePreviousNote();
@@ -424,7 +423,7 @@ public sealed class VaultSession : IDisposable
         }
 
         foreach (string path in (string[])[AppPaths.Note, AppPaths.NoteBackup, AppPaths.LastScan, AppPaths.Note + ".tmp", AppPaths.LastScan + ".tmp",
-                     AppPaths.Note + ".recupero", Path.Combine(Path.GetTempPath(), "DuckNote-recupero.dn")])
+                     .. AppPaths.RescueNotes])
         {
             if (File.Exists(path))
             {

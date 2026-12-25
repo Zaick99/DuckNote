@@ -2,7 +2,7 @@
 // guarda il documento che ne esce. Uso: npm test  (screenshot dei fallimenti in test/out/)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
-import { pageHtml } from './page.mjs';
+import { pageHtml, leftItalian } from './page.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -22,7 +22,11 @@ await page.setContent(pageHtml());
 let failed = 0;
 // ONLY=testo: solo le prove col testo nel nome (per provarne una mentre si lavora)
 const only = process.env.ONLY ?? '';
+// PART=1/3: una parte delle prove, a blocchi di dieci, per farle girare in piu' processi insieme
+const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
+let seen = 0;
 async function check(name, fn) {
+  if (Math.floor(seen++ / 10) % parts !== part - 1) return;
   if (only && !name.includes(only)) return;
   try {
     await fn();
@@ -249,6 +253,101 @@ const three = {
   }],
 };
 
+await check('tutta la mappa inquadrata resta inquadrata se la finestra cambia, accanto ai riquadri; spostata a mano resta dov era', async () => {
+  const wide = { v: 1, current: 'mfit', maps: [{ id: 'mfit', name: 'Larga', nodes: [
+    { id: 'nleft', kind: 'server', name: 'Sinistra', x: 0, y: 0 },
+    { id: 'nright', kind: 'server', name: 'Destra', x: 1400, y: 500 },
+  ], links: [], zones: [{ id: 'zuno', name: 'Uffici', cidr: '10.6.0.0/24', x: -60, y: -60, w: 700, h: 300 }] }] };
+  const inside = async (what) => {
+    await frame();
+    const canvas = await page.locator('.dm-canvas').boundingBox();
+    const panel = await page.evaluate(() => {
+      const el = document.querySelector('.dm-overview');
+      return el && !el.hidden && getComputedStyle(el).opacity !== '0' ? el.getBoundingClientRect().left : null;
+    });
+    const right = panel ?? canvas.x + canvas.width;
+    for (const id of ['nleft', 'nright']) {
+      const box = await page.locator(`[data-id="${id}"] .dm-node-card`).boundingBox();
+      assert(box.x >= canvas.x && box.x + box.width <= right && box.y + box.height <= canvas.y + canvas.height, `${what}: ${id} esce (${JSON.stringify(box)}, fino a ${right})`);
+    }
+  };
+  try {
+    await reset(wide, { mode: 'view' });
+    await inside('appena aperta');
+    await page.setViewportSize({ width: 1000, height: 640 });
+    await until(async () => { try { await inside('più stretta'); return true; } catch { return false; } }, 2000);
+    await inside('più stretta');
+    // spostata a mano: il ridimensionamento non la tocca più
+    await page.mouse.move(420, 520);
+    await page.mouse.down();
+    await page.mouse.move(360, 470, { steps: 4 });
+    await page.mouse.up();
+    const before = await page.locator('[data-id="nleft"] .dm-node-card').boundingBox();
+    await page.setViewportSize({ width: 1200, height: 780 });
+    await page.waitForTimeout(120);
+    const after = await page.locator('[data-id="nleft"] .dm-node-card').boundingBox();
+    assert(Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1, `si è mossa: ${JSON.stringify([before, after])}`);
+  } finally {
+    await page.setViewportSize({ width: 1200, height: 780 });
+  }
+});
+
+await check('la scheda non copre l apparato scelto: la mappa si fa da parte e poi torna dov era', async () => {
+  const doc = { v: 1, current: 'maside', maps: [{ id: 'maside', name: 'Di lato', nodes: [
+    { id: 'nfar', kind: 'server', name: 'In fondo', x: 700, y: 60 },
+    { id: 'nnear', kind: 'pc', name: 'Vicino', x: 60, y: 60 },
+  ], links: [], zones: [], view: { x: 40, y: 80, k: 1 } }] };
+  await reset(doc);
+  await frame();
+  const card = (id) => page.locator(`[data-id="${id}"] .dm-node-card`).boundingBox();
+  const was = await card('nfar');
+  await clickNode('nfar');
+  await until(async () => Math.abs((await card('nfar')).x - was.x) > 4, 2000);
+  await page.waitForTimeout(500);
+  const panel = await page.locator('.dm-inspector').boundingBox();
+  const now = await card('nfar');
+  assert(now.x + now.width <= panel.x, `ancora sotto la scheda: ${JSON.stringify([now, panel])}`);
+  await page.keyboard.press('Escape');
+  await until(async () => Math.abs((await card('nfar')).x - was.x) < 1, 2000);
+  assert(Math.abs((await card('nfar')).x - was.x) < 1, 'chiusa la scheda la mappa non è tornata dov\'era');
+  // chi non è coperto non sposta niente
+  await clickNode('nnear');
+  await page.waitForTimeout(700);
+  assert(Math.abs((await card('nfar')).x - was.x) < 1, 'la mappa si è spostata senza motivo');
+});
+
+await check('gli apparati nuovi si affiancano; un host lasciato su un apparato gli dà il suo indirizzo', async () => {
+  await reset();
+  for (let i = 0; i < 5; i++) await page.click('.dm-kind-tile:has-text("Server")');
+  let nodes = (await map()).nodes;
+  assert(nodes.length === 5, `${nodes.length} apparati`);
+  const clash = nodes.some((p, i) => nodes.some((q, j) => i < j && Math.abs(p.x - q.x) < 200 && Math.abs(p.y - q.y) < 78));
+  assert(!clash, JSON.stringify(nodes.map(({ x, y }) => [x, y])));
+
+  const doc = { v: 1, current: 'mhost', maps: [{ id: 'mhost', name: 'Host', nodes: [
+    { id: 'nfw', kind: 'firewall', name: 'Firewall', x: 60, y: 60 },
+    { id: 'nsrv', kind: 'server', name: 'Server', host: '10.6.0.9', x: 60, y: 260 },
+  ], links: [], zones: [], view: { x: 40, y: 60, k: 1 } }] };
+  await reset(doc);
+  await page.evaluate((list) => dm.hosts(list), [
+    { key: '10.6.0.1', ip: '10.6.0.1', name: 'fw-uno', type: 'Firewall', mac: '00:11:22:aa:06:01', vendor: 'Esempio', state: 'up' },
+    { key: '10.6.0.7', ip: '10.6.0.7', name: 'srv-sette', type: 'Server', mac: '00:11:22:aa:06:07', state: 'up' },
+  ]);
+  await drag(await center('.dm-host:has-text("fw-uno")'), await body('nfw'));
+  let m = await map();
+  const fw = m.nodes.find((n) => n.id === 'nfw');
+  assert(m.nodes.length === 2 && fw.host === '10.6.0.1' && fw.mac === '00:11:22:aa:06:01' && fw.name === 'Firewall', JSON.stringify(m.nodes));
+  await page.keyboard.press(`${mod}+z`);
+  assert(!(await map()).nodes.find((n) => n.id === 'nfw').host, 'Annulla non toglie l\'indirizzo dato');
+  // ha già un indirizzo: si chiede
+  await drag(await center('.dm-host:has-text("srv-sette")'), await body('nsrv'));
+  assert((await map()).nodes.find((n) => n.id === 'nsrv').host === '10.6.0.9', 'indirizzo cambiato senza chiedere');
+  await page.click('.dm-menu button:has-text("Un apparato nuovo, qui accanto")');
+  m = await map();
+  const beside = m.nodes.find((n) => n.host === '10.6.0.7');
+  assert(m.nodes.length === 3 && beside && Math.hypot(beside.x - 60, beside.y - 260) > 70, JSON.stringify(m.nodes));
+});
+
 await check('un capo libero esce dal lato rivolto all altro apparato e cambia lato se l apparato si sposta', async () => {
   await reset(three);
   await frame();
@@ -308,6 +407,144 @@ await check('un capo lasciato sul bordo di un apparato resta su quel lato, e i c
   end = await center(`.dm-end[data-part="a"]`);
   await drag(end, { x: 1100, y: 700 }, { steps: 10 });
   assert((await map()).links[0].a === 'nsrva', 'un capo lasciato nel vuoto si e\' staccato');
+});
+
+await check('spostando un riquadro i cavi passano da soli sul lato giusto, si scambiano di posto e tornano indietro', async () => {
+  const pair = {
+    v: 1,
+    current: 'mswap',
+    maps: [{
+      id: 'mswap',
+      name: 'Scambio',
+      nodes: [
+        { id: 'nsw', kind: 'switch', name: 'Switch', ports: 8, x: 420, y: 200 },
+        { id: 'nsrv', kind: 'server', name: 'Server', x: 592, y: 480 },
+        { id: 'nnas', kind: 'nas', name: 'NAS', x: 1040, y: 480 },
+      ],
+      links: [
+        // le porte in disordine: il primo cavo va alla 5, il secondo alla 2
+        { id: 'lfive', a: 'nsw', b: 'nsrv', kind: 'eth', pa: '5' },
+        { id: 'ltwo', a: 'nsw', b: 'nsrv', kind: 'eth', pa: '2' },
+        // fissato a mano: entra nel NAS da sinistra, dove adesso sta il server
+        { id: 'lhand', a: 'nsrv', b: 'nnas', kind: 'eth', sa: 'right', sb: 'left', points: [{ x: 960, y: 560 }, { x: 960, y: 540 }] },
+      ],
+      zones: [],
+      view: { x: 20, y: 20, k: 0.8 },
+    }],
+  };
+  await reset(pair);
+  await frame();
+  const ends = (id) => page.evaluate((one) => {
+    const entry = dm.scene.layout.entries.find((e) => e.link.id === one);
+    return { points: entry.points.map((p) => ({ x: p.x, y: p.y })), a: entry.route.ends.a.side, b: entry.route.ends.b.side };
+  }, id);
+  const last = (one) => one.points[one.points.length - 1];
+
+  // sotto lo switch: dritti dalle loro porte, la 2 a sinistra della 5
+  let five = await ends('lfive');
+  let two = await ends('ltwo');
+  assert(five.a === 'bottom' && five.b === 'top' && last(two).x < last(five).x, `sul server i cavi si incrociano: ${JSON.stringify([two, five])}`);
+  assert(five.points.length === 2 && two.points.length === 2, `sotto la porta il cavo non esce dritto: ${JSON.stringify([two, five])}`);
+
+  // il NAS portato dall'altra parte del server: il lato e il percorso fissati a mano si sciolgono
+  const nas = await body('nnas');
+  await page.mouse.move(nas.x, nas.y);
+  await page.mouse.down();
+  await page.mouse.move(nas.x - 900 * 0.8, nas.y, { steps: 18 });
+  await frame();
+  let hand = (await map()).links.find((l) => l.id === 'lhand');
+  assert(hand.sa === '' && hand.sb === '' && hand.points.length === 0, `il cavo resta fissato al lato di prima: ${JSON.stringify(hand)}`);
+  assert(await exits('lhand') === 'left>right', `il NAS e' a sinistra: ${await exits('lhand')}`);
+  // riportato dov'era senza lasciarlo: tornano il lato e il percorso scelti
+  await page.mouse.move(nas.x, nas.y, { steps: 18 });
+  await frame();
+  hand = (await map()).links.find((l) => l.id === 'lhand');
+  assert(hand.sa === 'right' && hand.sb === 'left' && hand.points.length === 2, `riportato indietro: ${JSON.stringify(hand)}`);
+  await page.mouse.move(nas.x - 900 * 0.8, nas.y, { steps: 18 });
+  await page.mouse.up();
+  await frame();
+  assert(await exits('lhand') === 'left>right', `lasciato a sinistra: ${await exits('lhand')}`);
+  // un Annulla solo rimette l'apparato, il lato e il percorso
+  await page.keyboard.press(`${mod}+z`);
+  await frame();
+  const back = await map();
+  hand = back.links.find((l) => l.id === 'lhand');
+  assert(back.nodes.find((n) => n.id === 'nnas').x === 1040 && hand.sa === 'right' && hand.points.length === 2, `Annulla: ${JSON.stringify(hand)}`);
+
+  // il server a destra dello switch e poi a sinistra: i due cavi si scambiano di posto
+  const crossing = () => page.evaluate(() => {
+    const [p, q] = ['lfive', 'ltwo'].map((id) => dm.scene.layout.entries.find((e) => e.link.id === id).points);
+    let n = 0;
+    for (let i = 1; i < p.length; i++) {
+      for (let j = 1; j < q.length; j++) {
+        const flat = Math.abs(p[i].y - p[i - 1].y) < 0.5;
+        if (flat === Math.abs(q[j].y - q[j - 1].y) < 0.5) continue;
+        const [h, v] = flat ? [[p[i - 1], p[i]], [q[j - 1], q[j]]] : [[q[j - 1], q[j]], [p[i - 1], p[i]]];
+        if (v[0].x > Math.min(h[0].x, h[1].x) + 0.5 && v[0].x < Math.max(h[0].x, h[1].x) - 0.5
+          && h[0].y > Math.min(v[0].y, v[1].y) + 0.5 && h[0].y < Math.max(v[0].y, v[1].y) - 0.5) n++;
+      }
+    }
+    return n;
+  });
+  const order = {};
+  for (const [name, x] of [['destra', 1080], ['sinistra', 0]]) {
+    await page.evaluate((to) => { dm.store.begin(); dm.store.moveTo(new Map([['nsrv', { x: to, y: 360 }], ['nnas', { x: 480, y: 760 }]])); dm.store.cut(); }, x);
+    await frame();
+    five = await ends('lfive');
+    two = await ends('ltwo');
+    assert(five.b === (name === 'destra' ? 'left' : 'right') && two.b === five.b, `a ${name}: entrano da ${five.b} e ${two.b}`);
+    assert(await crossing() === 0, `a ${name} i cavi si incrociano: ${JSON.stringify([two, five])}`);
+    order[name] = Math.sign(last(five).y - last(two).y);
+  }
+  assert(order.destra === -order.sinistra && order.destra !== 0, `i cavi non si scambiano di posto: ${JSON.stringify(order)}`);
+
+  // con le frecce lo stesso: un passo che non cambia lato non tocca quello scelto a mano
+  await reset(pair);
+  await frame();
+  await page.evaluate(() => { dm.store.select(['nnas']); dm.store.nudge(8, 0); });
+  assert((await map()).links.find((l) => l.id === 'lhand').sb === 'left', 'un passo con le frecce ha sciolto il lato');
+});
+
+await check('cambiando lato il cavo passa dalla strada di prima alla nuova, senza saltarci', async () => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  try {
+    await reset(three);
+    await frame();
+    await page.waitForTimeout(700);
+    const seen = await page.evaluate(async () => {
+      const path = document.querySelector('.dm-link[data-id="lsrv"] .dm-link-line');
+      const read = () => path.getAttribute('d');
+      const frames = [read()];
+      const node = dm.store.node('nsrvb');
+      // la scheda di fianco scende un poco e finisce sotto: il lato cambia a meta' strada
+      dm.store.begin();
+      dm.scene.quick = true;
+      const from = { x: node.x, y: node.y };
+      const steps = 30;
+      for (let i = 1; i <= steps; i++) {
+        dm.store.moveTo(new Map([['nsrvb', { x: from.x - (340 * i) / steps, y: from.y + (360 * i) / steps }]]));
+        await new Promise((next) => { requestAnimationFrame(next); });
+        frames.push(read());
+      }
+      dm.scene.quick = false;
+      dm.scene.invalidate();
+      for (let i = 0; i < 30; i++) {
+        await new Promise((next) => { requestAnimationFrame(next); });
+        frames.push(read());
+      }
+      dm.store.cut();
+      return { frames, want: dm.scene.layout.entries.find((e) => e.link.id === 'lsrv').points };
+    });
+    const parse = (d) => { const n = d.match(/-?\d+(\.\d+)?/g).map(Number); return { x: n[0], y: n[1] }; };
+    const starts = seen.frames.map(parse);
+    const jump = Math.max(...starts.slice(1).map((p, i) => Math.hypot(p.x - starts[i].x, p.y - starts[i].y)));
+    const whole = Math.hypot(starts.at(-1).x - starts[0].x, starts.at(-1).y - starts[0].y);
+    assert(whole > 60 && jump < whole * 0.75, `il capo salta di ${jump.toFixed(0)} su ${whole.toFixed(0)}`);
+    const end = parse(seen.frames.at(-1));
+    assert(Math.abs(end.x - seen.want[0].x) < 0.2 && Math.abs(end.y - seen.want[0].y) < 0.2, 'alla fine il cavo non e\' sulla sua strada');
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
 });
 
 await check('Internet e ogni apparato si collegano direttamente a una porta', async () => {
@@ -2123,6 +2360,10 @@ await check('Esplora: una per volta, l app occupata o una UDM che non risponde',
   assert(await exploreState() === 'on', 'occupata, non si riparte');
   const alert = page.locator('.dm-statusline [role="status"]');
   assert(await alert.isVisible(), 'avviso non annunciato');
+  // con la scheda aperta sta nella parte libera della tela, non sotto di lei
+  const note = await page.locator('.dm-status-pass').boundingBox();
+  const card = await page.locator('.dm-inspector').boundingBox();
+  assert(note.x + note.width <= card.x, `avviso sotto la scheda: ${note.x + note.width} > ${card.x}`);
   await alert.getByRole('button', { name: 'Chiudi avviso' }).click();
   assert(!(await page.isVisible('.dm-status-pass')), 'avviso rimasto dopo la chiusura');
 });
@@ -4731,7 +4972,7 @@ await check('collegamento automatico: l\'apparato aggiunto va da solo sulla sua 
     { key: '10.5.0.3', ip: '10.5.0.3', name: 'sw-piano2', type: 'Switch', mac: '00:11:22:aa:05:03', state: 'up' },
     { key: '10.5.0.60', ip: '10.5.0.60', name: 'vm-web', type: 'Macchina virtuale', mac: '00:11:22:aa:05:60', state: 'up' },
   ]);
-  await drag(await center('.dm-host:has-text("sw-piano2")'), { x: 980, y: 700 });
+  await drag(await center('.dm-host:has-text("sw-piano2")'), { x: 720, y: 560 });
   await page.waitForTimeout(300);
   const sw2 = (await map()).nodes.find((n) => n.host === '10.5.0.3');
   assert(sw2 && !cableTo(await map(), '10.5.0.3'), 'lo switch nuovo collegato senza che nessuno lo veda');
@@ -5007,6 +5248,42 @@ await check('libreria: filtro recuperabile in un gruppo piccolo e azioni nascost
   await network.click();
   assert(await all.isHidden(), 'aggiunta in blocco a sezione chiusa');
   await network.click();
+});
+
+await check('in inglese: strumenti, libreria, scheda, menu e mappa letta non hanno parole italiane, e i nomi di serie si riconoscono', async () => {
+  const other = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  try {
+    await other.emulateMedia({ reducedMotion: 'reduce' });
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.setContent(pageHtml('light', 'en'));
+    await other.evaluate(() => dm.load({ version: 1, current: 'm1', maps: [{ id: 'm1', name: 'HQ', nodes: [
+      { id: 'nsw1', kind: 'switch', name: 'Apparato 2', host: '10.9.0.2', ports: 8, x: 0, y: 0 },
+      { id: 'nups', kind: 'ups', name: 'UPS rack', host: '10.9.0.5', snmp: true, ports: 1, x: 0, y: 240 },
+    ], links: [{ id: 'lk1', a: 'nsw1', b: 'nups', pa: '1' }], zones: [], vlans: [{ id: 10, name: 'Office' }], view: { x: 420, y: 200, k: 1 } }] },
+    { mode: 'edit', hosts: [{ key: '10.9.0.2', ip: '10.9.0.2', name: 'core', type: 'Switch gestito', typeText: 'Managed switch', state: 'up' }, { key: '10.9.0.9', ip: '10.9.0.9', type: 'Stampante', typeText: 'Printer', state: 'down' }] }));
+    await other.evaluate(() => dm.snmp('10.9.0.5', { ok: true, address: '10.9.0.5', name: 'ups', version: 'v2c', window: 0, vendor: 'Eaton', model: '5PX 1500', kind: 'ups', interfaces: [], neighbors: [], macs: {}, arp: {},
+      ups: { vendor: 'EATON', model: '5PX 1500', firmware: '1.14', va: 1500, charge: 87.5, minutes: 4, onBattery: true, load: 23, battery: 'low', replace: true, source: 'battery', celsius: 27, inputVolts: 0, outputVolts: 230, watts: 465, secondsOnBattery: 90, test: 'fail', alarms: [] } }));
+    const clean = async (where) => { await other.waitForTimeout(120); const left = await leftItalian(other); assert(left.length === 0, `${where}: ${left.join(' | ')}`); };
+    await clean('libreria');
+    assert((await other.textContent('.dm-library-tabs')) === 'LibraryVLANPeople', await other.textContent('.dm-library-tabs'));
+    assert((await other.textContent('.dm-books')).includes('Printer'), 'il tipo di un host trovato non è in inglese');
+    for (const id of ['nups', 'nsw1']) {
+      await other.click(`.dm-node[data-id="${id}"] .dm-node-card`, { position: { x: 60, y: 8 }, force: true });
+      for (const tab of await other.$$('.dm-inspector [role="tab"]')) { if (await tab.isVisible()) { await tab.click(); await clean(`scheda ${id}`); } }
+    }
+    for (const tab of ['VLAN', 'People']) { await other.click(`.dm-library-tabs button:has-text("${tab}")`); await clean(tab); }
+    for (const button of ['button:has-text("Export")', '.dm-map-button', 'button:has-text("VLAN")']) { await other.click(`.dm-toolbar ${button}`); await clean(`menu ${button}`); await other.keyboard.press('Escape'); }
+    await other.evaluate(() => dm.mode('view'));
+    await clean('sola vista');
+    // «Apparato 2» l'ha chiamato DuckNote quando la lingua era l'italiano: la scansione lo può ancora cambiare
+    assert((await other.textContent('.dm-edit-toggle')) === 'Edit map', await other.textContent('.dm-edit-toggle'));
+    await other.evaluate(() => dm.mode('edit'));
+    await other.evaluate(() => dm.hosts([{ key: '10.9.0.2', ip: '10.9.0.2', name: 'core.example.local', type: 'Switch gestito', state: 'up' }]));
+    await other.click('.dm-node[data-id="nsw1"] .dm-node-card', { position: { x: 60, y: 8 }, force: true });
+    assert((await other.textContent('.dm-inspector')).includes('core'), 'un nome dato in italiano non si riconosce più');
+  } finally {
+    await other.close();
+  }
 });
 
 assert(errors.length === 0, `errori nella pagina: ${errors.join(' | ')}`);

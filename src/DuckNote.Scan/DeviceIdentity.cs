@@ -205,23 +205,23 @@ public static partial class DeviceIdentity
         {
             if (mac.StartsWith("525400", StringComparison.Ordinal))
             {
-                t.Kind(VirtualMachine, 60, "MAC di QEMU/KVM");
+                t.Kind(VirtualMachine, 60, L.T("MAC di QEMU/KVM"));
             }
             else if (mac.StartsWith("0242", StringComparison.Ordinal))
             {
-                t.Kind(VirtualMachine, 40, "MAC di Docker");
+                t.Kind(VirtualMachine, 40, L.T("MAC di Docker"));
                 t.Add(Os.Linux, 20);
             }
             else if (s.Ttl is > 32 and <= 64)
             {
                 // indirizzo privato (iOS 14+, Android 10+): quasi sempre un telefono o un tablet
-                t.Kind(Mobile, 35, "MAC privato");
+                t.Kind(Mobile, 35, L.T("MAC privato"));
                 t.Add(Os.Ios, 6);
                 t.Add(Os.Android, 6);
             }
             else
             {
-                t.Note(5, "MAC privato");
+                t.Note(5, L.T("MAC privato"));
             }
             return;
         }
@@ -339,12 +339,12 @@ public static partial class DeviceIdentity
 
         if (ports.Contains(62078))
         {
-            t.Add(Os.Ios, 90, "porta 62078 (iPhone/iPad)");
+            t.Add(Os.Ios, 90, L.T("porta 62078 (iPhone/iPad)"));
             t.Kind(AppleMobile, 80);
         }
         if (ports.Contains(5555))
         {
-            t.Add(Os.Android, 50, "porta 5555 (adb)");
+            t.Add(Os.Android, 50, L.T("porta 5555 (adb)"));
         }
         if (ports.Contains(8008) || ports.Contains(8009))
         {
@@ -358,27 +358,27 @@ public static partial class DeviceIdentity
         }
         if (ports.Contains(3689))
         {
-            t.Add(Os.MacOs, 15, "porta 3689 (iTunes)");
+            t.Add(Os.MacOs, 15, L.T("porta 3689 (iTunes)"));
         }
         if (ports.Contains(548))
         {
-            t.Add(Os.MacOs, 15, "porta 548 (AFP)");
+            t.Add(Os.MacOs, 15, L.T("porta 548 (AFP)"));
             t.Kind(Nas, 10);
         }
         if (ports.Contains(88) && unix && (ports.Contains(445) || ports.Contains(548) || ports.Contains(22)))
         {
-            t.Add(Os.MacOs, 35, "Kerberos di macOS");
+            t.Add(Os.MacOs, 35, L.T("Kerberos di macOS"));
             t.Kind(Mac, 25);
         }
         if (ports.Contains(135))
         {
-            t.Add(Os.Windows, 60, "porta 135 (RPC di Windows)");
+            t.Add(Os.Windows, 60, L.T("porta 135 (RPC di Windows)"));
         }
         if (ports.Contains(445) || ports.Contains(139))
         {
             if (windows)
             {
-                t.Add(Os.Windows, 25, "condivisioni SMB");
+                t.Add(Os.Windows, 25, L.T("condivisioni SMB"));
             }
             else if (unix)
             {
@@ -411,7 +411,7 @@ public static partial class DeviceIdentity
         }
         if (ports.Contains(9100) || ports.Contains(515) || ports.Contains(631))
         {
-            t.Kind(Printer, 75, "porta di stampa");
+            t.Kind(Printer, 75, L.T("porta di stampa"));
         }
         if (ports.Contains(554))
         {
@@ -453,7 +453,7 @@ public static partial class DeviceIdentity
         }
         if (ports.Contains(53) && (ports.Contains(80) || ports.Contains(443)))
         {
-            t.Kind(Router, 25, "DNS e pagina web");
+            t.Kind(Router, 25, L.T("DNS e pagina web"));
         }
     }
 
@@ -468,77 +468,77 @@ public static partial class DeviceIdentity
 
         if (IPhoneName().IsMatch(names))
         {
-            t.Add(Os.Ios, 70, "nome iPhone");
+            t.Add(Os.Ios, 70, L.T("nome iPhone"));
             t.Kind(IPhone, 80);
         }
         else if (IPadName().IsMatch(names))
         {
-            t.Add(Os.Ios, 70, "nome iPad");
+            t.Add(Os.Ios, 70, L.T("nome iPad"));
             t.Kind(IPad, 80);
         }
         else if (MacName().IsMatch(names))
         {
-            t.Add(Os.MacOs, 60, "nome Mac");
+            t.Add(Os.MacOs, 60, L.T("nome Mac"));
             t.Kind(Mac, 70);
         }
         else if (AppleTvName().IsMatch(names))
         {
-            t.Add(Os.Ios, 50, "nome Apple TV");
+            t.Add(Os.Ios, 50, L.T("nome Apple TV"));
             t.Kind(AppleTv, 80);
         }
         else if (HomePodName().IsMatch(names))
         {
-            t.Add(Os.Ios, 40, "nome HomePod");
+            t.Add(Os.Ios, 40, L.T("nome HomePod"));
             t.Kind(HomePod, 80);
         }
 
         if (AndroidName().IsMatch(names))
         {
-            t.Add(Os.Android, 45, "nome Android");
+            t.Add(Os.Android, 45, L.T("nome Android"));
             t.Kind(AndroidPhone, 45);
         }
         if (WindowsName().IsMatch(names))
         {
-            t.Add(Os.Windows, 60, "nome di Windows");
+            t.Add(Os.Windows, 60, L.T("nome di Windows"));
             t.Kind(WindowsPc, 40);
         }
         if (WindowsServerName().IsMatch(names))
         {
-            t.Add(Os.Windows, 50, "nome di Windows Server");
+            t.Add(Os.Windows, 50, L.T("nome di Windows Server"));
             t.Kind(WindowsServer, 40);
         }
         if (RaspberryName().IsMatch(names))
         {
-            t.Add(Os.Linux, 45, "nome Raspberry Pi");
+            t.Add(Os.Linux, 45, L.T("nome Raspberry Pi"));
             t.Kind(RaspberryPi, 50);
             t.Distro = t.Distro.Length > 0 ? t.Distro : "Raspberry Pi OS";
         }
         Match distro = DistroName().Match(names);
         if (distro.Success)
         {
-            t.Add(Os.Linux, 35, "nome Linux");
+            t.Add(Os.Linux, 35, L.T("nome Linux"));
             t.Kind(LinuxHost, 20);
         }
         if (CastName().IsMatch(names))
         {
-            t.Add(Os.Android, 20, "nome Chromecast/Google");
+            t.Add(Os.Android, 20, L.T("nome Chromecast/Google"));
             t.Kind(TvCast, 50);
         }
         if (ConsoleName().IsMatch(names))
         {
-            t.Kind(Console, 60, "nome di una console");
+            t.Kind(Console, 60, L.T("nome di una console"));
         }
         if (PrinterName().IsMatch(names))
         {
-            t.Kind(Printer, 45, "nome di stampante");
+            t.Kind(Printer, 45, L.T("nome di stampante"));
         }
         if (NasName().IsMatch(names))
         {
-            t.Kind(Nas, 40, "nome di NAS");
+            t.Kind(Nas, 40, L.T("nome di NAS"));
         }
         if (AmazonName().IsMatch(names))
         {
-            t.Kind(Amazon, 50, "nome Amazon");
+            t.Kind(Amazon, 50, L.T("nome Amazon"));
             t.Add(Os.Android, 15);
         }
     }
@@ -576,12 +576,12 @@ public static partial class DeviceIdentity
 
         if (m.Has("apple-mobdev2"))
         {
-            t.Add(Os.Ios, 80, "mDNS: sincronizzazione iPhone");
+            t.Add(Os.Ios, 80, L.T("mDNS: sincronizzazione iPhone"));
             t.Kind(AppleMobile, 70);
         }
         if (m.Has("companion-link") || m.Has("rdlink"))
         {
-            t.Add(Os.Ios, 25, "mDNS: servizi Apple");
+            t.Add(Os.Ios, 25, L.T("mDNS: servizi Apple"));
             t.Add(Os.MacOs, 25);
         }
         if (m.Has("sleep-proxy"))
@@ -681,17 +681,17 @@ public static partial class DeviceIdentity
         {
             if (ssh.Contains("for_Windows", StringComparison.OrdinalIgnoreCase))
             {
-                t.Add(Os.Windows, 80, "SSH di Windows");
+                t.Add(Os.Windows, 80, L.T("SSH di Windows"));
             }
             else if (RouterOsSsh().IsMatch(ssh))
             {
-                t.Add(Os.Network, 90, "SSH di RouterOS");
+                t.Add(Os.Network, 90, L.T("SSH di RouterOS"));
                 t.Kind(Router, 60);
                 t.Distro = "RouterOS";
             }
             else if (ssh.Contains("Cisco", StringComparison.OrdinalIgnoreCase))
             {
-                t.Add(Os.Network, 90, "SSH di Cisco");
+                t.Add(Os.Network, 90, L.T("SSH di Cisco"));
                 t.Kind(Switch, 30);
                 t.Distro = "Cisco IOS";
             }
@@ -702,12 +702,12 @@ public static partial class DeviceIdentity
             }
             else if (BsdText().Match(ssh) is { Success: true } bsd)
             {
-                t.Add(Os.Bsd, 70, $"SSH di {bsd.Value}");
+                t.Add(Os.Bsd, 70, L.F($"SSH di {bsd.Value}"));
                 t.Distro = Capital(bsd.Value);
             }
             else if (DistroText().Match(ssh) is { Success: true } distro)
             {
-                t.Add(Os.Linux, 70, $"SSH di {Capital(distro.Value)}");
+                t.Add(Os.Linux, 70, L.F($"SSH di {Capital(distro.Value)}"));
                 t.Distro = Capital(distro.Value) == "Raspbian" ? "Raspberry Pi OS" : Capital(distro.Value);
             }
             else if (ssh.Contains("OpenSSH", StringComparison.OrdinalIgnoreCase))
@@ -762,15 +762,15 @@ public static partial class DeviceIdentity
         {
             if (upnp.Contains("Windows", StringComparison.OrdinalIgnoreCase))
             {
-                t.Add(Os.Windows, 60, "UPnP di Windows");
+                t.Add(Os.Windows, 60, L.T("UPnP di Windows"));
             }
             else if (upnp.Contains("Android", StringComparison.OrdinalIgnoreCase))
             {
-                t.Add(Os.Android, 60, "UPnP di Android");
+                t.Add(Os.Android, 60, L.T("UPnP di Android"));
             }
             else if (upnp.Contains("Darwin", StringComparison.OrdinalIgnoreCase))
             {
-                t.Add(Os.MacOs, 60, "UPnP di macOS");
+                t.Add(Os.MacOs, 60, L.T("UPnP di macOS"));
             }
             else if (upnp.Contains("Tizen", StringComparison.OrdinalIgnoreCase))
             {
@@ -804,7 +804,7 @@ public static partial class DeviceIdentity
         {
             if (IisText().IsMatch(web))
             {
-                t.Add(Os.Windows, 40, "web di Windows (IIS)");
+                t.Add(Os.Windows, 40, L.T("web di Windows (IIS)"));
             }
             if (web.Contains("AirTunes", StringComparison.OrdinalIgnoreCase))
             {
@@ -816,7 +816,7 @@ public static partial class DeviceIdentity
             {
                 if (pattern.IsMatch(web))
                 {
-                    t.Kind(type, points, $"pagina di {system}");
+                    t.Kind(type, points, L.F($"pagina di {system}"));
                     t.Add(os, points / 2);
                     if (t.Distro.Length == 0)
                     {
@@ -1004,15 +1004,15 @@ public static partial class DeviceIdentity
             case Os.Bsd:
                 return t.Distro.Length > 0 ? t.Distro : "BSD";
             case Os.Network:
-                return t.Distro.Length > 0 ? t.Distro : "Sistema di rete";
+                return t.Distro.Length > 0 ? t.Distro : L.T("Sistema di rete");
             case Os.Embedded:
-                return t.Distro.Length > 0 ? t.Distro : "Firmware embedded";
+                return t.Distro.Length > 0 ? t.Distro : L.T("Firmware embedded");
         }
 
         // pochi indizi: la famiglia dal TTL, piu' precisa se si sa almeno che e' un telefono
         if (s.Ttl is > 32 and <= 64 && type == Mobile)
         {
-            return "iOS o Android";
+            return L.T("iOS o Android");
         }
 
         if (t.Distro.Length > 0)
@@ -1024,7 +1024,11 @@ public static partial class DeviceIdentity
     }
 
     private static string Clean(string vendor) =>
-        vendor.EndsWith(" (da banner)", StringComparison.Ordinal) ? vendor[..^12] : vendor;
+        vendor.EndsWith(FromBanner, StringComparison.Ordinal) ? vendor[..^FromBanner.Length]
+            : vendor.EndsWith(" (da banner)", StringComparison.Ordinal) ? vendor[..^12] : vendor;
+
+    /// <summary>Il segno di un produttore capito da un banner e non dal MAC.</summary>
+    internal const string FromBanner = " (banner)";
 
     private static string Capital(string word) =>
         word.Length == 0 ? word : word.ToLowerInvariant() switch

@@ -28,6 +28,15 @@ public class NoteStatusTests
     }
 
     [Fact]
+    public void A_note_over_its_limits_is_not_a_full_disk()
+    {
+        string why = SaveStatus.Why(new DuckNote.Notes.Notebook.NoteTooLargeException("La nota pesa 300 MB."));
+
+        Assert.StartsWith("La nota pesa 300 MB.", why);
+        Assert.DoesNotContain("disco", why);
+    }
+
+    [Fact]
     public void A_failed_write_stays_visible_and_offers_a_retry_until_one_succeeds()
     {
         SaveStatus failed = SaveStatus.Of(pending: true, new DateTime(2026, 11, 28, 9, 0, 0), new IOException("disco pieno"));

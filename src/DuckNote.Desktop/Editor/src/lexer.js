@@ -4,6 +4,8 @@
 // (test/lexer.mjs e CodeInkParityTests.cs) confrontano i due su tests/fixtures/code-ink.json.
 // Niente ProseMirror qui dentro: si prova anche con Node da solo.
 
+import { L } from './words.js';
+
 const words = (text) => new Set(text.split(' ').filter(Boolean));
 const NONE = [];
 const C_BLOCK = [['/*', '*/']];
@@ -18,7 +20,7 @@ const JS =
 
 // Nell'ordine del menu della barra (e dell'enum CodeLanguage).
 export const languages = [
-  { id: 'text', label: 'Testo', aliases: ['plain', 'txt', 'testo'],
+  { id: 'text', label: L.T('Testo'), aliases: ['plain', 'txt', 'testo'],
     syntax: syntax('bare', '', false, NONE, NONE, NONE, [], '', '\0', []) },
   { id: 'bash', label: 'Bash', aliases: ['sh', 'shell', 'zsh', 'shellscript'],
     syntax: syntax('shell',
@@ -31,7 +33,7 @@ export const languages = [
       'for foreach from function hidden if in param process return static switch throw trap try until using ' +
       'while workflow',
       true, NONE, ['#'], NONE, [['<#', '#>']], '"\'', '`', [['@"', '"@', false], ['@\'', '\'@', false]]) },
-  { id: 'batch', label: 'Batch (CMD)', aliases: ['bat', 'cmd', 'dos'],
+  { id: 'batch', label: L.T('Batch (CMD)'), aliases: ['bat', 'cmd', 'dos'],
     syntax: syntax('batch',
       'call cd chdir cls defined do echo else endlocal enabledelayedexpansion enableextensions equ errorlevel ' +
       'exist exit for geq goto gtr if in leq lss neq not nul off on pause popd pushd set setlocal shift start title',
@@ -95,7 +97,7 @@ export const languages = [
       false, ['//'], NONE, NONE, C_BLOCK, '"\'', '\\', [['`', '`', false]]) },
 ];
 
-export const AUTO_LABEL = 'Automatica';
+export const AUTO_LABEL = L.T('Automatica');
 
 // le regole per un blocco in "Automatica" di cui non si indovina la lingua
 const FALLBACK = syntax('generic', '', false, ['//'], NONE, NONE, [], '"\'', '\\', []);

@@ -61,6 +61,14 @@ internal static class Dialog
         return button;
     }
 
+    /// <summary>La risposta che risponde anche a Invio. Quelle che cancellano qualcosa no: Invio si preme senza leggere.</summary>
+    public static Button Default(string text, Action click)
+    {
+        Button button = Button(text, "Primary", click);
+        button.IsDefault = true;
+        return button;
+    }
+
     public static StackPanel Buttons(params Control[] buttons)
     {
         StackPanel row = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Thickness(0, 20, 0, 0) };
@@ -85,7 +93,7 @@ public static class Message
             {
                 Dialog.Heading(title),
                 Dialog.Caption(text),
-                Dialog.Buttons(Dialog.Button("Chiudi", "Primary", window.Close))
+                Dialog.Buttons(Dialog.Default(L.T("Chiudi"), window.Close))
             }
         };
         window.Closed += (_, _) => closed();
@@ -104,8 +112,8 @@ public static class Message
                 Dialog.Heading(title),
                 Dialog.Caption(text),
                 Dialog.Buttons(
-                    Dialog.Button("Annulla", "Quiet", window.Close),
-                    Dialog.Button(confirm, danger ? "Danger" : "Primary", () => { answer = true; window.Close(); }))
+                    Dialog.Button(L.T("Annulla"), "Quiet", window.Close),
+                    danger ? Dialog.Button(confirm, "Danger", Confirm) : Dialog.Default(confirm, Confirm))
             }
         };
 
@@ -122,6 +130,12 @@ public static class Message
         }
 
         return answer;
+
+        void Confirm()
+        {
+            answer = true;
+            window.Close();
+        }
     }
 
     public static async Task Tell(Window? owner, string title, string text)
@@ -130,7 +144,7 @@ public static class Message
         window.Content = new StackPanel
         {
             Margin = new Thickness(24, 22),
-            Children = { Dialog.Heading(title), Dialog.Caption(text), Dialog.Buttons(Dialog.Button("Va bene", "Primary", window.Close)) }
+            Children = { Dialog.Heading(title), Dialog.Caption(text), Dialog.Buttons(Dialog.Default(L.T("Va bene"), window.Close)) }
         };
 
         if (owner is { IsVisible: true })
@@ -158,17 +172,17 @@ public static class LinkDialog
 
         LinkChoice? choice = null;
         bool editing = address.Length > 0;
-        Window window = Dialog.Make(editing ? "Modifica il collegamento" : "Aggiungi un collegamento", 460);
+        Window window = Dialog.Make(editing ? L.T("Modifica il collegamento") : L.T("Aggiungi un collegamento"), 460);
 
-        TextBox text = new() { Text = shown, PlaceholderText = "Il testo da mostrare nella nota", IsReadOnly = shown.Length > 0 };
-        TextBox url = new() { Text = address, PlaceholderText = "https://example.com oppure nome@example.com" };
+        TextBox text = new() { Text = shown, PlaceholderText = L.T("Il testo da mostrare nella nota"), IsReadOnly = shown.Length > 0 };
+        TextBox url = new() { Text = address, PlaceholderText = L.T("https://example.com oppure nome@example.com") };
         TextBlock problem = Dialog.Tinted(new TextBlock { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(2, 6, 0, 0) }, "Red");
 
         void Save()
         {
             if (!text.IsReadOnly && (text.Text ?? string.Empty).Trim().Length == 0)
             {
-                problem.Text = "Scrivi il testo da mostrare nella nota.";
+                problem.Text = L.T("Scrivi il testo da mostrare nella nota.");
                 Motion.Appear(problem);
                 text.Focus();
                 return;
@@ -177,8 +191,8 @@ public static class LinkDialog
             if (WebAddress.Parse(url.Text) is not { } parsed)
             {
                 problem.Text = (url.Text ?? string.Empty).Trim().Length == 0
-                    ? "Scrivi un indirizzo, oppure togli il collegamento."
-                    : "Indirizzo non valido: si accettano http, https e mailto.";
+                    ? L.T("Scrivi un indirizzo, oppure togli il collegamento.")
+                    : L.T("Indirizzo non valido: si accettano http, https e mailto.");
                 Motion.Appear(problem);
                 url.Classes.Add("error");
                 url.Focus();
@@ -202,7 +216,7 @@ public static class LinkDialog
 
         if (editing)
         {
-            Button remove = Dialog.Button("Togli il collegamento", "Quiet", () =>
+            Button remove = Dialog.Button(L.T("Togli il collegamento"), "Quiet", () =>
             {
                 choice = new LinkChoice(string.Empty, shown, Removed: true);
                 window.Close();
@@ -211,8 +225,8 @@ public static class LinkDialog
             buttons.Add(remove);
         }
 
-        buttons.Add(Dialog.Button("Annulla", "Quiet", window.Close));
-        buttons.Add(Dialog.Button("Salva", "Primary", Save));
+        buttons.Add(Dialog.Button(L.T("Annulla"), "Quiet", window.Close));
+        buttons.Add(Dialog.Button(L.T("Salva"), "Primary", Save));
 
         window.Content = new StackPanel
         {
@@ -220,13 +234,13 @@ public static class LinkDialog
             Children =
             {
                 Dialog.Heading(window.Title ?? string.Empty),
-                Dialog.Caption(text.IsReadOnly ? "Il collegamento si appoggia al testo scelto." : "Niente di selezionato: scrivi il testo da mostrare e il suo indirizzo."),
-                Dialog.Label("TESTO"), text,
-                Dialog.Label("INDIRIZZO"), url,
+                Dialog.Caption(text.IsReadOnly ? L.T("Il collegamento si appoggia al testo scelto.") : L.T("Niente di selezionato: scrivi il testo da mostrare e il suo indirizzo.")),
+                Dialog.Label(L.T("TESTO")), text,
+                Dialog.Label(L.T("INDIRIZZO")), url,
                 problem,
                 Dialog.Caption(OperatingSystem.IsMacOS()
-                    ? "Senza schema viene aggiunto https://. Nella nota si apre con ⌘+clic."
-                    : "Senza schema viene aggiunto https://. Nella nota si apre con Ctrl+clic."),
+                    ? L.T("Senza schema viene aggiunto https://. Nella nota si apre con ⌘+clic.")
+                    : L.T("Senza schema viene aggiunto https://. Nella nota si apre con Ctrl+clic.")),
                 Dialog.Buttons([.. buttons])
             }
         };

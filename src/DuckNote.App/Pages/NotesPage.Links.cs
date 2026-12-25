@@ -16,47 +16,13 @@ namespace DuckNote.App.Pages;
 /// </summary>
 public partial class NotesPage
 {
-    /// <summary>I collegamenti di ogni foglio, finche' il foglio non cambia (id -> versione, collegamenti).</summary>
-    private readonly Dictionary<string, (int Version, string[] Links)> _links = new(StringComparer.Ordinal);
-
     /// <summary>Un collegamento a un'attivita' (Ctrl+clic su una riga): la sua voce nel calendario.</summary>
     public event Action<string>? TaskWanted;
-
-    private IReadOnlyList<string> LinksOf(Sheet sheet)
-    {
-        if (_links.TryGetValue(sheet.Id, out var known) && known.Version == sheet.Version)
-        {
-            return known.Links;
-        }
-
-        string[] links = [.. Doc.Deep(sheet.Document.Blocks).OfType<Paragraph>().SelectMany(row => LinksIn(row.Inlines)).Distinct(StringComparer.Ordinal)];
-        _links[sheet.Id] = (sheet.Version, links);
-        return links;
-    }
-
-    private static IEnumerable<string> LinksIn(InlineCollection inlines)
-    {
-        foreach (Inline inline in inlines)
-        {
-            if (inline is Hyperlink { NavigateUri: { } uri })
-            {
-                yield return uri.OriginalString;
-            }
-
-            if (inline is Span span)
-            {
-                foreach (string inner in LinksIn(span.Inlines))
-                {
-                    yield return inner;
-                }
-            }
-        }
-    }
 
     private static IReadOnlyList<(string Label, DateOnly Day)> TaskDays()
     {
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
-        return [("Oggi", today), ("Domani", today.AddDays(1)), ("Fra una settimana", today.AddDays(7))];
+        return [(L.T("Oggi"), today), (L.T("Domani"), today.AddDays(1)), (L.T("Fra una settimana"), today.AddDays(7))];
     }
 
     /// <summary>La riga del cursore, se se ne puo' fare un'attivita' (testo, fuori dal codice).</summary>
@@ -75,7 +41,7 @@ public partial class NotesPage
 
         bool can = !Editor.IsReadOnly && _sheet is not null && !_ws.IsLocked && !_ws.IsDamaged;
         Paragraph? row = can ? TaskRow() : null;
-        bool linked = row is not null && LinksIn(row.Inlines).Any(link => SheetLinks.TaskOf(link) is { } id && _ws.TaskById(id) is not null);
+        bool linked = row is not null && Doc.LinksIn(row.Inlines).Any(link => SheetLinks.TaskOf(link) is { } id && _ws.TaskById(id) is not null);
 
         if (row is not null && !linked && _sheet is { } sheet)
         {
@@ -93,7 +59,7 @@ public partial class NotesPage
                 {
                     if (LinkRow(row, SheetLinks.ToTask(orphan.Id)))
                     {
-                        _ws.Say($"Riga ricollegata a \"{orphan.Title}\".");
+                        _ws.Say(L.F($"Riga ricollegata a «{orphan.Title}»."));
                     }
                 };
                 MenuRelink.Items.Add(back);
@@ -145,7 +111,7 @@ public partial class NotesPage
         catch (Exception problem) when (problem is InvalidOperationException or ArgumentException)
         {
             // una riga con un altro collegamento o un riquadro dentro non si avvolge
-            _ws.Say("Questa riga ha già un collegamento o un riquadro: l'attività è nel calendario, ma la riga non la indica.");
+            _ws.Say(L.T("Questa riga ha già un collegamento o un riquadro: l'attività è nel calendario, ma la riga non la indica."));
             return false;
         }
     }
@@ -158,7 +124,7 @@ public partial class NotesPage
         }
 
         LinkRow(row, SheetLinks.ToTask(item.Id));
-        _ws.Say($"Attività \"{item.Title}\" nel calendario per il {day.ToString("dd/MM", CultureInfo.InvariantCulture)}: Ctrl+clic sulla riga la apre.");
+        _ws.Say(L.F($"Attività «{item.Title}» nel calendario per il {day.ToString("dd/MM", CultureInfo.InvariantCulture)}: Ctrl+clic sulla riga la apre."));
         ShowCited();
     }
 
@@ -178,18 +144,18 @@ public partial class NotesPage
                 Editor.CaretPosition = link.ElementEnd;
             }
 
-            _ws.Say($"Collegato a \"{target.Title}\": Ctrl+clic lo apre, anche se lo rinomini o lo sposti.");
+            _ws.Say(L.F($"Collegato a «{target.Title}»: Ctrl+clic lo apre, anche se lo rinomini o lo sposti."));
         }
         catch (Exception problem) when (problem is InvalidOperationException or ArgumentException)
         {
-            _ws.Say("Qui non si può mettere un collegamento (dentro un altro collegamento o un riquadro).");
+            _ws.Say(L.T("Qui non si può mettere un collegamento (dentro un altro collegamento o un riquadro)."));
         }
     }
 
     /// <summary>Le attivita' nate da righe di questo foglio che non hanno piu' la loro riga.</summary>
     private List<AgendaItem> Orphans(Sheet sheet)
     {
-        HashSet<string> links = new(LinksOf(sheet), StringComparer.Ordinal);
+        HashSet<string> links = new(sheet.Links, StringComparer.Ordinal);
         return [.. _ws.RowTasks(sheet.Id).Where(item => !links.Contains(SheetLinks.ToTask(item.Id)))];
     }
 
@@ -200,7 +166,7 @@ public partial class NotesPage
         {
             if (_ws.Book.ById(sheetId) is null)
             {
-                _ws.Say("Riferimento interrotto: il foglio non c'è più nella nota (se è stato tolto, è nel Cestino).");
+                _ws.Say(L.T("Riferimento interrotto: la pagina non c'è più nella nota (se è stata tolta, è nel Cestino)."));
             }
             else
             {
@@ -214,7 +180,7 @@ public partial class NotesPage
         {
             if (_ws.TaskById(taskId) is null)
             {
-                _ws.Say("Riferimento interrotto: l'attività non c'è più nel calendario.");
+                _ws.Say(L.T("Riferimento interrotto: l'attività non c'è più nel calendario."));
             }
             else
             {
@@ -228,16 +194,19 @@ public partial class NotesPage
     }
 
     /// <summary>Dalla palette: la ricerca nel foglio aperto, con le parole cercate, sulla prima.</summary>
-    public void FindInSheet(string text)
+    public bool FindInSheet(string text)
     {
-        if (text.Trim().Length == 0)
+        // com'e' scritto nella pagina; se nel testo non c'e' (trovata per il nome), niente da evidenziare
+        if (DuckNote.Notes.Search.WordSearch.Term(_sheet?.Text, text) is not { Length: > 0 } term)
         {
-            return;
+            return false;
         }
 
-        FindBox.Text = text.Trim();
+        FindBox.Text = term;
+        _finding = true;
         DuckNote.App.Ui.Fx.SlideVisible(FindBar, true, -14);
         Search(jump: true);
+        return true;
     }
 
     public void NewSheet() => OnAddPage(this, new RoutedEventArgs());
@@ -253,11 +222,11 @@ public partial class NotesPage
         }
 
         string href = SheetLinks.ToTask(itemId);
-        Sheet? sheet = _ws.Book.ById(item.Sheet) ?? _ws.Book.Sheets.FirstOrDefault(other => LinksOf(other).Contains(href));
+        Sheet? sheet = _ws.Book.ById(item.Sheet) ?? _ws.Book.Sheets.FirstOrDefault(other => other.Links.Contains(href));
 
         if (sheet is null)
         {
-            _ws.Say("Il foglio dell'attività non c'è più nella nota (se è stato tolto, è nel Cestino).");
+            _ws.Say(L.T("La pagina dell'attività non c'è più nella nota (se è stata tolta, è nel Cestino)."));
             return;
         }
 
@@ -269,7 +238,7 @@ public partial class NotesPage
 
         if (link is null)
         {
-            _ws.Say("La riga dell'attività non c'è più nel foglio: l'attività resta. Per ricollegarla: tasto destro su una riga › Ricollega a un'attività.");
+            _ws.Say(L.T("La riga dell'attività non c'è più nella pagina: l'attività resta. Per ricollegarla: tasto destro su una riga › Ricollega a un'attività."));
             return;
         }
 
@@ -297,7 +266,7 @@ public partial class NotesPage
         }
     }
 
-    /// <summary>Sotto il titolo: chi cita il foglio aperto, e i suoi riferimenti interrotti.</summary>
+    /// <summary>Sotto il titolo: i controlli sospesi, chi cita il foglio aperto, e i suoi riferimenti interrotti.</summary>
     private void ShowCited()
     {
         CitedList.Children.Clear();
@@ -308,14 +277,38 @@ public partial class NotesPage
             return;
         }
 
-        Dictionary<string, List<string>> cited = SheetLinks.CitedBy(_ws.Book.Sheets.Select(other => (other.Id, (IEnumerable<string>)LinksOf(other))));
+        Dictionary<string, List<string>> cited = SheetLinks.CitedBy(_ws.Book.Sheets.Select(other => (other.Id, (IEnumerable<string>)other.Links)));
         List<Sheet> from = cited.TryGetValue(sheet.Id, out List<string>? ids) ? [.. ids.Select(_ws.Book.ById).OfType<Sheet>()] : [];
-        IReadOnlyList<string> broken = SheetLinks.Broken(LinksOf(sheet), id => _ws.Book.ById(id) is not null, id => _ws.TaskById(id) is not null);
+        IReadOnlyList<string> broken = SheetLinks.Broken(sheet.Links, id => _ws.Book.ById(id) is not null, id => _ws.TaskById(id) is not null);
         int orphans = Orphans(sheet).Count;
+
+        if (_ws.IsQuiet(sheet.Id))
+        {
+            CitedList.Children.Add(Caption(L.T("Controlli di rete sospesi"), "LabelTertiary"));
+            Button resume = new()
+            {
+                Style = (Style)FindResource("Toolbtn"),
+                Height = 22,
+                Padding = new Thickness(6, 0, 6, 0),
+                Margin = new Thickness(0, 0, 10, 0),
+                ToolTip = L.T("DuckNote torna a controllare gli indirizzi scritti in questa pagina"),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children =
+                    {
+                        new TextBlock { Text = "\uE768", Style = (Style)FindResource("Icon"), FontSize = 10, VerticalAlignment = VerticalAlignment.Center },
+                        new TextBlock { Text = L.In("controlli", "Riprendi"), FontSize = 12, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }
+                    }
+                }
+            };
+            resume.Click += (_, _) => Quieten(sheet, false);
+            CitedList.Children.Add(resume);
+        }
 
         if (from.Count > 0)
         {
-            CitedList.Children.Add(Caption("Citato da", "LabelTertiary"));
+            CitedList.Children.Add(Caption(L.T("Citato da"), "LabelTertiary"));
 
             foreach (Sheet other in from.Take(6))
             {
@@ -324,7 +317,7 @@ public partial class NotesPage
                     Style = (Style)FindResource("Toolbtn"),
                     Height = 22,
                     Padding = new Thickness(6, 0, 6, 0),
-                    ToolTip = $"Apri \"{other.Title}\"",
+                    ToolTip = L.F($"Apri «{other.Title}»"),
                     Content = new StackPanel
                     {
                         Orientation = Orientation.Horizontal,
@@ -341,21 +334,21 @@ public partial class NotesPage
 
             if (from.Count > 6)
             {
-                CitedList.Children.Add(Caption($"e altri {from.Count - 6}", "LabelTertiary"));
+                CitedList.Children.Add(Caption(L.F($"e altri {from.Count - 6}"), "LabelTertiary"));
             }
         }
 
         if (broken.Count > 0)
         {
-            TextBlock gone = Caption(broken.Count == 1 ? "1 riferimento interrotto" : $"{broken.Count} riferimenti interrotti", "Orange");
-            gone.ToolTip = "Collegamenti a fogli o attività che non ci sono più: il testo resta, il collegamento non porta da nessuna parte";
+            TextBlock gone = Caption(broken.Count == 1 ? L.T("1 riferimento interrotto") : L.F($"{broken.Count} riferimenti interrotti"), "Orange");
+            gone.ToolTip = L.T("Collegamenti a pagine o attività che non ci sono più: il testo resta, il collegamento non porta da nessuna parte");
             CitedList.Children.Add(gone);
         }
 
         if (orphans > 0)
         {
-            TextBlock lost = Caption(orphans == 1 ? "1 attività senza la sua riga" : $"{orphans} attività senza la loro riga", "Orange");
-            lost.ToolTip = "Tasto destro su una riga › Ricollega a un'attività";
+            TextBlock lost = Caption(orphans == 1 ? L.T("1 attività senza la sua riga") : L.F($"{orphans} attività senza la loro riga"), "Orange");
+            lost.ToolTip = L.T("Tasto destro su una riga › Ricollega a un'attività");
             CitedList.Children.Add(lost);
         }
 

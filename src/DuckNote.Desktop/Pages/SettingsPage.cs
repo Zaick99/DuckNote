@@ -30,19 +30,24 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     private const string IeeeRegistry = "https://standards-oui.ieee.org/oui/oui.txt";
 
     private static readonly string SystemName =
-        OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsWindows() ? "Windows" : "il sistema";
+        OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsWindows() ? "Windows" : L.T("il sistema");
 
     private readonly Workspace _ws;
     private readonly VaultPanel _vault;
     private bool _loading = true;
 
     // aspetto
+    private readonly RadioButton _english = new() { Theme = Themes.Of("Segment"), GroupName = "language", Content = "English", Height = 28, Padding = new Thickness(14, 0) };
+    private readonly RadioButton _italian = new() { Theme = Themes.Of("Segment"), GroupName = "language", Content = "Italiano", Height = 28, Padding = new Thickness(14, 0) };
+    private readonly Border _restart;
     private readonly RadioButton _themeSystem;
     private readonly RadioButton _themeLight;
     private readonly RadioButton _themeDark;
 
     // nota
     private readonly OnOff _autosave;
+    private readonly OnOff _enterContinues;
+    private readonly OnOff _keepFound;
     private readonly TextBox _autosaveMs = Kit.Number(90, "1200");
     private readonly TextBox _hostMs = Kit.Number(90, "5000");
 
@@ -70,19 +75,19 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     private readonly TextBox _dnsServer = new() { Width = 150, PlaceholderText = "1.1.1.1", Height = 32 };
     private readonly OnOff _netBios;
     private readonly OnOff _mdns;
-    private readonly Button _oui = new() { Content = "Aggiorna" };
+    private readonly Button _oui = new() { Content = L.T("Aggiorna") };
     private readonly TextBlock _ouiInfo = Kit.Note(string.Empty);
     private readonly OnOff _ssdp;
     private readonly OnOff _banners;
     private readonly OnOff _snmp;
     private readonly TextBox _community = new() { Width = 150, PlaceholderText = "public", Height = 32 };
-    private readonly ComboBox _snmpVersion = Choices("Versione SNMP", SnmpVersions.Select(item => item.Label));
-    private readonly TextBox _snmpUser = new() { Width = 150, PlaceholderText = "utente", Height = 32 };
-    private readonly ComboBox _snmpAuth = Choices("Autenticazione SNMPv3", SnmpAuths.Select(item => SnmpCredentials.Label(item)));
+    private readonly ComboBox _snmpVersion = Choices(L.T("Versione SNMP"), SnmpVersions.Select(item => item.Label));
+    private readonly TextBox _snmpUser = new() { Width = 150, PlaceholderText = L.T("utente"), Height = 32 };
+    private readonly ComboBox _snmpAuth = Choices(L.T("Autenticazione SNMPv3"), SnmpAuths.Select(item => SnmpCredentials.Label(item)));
     private readonly TextBox _snmpAuthPwd = new() { Width = 150, Height = 32, PasswordChar = '●' };
-    private readonly ComboBox _snmpPriv = Choices("Cifratura SNMPv3", SnmpPrivs.Select(item => SnmpCredentials.Label(item)));
+    private readonly ComboBox _snmpPriv = Choices(L.T("Cifratura SNMPv3"), SnmpPrivs.Select(item => SnmpCredentials.Label(item)));
     private readonly TextBox _snmpPrivPwd = new() { Width = 150, Height = 32, PasswordChar = '●' };
-    private readonly TextBox _snmpContext = new() { Width = 150, PlaceholderText = "nessuno", Height = 32 };
+    private readonly TextBox _snmpContext = new() { Width = 150, PlaceholderText = L.T("nessuno"), Height = 32 };
     private readonly StackPanel _snmpCommunityRows = new();
     private readonly StackPanel _snmpV3Rows = new();
     private readonly OnOff _shares;
@@ -90,12 +95,12 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
     // accessi
     private readonly StackPanel _accessHost = new();
-    private readonly Button _addAccess = Kit.Labelled("Soft", "add", "Aggiungi un accesso");
+    private readonly Button _addAccess = Kit.Labelled("Soft", "add", L.T("Aggiungi un accesso"));
 
     // aggiornamenti
     private readonly OnOff _checkUpdates;
     private readonly TextBlock _updateText = Kit.Note(string.Empty);
-    private readonly Button _updateButton = new() { Content = "Controlla adesso" };
+    private readonly Button _updateButton = new() { Content = L.T("Controlla adesso") };
 
     // sistema
     private readonly TextBlock _dataFolder = Kit.Note(string.Empty);
@@ -123,9 +128,24 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
             }
         };
 
-        _themeSystem = Picture($"Come {SystemName}", "light", "dark");
-        _themeLight = Picture("Chiaro", "light");
-        _themeDark = Picture("Scuro", "dark");
+        foreach (RadioButton language in new[] { _english, _italian })
+        {
+            language.IsCheckedChanged += (_, _) =>
+            {
+                if (language.IsChecked == true)
+                {
+                    OnLanguage();
+                }
+            };
+        }
+
+        Button restart = new() { Theme = Themes.Of("Primary"), Content = L.T("Riavvia adesso") };
+        restart.Click += (_, _) => OnRestart();
+        _restart = new Border { IsVisible = false, Child = new StackPanel { Children = { Kit.Sep(), Kit.Row(L.T("Riavvia DuckNote per cambiare lingua"), L.T("La nota si salva e si riapre dov'era."), restart) } } };
+
+        _themeSystem = Picture(L.F($"Come {SystemName}"), "light", "dark");
+        _themeLight = Picture(L.T("Chiaro"), "light");
+        _themeDark = Picture(L.T("Scuro"), "dark");
         foreach (RadioButton theme in new[] { _themeSystem, _themeLight, _themeDark })
         {
             theme.IsCheckedChanged += (_, _) =>
@@ -138,6 +158,14 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         }
 
         _autosave = Kit.Switch(false, _ => OnSwitch());
+        _enterContinues = Kit.Switch(false, _ => OnSwitch());
+        _keepFound = Kit.Switch(false, on =>
+        {
+            if (!_loading)
+            {
+                _ws.SetKeepFound(on);
+            }
+        });
         _monitor = Kit.Switch(false, _ => OnSwitch());
         _workNotes = Work(WorkModes.Notes, "note", "Orange");
         _workManual = Work(WorkModes.Manual, "user", "Blue");
@@ -188,8 +216,8 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
             choice.SelectionChanged += (_, _) => OnSnmpChoice();
         }
 
-        Avalonia.Automation.AutomationProperties.SetName(_snmpAuthPwd, "Password di autenticazione SNMPv3");
-        Avalonia.Automation.AutomationProperties.SetName(_snmpPrivPwd, "Password di cifratura SNMPv3");
+        Avalonia.Automation.AutomationProperties.SetName(_snmpAuthPwd, L.T("Password di autenticazione SNMPv3"));
+        Avalonia.Automation.AutomationProperties.SetName(_snmpPrivPwd, L.T("Password di cifratura SNMPv3"));
         _dnsServer.FontFamily = Mono;
         _community.FontFamily = Mono;
         _snmpUser.FontFamily = Mono;
@@ -207,126 +235,141 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         _oui.Theme = Themes.Of("Soft");
         _oui.Click += async (_, _) => await OnOui();
 
-        Button openFolder = new() { Theme = Themes.Of("Soft"), Content = "Apri" };
+        Button openFolder = new() { Theme = Themes.Of("Soft"), Content = L.T("Apri") };
         openFolder.Click += async (_, _) => await OnOpenFolder();
-        Button wipe = new() { Theme = Themes.Of("Danger"), Content = "Cancella tutto..." };
+        Button wipe = new() { Theme = Themes.Of("Danger"), Content = L.T("Cancella tutto...") };
         wipe.Click += async (_, _) => await OnWipe();
-        Button copyFacts = new() { Theme = Themes.Of("Soft"), Content = "Copia" };
+        Button copyFacts = new() { Theme = Themes.Of("Soft"), Content = L.T("Copia") };
         copyFacts.Click += async (_, _) => await OnCopyFacts();
 
         // ------------------------------------------------------------ le sezioni
-        _autosaveRow = Kit.Row("Attesa prima di salvare", "Da quando smetti di scrivere.", Kit.Measure(_autosaveMs, "ms"));
-        _monitorRow = Kit.Row("Intervallo fra i controlli", null, Kit.Measure(_monitorSec, "s"));
-        _dnsRow = Kit.Row("Server DNS", "Vuoto: quello di sistema.", _dnsServer);
+        _autosaveRow = Kit.Row(L.T("Attesa prima di salvare"), L.T("Da quando smetti di scrivere."), Kit.Measure(_autosaveMs, "ms"));
+        _monitorRow = Kit.Row(L.T("Intervallo fra i controlli"), null, Kit.Measure(_monitorSec, "s"));
+        _dnsRow = Kit.Row(L.T("Server DNS"), L.T("Vuoto: quello di sistema."), _dnsServer);
         _snmpVersion.Width = 184;
 
         Add(SettingsSections.Look, "moon",
-            Kit.Header("Tema", first: true),
-            Kit.Group(Kit.Block("Colori", $"Con «Come {SystemName}» DuckNote cambia insieme al sistema, anche a finestra aperta.",
+            Kit.Header(L.T("Lingua"), first: true),
+            Kit.Group(new StackPanel
+            {
+                Children =
+                {
+                    Kit.Row(L.T("Lingua di DuckNote"), L.T("Menu, pagine e avvisi. Quello che hai scritto resta com'è."), Segments.Well(new Thickness(0), _english, _italian)),
+                    _restart
+                }
+            }),
+            Kit.Header(L.T("Tema")),
+            Kit.Group(Kit.Block(L.T("Colori"), L.F($"Con «Come {SystemName}» DuckNote cambia insieme al sistema, anche a finestra aperta."),
                 new WrapPanel { Margin = new Thickness(-5, 12, 0, 0), Children = { _themeSystem, _themeLight, _themeDark } })));
 
         Add(SettingsSections.Note, "note",
-            Kit.Header("Salvataggio", first: true),
+            Kit.Header(L.T("Salvataggio"), first: true),
             Kit.Group(
-                Kit.Row("Salvataggio automatico", "Senza, la nota si salva comunque alla chiusura e al blocco.", _autosave),
+                Kit.Row(L.T("Salvataggio automatico"), L.T("Senza, la nota si salva comunque alla chiusura e al blocco."), _autosave),
                 _autosaveRow),
-            Kit.Header("Indirizzi nel testo"),
-            Kit.Group(Kit.Row("Una parola diventa host dopo",
-                "L'indirizzo sotto il cursore è una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa.", Kit.Measure(_hostMs, "ms"))),
-            Kit.Header("Scorciatoie"),
+            Kit.Header(L.T("Elenchi e codice")),
+            Kit.Group(Kit.Row(L.T("Invio continua l'elenco o il codice"),
+                L.T("Acceso: la voce o la riga dopo, e da una vuota si esce. Spento: Invio torna al testo e Maiusc+Invio continua."), _enterContinues)),
+            Kit.Header(L.T("Indirizzi nel testo")),
+            Kit.Group(Kit.Row(L.T("Una parola diventa host dopo"),
+                L.T("L'indirizzo sotto il cursore è una parola che si sta scrivendo: diventa host quando il cursore se ne va o dopo questa attesa."), Kit.Measure(_hostMs, "ms"))),
+            Kit.Header(L.T("Scorciatoie")),
             Kit.Group(
-                Kit.Row("Vai a un foglio o a un comando", null, Keys(Mod + "P")),
-                Kit.Row("Blocca la nota", null, Keys(Mod + "L")),
-                Kit.Row("Barra laterale", null, Keys(Mod + "\\")),
-                Kit.Row("Cerca nei fogli", null, Keys(Mod + Shift + "F")),
-                Kit.Row("Cerca nel foglio", null, Keys(Mod + "F")),
-                Kit.Row("Zoom della nota", null, Keys(Mod + "+  " + Mod + "-  " + Mod + "0"))));
+                Kit.Row(L.T("Vai a una pagina o a un comando"), null, Keys(Mod + "P")),
+                Kit.Row(L.T("Blocca la nota"), null, Keys(Mod + "L")),
+                Kit.Row(L.T("Barra laterale"), null, Keys(Mod + "\\")),
+                Kit.Row(L.T("Cerca nelle pagine"), null, Keys(Mod + Shift + "F")),
+                Kit.Row(L.T("Cerca nella pagina"), null, Keys(Mod + "F")),
+                Kit.Row(L.T("Zoom della nota"), null, Keys(Mod + "+  " + Mod + "-  " + Mod + "0"))));
 
         Add(SettingsSections.Monitor, "pulse",
-            Kit.Header("Come lavori", first: true),
+            Kit.Header(L.T("Come lavori"), first: true),
             Kit.Group(_workNotes, _workManual, _workMonitor),
-            Kit.Header("Controllo automatico"),
+            Kit.Header(L.T("Controllo automatico")),
             Kit.Group(
-                Kit.Row("Controlla da solo gli host della nota", "Senza notifiche: il risultato si vede nei colori degli indirizzi.", _monitor),
+                Kit.Row(L.T("Controlla da solo gli host della nota"), L.T("Senza notifiche: il risultato si vede nei colori degli indirizzi."), _monitor),
                 _monitorRow));
 
         Add(SettingsSections.Scan, "radar",
-            Kit.Header("Porte", first: true),
+            Kit.Header(L.T("Porte"), first: true),
             Kit.Group(
-                Kit.Block("Porte da provare su ogni host", null, _ports, Spaced(_portsInfo, 6)),
-                Kit.Row("Analizza anche chi non risponde al ping", "Molti firewall scartano il ping ma rispondono sulle porte: più lento, più completo.", _deadHosts),
-                Kit.Row("Verifica le porte degli host offline", "Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: è acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio.", _offlinePorts)),
-            Kit.Header("Ritmo"),
+                Kit.Block(L.T("Porte da provare su ogni host"), null, _ports, Spaced(_portsInfo, 6)),
+                Kit.Row(L.T("Analizza anche chi non risponde al ping"), L.T("Molti firewall scartano il ping ma rispondono sulle porte: più lento, più completo."), _deadHosts),
+                Kit.Row(L.T("Verifica le porte degli host offline"), L.T("Prima di segnare spento chi non risponde al ping, prova le porte comuni e quelle che aveva aperte: è acceso anche chi rifiuta la connessione. Vale anche per il controllo e il monitoraggio."), _offlinePorts)),
+            Kit.Header(L.T("Ritmo")),
             Kit.Group(
-                Kit.Row("Host analizzati insieme", null, Kit.Measure(_threads, "")),
-                Kit.Row("Connessioni aperte insieme", "Il sistema ha un numero finito di porte: alzare gli host senza alzare le connessioni non rende.", Kit.Measure(_sockets, "")),
-                Kit.Row("Ping per host", null, Kit.Measure(_pingCount, "")),
-                Kit.Row("Attesa del ping", null, Kit.Measure(_pingMs, "ms")),
-                Kit.Row("Attesa di una porta", null, Kit.Measure(_portMs, "ms"))));
+                Kit.Row(L.T("Host analizzati insieme"), null, Kit.Measure(_threads, "")),
+                Kit.Row(L.T("Connessioni aperte insieme"), L.T("Il sistema ha un numero finito di porte: alzare gli host senza alzare le connessioni non rende."), Kit.Measure(_sockets, "")),
+                Kit.Row(L.T("Ping per host"), null, Kit.Measure(_pingCount, "")),
+                Kit.Row(L.T("Attesa del ping"), null, Kit.Measure(_pingMs, "ms")),
+                Kit.Row(L.T("Attesa di una porta"), null, Kit.Measure(_portMs, "ms"))),
+            Kit.Header(L.T("Risultati")),
+            Kit.Group(
+                Kit.Row(L.T("Ricorda gli host trovati"), L.T("Quelli di un'analisi per intervallo, fuori dalla nota e dai gruppi: restano anche alla prossima apertura, con quando si sono visti l'ultima volta."), _keepFound)));
 
         Add(SettingsSections.Probe, "tray",
-            Kit.Header("Nomi", first: true),
+            Kit.Header(L.T("Nomi"), first: true),
             Kit.Group(
-                Kit.Row("Nome host via DNS inverso", null, _dns),
+                Kit.Row(L.T("Nome host via DNS inverso"), null, _dns),
                 _dnsRow,
-                Kit.Row("Nome, gruppo e MAC via NetBIOS", null, _netBios),
-                Kit.Row("Nome via mDNS (Bonjour)", null, _mdns)),
-            Kit.Header("Servizi"),
+                Kit.Row(L.T("Nome, gruppo e MAC via NetBIOS"), null, _netBios),
+                Kit.Row(L.T("Nome via mDNS (Bonjour)"), null, _mdns)),
+            Kit.Header(L.T("Servizi")),
             Services(),
-            Kit.Header("Produttori dei MAC"),
-            Kit.Group(Kit.Row("Database IEEE", null, _oui).With(row => ((StackPanel)row.Children[0]).Children.Add(_ouiInfo))));
+            Kit.Header(L.T("Produttori dei MAC")),
+            Kit.Group(Kit.Row(L.T("Database IEEE"), null, _oui).With(row => ((StackPanel)row.Children[0]).Children.Add(_ouiInfo))));
 
         Add(SettingsSections.Access, "key",
-            Kit.Header("Accessi per apparato", first: true),
+            Kit.Header(L.T("Accessi per apparato"), first: true),
             Kit.Group(_accessHost),
-            Kit.Header("SNMP predefinito"),
+            Kit.Header(L.T("SNMP predefinito")),
             DefaultSnmp(),
-            Kit.Header("Come si sceglie"),
+            Kit.Header(L.T("Come si sceglie")),
             Kit.Group(
-                Kit.IconRow("map", "Blue", "Scelto sulla scheda", "L'accesso scelto sulla scheda dell'apparato, nella mappa (SNMP o API › Accesso): vale per qualunque apparato, router e firewall compresi."),
-                Kit.IconRow("network", "Blue", "Che vale per il suo indirizzo", "Altrimenti il primo accesso che, con «Vale per», copre il suo indirizzo, la sua rete o il suo nome."),
-                Kit.IconRow("settings", "Blue", "L'SNMP predefinito", "Altrimenti quello qui sopra."),
-                Kit.IconRow("search", "Accent", "Esplora", "Da una console UniFi letta con l'API arrivano tutti i suoi apparati, con porte, uplink, client e reti. Da uno switch o un router: i vicini LLDP, CDP e MNDP, ognuno col suo accesso.")),
-            Kit.Header("Sicurezza"),
+                Kit.IconRow("map", "Blue", L.T("Scelto sulla scheda"), L.T("L'accesso scelto sulla scheda dell'apparato, nella mappa (SNMP o API › Accesso): vale per qualunque apparato, router e firewall compresi.")),
+                Kit.IconRow("network", "Blue", L.T("Che vale per il suo indirizzo"), L.T("Altrimenti il primo accesso che, con «Vale per», copre il suo indirizzo, la sua rete o il suo nome.")),
+                Kit.IconRow("settings", "Blue", L.T("L'SNMP predefinito"), L.T("Altrimenti quello qui sopra.")),
+                Kit.IconRow("search", "Accent", L.T("Esplora"), L.T("Da una console UniFi letta con l'API arrivano tutti i suoi apparati, con porte, uplink, client e reti. Da uno switch o un router: i vicini LLDP, CDP e MNDP, ognuno col suo accesso."))),
+            Kit.Header(L.T("Sicurezza")),
             Kit.Group(
-                Kit.IconRow("lock", "Green", "Credenziali nelle Impostazioni", "Cifrate con la cassaforte quando c'è. Sulla mappa e nella nota c'è solo il nome dell'accesso."),
-                Kit.IconRow("shield", "Green", "Solo la rete locale", "SNMP e API solo verso indirizzi privati, senza proxy né redirezioni: le credenziali non escono dalla rete."),
-                Kit.IconRow("key", "Green", "Certificati ricordati", "Il primo certificato fatto da sé di una console o di un router si ricorda per il suo indirizzo; poi vale solo quello, come con SSH."),
-                Kit.IconRow("user", "Orange", "Utenti di sola lettura", "SNMPv3 con autenticazione e cifratura, un utente del gruppo read su MikroTik, una chiave UniFi solo per DuckNote.")));
+                Kit.IconRow("lock", "Green", L.T("Credenziali nelle Impostazioni"), L.T("Cifrate con la cassaforte quando c'è. Sulla mappa e nella nota c'è solo il nome dell'accesso.")),
+                Kit.IconRow("shield", "Green", L.T("Solo la rete locale"), L.T("SNMP e API solo verso indirizzi privati, senza proxy né redirezioni: le credenziali non escono dalla rete.")),
+                Kit.IconRow("key", "Green", L.T("Certificati ricordati"), L.T("Il primo certificato fatto da sé di una console o di un router si ricorda per il suo indirizzo; poi vale solo quello, come con SSH.")),
+                Kit.IconRow("user", "Orange", L.T("Utenti di sola lettura"), L.T("SNMPv3 con autenticazione e cifratura, un utente del gruppo read su MikroTik, una chiave UniFi solo per DuckNote."))));
 
         AddPanel(SettingsSections.Vault, "lock", new Border { Padding = new Thickness(24, 0, 24, 12), Child = _vault.With(vault => vault.MaxWidth = ColumnWide) });
 
         Add(SettingsSections.Updates, "refresh",
-            Kit.Header("Versione", first: true),
+            Kit.Header(L.T("Versione"), first: true),
             Kit.Group(
                 Kit.Row($"DuckNote {UpdateFeed.Describe(AppUpdates.Current)}", null, _updateButton).With(row => ((StackPanel)row.Children[0]).Children.Add(_updateText)),
-                Kit.Row("Controlla all'avvio",
-                    "Una richiesta anonima a GitHub per sapere se c'è una versione nuova: se c'è, si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer.", _checkUpdates)),
-            Kit.Header("Verifica del codice"),
-            Kit.Group(Kit.Block("SHA-256 dell'eseguibile in uso", "Da confrontare con le somme pubblicate con ogni release.", _fingerprint, _fingerprintPath)));
+                Kit.Row(L.T("Controlla all'avvio"),
+                    L.T("Una richiesta anonima a GitHub per sapere se c'è una versione nuova: se c'è, si scarica, si verifica con la sua impronta e si installa alla chiusura. La nota non esce mai dal computer."), _checkUpdates)),
+            Kit.Header(L.T("Verifica del codice")),
+            Kit.Group(Kit.Block(L.T("SHA-256 dell'eseguibile in uso"), L.T("Da confrontare con le somme pubblicate con ogni release."), _fingerprint, _fingerprintPath)));
 
         Add(SettingsSections.System, "info",
-            Kit.Header("Informazioni", first: true),
+            Kit.Header(L.T("Informazioni"), first: true),
             Kit.Group(
                 Kit.Fact("DuckNote", _factVersion),
-                Kit.Fact("Sistema", _factSystem),
+                Kit.Fact(L.T("Sistema"), _factSystem),
                 Kit.Fact("Runtime", _factRuntime),
-                Kit.Fact("Motore web", _factEngine),
-                Kit.Fact("Nella nota", _factNote),
-                Kit.Fact("Indirizzi", _factHosts),
-                Kit.Fact("Cassaforte", _factVault),
-                Kit.Fact("Salvataggio", _factSaved),
-                Kit.Row("Copia le informazioni", "Versione, sistema e contenuto della nota, senza percorsi né nomi: da incollare in una segnalazione.", copyFacts)),
-            Kit.Header("Dati"),
-            Kit.Group(Kit.Row("Cartella dei dati", null, openFolder).With(row =>
+                Kit.Fact(L.T("Motore web"), _factEngine),
+                Kit.Fact(L.T("Nella nota"), _factNote),
+                Kit.Fact(L.T("Indirizzi"), _factHosts),
+                Kit.Fact(L.T("Cassaforte"), _factVault),
+                Kit.Fact(L.T("Salvataggio"), _factSaved),
+                Kit.Row(L.T("Copia le informazioni"), L.T("Versione, sistema e contenuto della nota, senza percorsi né nomi: da incollare in una segnalazione."), copyFacts)),
+            Kit.Header(L.T("Dati")),
+            Kit.Group(Kit.Row(L.T("Cartella dei dati"), null, openFolder).With(row =>
             {
                 ((StackPanel)row.Children[0]).Children.Add(_dataFolder);
                 ((StackPanel)row.Children[0]).Children.Add(_dataSize);
             })),
-            Kit.Note("La variabile DUCKNOTE_HOME sposta tutto altrove, per esempio su una chiavetta.").With(note => note.Margin = new Thickness(16, 8, 16, 0)),
-            Kit.Header("Disinstallazione"),
-            Danger(Kit.Group(Kit.Row("Cancella tutti i dati",
-                "Nota, copie, impostazioni, scansioni e cassaforte: i byte vengono sovrascritti, poi i file rimossi. Non si torna indietro.", wipe))));
+            Kit.Note(L.T("La variabile DUCKNOTE_HOME sposta tutto altrove, per esempio su una chiavetta.")).With(note => note.Margin = new Thickness(16, 8, 16, 0)),
+            Kit.Header(L.T("Disinstallazione")),
+            Danger(Kit.Group(Kit.Row(L.T("Cancella tutti i dati"),
+                L.T("Nota, copie, impostazioni, scansioni e cassaforte: i byte vengono sovrascritti, poi i file rimossi. Non si torna indietro."), wipe))));
 
         Content = BuildPage();
 
@@ -371,10 +414,14 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
     private void Load()
     {
+        (S.Language == L.Italian ? _italian : _english).IsChecked = true;
+        _restart.IsVisible = S.Language != L.Code;
         (S.FollowSystemTheme ? _themeSystem : S.Theme == "dark" ? _themeDark : _themeLight).IsChecked = true;
 
         _autosave.IsChecked = S.AutosaveEnabled;
         _autosaveMs.Text = Number(S.AutosaveDebounceMs);
+        _enterContinues.IsChecked = S.EnterContinues;
+        _keepFound.IsChecked = S.KeepFound;
         _hostMs.Text = Number(S.HostDebounceMs);
 
         _monitor.IsChecked = S.MonitorEnabled;
@@ -386,7 +433,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         _pingMs.Text = Number(S.PingTimeoutMs);
         _portMs.Text = Number(S.PortTimeoutMs);
         _ports.Text = S.Ports;
-        _portsInfo.Text = $"{S.PortList().Count} porte. Separate da virgole o spazi.";
+        _portsInfo.Text = L.F($"{S.PortList().Count} porte. Separate da virgole o spazi.");
         _deadHosts.IsChecked = S.ScanDeadHosts;
         _offlinePorts.IsChecked = S.CheckPortsWhenOffline;
 
@@ -430,18 +477,18 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     {
         bool bundle = AppContext.BaseDirectory.Contains(".app/Contents/", StringComparison.Ordinal);
         string commit = AppUpdates.Commit.Length > 0 ? $" (commit {AppUpdates.Commit})" : string.Empty;
-        _factVersion.Text = $"{UpdateFeed.Describe(AppUpdates.Current)}{commit}{(bundle ? ", app per macOS" : string.Empty)}";
+        _factVersion.Text = $"{UpdateFeed.Describe(AppUpdates.Current)}{commit}{(bundle ? L.T(", app per macOS") : string.Empty)}";
         _factSystem.Text = AppFacts.System();
         _factRuntime.Text = AppFacts.Runtime();
-        _factEngine.Text = OperatingSystem.IsMacOS() ? "WebKit di macOS (lo stesso di Safari)" : OperatingSystem.IsWindows() ? "WebView2" : "WebKitGTK";
+        _factEngine.Text = OperatingSystem.IsMacOS() ? L.T("WebKit di macOS (lo stesso di Safari)") : OperatingSystem.IsWindows() ? "WebView2" : "WebKitGTK";
         NoteFacts note = AppFacts.Note(_ws.Book.Sheets.Count, _ws.Book.Map, _ws.Book.Calendar, _ws.Book.Groups);
         _factNote.Text = note.Text;
-        _factHosts.Text = $"{AppFacts.Count(_ws.NoteHostCount, "indirizzo", "indirizzi")} nei fogli · {AppFacts.Count(_ws.MonitoredCount, "controllato", "controllati")} dal monitoraggio";
+        _factHosts.Text = L.F($"{AppFacts.Count(_ws.NoteHostCount, L.T("indirizzo"), L.T("indirizzi"))} nelle pagine · {AppFacts.Count(_ws.MonitoredCount, L.T("controllato"), L.T("controllati"))} dal monitoraggio");
         _factVault.Text = _ws.Vault.IsOpen
-            ? $"attiva: la nota è cifrata sul disco con {(_ws.Vault.Kdf?.Algorithm == DuckNote.Core.Crypto.KdfAlgorithm.LegacyDuck ? "la derivazione storica (formato 2)" : "Argon2id")}"
-            : "non attiva: la nota è in chiaro nella cartella dei dati";
+            ? L.F($"attiva: la nota è cifrata sul disco con {(_ws.Vault.Kdf?.Algorithm == DuckNote.Core.Crypto.KdfAlgorithm.LegacyDuck ? L.T("la derivazione storica (formato 2)") : "Argon2id")}")
+            : L.T("non attiva: la nota è in chiaro nella cartella dei dati");
         _factSaved.Text = DuckNote.Notes.Status.SaveStatus.Of(_ws.HasUnsaved || _ws.IsWriting, _ws.LastSaved, _ws.SaveProblem, _ws.Settings.AutosaveEnabled, "⌘S").Text;
-        _dataSize.Text = "Si conta quanto occupa…";
+        _dataSize.Text = L.T("Si conta quanto occupa…");
         (long Bytes, int Files) folder = await Task.Run(() => AppFacts.Folder(AppPaths.Folder));
         _dataSize.Text = AppFacts.FolderText(folder);
     }
@@ -451,21 +498,46 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     {
         string text = string.Join(Environment.NewLine,
             $"DuckNote {_factVersion.Text}",
-            $"Sistema: {_factSystem.Text}",
+            L.F($"Sistema: {_factSystem.Text}"),
             $"Runtime: {_factRuntime.Text}",
-            $"Motore web: {_factEngine.Text}",
-            $"Nella nota: {_factNote.Text?.Replace(Environment.NewLine, " · ", StringComparison.Ordinal)}",
-            $"Indirizzi: {_factHosts.Text}",
-            $"Cassaforte: {_factVault.Text}");
+            L.F($"Motore web: {_factEngine.Text}"),
+            L.F($"Nella nota: {_factNote.Text?.Replace(Environment.NewLine, " · ", StringComparison.Ordinal)}"),
+            L.F($"Indirizzi: {_factHosts.Text}"),
+            L.F($"Cassaforte: {_factVault.Text}"));
 
         if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
         {
             await clipboard.SetTextAsync(text);
-            _ws.Say("Informazioni copiate: versione, sistema e contenuto, senza percorsi né nomi.");
+            _ws.Say(L.T("Informazioni copiate: versione, sistema e contenuto, senza percorsi né nomi."));
         }
     }
 
     // ------------------------------------------------------------------ aspetto
+
+    /// <summary>La lingua scelta si salva subito; i testi cambiano quando DuckNote riparte.</summary>
+    private void OnLanguage()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        S.Language = _italian.IsChecked == true ? L.Italian : L.English;
+        S.LanguageAsked = true;
+        S.Save();
+        Motion.Reveal(_restart, S.Language != L.Code);
+    }
+
+    /// <summary>Si chiude come sempre, salvando, e si riapre (un aggiornamento pronto s'installa intanto).</summary>
+    private void OnRestart()
+    {
+        if (!AppUpdates.Session.IsReady || !AppUpdates.Session.InstallNow())
+        {
+            Relaunch.Wanted = true;
+        }
+
+        (TopLevel.GetTopLevel(this) as Window)?.Close();
+    }
 
     private void OnTheme()
     {
@@ -513,6 +585,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         ShowFollowers();
 
         S.AutosaveEnabled = _autosave.IsChecked == true;
+        S.EnterContinues = _enterContinues.IsChecked == true;
 
         // acceso a mano con i controlli manuali: e' una scelta di monitorare
         if (_monitor.IsChecked == true && !_ws.AutomaticAllowed)
@@ -567,7 +640,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
         S.Ports = _ports.Text?.Trim() ?? string.Empty;
         S.Save();
-        _portsInfo.Text = $"{S.PortList().Count} porte. Separate da virgole o spazi.";
+        _portsInfo.Text = L.F($"{S.PortList().Count} porte. Separate da virgole o spazi.");
     }
 
     private void OnTexts()
@@ -591,7 +664,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     }
 
     /// <summary>Le versioni di SNMP come le scrive l'impostazione e come si leggono.</summary>
-    private static readonly (string Value, string Label)[] SnmpVersions = [("2c", "1 e 2c (community)"), ("3", "3 (utente)"), ("3+2c", "3, poi 2c")];
+    private static readonly (string Value, string Label)[] SnmpVersions = [("2c", L.T("1 e 2c (community)")), ("3", L.T("3 (utente)")), ("3+2c", L.T("3, poi 2c"))];
 
     private static readonly SnmpAuth[] SnmpAuths = [SnmpAuth.Auto, SnmpAuth.Md5, SnmpAuth.Sha1, SnmpAuth.Sha224, SnmpAuth.Sha256, SnmpAuth.Sha384, SnmpAuth.Sha512];
 
@@ -675,13 +748,13 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     private void ShowUpdate()
     {
         UpdateSession updates = AppUpdates.Session;
-        Motion.Reword(_updateText, updates.Message.Length > 0 ? updates.Message : "Non ancora controllato in questo avvio.");
+        Motion.Reword(_updateText, updates.Message.Length > 0 ? updates.Message : L.T("Non ancora controllato in questo avvio."));
         _updateButton.IsEnabled = !updates.IsChecking;
-        _updateButton.Content = updates.IsChecking ? "Controllo..."
-            : updates.IsReady ? "Riavvia e aggiorna"
-            : updates.CanOpenDownloaded ? "Apri l'aggiornamento"
-            : updates.Available is not null ? "Apri la pagina"
-            : "Controlla adesso";
+        _updateButton.Content = updates.IsChecking ? L.T("Controllo...")
+            : updates.IsReady ? L.T("Riavvia e aggiorna")
+            : updates.CanOpenDownloaded ? L.T("Apri l'aggiornamento")
+            : updates.Available is not null ? L.T("Apri la pagina")
+            : L.T("Controlla adesso");
         // una versione nuova si vede dall'elenco, da qualunque sezione
         ShowDot(SettingsSections.Updates, updates.Available is not null || updates.IsReady || updates.CanOpenDownloaded);
     }
@@ -729,15 +802,15 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     private void ShowOui()
     {
         _ouiInfo.Text = File.Exists(AppPaths.Oui)
-            ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori, oui.txt del {File.GetLastWriteTime(AppPaths.Oui):d}.")
-            : string.Create(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori dalla tabella integrata.");
+            ? L.F(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori, oui.txt del {File.GetLastWriteTime(AppPaths.Oui):d}.")
+            : L.F(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori dalla tabella integrata.");
     }
 
     private async Task OnOui()
     {
         object? before = _oui.Content;
         _oui.IsEnabled = false;
-        _oui.Content = "Scaricamento...";
+        _oui.Content = L.T("Scaricamento...");
 
         try
         {
@@ -747,18 +820,18 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
             if (registry.Length < 100_000)
             {
-                throw new InvalidDataException("il file arrivato è troppo piccolo per essere il registro IEEE");
+                throw new InvalidDataException(L.T("il file arrivato è troppo piccolo per essere il registro IEEE"));
             }
 
             AppPaths.Ensure();
             await File.WriteAllBytesAsync(AppPaths.Oui, registry);
             _ws.Session.ReloadVendors();
             ShowOui();
-            Notices.Current?.Success("Produttori aggiornati", _ouiInfo.Text ?? string.Empty);
+            Notices.Current?.Success(L.T("Produttori aggiornati"), _ouiInfo.Text ?? string.Empty);
         }
         catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            Notices.Current?.Error("Aggiornamento non riuscito", problem.Message);
+            Notices.Current?.Error(L.T("Aggiornamento non riuscito"), problem.Message);
         }
         finally
         {
@@ -776,11 +849,11 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
         try
         {
-            _fingerprint.Text = path is null ? "non disponibile" : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+            _fingerprint.Text = path is null ? L.T("non disponibile") : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            _fingerprint.Text = "non leggibile: " + problem.Message;
+            _fingerprint.Text = L.T("non leggibile: ") + problem.Message;
         }
     }
 
@@ -792,21 +865,21 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
             if (TopLevel.GetTopLevel(this)?.Launcher is not { } launcher || !await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(AppPaths.Folder)))
             {
-                _ws.Say("La cartella non si apre da qui: " + AppPaths.Folder);
+                _ws.Say(L.T("La cartella non si apre da qui: ") + AppPaths.Folder);
             }
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            _ws.Say("La cartella non si apre: " + problem.Message);
+            _ws.Say(L.T("La cartella non si apre: ") + problem.Message);
         }
     }
 
     private async Task OnWipe()
     {
         if (TopLevel.GetTopLevel(this) is not Window owner
-            || !await Message.Ask(owner, "Cancellare tutti i dati?",
-                $"Ogni file in {AppPaths.Folder} viene sovrascritto e rimosso: nota, copie, impostazioni, scansioni e cassaforte. Non si torna indietro.",
-                "Cancella tutto", danger: true))
+            || !await Message.Ask(owner, L.T("Cancellare tutti i dati?"),
+                L.F($"Ogni file in {AppPaths.Folder} viene sovrascritto e rimosso: nota, copie, impostazioni, scansioni e cassaforte. Non si torna indietro."),
+                L.T("Cancella tutto"), danger: true))
         {
             return;
         }
@@ -825,16 +898,16 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     {
         List<Control> rows =
         [
-            Kit.Row("Descrizione via SSDP/UPnP", null, _ssdp),
-            Kit.Row("Banner, titolo web e certificato TLS", null, _banners),
-            Kit.Row("Interrogazione SNMP", "Con l'SNMP predefinito della sezione Accessi.", _snmp),
-            Kit.Row("Condivisioni SMB", OperatingSystem.IsMacOS() ? "Più lento. Usa smbutil del sistema." : "Più lento.", _shares)
+            Kit.Row(L.T("Descrizione via SSDP/UPnP"), null, _ssdp),
+            Kit.Row(L.T("Banner, titolo web e certificato TLS"), null, _banners),
+            Kit.Row(L.T("Interrogazione SNMP"), L.T("Con l'SNMP predefinito della sezione Accessi."), _snmp),
+            Kit.Row(L.T("Condivisioni SMB"), OperatingSystem.IsMacOS() ? L.T("Più lento. Usa smbutil del sistema.") : L.T("Più lento."), _shares)
         ];
 
         // l'inventario WMI c'e' solo su Windows: altrove la riga non avrebbe effetto
         if (OperatingSystem.IsWindows())
         {
-            rows.Add(Kit.Row("Inventario via WMI/WinRM", "Credenziali dell'utente corrente; fuori dominio serve un account locale.", _wmi));
+            rows.Add(Kit.Row(L.T("Inventario via WMI/WinRM"), L.T("Credenziali dell'utente corrente; fuori dominio serve un account locale."), _wmi));
         }
 
         return Kit.Group([.. rows]);
@@ -843,15 +916,15 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
     /// <summary>L'SNMP di chi non ha un accesso suo: la versione, poi la community o l'utente v3 a seconda di quella.</summary>
     private Border DefaultSnmp()
     {
-        Grid version = Kit.Row("Versione SNMP", "Per la mappa e l'analisi. Gli apparati UniFi usano v3 con SHA e AES-128.", _snmpVersion);
-        Fill(_snmpCommunityRows, Kit.Row("Community SNMP", null, _community));
+        Grid version = Kit.Row(L.T("Versione SNMP"), L.T("Per la mappa e l'analisi. Gli apparati UniFi usano v3 con SHA e AES-128."), _snmpVersion);
+        Fill(_snmpCommunityRows, Kit.Row(L.T("Community SNMP"), null, _community));
         Fill(_snmpV3Rows,
-            Kit.Row("Utente SNMPv3", null, _snmpUser),
-            Kit.Row("Autenticazione", "Automatica: la cerca DuckNote.", _snmpAuth),
-            Kit.Row("Password", "Vuota: niente firma né cifratura. Cifrata sul disco solo con la cassaforte.", _snmpAuthPwd),
-            Kit.Row("Cifratura", null, _snmpPriv),
-            Kit.Row("Password di cifratura", "Vuota: la stessa dell'autenticazione.", _snmpPrivPwd),
-            Kit.Row("Contesto", "Quasi sempre vuoto.", _snmpContext));
+            Kit.Row(L.T("Utente SNMPv3"), null, _snmpUser),
+            Kit.Row(L.T("Autenticazione"), L.T("Automatica: la cerca DuckNote."), _snmpAuth),
+            Kit.Row("Password", L.T("Vuota: niente firma né cifratura. Cifrata sul disco solo con la cassaforte."), _snmpAuthPwd),
+            Kit.Row(L.T("Cifratura"), null, _snmpPriv),
+            Kit.Row(L.T("Password di cifratura"), L.T("Vuota: la stessa dell'autenticazione."), _snmpPrivPwd),
+            Kit.Row(L.T("Contesto"), L.T("Quasi sempre vuoto."), _snmpContext));
 
         Border group = Kit.Group(version);
         Avalonia.Controls.Controls lines = ((StackPanel)group.Child!).Children;
@@ -883,10 +956,10 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         }
 
         string note = locked
-            ? "Sblocca la nota per vedere e modificare gli accessi: le loro credenziali stanno nella cassaforte."
+            ? L.T("Sblocca la nota per vedere e modificare gli accessi: le loro credenziali stanno nella cassaforte.")
             : count == 0
-                ? "Tutti gli apparati usano l'SNMP predefinito. Aggiungi un accesso per SNMP v3 o v1, una community diversa, l'API di UniFi o di MikroTik."
-                : "SNMP v1, v2c o v3, oppure l'API di UniFi e MikroTik: per router, firewall, switch, access point e NAS.";
+                ? L.T("Tutti gli apparati usano l'SNMP predefinito. Aggiungi un accesso per SNMP v3 o v1, una community diversa, l'API di UniFi o di MikroTik.")
+                : L.T("SNMP v1, v2c o v3, oppure l'API di UniFi e MikroTik: per router, firewall, switch, access point e NAS.");
         _addAccess.IsEnabled = !locked && count < AccessProfiles.Most;
 
         // il pulsante e' sempre lo stesso: lascia la riga di prima per entrare nella nuova
@@ -895,7 +968,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
             previous.Children.Remove(_addAccess);
         }
 
-        _accessHost.Children.Add(Kit.Row(locked ? "Cassaforte chiusa" : AccessDialog.Count(count), note, _addAccess));
+        _accessHost.Children.Add(Kit.Row(locked ? L.T("Cassaforte chiusa") : AccessDialog.Count(count), note, _addAccess));
     }
 
     /// <summary>L'accesso appena aggiunto o modificato, e quando.</summary>
@@ -916,9 +989,9 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         Border badge = new() { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Child = glyph, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         badge.Bind(Border.BackgroundProperty, badge.GetResourceObservable(tone + "Soft"));
 
-        Button edit = new() { Theme = Themes.Of("Soft"), Content = "Modifica" };
+        Button edit = new() { Theme = Themes.Of("Soft"), Content = L.T("Modifica") };
         edit.Click += async (_, _) => await EditAccess(profile);
-        Avalonia.Automation.AutomationProperties.SetName(edit, $"Modifica l'accesso {profile.Name}");
+        Avalonia.Automation.AutomationProperties.SetName(edit, L.F($"Modifica l'accesso {profile.Name}"));
 
         Grid row = Kit.Row(profile.Name, Describe(profile), edit);
         row.ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
@@ -935,16 +1008,16 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         IReadOnlyList<string> hosts = profile.HostPatterns();
         string where = hosts.Count switch
         {
-            0 => "solo dove lo scegli sulla mappa",
-            1 => $"vale per {hosts[0]}",
-            2 => $"vale per {hosts[0]} e {hosts[1]}",
-            _ => $"vale per {hosts[0]}, {hosts[1]} e altri {hosts.Count - 2}"
+            0 => L.T("solo dove lo scegli sulla mappa"),
+            1 => L.F($"vale per {hosts[0]}"),
+            2 => L.F($"vale per {hosts[0]} e {hosts[1]}"),
+            _ => L.F($"vale per {hosts[0]}, {hosts[1]} e altri {hosts.Count - 2}")
         };
         string pins = profile.Certificates.Count switch
         {
             0 => string.Empty,
-            1 => " · 1 certificato ricordato",
-            _ => $" · {profile.Certificates.Count} certificati ricordati"
+            1 => L.T(" · 1 certificato ricordato"),
+            _ => L.F($" · {profile.Certificates.Count} certificati ricordati")
         };
         return $"{profile.Summary()} · {where}{pins}";
     }
@@ -971,7 +1044,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         if (choice.Removed)
         {
             S.AccessProfiles.Remove(choice.Profile);
-            Notices.Current?.Info("Accesso eliminato", $"«{choice.Profile.Name}» non c'è più: gli apparati che lo usavano tornano all'SNMP predefinito o all'accesso del loro indirizzo.");
+            Notices.Current?.Info(L.T("Accesso eliminato"), L.F($"«{choice.Profile.Name}» non c'è più: gli apparati che lo usavano tornano all'SNMP predefinito o all'accesso del loro indirizzo."));
         }
         else if (index >= 0)
         {
@@ -980,7 +1053,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         else
         {
             S.AccessProfiles.Add(choice.Profile);
-            Notices.Current?.Success("Accesso aggiunto", $"«{choice.Profile.Name}» si sceglie sulla scheda degli apparati della mappa{(choice.Profile.HostPatterns().Count > 0 ? " e vale da solo per gli indirizzi che hai scritto" : string.Empty)}.");
+            Notices.Current?.Success(L.T("Accesso aggiunto"), L.F($"«{choice.Profile.Name}» si sceglie sulla scheda degli apparati della mappa{(choice.Profile.HostPatterns().Count > 0 ? L.T(" e vale da solo per gli indirizzi che hai scritto") : string.Empty)}."));
         }
 
         _ws.AccessEdited();
@@ -999,7 +1072,7 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
     private static string Mod => OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
 
-    private static string Shift => OperatingSystem.IsMacOS() ? "⇧" : "Maiusc+";
+    private static string Shift => OperatingSystem.IsMacOS() ? "⇧" : L.T("Maiusc+");
 
     private static Border Keys(string text)
     {

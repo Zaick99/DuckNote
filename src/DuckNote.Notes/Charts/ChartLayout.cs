@@ -94,7 +94,7 @@ public static class ChartLayout
 
         if (spec.Points.Count == 0)
         {
-            marks.Add(new ChartText(w / 2, (room.Top + room.Bottom) / 2, "Nessun valore: aggiungi i dati", "tertiary", 12, false, ChartAnchor.Middle, w - 2 * Pad));
+            marks.Add(new ChartText(w / 2, (room.Top + room.Bottom) / 2, L.T("Nessun valore: aggiungi i dati"), "tertiary", 12, false, ChartAnchor.Middle, w - 2 * Pad));
             return new ChartPicture(w, h, marks);
         }
 
@@ -285,7 +285,7 @@ public static class ChartLayout
 
         if (total <= 0)
         {
-            marks.Add(new ChartText((room.Left + room.Right) / 2, (room.Top + room.Bottom) / 2, "Valori a zero: niente da dividere", "tertiary", 12, false, ChartAnchor.Middle, room.Right - room.Left));
+            marks.Add(new ChartText((room.Left + room.Right) / 2, (room.Top + room.Bottom) / 2, L.T("Valori a zero: niente da dividere"), "tertiary", 12, false, ChartAnchor.Middle, room.Right - room.Left));
             return;
         }
 
@@ -336,7 +336,7 @@ public static class ChartLayout
         if (donut && hole >= 22)
         {
             marks.Add(new ChartText(cx, cy - 6, Format(total, spec.Unit), "label", Math.Clamp(hole / 2.6, 12, 20), true, ChartAnchor.Middle, hole * 2 - 10));
-            marks.Add(new ChartText(cx, cy + Math.Clamp(hole / 2.6, 12, 20) / 2 + 5, "Totale", "tertiary", 10.5, false, ChartAnchor.Middle, hole * 2 - 10));
+            marks.Add(new ChartText(cx, cy + Math.Clamp(hole / 2.6, 12, 20) / 2 + 5, L.T("Totale"), "tertiary", 10.5, false, ChartAnchor.Middle, hole * 2 - 10));
         }
 
         double right = x0 + legend;
@@ -366,7 +366,7 @@ public static class ChartLayout
         List<ChartPoint> biggest = [.. positive.OrderByDescending(point => point.Value).Take(ChartPalette.MostSlices - 1)];
         double rest = positive.Except(biggest).Sum(point => point.Value);
         List<(string, double, string)> parts = [.. biggest.Select((point, i) => (point.Label, point.Value, $"s{i + 1}"))];
-        parts.Add(("Altro", rest, "other"));
+        parts.Add((L.T("Altro"), rest, "other"));
         return parts;
     }
 
@@ -462,8 +462,8 @@ public static class ChartLayout
     }
 
     /// <summary>
-    /// Un numero all'italiana: la virgola per i decimali (al massimo due), il punto per le
-    /// migliaia, e l'unita' dopo (attaccata se e' %). compact: 12k, 1,5M per gli assi lunghi.
+    /// Un numero come si scrive nella lingua scelta (1.234,5 o 1,234.5), al massimo due decimali,
+    /// e l'unita' dopo (attaccata se e' %). compact: 12k, 1,5M per gli assi lunghi.
     /// </summary>
     public static string Format(double value, string unit, bool compact = false)
     {
@@ -495,10 +495,10 @@ public static class ChartLayout
 
         for (int i = whole.Length - 3; i > 0; i -= 3)
         {
-            whole = whole.Insert(i, ".");
+            whole = whole.Insert(i, L.Thousands.ToString());
         }
 
-        string number = (rounded < 0 ? "-" : string.Empty) + whole + (fraction.Length > 0 ? "," + fraction : string.Empty) + suffix;
+        string number = (rounded < 0 ? "-" : string.Empty) + whole + (fraction.Length > 0 ? L.Comma + fraction : string.Empty) + suffix;
         string measure = (unit ?? string.Empty).Trim();
         return measure.Length == 0 ? number : measure == "%" ? number + "%" : $"{number} {measure}";
     }

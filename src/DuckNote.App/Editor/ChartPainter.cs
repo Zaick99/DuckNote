@@ -83,14 +83,14 @@ public sealed class ChartPainter : FrameworkElement
                 paint.DrawGeometry(Ink(bar.Ink, dark), null, BarShape(bar));
                 break;
             case ChartArea area when area.Points.Count > 1:
-                Brush wash = Ink(area.Ink, dark).Clone();
+                Brush wash = Ink(area.Ink, dark).CloneCurrentValue();
                 wash.Opacity = area.Opacity;
-                wash.Freeze();
+                Still(wash);
                 paint.DrawGeometry(wash, null, Polygon([.. area.Points, new ChartXY(area.Points[^1].X, area.Floor), new ChartXY(area.Points[0].X, area.Floor)]));
                 break;
             case ChartLine line when line.Points.Count > 1:
                 Pen stroke = new(Ink(line.Ink, dark), line.Width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-                stroke.Freeze();
+                Still(stroke);
                 paint.DrawGeometry(null, stroke, Polyline(line.Points));
                 break;
             case ChartDot dot:
@@ -99,7 +99,7 @@ public sealed class ChartPainter : FrameworkElement
                 break;
             case ChartSlice slice when slice.Sweep > 0:
                 Pen gap = new(Paper(), 2) { LineJoin = PenLineJoin.Round };
-                gap.Freeze();
+                Still(gap);
                 paint.DrawGeometry(Ink(slice.Ink, dark), gap, SliceShape(slice));
                 break;
             case ChartSwatch swatch:
@@ -113,11 +113,24 @@ public sealed class ChartPainter : FrameworkElement
 
     // ------------------------------------------------------------------ forme
 
+    /// <summary>
+    /// Congela quello che si puo'. I pennelli del tema sono vivi (cambiano colore da soli col tema) e
+    /// una penna che ne usa uno non si congela: provarci e' un'eccezione, e nel mezzo
+    /// dell'impaginazione ferma l'intera nota.
+    /// </summary>
+    private static void Still(Freezable paint)
+    {
+        if (paint.CanFreeze)
+        {
+            paint.Freeze();
+        }
+    }
+
     /// <summary>Le righe a filo: sul mezzo pixel, cosi' restano sottili e nette.</summary>
     private static void Rule(DrawingContext paint, ChartRule rule)
     {
         Pen hair = new(rule.Ink == "axis" ? Palette.TableLine : Palette.Hairline, 1);
-        hair.Freeze();
+        Still(hair);
         bool flat = Math.Abs(rule.Y1 - rule.Y2) < 0.5;
         double x1 = flat ? rule.X1 : Math.Round(rule.X1) + 0.5;
         double x2 = flat ? rule.X2 : Math.Round(rule.X2) + 0.5;

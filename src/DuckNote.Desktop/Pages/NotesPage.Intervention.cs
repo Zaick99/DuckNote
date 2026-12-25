@@ -39,7 +39,7 @@ public sealed partial class NotesPage
 
         Glyph mark = new() { Kind = "todo", Width = 12, Height = 12 };
         mark.Bind(Glyph.ForegroundProperty, mark.GetResourceObservable("Accent"));
-        TextBlock title = new() { Text = "Intervento", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock title = new() { Text = L.T("Intervento"), FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
 
         _interventionDevice.Theme = Find("Tool");
         _interventionDevice.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { _interventionDeviceGlyph, _interventionDeviceText } };
@@ -63,8 +63,8 @@ public sealed partial class NotesPage
         };
 
         _interventionDone.Theme = Find("Soft");
-        _interventionDone.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { new Glyph { Kind = "check", Width = 11, Height = 11 }, new TextBlock { Text = "Concludi", VerticalAlignment = VerticalAlignment.Center } } };
-        ToolTip.SetTip(_interventionDone, "Segna come fatta la voce del calendario");
+        _interventionDone.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { new Glyph { Kind = "check", Width = 11, Height = 11 }, new TextBlock { Text = L.T("Concludi"), VerticalAlignment = VerticalAlignment.Center } } };
+        ToolTip.SetTip(_interventionDone, L.T("Segna come fatta la voce del calendario"));
         _interventionDone.Click += (_, _) =>
         {
             if (_sheet is null || _ws.InterventionOf(_sheet.Id) is not { } found)
@@ -74,7 +74,7 @@ public sealed partial class NotesPage
 
             if (_ws.ConcludeIntervention(_sheet.Id) is { } day)
             {
-                _ws.Say($"Intervento concluso: \"{found.Item.Title}\" del {day:dd/MM} è fatto nel calendario.");
+                _ws.Say(L.F($"Intervento concluso: «{found.Item.Title}» del {day:dd/MM} è fatto nel calendario."));
             }
 
             ShowIntervention();
@@ -132,8 +132,8 @@ public sealed partial class NotesPage
 
         Show(sheet);
         _ws.Say(fresh
-            ? $"Intervento aperto nel libro \"{Intervention.VolumeName}\": \"{sheet.Title}\", con una voce da fare nel calendario."
-            : $"Il foglio dell'intervento: \"{sheet.Title}\".");
+            ? L.F($"Intervento aperto nel libro «{Intervention.VolumeName}»: «{sheet.Title}», con una voce da fare nel calendario.")
+            : L.F($"La pagina dell'intervento: «{sheet.Title}»."));
     }
 
     /// <summary>Un foglio per id (dalla scheda di un apparato): se non c'e' piu', lo si dice.</summary>
@@ -141,7 +141,7 @@ public sealed partial class NotesPage
     {
         if (_ws.Book.ById(id) is not { } sheet)
         {
-            _ws.Say("Il foglio non c'è più nella nota: se è stato tolto, è nel Cestino (tasto destro su un foglio).");
+            _ws.Say(L.T("La pagina non c'è più nella nota: se è stata tolta, è nel Cestino (tasto destro su una pagina)."));
             return;
         }
 

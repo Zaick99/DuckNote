@@ -51,6 +51,7 @@ public static class CodeXaml
             return xaml;
         }
 
+        FlatXaml.Flatten(root);
         List<XElement> blocks = [.. Blocks(root)];
 
         if (blocks.Count == 0)
@@ -83,7 +84,13 @@ public static class CodeXaml
     {
         try
         {
-            return XDocument.Parse(Encoding.UTF8.GetString(xaml).TrimStart('﻿')).Root is { } root ? Blocks(root).Count() : 0;
+            if (XDocument.Parse(Encoding.UTF8.GetString(xaml).TrimStart('﻿')).Root is not { } root)
+            {
+                return 0;
+            }
+
+            FlatXaml.Flatten(root);
+            return Blocks(root).Count();
         }
         catch (XmlException)
         {

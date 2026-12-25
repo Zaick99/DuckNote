@@ -26,7 +26,7 @@ namespace DuckNote.Desktop.Pages;
 /// </summary>
 public sealed partial class NetworkPage
 {
-    private readonly StackPanel _groupList = new() { Spacing = 1, Margin = new Thickness(0, 0, 4, 12) };
+    private readonly StackPanel _groupList = new() { Spacing = 1, Margin = new Thickness(0, 0, 0, 12) };
     private readonly Dictionary<string, GroupCard> _groupCards = [];
     private readonly HashSet<string> _expanded = [];
     private readonly TextBlock _groupCount = new() { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
@@ -38,12 +38,12 @@ public sealed partial class NetworkPage
     private Control GroupsPanel()
     {
         // la testata come quella dei fogli: il nome piccolo, quanti sono, il "+"
-        TextBlock title = new() { Text = "Gruppi", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock title = new() { Text = L.T("Gruppi"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("LabelTertiary"));
         _groupCount.Bind(TextBlock.ForegroundProperty, _groupCount.GetResourceObservable("LabelTertiary"));
 
         Button add = new() { Theme = Themes.Of("Tool"), Width = 26, Height = 26, MinWidth = 26, Content = Icon("add", 12) };
-        ToolTip.SetTip(add, "Nuovo gruppo: reti, intervalli e indirizzi da analizzare e controllare insieme");
+        ToolTip.SetTip(add, L.T("Nuovo gruppo: reti, intervalli e indirizzi da analizzare e controllare insieme"));
         add.Click += async (_, _) => await EditGroup(null);
 
         Grid head = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(10, 4, 4, 4) };
@@ -53,7 +53,7 @@ public sealed partial class NetworkPage
 
         ScrollViewer scroll = new()
         {
-            Content = _groupList,
+            Content = GroupsWithPlate(),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
@@ -68,10 +68,10 @@ public sealed partial class NetworkPage
     private void FillGroups()
     {
         IReadOnlyList<HostRow> rows = [.. _ws.Session.Rows.Where(row => _query.Matches(row.Facts()))];
-        IReadOnlyList<GroupView> views = GroupViews.Build(rows, _ws.Groups, _ws.Settings.MonitorEnabled, _ws.GroupFlags, map: _ws.Session.Rows.Any(row => row.OnMap));
+        IReadOnlyList<GroupView> views = GroupViews.Build(rows, _ws.Groups, _ws.Settings.MonitorEnabled, _ws.GroupFlags, map: _ws.Session.Rows.Any(row => row.OnMap), keepFound: _ws.Settings.KeepFound);
 
         int own = _ws.Groups.All.Count;
-        _groupCount.Text = own == 0 ? string.Empty : own == 1 ? "1 gruppo" : string.Create(CultureInfo.CurrentCulture, $"{own} gruppi");
+        _groupCount.Text = own == 0 ? string.Empty : own == 1 ? L.T("1 gruppo") : L.F(CultureInfo.CurrentCulture, $"{own} gruppi");
 
         string order = string.Join('|', views.Select(view => view.Id));
         if (order != _groupOrder)
@@ -114,6 +114,7 @@ public sealed partial class NetworkPage
             return;
         }
 
+        bool down = Position(id) > Position(_group);
         _group = id;
         ShowGroup();
 
@@ -125,7 +126,7 @@ public sealed partial class NetworkPage
             CloseCard();
         }
 
-        ShowSession();
+        Turn(down ? 1 : -1, across: false);
     }
 
     private void ToggleExpanded(string id)
@@ -143,12 +144,12 @@ public sealed partial class NetworkPage
         _ws.SetMonitor(id, on);
         string name = id switch
         {
-            GroupViews.All => "Il monitoraggio",
-            ScanGroups.Note => "Il monitoraggio della nota",
-            GroupViews.Found => "Il monitoraggio della ricerca",
-            _ => $"Il monitoraggio di «{_ws.Groups.Find(id)?.Name}»"
+            GroupViews.All => L.T("Il monitoraggio"),
+            ScanGroups.Note => L.T("Il monitoraggio della nota"),
+            GroupViews.Found => L.T("Il monitoraggio della ricerca"),
+            _ => L.F($"Il monitoraggio di «{_ws.Groups.Find(id)?.Name}»")
         };
-        _ws.Say(on ? $"{name} è acceso: i suoi host si controllano da soli." : $"{name} è spento.");
+        _ws.Say(on ? L.F($"{name} è acceso: i suoi host si controllano da soli.") : L.F($"{name} è spento."));
         Later();
     }
 
@@ -216,7 +217,8 @@ public sealed partial class NetworkPage
         private readonly OnOff _ping;
         private readonly Grid _detail = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(18, 1, 6, 6), IsVisible = false };
         private readonly StackPanel _members = new() { Spacing = 0 };
-        private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
+        // la colonna e' stretta: quello che non ci sta va a capo, non oltre il bordo
+        private readonly WrapPanel _actions = new() { ItemSpacing = 4, LineSpacing = 2, Margin = new Thickness(0, 4, 0, 0) };
         private bool _updating;
         private string _tone = string.Empty;
 
@@ -227,7 +229,7 @@ public sealed partial class NetworkPage
 
             _chevron.Bind(Glyph.ForegroundProperty, _chevron.GetResourceObservable("LabelTertiary"));
             _chevronHit = new Border { Child = _chevron, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Padding = new Thickness(2, 6, 6, 6), VerticalAlignment = VerticalAlignment.Center };
-            ToolTip.SetTip(_chevronHit, "Mostra o nascondi i suoi host");
+            ToolTip.SetTip(_chevronHit, L.T("Mostra o nascondi i suoi host"));
             _chevronHit.PointerPressed += (_, e) =>
             {
                 e.Handled = true;
@@ -296,7 +298,7 @@ public sealed partial class NetworkPage
                 _tile.Bind(Border.BackgroundProperty, _tile.GetResourceObservable(view.Tone));
             }
 
-            _row.Classes.Set("active", selected);
+            _row.Classes.Set("picked", selected);
             _name.Text = view.Name;
             _icon.Kind = view.Icon;
 
@@ -306,10 +308,10 @@ public sealed partial class NetworkPage
             Count(_none, view.Up == 0 && view.Down == 0 ? view.Total : 0);
             _none.IsVisible = view.Up == 0 && view.Down == 0;
 
-            List<string> parts = [view.Total == 1 ? "1 host" : string.Create(culture, $"{view.Total} host")];
-            if (view.Up > 0) parts.Add(string.Create(culture, $"{view.Up} attivi"));
-            if (view.Down > 0) parts.Add(view.Down == 1 ? "1 spento" : string.Create(culture, $"{view.Down} spenti"));
-            if (view.Wait > 0) parts.Add(string.Create(culture, $"{view.Wait} da controllare"));
+            List<string> parts = [view.Total == 1 ? "1 host" : L.F(culture, $"{view.Total} host")];
+            if (view.Up > 0) parts.Add(L.F(culture, $"{view.Up} attivi"));
+            if (view.Down > 0) parts.Add(view.Down == 1 ? L.T("1 spento") : L.F(culture, $"{view.Down} spenti"));
+            if (view.Wait > 0) parts.Add(L.F(culture, $"{view.Wait} da controllare"));
             ToolTip.SetTip(_row, $"{string.Join(" · ", parts)}\n{view.Hint}");
 
             // l'interruttore: Tutti e' il monitoraggio intero; gli altri contano solo se e' acceso.
@@ -322,13 +324,13 @@ public sealed partial class NetworkPage
             _ping.Focusable = view.Switch;
             _ping.IsEnabled = view.Switch && !locked && (view.Id == GroupViews.All || monitorAll);
             ToolTip.SetTip(_ping, !view.Switch ? null : view.Id == GroupViews.All
-                ? (view.Monitor ? "Ping: il monitoraggio è acceso. Spegnilo per fermare tutti i controlli" : "Ping: il monitoraggio è spento. Accendilo per controllare gli host da soli")
-                : !monitorAll ? "Il monitoraggio è spento: accendilo da Tutti"
+                ? (view.Monitor ? L.T("Ping: il monitoraggio è acceso. Spegnilo per fermare tutti i controlli") : L.T("Ping: il monitoraggio è spento. Accendilo per controllare gli host da soli"))
+                : !monitorAll ? L.T("Il monitoraggio è spento: accendilo da Tutti")
                 : view.Editable
                     ? view.Monitor
-                        ? "Acceso: il monitoraggio controlla questi host, e si vedono in Tutti e sulla mappa. Spegni per metterli da parte"
-                        : "Spento: questi host non si controllano e non compaiono in Tutti né sulla mappa. Accendi per riaverli: parte subito un'analisi"
-                : view.Monitor ? "Ping: il monitoraggio controlla questi host. Spegni per lasciarli stare" : "Ping: questi host si controllano solo a mano. Accendi per farli controllare dal monitoraggio");
+                        ? L.T("Acceso: il monitoraggio controlla questi host, e si vedono in Tutti e sulla mappa. Spegni per metterli da parte")
+                        : L.T("Spento: questi host non si controllano e non compaiono in Tutti né sulla mappa. Accendi per riaverli: parte subito un'analisi")
+                : view.Monitor ? L.T("Ping: il monitoraggio controlla questi host. Spegni per lasciarli stare") : L.T("Ping: questi host si controllano solo a mano. Accendi per farli controllare dal monitoraggio"));
 
             Motion.Turn(_chevron, open);
             bool opening = open && !Motion.IsOpen(_detail);
@@ -354,7 +356,7 @@ public sealed partial class NetworkPage
 
             if (members.Count == 0)
             {
-                TextBlock none = new() { Text = "Nessun host con questi filtri.", FontSize = 11.5, Margin = new Thickness(4, 4, 0, 4) };
+                TextBlock none = new() { Text = L.T("Nessun host con questi filtri."), FontSize = 11.5, Margin = new Thickness(4, 4, 0, 4) };
                 none.Bind(TextBlock.ForegroundProperty, none.GetResourceObservable("LabelTertiary"));
                 _members.Children.Add(none);
                 return;
@@ -366,7 +368,7 @@ public sealed partial class NetworkPage
                 dot.Bind(Shape.FillProperty, dot.GetResourceObservable(row.Tone));
                 TextBlock name = new() { Text = row.Name.Length > 0 ? row.Name : row.IP, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 name.Bind(TextBlock.ForegroundProperty, name.GetResourceObservable("LabelSecondary"));
-                TextBlock side = new() { Text = row.IsUp ? row.RoundTripShort : string.Empty, FontSize = 10.5, FontFamily = Mono, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+                TextBlock side = new() { Text = row.IsUp ? row.Answer : string.Empty, FontSize = 10.5, FontFamily = Mono, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
                 side.Bind(TextBlock.ForegroundProperty, side.GetResourceObservable("LabelTertiary"));
 
                 Grid line = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -383,9 +385,9 @@ public sealed partial class NetworkPage
 
             if (members.Count > MembersShown)
             {
-                Button more = new() { Theme = Themes.Of("MenuRow"), Height = 24, Padding = new Thickness(6, 0), Content = new TextBlock { Text = string.Create(CultureInfo.CurrentCulture, $"e altri {members.Count - MembersShown}…"), FontSize = 11.5 } };
+                Button more = new() { Theme = Themes.Of("MenuRow"), Height = 24, Padding = new Thickness(6, 0), Content = new TextBlock { Text = L.F(CultureInfo.CurrentCulture, $"e altri {members.Count - MembersShown}…"), FontSize = 11.5 } };
                 ((TextBlock)more.Content).Bind(TextBlock.ForegroundProperty, ((TextBlock)more.Content).GetResourceObservable("AccentInk"));
-                ToolTip.SetTip(more, "Mostra tutto il gruppo nella tabella");
+                ToolTip.SetTip(more, L.T("Mostra tutto il gruppo nella tabella"));
                 more.Click += (_, _) => _page.PickGroup(_id);
                 _members.Children.Add(more);
             }
@@ -398,30 +400,49 @@ public sealed partial class NetworkPage
             bool running = _page._ws.Session.IsRunning;
             Button check = Link("refresh", view.Id switch
             {
-                GroupViews.All => "Controlla tutto",
-                ScanGroups.Note => "Controlla la nota",
-                GroupViews.Mapped => "Controlla la mappa",
-                GroupViews.Found => "Riprova l'intervallo",
-                _ => "Analizza"
+                GroupViews.All => L.T("Controlla tutto"),
+                ScanGroups.Note => L.T("Controlla la nota"),
+                GroupViews.Mapped => L.T("Controlla la mappa"),
+                GroupViews.Found => L.T("Riprova l'intervallo"),
+                _ => L.T("Analizza")
             });
             check.IsEnabled = !locked && !running && (!view.Editable || view.Targets.Count > 0);
-            ToolTip.SetTip(check, view.Editable ? (view.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {string.Join(", ", view.Targets)}") : view.Hint);
+            ToolTip.SetTip(check, view.Editable ? (view.Targets.Count == 0 ? L.T("Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica") : L.F($"Analizza {string.Join(", ", view.Targets)}")) : view.Hint);
             check.Click += async (_, _) => await _page.CheckGroup(_id);
             _actions.Children.Add(check);
 
             // la Ricerca e' di passaggio: si svuota quando non serve piu'
             if (view.Id == GroupViews.Found)
             {
-                Button clear = Link("trash", "Svuota");
+                bool kept = _page._ws.Settings.KeepFound;
+                Button keep = Link(kept ? "check" : "history", kept ? L.T("Ricordati") : L.T("Ricorda"));
+                keep.IsEnabled = !locked;
+                ToolTip.SetTip(keep, kept
+                    ? L.T("Restano anche alla prossima apertura, con quando si sono visti l'ultima volta. Un clic: di nuovo solo finché DuckNote è aperto")
+                    : L.T("Ora restano finché DuckNote è aperto. Un clic li tiene anche per la prossima volta, con quando si sono visti l'ultima"));
+                keep.Click += (_, _) => _page._ws.SetKeepFound(!kept);
+                _actions.Children.Add(keep);
+
+                Button clear = Link("trash", L.T("Svuota"));
                 clear.IsEnabled = !locked && !running;
-                ToolTip.SetTip(clear, "Toglie dalla tabella gli host trovati al volo: quelli della nota e dei gruppi restano");
+                ToolTip.SetTip(clear, L.T("Toglie dalla tabella gli host trovati al volo: quelli della nota e dei gruppi restano"));
                 clear.Click += (_, _) => _page.ClearFound();
                 _actions.Children.Add(clear);
             }
 
+            // gli indirizzi, uno per casella: per Tutti e per i gruppi che hanno una rete
+            if (view.Id == GroupViews.All || view.Targets.Any(target => target.Contains('/')))
+            {
+                Button addresses = Link("grid", L.T("Indirizzi"));
+                addresses.IsEnabled = !locked;
+                ToolTip.SetTip(addresses, L.T("Una rete, un indirizzo per casella: usati, scritti ma muti, che rispondono ma non sono scritti, liberi"));
+                addresses.Click += (_, _) => _page.OpenAddresses(view.Targets.FirstOrDefault(target => target.Contains('/')));
+                _actions.Children.Add(addresses);
+            }
+
             if (view.Editable)
             {
-                Button edit = Link("edit", "Modifica");
+                Button edit = Link("edit", L.T("Modifica"));
                 edit.IsEnabled = !locked;
                 edit.Click += async (_, _) =>
                 {

@@ -2,6 +2,78 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.49] - 2026-12-25
+
+**DuckNote speaks English and Italian, the calendar gets a week view, and every page keeps its previous versions.**
+
+### Changed
+
+- DuckNote is now in English or Italian. It starts in English; **Settings** › **Appearance** › **DuckNote's language** switches to Italian and restarts it with one click. The choice is saved, and what you wrote stays as it is.
+- The installers follow too: the disk window on the Mac is in English, and the Windows installer and the permission requests of macOS are in English or Italian, like the system.
+- **Calendar** has two new kinds of event: **Holiday**, for time off, trips and closures, and **Birthday**, which comes back every year and shows the age when you write the year of birth.
+- Holidays, appointments and notes can last several days or weeks. They are drawn as one band across the month; drag from the first day to the last to write one.
+- **Calendar** has a **Week** view with the hours. Drag on an empty hour to write an event, drag an event to move it, drag its lower edge to change how long it lasts. `W` shows the week, `M` the month.
+- Public holidays of seven countries appear in the calendar with a red number and their name. Choose the country in the options of the calendar; they are worked out on your computer.
+- Export a page or a whole book to **PDF**, with selectable text, tables, coloured code, pictures, drawings and charts. A book gets a table of contents, bookmarks and page numbers.
+- **Import from Markdown** reads `.md` files, a `.zip` or a folder, with pictures and links. It shows what it found and where it goes before writing anything.
+- A large import shows how far it is and can be cancelled. The note does not change until you confirm the preview.
+- **Previous versions…**, in the right-click menu of a page, shows how it was, with the lines that are gone in orange. DuckNote keeps one version every ten minutes while you write, for 30 days. Go back to one, drawings and charts included, or open it as a new page.
+- **Undo** still works on a page after you open another one and come back.
+- A books folder shared by two computers no longer lets the older copy win: what each computer wrote is merged, and a page is never removed by a computer that has not received it yet. A page changed on both keeps the other text among its previous versions; one written here and deleted there stays. A page changed while DuckNote is open is taken in.
+- Notices about your pages stay until you close them, say what happened and take you to the right place with one button.
+- The search of the sidebar and the palette look for words in the same way: in any order, without accents and with a typing slip. A result opens the page on the word it found.
+- **Tab** goes to the next cell of a table and adds a row after the last one.
+- **Settings** › **Writing** › **Enter continues the list or the code** makes Enter write the next item or line. It is off until you turn it on.
+- `F2` renames the open page, or the chosen row of the sidebar; `Delete` on a row, or right after choosing a page there, asks and moves it to the **Trash**. The only page of a book can be moved or deleted too.
+- **Pause network checks**, in the right-click menu of a page, leaves its addresses as plain text until you resume them.
+- Large notes start much faster and stay smooth while you write: with 300 pages and 2,400 hosts, about three times faster on Windows and 40% faster on the Mac in our tests. A page is prepared only when you open it, and one you did not touch is saved exactly as it was.
+- On a large map, updating the state of the hosts no longer works out every cable again.
+- On the map, moving a device moves its cables to the nearest side by themselves. Cables on the same side swap places to follow the devices they reach, so they no longer cross.
+- The monitoring card at the bottom left is redrawn: a dial with the seconds to the next check, a bar with the hosts up, down and waiting, and new buttons. A soft light keeps moving while the monitor is on. A click on the interval changes it.
+- The window reopens as you left it: size, place, maximised or full screen. If its screen is gone, it opens where you can see it.
+- DuckNote starts, and unlocks, on the page you were on. The range of **Network** comes back after unlocking too.
+- The card of a host says how long it has been up or down, its last drops and when its network card changed.
+- **Addresses of its network…**, with a right-click on a host, shows which addresses of a network are in use, silent, not written or free.
+- Select several hosts to add them to the note as a table, copy their addresses, scan them again or set them aside together. The table has the type of each host and leaves out the empty columns.
+- **Remember them**, in the **Search** group, keeps the hosts found by a scan for the next time too, with when they were last seen. Those you add to the note are always kept, with what the scan found.
+- After a restart, the state of a host says **at the last check** until it is checked again.
+- A host dropped on a device of the map can give it its address, instead of drawing a second device. Several new devices line up side by side.
+- The map keeps fitting the window when its size changes, and moves aside when the card of a device opens over it.
+- A deleted calendar event stays in the **Trash** of the calendar for 30 days, and `Ctrl+Z` undoes any change there.
+- **Import an .ics file…** brings in the events of another calendar, with their time zones and repetitions, after telling you what it found and what stays out.
+- A new note opens on a welcome page to try things on, and asks one question at a time. On a computer in Italian it offers to switch language.
+- In **Network**, moving between **All**, **Note**, **Map** and the groups slides the table towards the chosen group.
+
+### Fixed
+
+- Text pasted from a terminal, with invisible control characters, no longer makes the page unreadable at the next start.
+- A page whose file is damaged, busy or not downloaded yet no longer leaves the note in silence: the file is left untouched and DuckNote shows the last copy.
+- Deleting a book with many photos no longer stops every later save.
+- On the Mac, a new page opened right after typing no longer loses the last sentence.
+- If DuckNote closes without managing to save, the next start offers the copy it kept, in the space it belongs to.
+- When the note locks, every window open over it closes too. Moving the mouse or typing in one of them counts as activity.
+- On Windows, a page you only opened is no longer written again when you change something else.
+- A wrong password says so and tells when Caps Lock is on. The eye in the field shows what you typed, also when you choose or change the password.
+- `store.bin` has its real date, so backup programs that look at dates no longer skip it.
+- Drawings in a page can no longer run code, and the answers of a device during a scan can no longer send DuckNote to another address or fill its memory. One malformed answer no longer wipes the details of its host.
+- Where the system has no key store, the key that protects the saved logins is always written whole.
+- Two pages can swap names safely, and an import with files that differ only in capitals works.
+- In a PDF, Arabic and Hebrew read from the right, and DuckNote says which signs the fonts of this computer do not have.
+- In a small window, the buttons of the calendar and of the map are no longer cut.
+- In **Network**, the search, the range and the buttons are aligned on the same rows, and **All**, **Up**, **Down** and **To check** keep their size whatever the numbers.
+- The first time you open **Map**, **Calendar** or **Pages** after starting DuckNote, the page no longer flashes.
+- **Recent** and **Favourites** open and close smoothly, without a jump.
+- On Windows, the submenus of the right-click menus open again: **Move to book**, **Trash**, the groups and the hosts set aside.
+- On Windows, a chart in a page no longer gives an error, and the name and language of a code block are kept after a restart.
+- Code, highlights and colours written on Windows look right on the Mac and in every export, also in pages written before. Exports include drawings made with older versions.
+- On the Mac, an unexpected error no longer closes DuckNote: the note is saved and a message says what happened. Enter confirms the dialogs that delete nothing.
+- On the Mac, the numbers of a list are level with their text and 10 and above no longer touch it. Blank pages show their hint also when they have a title.
+- The word count is the same on Windows and on the Mac.
+- In a narrow window, right-clicking a host opens its menu instead of its card.
+- The keyboard focus is an orange ring everywhere, without dotted boxes or rings over the text.
+- On Windows, the message before deleting a page says what really happens: it goes to **Trash** for 30 days.
+- The first page of a new note is called **Welcome to DuckNote**, no longer **Untitled**.
+
 ## [0.0.48] - 2026-12-25
 
 **A lighter menu, a sidebar like Notes and settings that are easier to find.**

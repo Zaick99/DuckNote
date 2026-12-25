@@ -36,6 +36,45 @@ public sealed class SecretSealTests : IDisposable
         return settings;
     }
 
+    /// <summary>Le prime scritture insieme: una chiave sola, e nessun segreto che resta in chiaro.</summary>
+    [Fact]
+    public void Writing_together_the_first_time_makes_one_key()
+    {
+        for (int round = 0; round < 20; round++)
+        {
+            string file = $"insieme-{round}.key";
+            // due copie dell'app: ognuna col suo custode, sullo stesso file
+            KeyedKeeper[] copies = [Keeper(file), Keeper(file)];
+            byte[][] made = new byte[8][];
+            Parallel.For(0, made.Length, i => made[i] = copies[i % 2].Protect("segreto"u8.ToArray()));
+
+            KeyedKeeper after = Keeper(file);
+            Assert.All(made, bytes => Assert.Equal("segreto"u8.ToArray(), after.Unprotect(bytes)));
+        }
+    }
+
+    /// <summary>Un file della chiave rimasto a meta' non lascia i segreti in chiaro da li' in poi.</summary>
+    [Fact]
+    public void A_broken_key_file_is_made_again()
+    {
+        File.WriteAllBytes(Path.Combine(_dir, "rotta.key"), [1, 2, 3]);
+        SecretSeal.Keeper = Keeper("rotta.key");
+
+        string seal = SecretSeal.Seal("segreto-snmp");
+
+        Assert.True(SecretSeal.IsSealed(seal));
+        Assert.Equal("segreto-snmp", SecretSeal.Unseal(seal));
+        Assert.Equal(32, new FileInfo(Path.Combine(_dir, "rotta.key")).Length);
+    }
+
+    /// <summary>La community di fabbrica non e' un segreto: su un altro computer non risulta da riscrivere.</summary>
+    [Fact]
+    public void The_factory_community_is_not_sealed()
+    {
+        Assert.True(WithSecrets().Save(SettingsPath));
+        Assert.Contains("\"SnmpCommunity\": \"public\"", File.ReadAllText(SettingsPath), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Secrets_go_to_disk_sealed_and_come_back()
     {

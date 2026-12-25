@@ -40,6 +40,16 @@ public class SheetFormatTests
         "</TableRowGroup></Table>" +
         "</Section>";
 
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("due parole", 2)]
+    // il testo di Windows ha i segni delle voci, quello del Mac no: il numero e' lo stesso
+    [InlineData("☐ Toner 10.0.0.5\n☑ fatto\n● punto\n12. passo", 5)]
+    [InlineData("Toner 10.0.0.5\nfatto\npunto\npasso", 5)]
+    [InlineData("uno — due\r\n\u00A0tre\u00A0-", 3)]
+    [InlineData("3.5 volte", 2)]
+    public void Words_are_counted_the_same_way_on_both_systems(string text, int words) => Assert.Equal(words, SheetDoc.Words(text));
+
     [Fact]
     public void A_wpf_sheet_is_read_line_by_line_with_its_kinds()
     {
@@ -156,5 +166,27 @@ public class SheetFormatTests
         Assert.Equal("DuckNote", Assert.Single(doc.Headings()).Text);
         Assert.Contains("192.168.1.1", doc.PlainText());
         Assert.Contains("10.0.0.1", doc.PlainText());
+    }
+
+    /// <summary>Una pagina scritta da una versione di prima, aperta e richiusa, resta com'era: niente file riscritti, niente versioni finte.</summary>
+    [Fact]
+    public void The_greys_of_the_files_written_so_far_stay_the_same_and_are_still_known()
+    {
+        SheetDoc doc = new();
+        doc.Blocks.Add(new SheetLine(LineKind.Todo, [new TextPiece("fatta")], Done: true));
+        doc.Blocks.Add(new SheetLine(LineKind.Text, [new TextPiece("in grigio", Colour: "LabelSecondary")]));
+        byte[] page = SheetXaml.Write(doc);
+        string xaml = Encoding.UTF8.GetString(page);
+
+        Assert.Contains("#FF6B7077", xaml, StringComparison.Ordinal);
+        Assert.Contains("#FF666F79", xaml, StringComparison.Ordinal);
+        Assert.Equal(xaml, Encoding.UTF8.GetString(SheetXaml.Write(SheetXaml.Read(page))));
+
+        foreach ((string token, string hex) in ThemeColours.InFiles)
+        {
+            Assert.Equal(token, ThemeColours.TokenOf(hex));
+            // e quello che si vede sullo schermo (Windows lo scrive com'e')
+            Assert.Equal(token, ThemeColours.TokenOf(ThemeColours.Hex("light", token)));
+        }
     }
 }

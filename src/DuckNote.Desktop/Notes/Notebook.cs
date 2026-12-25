@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using DuckNote.Notes.Hosts;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Outline;
 using DuckNote.Notes.Sheets;
@@ -8,13 +9,15 @@ namespace DuckNote.Desktop.Notes;
 /// <summary>
 /// Un foglio della nota: il suo documento (<see cref="SheetDoc"/>), il nome dato a mano e, per
 /// non rifare il lavoro a ogni domanda, il testo, i titoli e lo XAML del file, ricalcolati solo
-/// quando il foglio cambia.
+/// quando il foglio cambia. Finche' nessuno lo tocca il file resta quello letto
+/// (<paramref name="source"/>), byte per byte.
 /// </summary>
-public sealed class Sheet(string id, SheetDoc doc, string name = "")
+public sealed class Sheet(string id, SheetDoc doc, string name = "", byte[]? source = null)
 {
     private string? _text;
     private IReadOnlyList<Heading>? _headings;
-    private byte[]? _xaml;
+    private byte[]? _xaml = source;
+    private IReadOnlyList<InsetAddress>? _insets = source is null ? null : SheetGlance.InsetsIn(source);
 
     public string Id { get; } = id;
 
@@ -37,14 +40,29 @@ public sealed class Sheet(string id, SheetDoc doc, string name = "")
         _text = null;
         _headings = null;
         _xaml = null;
+        _insets = null;
+        _hosts = null;
+        _links = null;
     }
 
     public string Text => _text ??= Doc.PlainText();
 
     public IReadOnlyList<Heading> Headings() => _headings ??= Doc.Headings();
 
+    private IReadOnlyList<string>? _hosts;
+    private IReadOnlyList<string>? _links;
+
+    /// <summary>Gli indirizzi scritti (non nel codice), una volta ciascuno, nell'ordine in cui stanno.</summary>
+    public IReadOnlyList<string> Hosts => _hosts ??= [.. Doc.Hosts().Select(token => token.Value).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Gli indirizzi dei collegamenti, ognuno una volta.</summary>
+    public IReadOnlyList<string> Links => _links ??= [.. Doc.Links()];
+
     /// <summary>Lo XAML del foglio, come lo scrive (e lo legge) la versione WPF.</summary>
     public byte[] Xaml => _xaml ??= SheetXaml.Write(Doc);
+
+    /// <summary>I riquadri che il file del foglio nomina.</summary>
+    public IReadOnlyList<InsetAddress> Insets => _insets ??= [.. Doc.Insets()];
 
     public OutlinePage Outline() => new(Id, Title, Headings(), Text);
 }
@@ -59,6 +77,8 @@ public sealed class Notebook
 
     /// <summary>Le pagine che questa versione non sa leggere: restano tali e quali, nel loro libro.</summary>
     private readonly List<ArchivedPage> _kept = [];
+
+    public IReadOnlyList<ArchivedPage> Unreadable => _kept;
 
     public IReadOnlyList<Sheet> Sheets => _sheets;
 
@@ -91,12 +111,12 @@ public sealed class Notebook
     /// <summary>Il file letto era di prima dei fogli: va riscritto.</summary>
     public bool NeedsRewrite { get; private set; }
 
-    public static Notebook Of(SheetDoc first)
+    public static Notebook Of(SheetDoc first, string name = "")
     {
         Notebook book = new();
         NoteVolume volume = NoteVolume.Fresh();
         book.Volumes.Add(volume);
-        book._sheets.Add(new Sheet(PageIds.Fresh(), first) { VolumeId = volume.Id });
+        book._sheets.Add(new Sheet(PageIds.Fresh(), first, name) { VolumeId = volume.Id });
         return book;
     }
 
@@ -115,7 +135,8 @@ public sealed class Notebook
     /// </summary>
     public Sheet Insert(string volumeName, SheetDoc doc, string name)
     {
-        NoteVolume? volume = Volumes.FirstOrDefault(one => one.Title.Equals(volumeName, StringComparison.OrdinalIgnoreCase));
+        NoteVolume? volume = Volumes.FirstOrDefault(one => one.Title.Equals(volumeName, StringComparison.OrdinalIgnoreCase)
+            || (DuckNote.Notes.Calendar.Intervention.IsVolume(volumeName) && DuckNote.Notes.Calendar.Intervention.IsVolume(one.Title)));
 
         if (volume is null)
         {
@@ -129,8 +150,50 @@ public sealed class Notebook
         return sheet;
     }
 
-    /// <summary>Toglie una pagina. L'ultima di un libro resta: per toglierla si toglie il libro.</summary>
-    public bool Remove(Sheet sheet) => _sheets.Count(other => other.VolumeId == sheet.VolumeId) > 1 && _sheets.Remove(sheet);
+    /// <summary>Toglie una pagina. Un libro ne ha sempre una: al posto dell'ultima ne arriva una bianca.</summary>
+    public bool Remove(Sheet sheet)
+    {
+        int at = _sheets.IndexOf(sheet);
+
+        if (at < 0)
+        {
+            return false;
+        }
+
+        Refill(sheet, at);
+        return _sheets.Remove(sheet);
+    }
+
+    /// <summary>L'unica pagina di un libro se ne va: una bianca prende il suo posto.</summary>
+    private void Refill(Sheet leaving, int at)
+    {
+        if (!_sheets.Any(other => other.VolumeId == leaving.VolumeId && !ReferenceEquals(other, leaving)))
+        {
+            _sheets.Insert(at + 1, new Sheet(PageIds.Fresh(), SheetDoc.Blank()) { VolumeId = leaving.VolumeId });
+        }
+    }
+
+    /// <summary>
+    /// La pagina di benvenuto mai toccata, scritta nell'altra lingua (la lingua si e' cambiata):
+    /// si riscrive in quella dell'app, col nome che DuckNote aveva dato al libro. Vero se c'era.
+    /// </summary>
+    public bool Retell()
+    {
+        if (_sheets.Find(sheet => WelcomePage.IsForeign(sheet.Name, () => sheet.Doc)) is not { } page)
+        {
+            return false;
+        }
+
+        page.Replace(Welcome.Note());
+        page.Name = Welcome.Title;
+
+        if (VolumeById(page.VolumeId) is { } home && NoteArchive.IsFirstVolumeName(home.Title))
+        {
+            home.Name = NoteArchive.FirstVolumeName;
+        }
+
+        return true;
+    }
 
     /// <summary>Un libro nuovo, in fondo, con la sua prima pagina.</summary>
     public (NoteVolume Volume, Sheet First) AddVolume(string name)
@@ -155,13 +218,15 @@ public sealed class Notebook
         return gone;
     }
 
-    /// <summary>Sposta una pagina in fondo a un altro libro. L'ultima pagina di un libro resta.</summary>
+    /// <summary>Sposta una pagina in fondo a un altro libro. Se era l'unica del suo, li' ne resta una bianca.</summary>
     public bool MoveTo(Sheet sheet, NoteVolume volume)
     {
-        if (sheet.VolumeId == volume.Id || !Volumes.Contains(volume) || _sheets.Count(other => other.VolumeId == sheet.VolumeId) < 2)
+        if (sheet.VolumeId == volume.Id || !Volumes.Contains(volume) || !_sheets.Contains(sheet))
         {
             return false;
         }
+
+        Refill(sheet, _sheets.IndexOf(sheet));
 
         _sheets.Remove(sheet);
         sheet.VolumeId = volume.Id;
@@ -209,18 +274,17 @@ public sealed class Notebook
         }
 
         bool across = sheet.VolumeId != volume.Id;
-
-        if (across && _sheets.Count(other => other.VolumeId == sheet.VolumeId) < 2)
-        {
-            return false;
-        }
-
         List<Sheet> others = [.. _sheets.Where(other => other.VolumeId == volume.Id && !ReferenceEquals(other, sheet))];
         int to = Math.Clamp(index, 0, others.Count);
 
         if (!across && _sheets.Where(other => other.VolumeId == volume.Id).ToList().IndexOf(sheet) == to)
         {
             return false;
+        }
+
+        if (across)
+        {
+            Refill(sheet, _sheets.IndexOf(sheet));
         }
 
         _sheets.Remove(sheet);
@@ -261,15 +325,23 @@ public sealed class Notebook
         archive.KeepInVolumes();
         Notebook book = new() { NeedsRewrite = archive.WasSingle };
 
+        // le pagine sono indipendenti: su una nota grande si leggono tutte insieme, indirizzi compresi
+        (ArchivedPage Page, Sheet? Sheet)[] read = [.. archive.Pages.AsParallel().AsOrdered().Select(page =>
+        {
+            byte[] xaml = XmlText.Repair(page.Xaml);
+            SheetDoc doc = SheetXaml.Read(xaml, out bool readable);
+            Sheet? sheet = readable ? new Sheet(page.Id, doc, page.Name, xaml) { VolumeId = page.VolumeId } : null;
+            _ = sheet?.Hosts;
+            return (page, sheet);
+        })];
+
         foreach (ArchivedVolume volume in archive.Volumes)
         {
-            foreach (ArchivedPage page in archive.Pages.Where(page => page.VolumeId == volume.Id))
+            foreach ((ArchivedPage page, Sheet? sheet) in read.Where(one => one.Page.VolumeId == volume.Id))
             {
-                SheetDoc doc = SheetXaml.Read(page.Xaml, out bool readable);
-
-                if (readable)
+                if (sheet is not null)
                 {
-                    book._sheets.Add(new Sheet(page.Id, doc, page.Name) { VolumeId = volume.Id });
+                    book._sheets.Add(sheet);
                 }
                 else
                 {
@@ -326,7 +398,7 @@ public sealed class Notebook
         {
             archive.Pages.Add(new ArchivedPage(sheet.Id, sheet.Name, sheet.Xaml, sheet.VolumeId));
 
-            foreach (InsetAddress inset in sheet.Doc.Insets())
+            foreach (InsetAddress inset in sheet.Insets)
             {
                 if (Insets.TryGetValue(inset.Entry, out byte[]? bytes))
                 {
@@ -386,34 +458,18 @@ public sealed class Notebook
 /// <summary>Le note che DuckNote scrive da se': quella di benvenuto e l'avviso di contenitore rovinato.</summary>
 public static class Welcome
 {
-    public static SheetDoc Note() => Doc(
-        (LineKind.Heading1, "DuckNote"),
-        (LineKind.Text, "Note tecniche e scanner di rete nella stessa finestra."),
-        (LineKind.Text, string.Empty),
-        (LineKind.Text, "Scrivi un indirizzo e DuckNote lo controlla: il gateway 192.168.1.1, il NAS nas.casa.lan, " +
-            "i DNS 1.1.1.1 e 1.0.0.1. Ogni indirizzo riconosciuto prende il colore del suo stato: verde " +
-            "raggiungibile, rosso spento, grigio mai provato."),
-        (LineKind.Text, string.Empty),
-        (LineKind.Heading2, "Come si scrive"),
-        (LineKind.Text, "Si scrive e si preme un tasto della barra: niente marcatori da ricordare. Grassetto, corsivo, " +
-            "sottolineato, barrato, evidenziato, codice, titoli, elenchi, spunte, citazioni, tabelle, collegamenti."),
-        (LineKind.Text, string.Empty),
-        (LineKind.Todo, "provare una spunta, cliccandoci sopra"),
-        (LineKind.Bullet, "una voce di elenco"),
-        (LineKind.Quote, "Una citazione, per le cose dette da altri."),
-        (LineKind.Text, string.Empty),
-        (LineKind.Heading2, "Disegni, immagini e grafici"),
-        (LineKind.Text, "Gli ultimi tasti della barra mettono nel testo un riquadro da disegno, un'immagine o un grafico. " +
-            "Il testo gli gira attorno; i bordi si trascinano per cambiarne la misura."),
-        (LineKind.Text, string.Empty));
+    /// <summary>Il titolo della prima pagina.</summary>
+    public static string Title => L.T(WelcomePage.Name);
+
+    public static SheetDoc Note() => Doc([.. WelcomePage.Lines]);
 
     public static SheetDoc Damaged() => Doc(
-        (LineKind.Heading1, "Il contenitore non si è lasciato leggere"),
-        (LineKind.Text, "La verifica di integrità non torna: il file è stato troncato, alterato, o scritto da una versione diversa."),
-        (LineKind.Text, "La nota NON viene sovrascritta e il salvataggio resta sospeso, così quel che c'è dentro non va perso."),
-        (LineKind.Text, "Accanto al contenitore c'è una copia di poco precedente:"),
+        (LineKind.Heading1, L.T("Il contenitore non si è lasciato leggere")),
+        (LineKind.Text, L.T("La verifica di integrità non torna: il file è stato troncato, alterato, o scritto da una versione diversa.")),
+        (LineKind.Text, L.T("La nota NON viene sovrascritta e il salvataggio resta sospeso, così quel che c'è dentro non va perso.")),
+        (LineKind.Text, L.T("Accanto al contenitore c'è una copia di poco precedente:")),
         (LineKind.Code, Path.Combine(DuckNote.Notes.Settings.AppPaths.Folder, "store.bin.bak")),
-        (LineKind.Text, "Chiudi DuckNote, rinominala in store.bin e riapri."));
+        (LineKind.Text, L.T("Chiudi DuckNote, rinominala in store.bin e riapri.")));
 
     private static SheetDoc Doc(params (LineKind Kind, string Text)[] lines)
     {

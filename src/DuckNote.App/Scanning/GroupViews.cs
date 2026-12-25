@@ -1,3 +1,4 @@
+using System.Globalization;
 using DuckNote.Notes.Groups;
 
 namespace DuckNote.App.Scanning;
@@ -85,6 +86,32 @@ public static class GroupViews
     /// </summary>
     public static bool Passing(HostRow row, GroupHosts groups) => !row.FromNote && !groups.InAny(row);
 
+    /// <summary>
+    /// Gli host che si seguono: quelli di Tutti, senza i gruppi spenti. Il riquadro del
+    /// monitoraggio, la voce Rete e la testata contano questi, come il filtro Tutti.
+    /// </summary>
+    public static (int All, int Up, int Down, int Wait) Followed(IEnumerable<HostRow> rows, GroupHosts groups) =>
+        Count(rows.Where(row => !groups.Silenced(row)));
+
+    /// <summary>La riga sotto il titolo della pagina Rete: gli host seguiti, e a parte quelli dei gruppi spenti.</summary>
+    public static string Summary(IReadOnlyCollection<HostRow> rows, GroupHosts groups)
+    {
+        if (rows.Count == 0)
+        {
+            return L.T("Nessun host ancora");
+        }
+
+        (int all, int up, _, _) = Followed(rows, groups);
+        int fromNote = rows.Count(row => row.FromNote && !groups.Silenced(row));
+        string hosts = all == 1 ? L.T("1 host") : L.F(CultureInfo.CurrentCulture, $"{all} host");
+
+        // quanti vengono dalla nota si dice solo quando non sono tutti: la riga e' corta
+        string text = (fromNote == all ? hosts : L.F(CultureInfo.CurrentCulture, $"{hosts}, {fromNote} dalla nota"))
+            + L.F(CultureInfo.CurrentCulture, $" · {up} attivi");
+        int paused = rows.Count - all;
+        return paused == 0 ? text : text + L.F(CultureInfo.CurrentCulture, $" · {paused} in pausa");
+    }
+
     /// <summary>Il colore di un gruppo, per il pannello e per i suoi host.</summary>
     public static string ToneOf(string id, GroupHosts groups) => id switch
     {
@@ -101,23 +128,23 @@ public static class GroupViews
     /// con un indirizzo (<paramref name="map"/>: anche se il filtro li nasconde tutti).
     /// </summary>
     public static IReadOnlyList<GroupView> Build(
-        IReadOnlyList<HostRow> rows, GroupHosts groups, bool monitorAll, ScanGroupFlags flags, bool map = false)
+        IReadOnlyList<HostRow> rows, GroupHosts groups, bool monitorAll, ScanGroupFlags flags, bool map = false, bool keepFound = false)
     {
         List<GroupView> views =
         [
-            View(All, "Tutti", "network", "Gli host della nota, dei gruppi accesi e della ricerca", rows.Where(row => !groups.Silenced(row)), monitorAll, editable: false, [], groups),
-            View(ScanGroups.Note, "Nota", "note", "Gli indirizzi scritti nei fogli della nota (quelli delle mappe sono in Mappa; il suo interruttore vale per tutti e due)", rows.Where(row => row.InSheets), flags.NoteMonitor, editable: false, [], groups),
+            View(All, L.T("Tutti"), "network", L.T("Gli host della nota, dei gruppi accesi e della ricerca"), rows.Where(row => !groups.Silenced(row)), monitorAll, editable: false, [], groups),
+            View(ScanGroups.Note, L.T("Nota"), "note", L.T("Gli indirizzi scritti nelle pagine della nota (quelli delle mappe sono in Mappa; il suo interruttore vale per tutti e due)"), rows.Where(row => row.InSheets), flags.NoteMonitor, editable: false, [], groups),
         ];
 
         if (map || rows.Any(row => row.OnMap))
         {
-            views.Add(View(Mapped, "Mappa", "map", "Gli apparati disegnati sulle mappe della nota: sono nella Nota e si controllano col suo interruttore",
+            views.Add(View(Mapped, L.T("Mappa"), "map", L.T("Gli apparati disegnati sulle mappe della nota: sono nella Nota e si controllano col suo interruttore"),
                 rows.Where(row => row.OnMap), flags.NoteMonitor, editable: false, [], groups) with { Switch = false });
         }
 
         foreach (ScanGroup group in groups.All)
         {
-            string hint = group.Targets.Count == 0 ? "Vuoto: aggiungi reti o indirizzi con Modifica" : string.Join(", ", group.Targets);
+            string hint = group.Targets.Count == 0 ? L.T("Vuoto: aggiungi reti o indirizzi con Modifica") : string.Join(", ", group.Targets);
             views.Add(View(group.Id, group.Name, "group", hint, rows.Where(row => groups.Contains(group, row)), group.Monitor, editable: true, group.Targets, groups));
         }
 
@@ -125,7 +152,9 @@ public static class GroupViews
 
         if (found.Count > 0)
         {
-            views.Add(View(Found, "Ricerca", "search", "Trovati al volo (Analizza nella barra in alto, o la rete di una zona della mappa), fuori dalla nota e dai gruppi: restano finché DuckNote è aperto e non si salvano", found, flags.FoundMonitor, editable: false, [], groups));
+            views.Add(View(Found, L.T("Ricerca"), "search", keepFound
+                ? L.T("Trovati al volo (Analizza nella barra in alto, o la rete di una zona della mappa), fuori dalla nota e dai gruppi: restano anche alla prossima apertura")
+                : L.T("Trovati al volo (Analizza nella barra in alto, o la rete di una zona della mappa), fuori dalla nota e dai gruppi: restano finché DuckNote è aperto e non si salvano"), found, flags.FoundMonitor, editable: false, [], groups));
         }
 
         return views;

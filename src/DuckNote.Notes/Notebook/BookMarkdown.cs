@@ -15,15 +15,15 @@ public sealed record MarkdownExport(IReadOnlyDictionary<string, byte[]> Files, I
 
 public static class BookMarkdown
 {
-    private const string Attachments = "allegati";
+    private static string Attachments => L.T("allegati");
 
-    public static MarkdownExport Export(NoteArchive archive, string volumeId)
+    public static MarkdownExport Export(NoteArchive archive, string volumeId, Func<InsetKind, byte[], byte[]?>? convert = null)
     {
         ArgumentNullException.ThrowIfNull(archive);
 
         ArchivedVolume volume = archive.Volumes.FirstOrDefault(one => one.Id == volumeId)
-            ?? throw new ArgumentException("Il libro non c'e'.", nameof(volumeId));
-        string folder = FileName(volume.Name.Length > 0 ? volume.Name : "Libro");
+            ?? throw new ArgumentException(L.T("Il libro non c'e'."), nameof(volumeId));
+        string folder = FileName(volume.Name.Length > 0 ? volume.Name : L.T("Libro"));
         List<ArchivedPage> pages = [.. archive.Pages.Where(page => page.VolumeId == volumeId)];
 
         // un nome di file per foglio, unico nel libro: i collegamenti fra fogli lo usano
@@ -46,7 +46,7 @@ public static class BookMarkdown
         Dictionary<string, byte[]> output = new(StringComparer.Ordinal);
         SortedSet<string> notes = new(StringComparer.Ordinal);
         StringBuilder index = new();
-        index.Append("# ").Append(Escape(volume.Name.Length > 0 ? volume.Name : "Libro")).Append("\n\n");
+        index.Append("# ").Append(Escape(volume.Name.Length > 0 ? volume.Name : L.T("Libro"))).Append("\n\n");
         int written = 0;
 
         foreach (ArchivedPage page in pages)
@@ -56,11 +56,11 @@ public static class BookMarkdown
 
             if (!readable)
             {
-                notes.Add($"«{title}»: il foglio non si legge, non esportato.");
+                notes.Add(L.F($"«{title}»: la pagina non si legge, non esportata."));
                 continue;
             }
 
-            Writer writer = new(archive, files, folder, output, notes, title);
+            Writer writer = new(archive, files, folder, output, notes, title, convert);
             string text = writer.Sheet(doc);
             output[$"{folder}/{files[page.Id]}"] = Encoding.UTF8.GetBytes(text);
             index.Append("- [").Append(Escape(title)).Append("](").Append(Href(files[page.Id])).Append(")\n");
@@ -69,7 +69,7 @@ public static class BookMarkdown
 
         if (notes.Count > 0)
         {
-            index.Append("\n## Conversioni da controllare\n\n");
+            index.Append(L.T("\n## Conversioni da controllare\n\n"));
 
             foreach (string note in notes)
             {
@@ -98,7 +98,7 @@ public static class BookMarkdown
             clean = clean[..80].TrimEnd();
         }
 
-        return clean.Length == 0 || clean is "." or ".." ? "Senza titolo" : clean;
+        return clean.Length == 0 || clean is "." or ".." ? L.T("Senza titolo") : clean;
     }
 
     private static string Href(string file) => Uri.EscapeDataString(file).Replace("%2F", "/", StringComparison.Ordinal);
@@ -121,7 +121,7 @@ public static class BookMarkdown
         return escaped.ToString();
     }
 
-    private sealed class Writer(NoteArchive archive, Dictionary<string, string> files, string folder, Dictionary<string, byte[]> output, SortedSet<string> notes, string title)
+    private sealed class Writer(NoteArchive archive, Dictionary<string, string> files, string folder, Dictionary<string, byte[]> output, SortedSet<string> notes, string title, Func<InsetKind, byte[], byte[]?>? convert)
     {
         public string Sheet(SheetDoc doc)
         {
@@ -212,7 +212,7 @@ public static class BookMarkdown
 
             if (line.Pieces.OfType<InsetPiece>().Any())
             {
-                notes.Add($"«{title}»: un riquadro dentro un blocco di codice non è esportato.");
+                notes.Add(L.F($"«{title}»: un riquadro dentro un blocco di codice non è esportato."));
             }
 
             return code.ToString();
@@ -319,18 +319,18 @@ public static class BookMarkdown
             if (piece.Marks.HasFlag(TextMarks.Underline))
             {
                 body = "<u>" + body + "</u>";
-                notes.Add("Il sottolineato è scritto come <u>…</u>: non tutti i visori Markdown lo mostrano.");
+                notes.Add(L.T("Il sottolineato è scritto come <u>…</u>: non tutti i visori Markdown lo mostrano."));
             }
 
             if (piece.Marks.HasFlag(TextMarks.Highlight))
             {
                 body = "<mark>" + body + "</mark>";
-                notes.Add("L'evidenziato è scritto come <mark>…</mark>: non tutti i visori Markdown lo mostrano.");
+                notes.Add(L.T("L'evidenziato è scritto come <mark>…</mark>: non tutti i visori Markdown lo mostrano."));
             }
 
             if (piece.Colour is { Length: > 0 })
             {
-                notes.Add("I colori del testo non hanno un equivalente in Markdown: il testo resta, il colore no.");
+                notes.Add(L.T("I colori del testo non hanno un equivalente in Markdown: il testo resta, il colore no."));
             }
 
             if (piece.Link is { Length: > 0 } link)
@@ -350,13 +350,13 @@ public static class BookMarkdown
                     return $"[{body}]({Href(file)})";
                 }
 
-                notes.Add($"«{title}»: un collegamento a un foglio di un altro libro (o tolto) resta solo testo.");
+                notes.Add(L.F($"«{title}»: un collegamento a una pagina di un altro libro (o tolta) resta solo testo."));
                 return body;
             }
 
             if (SheetLinks.TaskOf(link) is not null)
             {
-                notes.Add($"«{title}»: le righe legate al calendario restano testo (il calendario non è nell'esportazione).");
+                notes.Add(L.F($"«{title}»: le righe legate al calendario restano testo (il calendario non è nell'esportazione)."));
                 return body;
             }
 
@@ -372,35 +372,43 @@ public static class BookMarkdown
         {
             if (!archive.Insets.TryGetValue(address.Entry, out byte[]? bytes) || bytes.Length == 0)
             {
-                notes.Add($"«{title}»: un riquadro senza contenuto non è esportato.");
+                notes.Add(L.F($"«{title}»: un riquadro senza contenuto non è esportato."));
                 return string.Empty;
             }
 
             switch (address.Kind)
             {
+                case InsetKind.Picture when PictureType(bytes) is null && convert?.Invoke(address.Kind, bytes) is { } png:
+                {
+                    // un formato che i lettori di Markdown non mostrano (bmp, tiff): come PNG
+                    string path = $"{Attachments}/{address.Id}.png";
+                    output[$"{folder}/{path}"] = png;
+                    return $"![{L.T("Immagine")}]({path})";
+                }
+
                 case InsetKind.Picture when PictureType(bytes) is { } extension:
                 {
                     string path = $"{Attachments}/{address.Id}.{extension}";
                     output[$"{folder}/{path}"] = bytes;
-                    return $"![Immagine]({path})";
+                    return $"![{L.T("Immagine")}]({path})";
                 }
 
-                case InsetKind.Drawing when DrawingDoc.Read(bytes) is { } drawing:
+                case InsetKind.Drawing when (DrawingDoc.Read(bytes) ?? (convert?.Invoke(address.Kind, bytes) is { } unified ? DrawingDoc.Read(unified) : null)) is { } drawing:
                 {
                     string path = $"{Attachments}/{address.Id}.svg";
                     output[$"{folder}/{path}"] = Encoding.UTF8.GetBytes(Svg(drawing));
-                    return $"![Disegno]({path})";
+                    return $"![{L.T("Disegno")}]({path})";
                 }
 
                 case InsetKind.Chart:
                 {
                     ChartSpec chart = ChartSpec.Read(Encoding.UTF8.GetString(bytes));
-                    notes.Add("I grafici sono esportati come tabella dei loro valori.");
+                    notes.Add(L.T("I grafici sono esportati come tabella dei loro valori."));
                     return "\n\n" + ChartTable(chart) + "\n";
                 }
 
                 default:
-                    notes.Add($"«{title}»: un riquadro in un formato che fuori da DuckNote non si apre (un disegno della versione per Windows di prima, un'immagine sconosciuta) non è esportato.");
+                    notes.Add(L.F($"«{title}»: un riquadro in un formato che fuori da DuckNote non si apre (un disegno della versione per Windows di prima, un'immagine sconosciuta) non è esportato."));
                     return string.Empty;
             }
         }
@@ -414,7 +422,7 @@ public static class BookMarkdown
                 md.Append("**").Append(Escape(chart.Title)).Append("**\n\n");
             }
 
-            md.Append("| Voce | Valore").Append(chart.Unit.Length > 0 ? $" ({Escape(chart.Unit)})" : string.Empty).Append(" |\n| --- | ---: |\n");
+            md.Append("| ").Append(L.T("Voce")).Append(" | ").Append(L.T("Valore")).Append(chart.Unit.Length > 0 ? $" ({Escape(chart.Unit)})" : string.Empty).Append(" |\n| --- | ---: |\n");
 
             foreach (ChartPoint point in chart.Points)
             {

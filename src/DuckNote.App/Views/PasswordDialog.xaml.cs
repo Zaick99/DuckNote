@@ -23,6 +23,7 @@ public partial class PasswordDialog : Window
     private PasswordDialog()
     {
         InitializeComponent();
+        PasswordEye.Give(Pwd, Pwd2);
 
         Loaded += (_, _) =>
         {
@@ -95,13 +96,13 @@ public partial class PasswordDialog : Window
 
         if (first.Length < Passwords.Shortest)
         {
-            Complain("Almeno otto caratteri: sotto questa soglia la chiave non protegge nulla.");
+            Complain(L.T("Almeno otto caratteri: sotto questa soglia la chiave non protegge nulla."));
             return;
         }
 
         if (!Passwords.Same(first, second))
         {
-            Complain("Le due password non coincidono.");
+            Complain(L.T("Le due password non coincidono."));
             Pwd2.Clear();
             return;
         }
@@ -115,7 +116,7 @@ public partial class PasswordDialog : Window
         byte[] salt = VaultSession.FreshSalt();
         Stopwatch clock = Stopwatch.StartNew();
         DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
-        tick.Tick += (_, _) => ForgingText.Text = string.Create(CultureInfo.CurrentCulture,
+        tick.Tick += (_, _) => ForgingText.Text = L.F(CultureInfo.CurrentCulture,
             $"Forgiatura della chiave, {clock.Elapsed.TotalSeconds:N1} s.");
         tick.Start();
 
@@ -127,7 +128,7 @@ public partial class PasswordDialog : Window
         }
         catch (Exception problem) when (problem is System.Security.Cryptography.CryptographicException or OutOfMemoryException)
         {
-            Complain("Derivazione non riuscita: " + problem.Message);
+            Complain(L.T("Derivazione non riuscita: ") + problem.Message);
             Form.IsEnabled = true;
             BtnOk.IsEnabled = true;
             BtnCancel.IsEnabled = true;

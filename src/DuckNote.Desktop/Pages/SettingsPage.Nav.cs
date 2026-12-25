@@ -39,7 +39,7 @@ public sealed partial class SettingsPage
     private readonly StackPanel _found = new() { IsVisible = false, Spacing = 1 };
     private readonly Border _plate = new() { CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Top, Opacity = 0, IsHitTestVisible = false };
     private readonly TranslateTransform _plateShift = new();
-    private readonly TextBox _search = new() { PlaceholderText = "Cerca", Height = 30, MinHeight = 0, FontSize = 12.5, Padding = new Thickness(9, 3), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
+    private readonly TextBox _search = new() { PlaceholderText = L.T("Cerca"), Height = 30, MinHeight = 0, FontSize = 12.5, Padding = new Thickness(9, 3), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
     private readonly Border _side = new() { Width = ListWide, Padding = new Thickness(10, 14, 10, 10), BorderThickness = new Thickness(0, 0, 1, 0) };
     private readonly Image _art = new() { Width = 44, Height = 44, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _title = new() { FontSize = 19, FontWeight = FontWeight.Bold };
@@ -94,7 +94,7 @@ public sealed partial class SettingsPage
         _list.AddHandler(KeyDownEvent, OnListKey, RoutingStrategies.Tunnel);
 
         _search.InnerLeftContent = new Glyph { Kind = "search", Width = 12, Height = 12, Margin = new Thickness(0, 0, 7, 0), Opacity = 0.6 };
-        Avalonia.Automation.AutomationProperties.SetName(_search, "Cerca un'impostazione");
+        Avalonia.Automation.AutomationProperties.SetName(_search, L.T("Cerca un'impostazione"));
         _search.TextChanged += (_, _) => ShowFound();
         _search.KeyDown += OnSearchKey;
 
@@ -107,8 +107,8 @@ public sealed partial class SettingsPage
         };
         _find.Theme = Themes.Of("Tool");
         _find.Click += (_, _) => Find();
-        ToolTip.SetTip(_find, "Cerca un'impostazione");
-        Avalonia.Automation.AutomationProperties.SetName(_find, "Cerca un'impostazione");
+        ToolTip.SetTip(_find, L.T("Cerca un'impostazione"));
+        Avalonia.Automation.AutomationProperties.SetName(_find, L.T("Cerca un'impostazione"));
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.F && e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
@@ -439,7 +439,7 @@ public sealed partial class SettingsPage
 
         if (_found.Children.Count == 0)
         {
-            TextBlock none = new() { Text = "Nessuna impostazione con queste parole.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(9, 6) };
+            TextBlock none = new() { Text = L.T("Nessuna impostazione con queste parole."), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(9, 6) };
             none.Classes.Add("caption");
             _found.Children.Add(none);
         }
@@ -452,7 +452,7 @@ public sealed partial class SettingsPage
         SettingsSection section = Sections[IndexOf(entry.Section)];
         Border tile = Kit.Tile(_icons[section.Key], section.Tone, 22);
         TextBlock name = new() { Text = entry.Label, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
-        TextBlock where = new() { Text = row is null ? "Sezione" : section.Title, FontSize = 11 };
+        TextBlock where = new() { Text = row is null ? L.T("Sezione") : section.Title, FontSize = 11 };
         where.Bind(TextBlock.ForegroundProperty, where.GetResourceObservable("LabelTertiary"));
         StackPanel words = new() { Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { name, where } };
         Grid line = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { tile, words } };
@@ -545,7 +545,7 @@ public sealed partial class SettingsPage
         Border frame = new() { CornerRadius = new CornerRadius(8), ClipToBounds = true, BorderThickness = new Thickness(1), Child = picture };
         frame.Bind(Border.BorderBrushProperty, frame.GetResourceObservable("Separator"));
         RadioButton radio = new() { Theme = Themes.Of("PictureChoice"), GroupName = "theme", Content = frame, Tag = title, Margin = new Thickness(0, 0, 10, 0) };
-        Avalonia.Automation.AutomationProperties.SetName(radio, $"Tema: {title}");
+        Avalonia.Automation.AutomationProperties.SetName(radio, L.F($"Tema: {title}"));
         return radio;
     }
 

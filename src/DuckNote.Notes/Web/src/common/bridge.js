@@ -25,6 +25,14 @@ export function send(message) {
 /** I messaggi che sarebbero andati alla finestra (per le prove), svuotando la coda. */
 export const takeOutbox = () => outbox.splice(0);
 
+/**
+ * Il disegno di adesso e' sullo schermo: la finestra puo' mostrare la pagina. Due fotogrammi: nel
+ * primo si disegna, nel secondo quel disegno c'e' gia'.
+ */
+export function painted() {
+  requestAnimationFrame(() => requestAnimationFrame(() => send({ t: 'painted' })));
+}
+
 let lastActivity = 0;
 
 /** Chi usa la pagina sta lavorando: la finestra rimanda il blocco automatico (al massimo ogni 4 s). */
@@ -77,3 +85,6 @@ export function applyTheme(vars, dark) {
   }
   root.dataset.theme = dark ? 'dark' : 'light';
 }
+
+// i colori con cui la finestra ha scritto la pagina (WebBoot): il primo disegno e' gia' quello giusto
+if (typeof window !== 'undefined' && window.duckBoot?.theme) applyTheme(window.duckBoot.theme, window.duckBoot.dark);

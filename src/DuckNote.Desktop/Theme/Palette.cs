@@ -116,7 +116,16 @@ public static class Palette
                      // la cella col fuoco della tastiera si vede (prima era trasparente); solo
                      // arrivandoci con Tab: col clic resta la riga evidenziata (App.axaml)
                      ("DataGridCellFocusVisualPrimaryBrush", "AccentRing"),
-                     ("DataGridCellFocusVisualSecondaryBrush", "BgContent")
+                     ("DataGridCellFocusVisualSecondaryBrush", "BgContent"),
+                     // i menu e i loro sottomenu: lo stesso riquadro, la voce sotto il puntatore come nell'app di Windows
+                     ("MenuFlyoutPresenterBackground", "BgElevated"),
+                     ("MenuFlyoutPresenterBorderBrush", "Separator"),
+                     ("MenuFlyoutItemBackgroundPointerOver", "AccentSoft"),
+                     ("MenuFlyoutItemBackgroundPressed", "AccentSoft"),
+                     ("MenuFlyoutSubItemChevron", "LabelTertiary"),
+                     ("MenuFlyoutSubItemChevronPointerOver", "LabelSecondary"),
+                     ("MenuFlyoutSubItemChevronPressed", "LabelSecondary"),
+                     ("MenuFlyoutSubItemChevronSubMenuOpened", "LabelSecondary")
                  })
         {
             app.Resources[key] = Brush(token);
@@ -141,6 +150,7 @@ public static class Palette
         }
 
         app.Resources["DataGridRowHoveredBackgroundColor"] = hover;
+        app.Resources["MenuFlyoutPresenterThemePadding"] = new Avalonia.Thickness(4);
     }
 
     private static Color Mix(Color from, Color to, double t)

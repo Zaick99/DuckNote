@@ -132,7 +132,18 @@ body {
 /* un elenco numerato conta da 1, sempre: qualunque riga diversa riparte da capo */
 .ProseMirror > :not(.dn-number), td > :not(.dn-number), th > :not(.dn-number) { counter-reset: dn-number; }
 .dn-number { counter-increment: dn-number; }
-.dn-number::before { content: counter(dn-number) "."; font-size: 0.93em; }
+/* lo stesso carattere del testo, cosi' numero e parola stanno sulla stessa riga; a destra, vicino
+   al testo: 10 e 100 crescono verso il margine e non ci finiscono sopra */
+.dn-number::before {
+  content: counter(dn-number) ".";
+  left: auto;
+  right: calc(100% - 17px);
+  font-family: inherit;
+  font-weight: 400;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .dn-todo::before {
   content: "☐";

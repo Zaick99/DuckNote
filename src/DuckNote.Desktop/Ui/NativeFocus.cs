@@ -27,6 +27,9 @@ internal static class NativeFocus
     private static extern bool Send(IntPtr receiver, IntPtr selector, IntPtr argument);
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void Set(IntPtr receiver, IntPtr selector, double value);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern void Act(IntPtr receiver, IntPtr selector, IntPtr sender);
 
     /// <summary>
@@ -95,6 +98,24 @@ internal static class NativeFocus
         finally
         {
             XCloseDisplay(display);
+        }
+    }
+
+    /// <summary>Quanto si vede la vista del motore web (alphaValue di NSView); disegna anche a zero. Solo sul Mac.</summary>
+    public static void Fade(NativeWebView web, double alpha)
+    {
+        if (View(web) is not { } view)
+        {
+            return;
+        }
+
+        try
+        {
+            Set(view, Selector("setAlphaValue:"), alpha);
+        }
+        catch (Exception problem) when (problem is DllNotFoundException or EntryPointNotFoundException or MarshalDirectiveException)
+        {
+            // senza AppKit raggiungibile la pagina compare e basta
         }
     }
 

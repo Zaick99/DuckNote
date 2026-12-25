@@ -274,14 +274,14 @@ public static class CodeBlocks
         lines.Count == 0 || (lines.Count == 1 && lines[0].Length == 0) ? 0 : lines.Count;
 
     /// <summary>"1 riga", "12 righe".</summary>
-    public static string Lines(int count) => count == 1 ? "1 riga" : $"{count} righe";
+    public static string Lines(int count) => count == 1 ? L.T("1 riga") : L.F($"{count} righe");
 
     /// <summary>Il titolo del blocco chiuso senza nome: la lingua scelta, o quella che sembra, o "Codice".</summary>
     public static string Label(CodeHead head, CodeLanguage guessed) =>
         head.Name.Length > 0 ? head.Name
         : head.Chosen is { } chosen ? CodeLanguages.Label(chosen)
         : guessed != CodeLanguage.Plain ? CodeLanguages.Label(guessed)
-        : "Codice";
+        : L.T("Codice");
 
     private static bool Same(double a, double b) => Math.Abs(a - b) < 0.0001;
 }

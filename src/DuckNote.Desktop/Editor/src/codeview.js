@@ -7,6 +7,7 @@ import { Plugin, PluginKey, Selection, TextSelection, NodeSelection } from 'pros
 import { languages, AUTO_LABEL, languageOf, guessLanguage } from './lexer.js';
 import { icons } from './icons.js';
 import { still, easeOut, easeInOut } from './motion.js';
+import { L } from './words.js';
 
 export const CODE_NAME_MAX = 120;
 
@@ -32,13 +33,13 @@ const labelOf = (id) => languageOf(id)?.label ?? '';
 export function codeLabel(node, guessed = null) {
   const name = tidyName(node.attrs.name);
   if (name) return name;
-  if (node.attrs.language) return labelOf(node.attrs.language) || 'Codice';
+  if (node.attrs.language) return labelOf(node.attrs.language) || L.T('Codice');
   const guess = guessed ?? guessLanguage(node.textContent.split('\n'));
-  return guess && guess !== 'text' ? labelOf(guess) : 'Codice';
+  return guess && guess !== 'text' ? labelOf(guess) : L.T('Codice');
 }
 
 const lineCount = (text) => (text.length === 0 ? 0 : text.split('\n').length);
-const lines = (count) => (count === 1 ? '1 riga' : `${count} righe`);
+const lines = (count) => (count === 1 ? L.T('1 riga') : L.T`${count} righe`);
 
 export class CodeView {
   constructor(node, view, getPos, send) {
@@ -59,12 +60,12 @@ export class CodeView {
     this.bar.contentEditable = 'false';
     this.bar.innerHTML = `
       <button type="button" class="dn-code-fold" data-act="fold">${icons.fold}</button>
-      <input class="dn-code-name" type="text" spellcheck="false" autocomplete="off" maxlength="${CODE_NAME_MAX}" aria-label="Nome dello script">
+      <input class="dn-code-name" type="text" spellcheck="false" autocomplete="off" maxlength="${CODE_NAME_MAX}" aria-label="${L.T('Nome dello script')}">
       <span class="dn-code-count" aria-hidden="true"></span>
       <span class="dn-code-tools">
-        <select class="dn-code-lang" aria-label="Lingua dei colori" title="Lingua dei colori"></select>
-        <button type="button" class="dn-code-copy" data-act="copy" title="Copia tutto il codice" aria-label="Copia">${icons.copy}</button>
-        <button type="button" class="dn-code-drop" data-act="drop" title="Elimina il blocco di codice" aria-label="Elimina">${icons.trash}</button>
+        <select class="dn-code-lang" aria-label="${L.T('Lingua dei colori')}" title="${L.T('Lingua dei colori')}"></select>
+        <button type="button" class="dn-code-copy" data-act="copy" title="${L.T('Copia tutto il codice')}" aria-label="${L.T('Copia')}">${icons.copy}</button>
+        <button type="button" class="dn-code-drop" data-act="drop" title="${L.T('Elimina il blocco di codice')}" aria-label="${L.T('Elimina')}">${icons.trash}</button>
       </span>`;
     this.foldButton = this.bar.querySelector('.dn-code-fold');
     this.nameBox = this.bar.querySelector('.dn-code-name');
@@ -120,13 +121,13 @@ export class CodeView {
     const name = tidyName(this.node.attrs.name);
     this.dom.classList.toggle('dn-code-folded', !!folded);
     this.dom.dataset.language = language || '';
-    this.foldButton.title = folded ? 'Mostra il codice' : 'Nascondi il codice (resta il nome)';
+    this.foldButton.title = folded ? L.T('Mostra il codice') : L.T('Nascondi il codice (resta il nome)');
     this.foldButton.setAttribute('aria-label', this.foldButton.title);
     this.foldButton.setAttribute('aria-expanded', folded ? 'false' : 'true');
     if (document.activeElement !== this.nameBox) this.nameBox.value = name;
     const guess = language ? null : this.guess();
-    this.nameBox.placeholder = folded ? codeLabel(this.node, guess) : 'Nome dello script';
-    this.nameBox.title = name ? `Nome dello script: ${name}` : 'Scrivi il nome dello script';
+    this.nameBox.placeholder = folded ? codeLabel(this.node, guess) : L.T('Nome dello script');
+    this.nameBox.title = name ? L.T`Nome dello script: ${name}` : L.T('Scrivi il nome dello script');
     this.count.textContent = folded ? lines(lineCount(this.node.textContent)) : '';
     const auto = this.select.options[0];
     auto.textContent = guess && guess !== 'text' ? `${AUTO_LABEL} · ${labelOf(guess)}` : AUTO_LABEL;
@@ -240,14 +241,14 @@ export class CodeView {
   copy() {
     this.send({ t: 'copy', text: this.node.textContent, label: codeLabel(this.node) });
     this.copyButton.innerHTML = icons.copied;
-    this.copyButton.title = 'Copiato negli appunti';
-    this.copyButton.setAttribute('aria-label', 'Copiato');
+    this.copyButton.title = L.T('Copiato negli appunti');
+    this.copyButton.setAttribute('aria-label', L.T('Copiato'));
     this.copyButton.classList.add('dn-on');
     clearTimeout(this.copied);
     this.copied = setTimeout(() => {
       this.copyButton.innerHTML = icons.copy;
-      this.copyButton.title = 'Copia tutto il codice';
-      this.copyButton.setAttribute('aria-label', 'Copia');
+      this.copyButton.title = L.T('Copia tutto il codice');
+      this.copyButton.setAttribute('aria-label', L.T('Copia'));
       this.copyButton.classList.remove('dn-on');
     }, 1400);
   }

@@ -302,7 +302,7 @@ public static class SnmpPdu
     {
         if (arcs.Length < 2 || arcs[0] > 2 || (arcs[0] < 2 && arcs[1] > 39))
         {
-            throw new ArgumentException("OID non valido.", nameof(arcs));
+            throw new ArgumentException(L.T("OID non valido."), nameof(arcs));
         }
 
         List<byte> encoded = [];
@@ -330,7 +330,7 @@ public static class SnmpPdu
             accumulator = (accumulator << 7) | (uint)(b & 0x7F);
             if (accumulator > uint.MaxValue)
             {
-                throw new FormatException("Arco dell'OID troppo grande.");
+                throw new FormatException(L.T("Arco dell'OID troppo grande."));
             }
 
             if ((b & 0x80) != 0)
@@ -384,7 +384,7 @@ public static class SnmpPdu
     {
         if (at + 2 > data.Length)
         {
-            throw new FormatException("Pacchetto troncato.");
+            throw new FormatException(L.T("Pacchetto troncato."));
         }
 
         byte tag = data[at++];
@@ -394,7 +394,7 @@ public static class SnmpPdu
             int count = length & 0x7F;
             if (count is < 1 or > 3 || at + count > data.Length)
             {
-                throw new FormatException("Lunghezza non valida.");
+                throw new FormatException(L.T("Lunghezza non valida."));
             }
 
             length = 0;
@@ -406,7 +406,7 @@ public static class SnmpPdu
 
         if (at + length > data.Length)
         {
-            throw new FormatException("Pacchetto troncato.");
+            throw new FormatException(L.T("Pacchetto troncato."));
         }
 
         Element element = new(tag, at, length);

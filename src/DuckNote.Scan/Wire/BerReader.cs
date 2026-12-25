@@ -41,7 +41,8 @@ public static class BerReader
                 index += extra;
             }
 
-            if (length < 0 || index + length > end)
+            // "index + length" con una lunghezza enorme farebbe il giro e tornerebbe piccolo
+            if (length < 0 || length > end - index)
             {
                 break;
             }
@@ -75,6 +76,12 @@ public static class BerReader
 
     private static string DescribeUptime(long ticks)
     {
+        // TimeTicks sono 32 bit senza segno: di piu' e' un pacchetto malformato
+        if (ticks is < 0 or > uint.MaxValue)
+        {
+            return string.Empty;
+        }
+
         TimeSpan uptime = TimeSpan.FromSeconds(ticks / 100.0);
         return $"{uptime.Days}g {uptime.Hours:00}:{uptime.Minutes:00}:{uptime.Seconds:00}";
     }

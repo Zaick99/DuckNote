@@ -59,6 +59,7 @@ public static class MapFeed
                 ["mac"] = row.Mac,
                 ["vendor"] = row.Vendor,
                 ["type"] = row.DeviceType,
+                ["typeText"] = row.Kind,
                 ["os"] = row.Os,
                 ["model"] = row.Model,
                 ["state"] = row.IsUp ? "up" : row.IsDown ? "down" : row.IsChecked ? "wait" : "unknown",
@@ -199,30 +200,30 @@ public static class MapFeed
         return report.Error switch
         {
             null => string.Empty,
-            SnmpReport.NotLocal when viaApi => $"API {api} solo verso la rete locale: l'apparato o la console non hanno un indirizzo privato.",
-            SnmpReport.TooSlow when viaApi => $"L'API {api} ci ha messo troppo a rispondere.",
-            SnmpReport.NoAnswer when viaApi => $"L'API {api} non risponde: la porta HTTPS è chiusa o l'indirizzo della console è sbagliato.",
+            SnmpReport.NotLocal when viaApi => L.F($"API {api} solo verso la rete locale: l'apparato o la console non hanno un indirizzo privato."),
+            SnmpReport.TooSlow when viaApi => L.F($"L'API {api} ci ha messo troppo a rispondere."),
+            SnmpReport.NoAnswer when viaApi => L.F($"L'API {api} non risponde: la porta HTTPS è chiusa o l'indirizzo della console è sbagliato."),
             SnmpReport.ApiKey => report.Source == DuckNote.Scan.Api.ApiAccess.MikroTik
-                ? "API MikroTik: utente o password non accettati (nell'accesso, nelle Impostazioni)."
-                : "API UniFi: la chiave non è accettata. Creala in UniFi Network, Impostazioni › Control Plane › Integrations, e scrivila nell'accesso.",
+                ? L.T("API MikroTik: utente o password non accettati (nell'accesso, nelle Impostazioni).")
+                : L.T("API UniFi: la chiave non è accettata. Creala in UniFi Network, Impostazioni › Control Plane › Integrations, e scrivila nell'accesso."),
             SnmpReport.ApiMissing => report.Source == DuckNote.Scan.Api.ApiAccess.MikroTik
-                ? "API MikroTik: niente REST a questo indirizzo (serve RouterOS 7 con il servizio www-ssl acceso)."
-                : "API UniFi: a questo indirizzo non c'è una console UniFi che risponde (serve UniFi Network 9 o successivo).",
-            SnmpReport.ApiCertificate => $"API {api}: il certificato non è più quello della prima volta. Se l'hai rinnovato tu, «Dimentica il certificato» nell'accesso, nelle Impostazioni.",
-            SnmpReport.ApiDevice => "La console UniFi non ha un apparato con questo indirizzo: controlla l'indirizzo della console nell'accesso.",
-            SnmpReport.ApiDriveKey => "L'UNAS risponde, ma non accetta questa chiave: è di un'altra console. Creane una sull'UNAS (in UniFi OS, Integrations) e mettila in un accesso API UniFi con l'indirizzo dell'UNAS.",
-            SnmpReport.ApiSite => "Il sito scritto nell'accesso non c'è sulla console UniFi.",
-            SnmpReport.NotLocal => $"SNMP solo verso la rete locale: «{host}» non è un indirizzo privato.",
-            SnmpReport.TooSlow => "La lettura SNMP ci ha messo troppo ed è stata interrotta.",
-            SnmpReport.V3User => "SNMPv3: l'apparato non conosce questo utente. Controlla il nome nelle Impostazioni.",
-            SnmpReport.V3None => "SNMPv3 senza utente: scrivilo nelle Impostazioni › Accessi, SNMP predefinito, o scegli sulla scheda un accesso SNMPv3.",
-            SnmpReport.V3Auth => "SNMPv3: la password o il tipo di autenticazione non tornano (sugli apparati UniFi è SHA).",
-            SnmpReport.V3Priv => "SNMPv3: la cifratura non torna, tipo o password (sugli apparati UniFi è AES-128 con la stessa password).",
-            SnmpReport.V3Level => "SNMPv3: l'utente sull'apparato vuole un altro livello di sicurezza (con o senza cifratura).",
-            SnmpReport.V3Context => "SNMPv3: il contesto scritto nelle Impostazioni non c'è sull'apparato.",
-            SnmpReport.V3Time => "SNMPv3: l'orologio dell'apparato non si riesce ad allineare.",
-            SnmpReport.V3Access => "SNMPv3: l'utente c'è ma non ha il permesso di leggere (la vista sull'apparato non lo include).",
-            _ => "Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community (o l'utente v3) nel suo accesso o nelle Impostazioni."
+                ? L.T("API MikroTik: niente REST a questo indirizzo (serve RouterOS 7 con il servizio www-ssl acceso).")
+                : L.T("API UniFi: a questo indirizzo non c'è una console UniFi che risponde (serve UniFi Network 9 o successivo)."),
+            SnmpReport.ApiCertificate => L.F($"API {api}: il certificato non è più quello della prima volta. Se l'hai rinnovato tu, «Dimentica il certificato» nell'accesso, nelle Impostazioni."),
+            SnmpReport.ApiDevice => L.T("La console UniFi non ha un apparato con questo indirizzo: controlla l'indirizzo della console nell'accesso."),
+            SnmpReport.ApiDriveKey => L.T("L'UNAS risponde, ma non accetta questa chiave: è di un'altra console. Creane una sull'UNAS (in UniFi OS, Integrations) e mettila in un accesso API UniFi con l'indirizzo dell'UNAS."),
+            SnmpReport.ApiSite => L.T("Il sito scritto nell'accesso non c'è sulla console UniFi."),
+            SnmpReport.NotLocal => L.F($"SNMP solo verso la rete locale: «{host}» non è un indirizzo privato."),
+            SnmpReport.TooSlow => L.T("La lettura SNMP ci ha messo troppo ed è stata interrotta."),
+            SnmpReport.V3User => L.T("SNMPv3: l'apparato non conosce questo utente. Controlla il nome nelle Impostazioni."),
+            SnmpReport.V3None => L.T("SNMPv3 senza utente: scrivilo nelle Impostazioni › Accessi, SNMP predefinito, o scegli sulla scheda un accesso SNMPv3."),
+            SnmpReport.V3Auth => L.T("SNMPv3: la password o il tipo di autenticazione non tornano (sugli apparati UniFi è SHA)."),
+            SnmpReport.V3Priv => L.T("SNMPv3: la cifratura non torna, tipo o password (sugli apparati UniFi è AES-128 con la stessa password)."),
+            SnmpReport.V3Level => L.T("SNMPv3: l'utente sull'apparato vuole un altro livello di sicurezza (con o senza cifratura)."),
+            SnmpReport.V3Context => L.T("SNMPv3: il contesto scritto nelle Impostazioni non c'è sull'apparato."),
+            SnmpReport.V3Time => L.T("SNMPv3: l'orologio dell'apparato non si riesce ad allineare."),
+            SnmpReport.V3Access => L.T("SNMPv3: l'utente c'è ma non ha il permesso di leggere (la vista sull'apparato non lo include)."),
+            _ => L.T("Nessuna risposta SNMP: controlla che SNMP sia acceso sull'apparato e la community (o l'utente v3) nel suo accesso o nelle Impostazioni.")
         };
     }
 
@@ -232,8 +233,8 @@ public static class MapFeed
         ArgumentNullException.ThrowIfNull(report);
         return report.Hint switch
         {
-            SnmpReport.HintDriveKey => "I dischi di un UNAS li dice solo l'UNAS: crea una chiave sull'UNAS (in UniFi OS, Integrations) e scegli qui un accesso API UniFi con quella chiave.",
-            SnmpReport.HintConsole => "Non risponde in SNMP: l'ha letto la console UniFi, con le porte e l'uplink che conosce lei.",
+            SnmpReport.HintDriveKey => L.T("I dischi di un UNAS li dice solo l'UNAS: crea una chiave sull'UNAS (in UniFi OS, Integrations) e scegli qui un accesso API UniFi con quella chiave."),
+            SnmpReport.HintConsole => L.T("Non risponde in SNMP: l'ha letto la console UniFi, con le porte e l'uplink che conosce lei."),
             _ => string.Empty
         };
     }
@@ -252,24 +253,24 @@ public static class MapFeed
         }
 
         System.Globalization.CultureInfo culture = System.Globalization.CultureInfo.CurrentCulture;
-        string devices = test.Devices == 1 ? "1 apparato" : string.Create(culture, $"{test.Devices} apparati");
-        string site = test.Site.Length > 0 ? $" nel sito «{test.Site}»" : string.Empty;
+        string devices = test.Devices == 1 ? L.T("1 apparato") : L.F(culture, $"{test.Devices} apparati");
+        string site = test.Site.Length > 0 ? L.F($" nel sito «{test.Site}»") : string.Empty;
         if (report.Source == DuckNote.Scan.Api.ApiAccess.UniFi && !test.Found)
         {
             return (true, test.Console
-                ? $"La console UniFi risponde: {devices}{site}."
-                : $"La console UniFi risponde ({devices}{site}), ma nessuno ha l'indirizzo {report.Address}: prova con quello di un suo apparato.");
+                ? L.F($"La console UniFi risponde: {devices}{site}.")
+                : L.F($"La console UniFi risponde ({devices}{site}), ma nessuno ha l'indirizzo {report.Address}: prova con quello di un suo apparato."));
         }
 
         string how = report.Source switch
         {
-            DuckNote.Scan.Api.ApiAccess.UniFi => "l'API UniFi",
-            DuckNote.Scan.Api.ApiAccess.MikroTik => "l'API MikroTik",
+            DuckNote.Scan.Api.ApiAccess.UniFi => L.T("l'API UniFi"),
+            DuckNote.Scan.Api.ApiAccess.MikroTik => L.T("l'API MikroTik"),
             _ => report.Version switch { SnmpPdu.Version1 => "SNMP v1", SnmpPdu.Version3 => "SNMPv3", _ => "SNMP v2c" }
         };
 
         string name = report.Name.Length > 0 ? report.Name : report.Address;
-        List<string> parts = [$"{name} risponde con {how}"];
+        List<string> parts = [L.F($"{name} risponde con {how}")];
         string model = report.Model.Length == 0 ? report.Vendor
             : report.Vendor.Length == 0 || report.Model.StartsWith(report.Vendor, StringComparison.OrdinalIgnoreCase) ? report.Model
             : $"{report.Vendor} {report.Model}";
@@ -280,19 +281,19 @@ public static class MapFeed
 
         if (report.Ports.Count > 0)
         {
-            parts.Add(report.Ports.Count == 1 ? "1 porta" : string.Create(culture, $"{report.Ports.Count} porte"));
+            parts.Add(report.Ports.Count == 1 ? L.T("1 porta") : L.F(culture, $"{report.Ports.Count} porte"));
         }
 
         // gli alloggiamenti vuoti (l'UNAS li dice) non sono dischi
         int disks = report.Disks.Count(one => one.State != "empty");
         if (disks > 0)
         {
-            parts.Add(disks == 1 ? "1 disco" : string.Create(culture, $"{disks} dischi"));
+            parts.Add(disks == 1 ? L.T("1 disco") : L.F(culture, $"{disks} dischi"));
         }
 
         if (report.Source == DuckNote.Scan.Api.ApiAccess.UniFi && test.Devices > 0)
         {
-            parts.Add($"{devices} sulla console{site}");
+            parts.Add(L.F($"{devices} sulla console{site}"));
         }
 
         return (true, string.Join(" · ", parts) + ".");

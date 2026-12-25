@@ -24,4 +24,15 @@
     <EmbeddedResource Include="Web\dist\calendar.css" LogicalName="DuckNote.Notes.calendar.css" />
   </ItemGroup>
 
+  <!-- i pezzi del PDF (caratteri, immagini) si provano da soli -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="DuckNote.Notes.Tests" />
+  </ItemGroup>
+
+  <!-- la lingua dell'interfaccia: L.T("testo") in tutto il codice -->
+  <ItemGroup>
+    <ProjectReference Include="..\DuckNote.Words\DuckNote.Words.csproj" />
+    <Using Include="DuckNote.Words" />
+  </ItemGroup>
+
 </Project>

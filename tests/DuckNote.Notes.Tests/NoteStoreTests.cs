@@ -147,6 +147,29 @@ public sealed class NoteStoreTests : IDisposable
     }
 
     [Fact]
+    public void Encryption_leaves_no_file_set_aside_in_clear_and_keeps_its_text_among_the_versions()
+    {
+        AppPaths.Ensure();
+
+        using (VaultSession plain = new())
+        using (NoteStore first = new(plain, _root))
+        {
+            first.Open();
+            first.Write(Note("Rete segreta", "Server"), full: true);
+        }
+
+        string page = Path.Combine(_root, "Lavoro", "Rete segreta.xaml");
+        File.WriteAllBytes(page + ".rovinato", Xaml("segreta, ma tagliata"));
+        File.WriteAllBytes(page + ".2.rovinato", [0, 0, 0]);
+        (VaultSession vault, NoteStore store) = Sealed(Note("Rete segreta", "Server"));
+
+        Assert.All(Tree(), file => Assert.EndsWith(".dn", file));
+        Assert.Contains(store.Versions("pag000"), version => store.Version("pag000", version.Key)!.Xaml.AsSpan().SequenceEqual(Xaml("segreta, ma tagliata")));
+        store.Dispose();
+        vault.Dispose();
+    }
+
+    [Fact]
     public void Encryption_that_fails_leaves_the_plain_books_as_they_were()
     {
         OldNote(Note("Rete"));
@@ -253,7 +276,7 @@ public sealed class NoteStoreTests : IDisposable
 
         Assert.NotNull(opened.WriteError);
         Assert.NotNull(store.TreeProblem);
-        Assert.Contains("non si scrive", store.Describe(opened));
+        Assert.Contains(store.Notices(opened), notice => notice.Title.Contains("non si scrive", StringComparison.Ordinal));
 
         NoteArchive edited = opened.Archive!;
         edited.Pages[0] = edited.Pages[0] with { Xaml = Xaml("salvata lo stesso") };

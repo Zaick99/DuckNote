@@ -18,7 +18,7 @@ public sealed class AppSpaces
 {
     public const string FileName = "spazi.json";
 
-    public const string MainName = "Principale";
+    public static string MainName => L.T("Principale");
 
     public const int Most = 30;
 

@@ -24,17 +24,23 @@ public static class ThemeColours
         "Pink", "Yellow", "Indigo"
     ];
 
+    /// <summary>
+    /// I grigi com'erano fino alla 0.0.48: sullo schermo sono diventati piu' scuri, nei file no. Le
+    /// note scritte finora li hanno, e riscriverle solo per questo farebbe versioni finte.
+    /// </summary>
+    public static readonly (string Token, string Hex)[] InFiles = [("LabelSecondary", "#FF666F79"), ("LabelTertiary", "#FF6B7077")];
+
     /// <summary>I colori che si possono dare al testo: nome mostrato e token.</summary>
     public static readonly (string Name, string Token)[] TextColours =
     [
-        ("Automatico", "Label"), ("Grigio", "LabelSecondary"), ("Rosso", "Red"), ("Arancio", "Orange"),
-        ("Giallo", "Yellow"), ("Verde", "Green"), ("Verde acqua", "Teal"), ("Blu", "Blue"),
-        ("Indaco", "Indigo"), ("Viola", "Purple"), ("Rosa", "Pink")
+        (L.T("Automatico"), "Label"), (L.T("Grigio"), "LabelSecondary"), (L.T("Rosso"), "Red"), (L.T("Arancio"), "Orange"),
+        (L.T("Giallo"), "Yellow"), (L.T("Verde"), "Green"), (L.T("Verde acqua"), "Teal"), (L.T("Blu"), "Blue"),
+        (L.T("Indaco"), "Indigo"), (L.T("Viola"), "Purple"), (L.T("Rosa"), "Pink")
     ];
 
     private static readonly Lazy<Dictionary<string, string>> Known = new(() =>
     {
-        Dictionary<string, string> known = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> known = InFiles.ToDictionary(pair => pair.Hex, pair => pair.Token, StringComparer.OrdinalIgnoreCase);
 
         foreach (string theme in (string[])["light", "dark"])
         {
@@ -62,8 +68,8 @@ public static class ThemeColours
             ? Argb(value)
             : null;
 
-    /// <summary>Il colore che il file della nota porta per un token: quello del tema chiaro.</summary>
-    public static string Written(string token) => Hex("light", token) ?? "#FF1F2328";
+    /// <summary>Il colore che il file della nota porta per un token: quello del tema chiaro (o quello che i file hanno da sempre).</summary>
+    public static string Written(string token) => Array.Find(InFiles, pair => pair.Token == token).Hex ?? Hex("light", token) ?? "#FF1F2328";
 
     /// <summary>Il token di un colore scritto nel file, se e' uno dei colori del tema.</summary>
     public static string? TokenOf(string? colour) =>

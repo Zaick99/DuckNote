@@ -21,12 +21,12 @@ public partial class ChartDialog : Window
 {
     private static readonly (ChartShape Shape, string Name, string Hint)[] Kinds =
     [
-        (ChartShape.Bars, "Colonne", "Confronta pochi valori"),
-        (ChartShape.HBars, "Barre", "Nomi lunghi, classifiche"),
-        (ChartShape.Line, "Linea", "Come cambia nel tempo"),
-        (ChartShape.Area, "Area", "L'andamento, col volume"),
-        (ChartShape.Pie, "Torta", "Le parti di un totale"),
-        (ChartShape.Donut, "Ciambella", "Le parti, col totale in mezzo")
+        (ChartShape.Bars, L.T("Colonne"), L.T("Confronta pochi valori")),
+        (ChartShape.HBars, L.T("Barre"), L.T("Nomi lunghi, classifiche")),
+        (ChartShape.Line, L.T("Linea"), L.T("Come cambia nel tempo")),
+        (ChartShape.Area, "Area", L.T("L'andamento, col volume")),
+        (ChartShape.Pie, L.T("Torta"), L.T("Le parti di un totale")),
+        (ChartShape.Donut, L.T("Ciambella"), L.T("Le parti, col totale in mezzo"))
     ];
 
     private readonly ChartDraft _draft;
@@ -49,8 +49,8 @@ public partial class ChartDialog : Window
         StepHost.Content = stage;
         _fresh = string.IsNullOrWhiteSpace(written);
         _draft = _fresh ? ChartDraft.Blank() : ChartDraft.From(written);
-        Head.Text = _fresh ? "Nuovo grafico" : "Modifica il grafico";
-        BtnSave.Content = _fresh ? "Inserisci il grafico" : "Salva il grafico";
+        Head.Text = _fresh ? L.T("Nuovo grafico") : L.T("Modifica il grafico");
+        BtnSave.Content = _fresh ? L.T("Inserisci il grafico") : L.T("Salva il grafico");
 
         Loaded += (_, _) =>
         {
@@ -163,7 +163,7 @@ public partial class ChartDialog : Window
         if (_draft.Ready == 0)
         {
             Go(1);
-            Hint.Text = "Metti almeno un valore: un'etichetta e un numero.";
+            Hint.Text = L.T("Metti almeno un valore: un'etichetta e un numero.");
             return;
         }
 
@@ -179,9 +179,9 @@ public partial class ChartDialog : Window
         int wrong = _draft.Rows.Count(row => row.IsWrong);
         BtnSave.IsEnabled = ready > 0;
         Hint.Text = wrong > 0
-            ? wrong == 1 ? "Un valore non è un numero: resta fuori finché non lo correggi." : $"{wrong} valori non sono numeri: restano fuori finché non li correggi."
-            : ready == 0 ? "Metti almeno un valore: un'etichetta e un numero."
-            : spec.IsParts && spec.Points.Count(point => point.Value > 0) > ChartPalette.MostSlices ? $"Oltre {ChartPalette.MostSlices} fette le più piccole vanno insieme in «Altro»."
+            ? wrong == 1 ? L.T("Un valore non è un numero: resta fuori finché non lo correggi.") : L.F($"{wrong} valori non sono numeri: restano fuori finché non li correggi.")
+            : ready == 0 ? L.T("Metti almeno un valore: un'etichetta e un numero.")
+            : spec.IsParts && spec.Points.Count(point => point.Value > 0) > ChartPalette.MostSlices ? L.F($"Oltre {ChartPalette.MostSlices} fette le più piccole vanno insieme in «Altro».")
             : string.Empty;
     }
 
@@ -190,7 +190,7 @@ public partial class ChartDialog : Window
     private FrameworkElement TypeStep()
     {
         StackPanel panel = new();
-        panel.Children.Add(Heading("Che grafico?", "Si cambia quando vuoi: i dati restano."));
+        panel.Children.Add(Heading(L.T("Che grafico?"), L.T("Si cambia quando vuoi: i dati restano.")));
         UniformGrid grid = new() { Columns = 2 };
         bool dark = ThemeManager.Effective == "dark";
 
@@ -304,12 +304,12 @@ public partial class ChartDialog : Window
     {
         DockPanel dock = new();
         Grid head = new();
-        head.Children.Add(Heading("I dati", _asText
-            ? "Come testo: tipo, titolo e poi una riga per valore, etichetta e numero."
-            : "Un'etichetta e un numero per riga. Invio va alla riga dopo."));
+        head.Children.Add(Heading(L.T("I dati"), _asText
+            ? L.T("Come testo: tipo, titolo e poi una riga per valore, etichetta e numero.")
+            : L.T("Un'etichetta e un numero per riga. Invio va alla riga dopo.")));
         StackPanel tools = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
-        tools.Children.Add(Small("", "Incolla", "Incolla due colonne da Excel, Numbers o da una tabella della nota", PasteRows));
-        tools.Children.Add(Small(_asText ? "" : "", _asText ? "Righe" : "Testo", _asText ? "Torna alle righe" : "Scrivi il grafico come testo", () =>
+        tools.Children.Add(Small("", L.T("Incolla"), L.T("Incolla due colonne da Excel, Numbers o da una tabella della nota"), PasteRows));
+        tools.Children.Add(Small(_asText ? "" : "", _asText ? L.T("Righe") : L.T("Testo"), _asText ? L.T("Torna alle righe") : L.T("Scrivi il grafico come testo"), () =>
         {
             _asText = !_asText;
             Place(DataStep(), 0);
@@ -346,12 +346,12 @@ public partial class ChartDialog : Window
             return dock;
         }
 
-        Grid columns = Pair(Header("ETICHETTA"), Header("VALORE"), null);
+        Grid columns = Pair(Header(L.T("ETICHETTA")), Header(L.T("VALORE")), null);
         columns.Margin = new Thickness(0, 0, 0, 4);
         DockPanel.SetDock(columns, Dock.Top);
         dock.Children.Add(columns);
 
-        Button add = new() { Style = (Style)FindResource("GhostBtn"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0), Content = IconText("", "Aggiungi una riga") };
+        Button add = new() { Style = (Style)FindResource("GhostBtn"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0), Content = IconText("", L.T("Aggiungi una riga")) };
         add.Click += (_, _) =>
         {
             _draft.Rows.Add(new ChartDraftRow());
@@ -380,9 +380,9 @@ public partial class ChartDialog : Window
         {
             ChartDraftRow row = _draft.Rows[i];
             int index = i;
-            TextBox label = new() { Style = (Style)FindResource("HintField"), Text = row.Label, Tag = i == 0 ? "es. gateway" : string.Empty, MaxLength = 80 };
-            TextBox number = new() { Style = (Style)FindResource("HintMono"), Text = row.Value, Tag = i == 0 ? "es. 3" : string.Empty, MaxLength = 24 };
-            Button drop = new() { Style = (Style)FindResource("Toolbtn"), ToolTip = "Togli la riga", Content = Glyph(""), Margin = new Thickness(4, 0, 0, 0) };
+            TextBox label = new() { Style = (Style)FindResource("HintField"), Text = row.Label, Tag = i == 0 ? L.T("es. gateway") : string.Empty, MaxLength = 80 };
+            TextBox number = new() { Style = (Style)FindResource("HintMono"), Text = row.Value, Tag = i == 0 ? L.T("es. 3") : string.Empty, MaxLength = 24 };
+            Button drop = new() { Style = (Style)FindResource("Toolbtn"), ToolTip = L.T("Togli la riga"), Content = Glyph(""), Margin = new Thickness(4, 0, 0, 0) };
 
             label.TextChanged += (_, _) =>
             {
@@ -451,7 +451,7 @@ public partial class ChartDialog : Window
     private static void Wrong(TextBox box, ChartDraftRow row)
     {
         box.SetResourceReference(ForegroundProperty, row.IsWrong ? "Red" : "Label");
-        box.ToolTip = row.IsWrong ? "Non è un numero: si scrive come 12, 12,5 o 1.200" : null;
+        box.ToolTip = row.IsWrong ? L.T("Non è un numero: si scrive come 12, 12,5 o 1.200") : null;
     }
 
     /// <summary>Incollare piu' righe (da un foglio) in un campo le mette tutte nei dati.</summary>
@@ -476,7 +476,7 @@ public partial class ChartDialog : Window
 
         if (added == 0)
         {
-            Hint.Text = "Negli appunti non ci sono righe con un numero: copia due colonne, etichetta e valore.";
+            Hint.Text = L.T("Negli appunti non ci sono righe con un numero: copia due colonne, etichetta e valore.");
             return;
         }
 
@@ -498,10 +498,10 @@ public partial class ChartDialog : Window
     private FrameworkElement LookStep()
     {
         StackPanel panel = new();
-        panel.Children.Add(Heading("Aspetto", "Il titolo e l'unita' si leggono sul grafico."));
+        panel.Children.Add(Heading(L.T("Aspetto"), L.T("Il titolo e l'unita' si leggono sul grafico.")));
 
-        panel.Children.Add(Header("TITOLO"));
-        TextBox title = new() { Style = (Style)FindResource("HintField"), Text = _draft.Title, Tag = "es. Tempo di risposta", MaxLength = 120, Margin = new Thickness(0, 4, 0, 12) };
+        panel.Children.Add(Header(L.T("TITOLO")));
+        TextBox title = new() { Style = (Style)FindResource("HintField"), Text = _draft.Title, Tag = L.T("es. Tempo di risposta"), MaxLength = 120, Margin = new Thickness(0, 4, 0, 12) };
         title.TextChanged += (_, _) =>
         {
             _draft.Title = title.Text;
@@ -509,7 +509,7 @@ public partial class ChartDialog : Window
         };
         panel.Children.Add(title);
 
-        panel.Children.Add(Header("UNITA'"));
+        panel.Children.Add(Header(L.T("UNITA'")));
         TextBox unit = new() { Style = (Style)FindResource("HintField"), Text = _draft.Unit, Tag = "ms, GB, %", MaxLength = 16, Width = 160, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 12) };
         unit.TextChanged += (_, _) =>
         {
@@ -522,18 +522,18 @@ public partial class ChartDialog : Window
 
         if (_draft.ToSpec().IsParts)
         {
-            panel.Children.Add(Header("COLORI"));
+            panel.Children.Add(Header(L.T("COLORI")));
             panel.Children.Add(new TextBlock
             {
                 Style = (Style)FindResource("GroupFooter"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 12),
-                Text = $"Le fette prendono {ChartPalette.MostSlices} colori in ordine, scelti perché si distinguano anche per chi non vede bene i colori; oltre, le più piccole vanno insieme in «Altro», grigio."
+                Text = L.F($"Le fette prendono {ChartPalette.MostSlices} colori in ordine, scelti perché si distinguano anche per chi non vede bene i colori; oltre, le più piccole vanno insieme in «Altro», grigio.")
             });
         }
         else
         {
-            panel.Children.Add(Header("COLORE"));
+            panel.Children.Add(Header(L.T("COLORE")));
             StackPanel dots = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 12) };
 
             for (int i = 0; i < ChartPalette.Hues.Length; i++)
@@ -562,7 +562,7 @@ public partial class ChartDialog : Window
         values.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         values.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         StackPanel words = new();
-        TextBlock what = new() { Text = "Scrivi i valori sul grafico", FontWeight = FontWeights.SemiBold };
+        TextBlock what = new() { Text = L.T("Scrivi i valori sul grafico"), FontWeight = FontWeights.SemiBold };
         what.SetResourceReference(TextBlock.ForegroundProperty, "Label");
         words.Children.Add(what);
         words.Children.Add(new TextBlock
@@ -570,7 +570,7 @@ public partial class ChartDialog : Window
             Style = (Style)FindResource("GroupFooter"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 3, 0, 0),
-            Text = _draft.ToSpec().IsParts ? "Accanto alle percentuali, nella legenda." : "Spenti, i numeri li dice l'asse a sinistra."
+            Text = _draft.ToSpec().IsParts ? L.T("Accanto alle percentuali, nella legenda.") : L.T("Spenti, i numeri li dice l'asse a sinistra.")
         });
         CheckBox shown = new() { Style = (Style)FindResource("Switch"), IsChecked = _draft.ShowValues, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
         shown.Click += (_, _) =>

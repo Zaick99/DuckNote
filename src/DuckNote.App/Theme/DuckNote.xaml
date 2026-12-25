@@ -334,6 +334,7 @@
 
   <!-- ===== righe della struttura e dell'elenco host ===== -->
   <Style x:Key="OutlineItem" TargetType="ListBoxItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     <Setter Property="Margin" Value="0,0,0,1"/>
     <Setter Property="Padding" Value="6,0"/>
@@ -409,6 +410,8 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
               <Setter Property="FontWeight" Value="SemiBold"/>
             </Trigger>
+            <!-- scelta, dove il fondo e' un'evidenza sola che scivola dietro alle voci (i gruppi della Rete) -->
+            <Trigger Property="Tag" Value="Picked"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -418,6 +421,7 @@
   <!-- Solo icona (l'ingranaggio delle Impostazioni): nessun contorno, ne' al passaggio del
        mouse ne' a pagina aperta; la tessera basta da sola. -->
   <Style x:Key="IconNavItem" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KitFocus}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="Template">
@@ -737,6 +741,7 @@
   </Style>
 
   <Style x:Key="HostGrid" TargetType="DataGrid">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="AutoGenerateColumns" Value="False"/>
     <Setter Property="IsReadOnly" Value="True"/>
     <Setter Property="CanUserAddRows" Value="False"/>

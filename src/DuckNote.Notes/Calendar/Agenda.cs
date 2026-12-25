@@ -5,22 +5,43 @@ using System.Text.Json.Nodes;
 
 namespace DuckNote.Notes.Calendar;
 
-/// <summary>I tipi di voce del calendario, come stanno nel file: appuntamento, da fare, scadenza, appunto.</summary>
+/// <summary>I tipi di voce del calendario, come stanno nel file: appuntamento, ferie, compleanno, da fare, scadenza, appunto.</summary>
 public static class AgendaKinds
 {
     public const string Event = "event";
     public const string Todo = "todo";
     public const string Deadline = "deadline";
     public const string Note = "note";
+    public const string Leave = "leave";
+    public const string Birthday = "birthday";
 
-    public static bool IsKnown(string kind) => kind is Event or Todo or Deadline or Note;
+    /// <summary>I colori che una voce puo' prendere al posto di quello del suo tipo (nomi dei token del tema).</summary>
+    public static readonly IReadOnlyList<string> Colors = ["Blue", "Teal", "Green", "Yellow", "Orange", "Red", "Pink", "Purple", "Indigo"];
+
+    public static bool IsKnown(string kind) => kind is Event or Todo or Deadline or Note or Leave or Birthday;
+
+    /// <summary>Si spunta (e resta in ritardo se nessuno lo fa): da fare e scadenze.</summary>
+    public static bool IsTask(string kind) => kind is Todo or Deadline;
+
+    /// <summary>Il colore di un tipo, lo stesso della pagina del calendario.</summary>
+    public static string Tone(string kind) => kind switch
+    {
+        Todo => "Green",
+        Deadline => "Red",
+        Note => "Purple",
+        Leave => "Teal",
+        Birthday => "Pink",
+        _ => "Blue"
+    };
 
     public static string Label(string kind) => kind switch
     {
-        Todo => "Da fare",
-        Deadline => "Scadenza",
-        Note => "Appunto",
-        _ => "Appuntamento"
+        Todo => L.T("Da fare"),
+        Deadline => L.T("Scadenza"),
+        Note => L.T("Appunto"),
+        Leave => L.T("Ferie"),
+        Birthday => L.T("Compleanno"),
+        _ => L.T("Appuntamento")
     };
 }
 
@@ -47,6 +68,23 @@ public sealed class AgendaItem
 
     /// <summary>L'ora; null per le voci di tutto il giorno.</summary>
     public TimeOnly? Time { get; set; }
+
+    /// <summary>L'ultimo giorno (compreso) di una voce che dura piu' giorni; null se ne dura uno.</summary>
+    public DateOnly? End { get; set; }
+
+    /// <summary>L'ora in cui finisce (l'ultimo giorno); null se non si sa.</summary>
+    public TimeOnly? Ends { get; set; }
+
+    /// <summary>Compleanni: l'anno di nascita, per dire quanti anni compie; null se non si sa.</summary>
+    public int? Born { get; set; }
+
+    /// <summary>Un colore scelto (<see cref="AgendaKinds.Colors"/>); "" per quello del tipo.</summary>
+    public string Color { get; set; } = string.Empty;
+
+    /// <summary>Quanti giorni dura ogni volta.</summary>
+    public int Days => End is { } end && end > Date ? end.DayNumber - Date.DayNumber + 1 : 1;
+
+    public string Tone => Certificate ? "Orange" : Color.Length > 0 ? Color : AgendaKinds.Tone(Kind);
 
     public string Notes { get; set; } = string.Empty;
 
@@ -89,12 +127,23 @@ public sealed class AgendaItem
 /// <summary>Un certificato visto da un'analisi: l'host, quando scade, chi e' e chi l'ha firmato.</summary>
 public sealed record CertificateSeen(string Host, DateOnly Expires, string Subject = "", string Issuer = "", string Name = "");
 
+/// <summary>Una voce eliminata: resta nel cestino del calendario per <see cref="Agenda.KeepTrash"/>, da riprendere com'era.</summary>
+public sealed record TrashedEntry(AgendaItem Item, DateTime Deleted);
+
 /// <summary>Una volta di una voce: il giorno, l'inizio e la chiave che la distingue (id@giorno).</summary>
 public sealed record Occurrence(AgendaItem Item, DateOnly Date)
 {
     public string Key => Item.Id + "@" + Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     public bool AllDay => Item.Time is null;
+
+    /// <summary>L'ultimo giorno di questa volta.</summary>
+    public DateOnly End => Date.AddDays(Item.Days - 1);
+
+    public bool Covers(DateOnly day) => Date <= day && day <= End;
+
+    /// <summary>Quanti anni compie; 0 se non e' un compleanno o non si sa l'anno.</summary>
+    public int Age => Item is { Kind: AgendaKinds.Birthday, Born: { } born } && Date.Year > born ? Date.Year - born : 0;
 
     public bool IsDone => Item.Done.Contains(Date);
 
@@ -108,12 +157,17 @@ public sealed record Occurrence(AgendaItem Item, DateOnly Date)
 /// <summary>Un promemoria che scatta: la volta, quanti minuti prima e quando.</summary>
 public sealed record AgendaAlert(Occurrence Occurrence, int Before, DateTime At);
 
-/// <summary>Il riepilogo all'apertura: in ritardo, oggi, nei prossimi 7 giorni, certificati entro 30 giorni.</summary>
+/// <summary>
+/// Il riepilogo all'apertura: in ritardo, oggi, nei prossimi 7 giorni, certificati entro 30 giorni.
+/// <see cref="Ongoing"/> sono le cose cominciate nei giorni prima e non finite (le ferie): si
+/// dicono, ma non sono una cosa di oggi e non fanno numero.
+/// </summary>
 public sealed record AgendaSummary(
     IReadOnlyList<Occurrence> Overdue,
     IReadOnlyList<Occurrence> Today,
     IReadOnlyList<Occurrence> Week,
-    IReadOnlyList<Occurrence> Certificates)
+    IReadOnlyList<Occurrence> Certificates,
+    IReadOnlyList<Occurrence> Ongoing)
 {
     public bool IsEmpty => Overdue.Count == 0 && Today.Count == 0 && Week.Count == 0 && Certificates.Count == 0;
 }
@@ -145,9 +199,10 @@ public sealed class SummaryGate
 
 /// <summary>
 /// Il calendario di una nota, come sta nel file della nota (calendario.json, cifrato con lei):
-/// { "v": 1, "items": [ voci ], "certs": { "off", "remind", "known": [...], "ignored": [...], "done": [...] } }.
-/// Le voci si ripetono per giorni, settimane, mesi o anni; i promemoria sono minuti prima
-/// dell'inizio. Le scadenze dei certificati arrivano dalle analisi e diventano voci virtuali.
+/// { "v": 1, "items": [ voci ], "certs": { "off", "remind", "known": [...], "ignored": [...], "done": [...] },
+/// "trash": [ voci eliminate, ognuna con "deleted" ] }.
+/// Le voci durano uno o piu' giorni ("end", l'ultimo) e si ripetono per giorni, settimane, mesi
+/// o anni; i promemoria sono minuti prima dell'inizio. Le scadenze dei certificati arrivano dalle analisi e diventano voci virtuali.
 /// </summary>
 public sealed class Agenda
 {
@@ -159,13 +214,24 @@ public sealed class Agenda
 
     public const string CertificatePrefix = "cert:";
 
-    private const int MostItems = 5000;
+    public const int MostItems = 5000;
     private const int MostCertificates = 500;
     private const int MostDates = 2000;
     private const int MostReminders = 8;
     private const int LongestReminder = 525600;
 
+    /// <summary>Quanto puo' durare una voce, in giorni.</summary>
+    public const int MostDays = 731;
+
+    /// <summary>Per quanto una voce eliminata si puo' riprendere, come le pagine.</summary>
+    public static readonly TimeSpan KeepTrash = TimeSpan.FromDays(30);
+
+    private const int MostTrash = 500;
+
     public List<AgendaItem> Items { get; } = [];
+
+    /// <summary>Le voci eliminate da meno di 30 giorni, l'ultima per prima.</summary>
+    public List<TrashedEntry> Trash { get; } = [];
 
     public bool CertificatesOff { get; set; }
 
@@ -224,6 +290,22 @@ public sealed class Agenda
             }
         }
 
+        if (root["trash"] is JsonArray trash)
+        {
+            foreach (JsonNode? node in trash.Take(MostTrash))
+            {
+                // una voce che c'e' ancora (ripresa su un altro computer) non sta anche nel cestino
+                if (node is JsonObject written && ReadItem(written) is { } item && !ids.Contains(item.Id)
+                    && DateTime.TryParse(Text(written["deleted"]), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime deleted))
+                {
+                    ids.Add(item.Id);
+                    agenda.Trash.Add(new TrashedEntry(item, deleted.ToUniversalTime()));
+                }
+            }
+
+            agenda.TrimTrash(DateTime.UtcNow);
+        }
+
         if (root["certs"] is JsonObject certs)
         {
             agenda.CertificatesOff = Flag(certs["off"]);
@@ -262,7 +344,7 @@ public sealed class Agenda
     /// <summary>Il calendario per il file della nota; null se e' vuoto e con le impostazioni di serie (la nota resta com'era).</summary>
     public byte[]? Write()
     {
-        bool plain = Items.Count == 0 && Certificates.Count == 0 && IgnoredHosts.Count == 0 && CertificatesDone.Count == 0
+        bool plain = Items.Count == 0 && Trash.Count == 0 && Certificates.Count == 0 && IgnoredHosts.Count == 0 && CertificatesDone.Count == 0
                      && !CertificatesOff && CertificateRemind.SequenceEqual(CertificateDefaults);
         return plain ? null : JsonSerializer.SerializeToUtf8Bytes(ToJson());
     }
@@ -290,7 +372,7 @@ public sealed class Agenda
             known.Add(cert);
         }
 
-        return new JsonObject
+        JsonObject root = new()
         {
             ["v"] = 1,
             ["items"] = items,
@@ -303,6 +385,22 @@ public sealed class Agenda
                 ["done"] = new JsonArray([.. CertificatesDone.Select(key => (JsonNode)key)])
             }
         };
+
+        if (Trash.Count > 0)
+        {
+            JsonArray trash = [];
+
+            foreach (TrashedEntry entry in Trash)
+            {
+                JsonObject written = WriteItem(entry.Item);
+                written["deleted"] = entry.Deleted.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+                trash.Add(written);
+            }
+
+            root["trash"] = trash;
+        }
+
+        return root;
     }
 
     /// <summary>Una voce dal file o dalla pagina; null se non ha un giorno valido.</summary>
@@ -338,6 +436,23 @@ public sealed class Agenda
             item.Row = false;
         }
 
+        if (item.Kind == AgendaKinds.Birthday)
+        {
+            // un compleanno e' un giorno intero
+            item.Time = null;
+            item.Born = written["born"] is JsonValue born && born.TryGetValue(out int year) && year >= 1900 && year <= date.Year ? year : null;
+        }
+        else
+        {
+            item.End = Day(Text(written["end"])) is { } end && end > date && end.DayNumber - date.DayNumber < MostDays ? end : null;
+            item.Ends = item.Time is { } starts && Hour(Text(written["to"])) is { } ends && (item.End is not null || ends > starts) ? ends : null;
+        }
+
+        if (Text(written["color"]) is var color && AgendaKinds.Colors.Contains(color))
+        {
+            item.Color = color;
+        }
+
         if (item.Repeat.Length > 0 && Day(Text(written["until"])) is { } until && until >= date)
         {
             item.Until = until;
@@ -371,6 +486,22 @@ public sealed class Agenda
             written["time"] = time.ToString("HH:mm", CultureInfo.InvariantCulture);
         }
 
+        if (item.End is { } end)
+        {
+            written["end"] = Iso(end);
+        }
+
+        if (item.Ends is { } ends)
+        {
+            written["to"] = ends.ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        if (item.Born is { } born)
+        {
+            written["born"] = born;
+        }
+
+        AddText(written, "color", item.Color);
         AddText(written, "notes", item.Notes);
 
         if (item.Remind.Count > 0)
@@ -517,6 +648,17 @@ public sealed class Agenda
         }
     }
 
+    /// <summary>
+    /// Le volte che toccano i giorni da <paramref name="from"/> a <paramref name="to"/>, anche se
+    /// sono cominciate prima: ognuna col suo primo giorno.
+    /// </summary>
+    public static IEnumerable<Occurrence> Touching(AgendaItem item, DateOnly from, DateOnly to) =>
+        Dates(item, from.AddDays(1 - item.Days), to).Select(day => new Occurrence(item, day));
+
+    /// <summary>Il giorno di cui parlare, da <paramref name="from"/> in poi: la volta in corso, la prossima, o la prima se e' tutto passato.</summary>
+    public static DateOnly Next(AgendaItem item, DateOnly from) =>
+        Touching(item, from, from.AddYears(2)).Select(occurrence => (DateOnly?)occurrence.Date).FirstOrDefault() ?? item.Date;
+
     /// <summary>Le voci vere e quelle dei certificati (se non sono spente).</summary>
     public IEnumerable<AgendaItem> AllItems() => Items.Concat(CertificateItems());
 
@@ -558,9 +700,9 @@ public sealed class Agenda
             {
                 Id = CertificatePrefix + seen.Host.ToLowerInvariant(),
                 Kind = AgendaKinds.Deadline,
-                Title = $"Scade il certificato di {seen.Host}",
+                Title = L.F($"Scade il certificato di {seen.Host}"),
                 Date = seen.Expires,
-                Notes = string.Join('\n', ((string[])[seen.Subject, seen.Issuer.Length > 0 ? "Emesso da " + seen.Issuer : string.Empty]).Where(line => line.Length > 0)),
+                Notes = string.Join('\n', ((string[])[seen.Subject, seen.Issuer.Length > 0 ? L.T("Emesso da ") + seen.Issuer : string.Empty]).Where(line => line.Length > 0)),
                 Remind = [.. CertificateRemind],
                 Link = new AgendaLink(AgendaLink.HostKind, seen.Host, Name: seen.Name),
                 Certificate = true
@@ -575,10 +717,10 @@ public sealed class Agenda
         }
     }
 
-    /// <summary>Tutte le volte fra due giorni (compresi), in ordine di giorno e di ora (prima quelle di tutto il giorno).</summary>
+    /// <summary>Tutte le volte che toccano due giorni (compresi) o quelli in mezzo, in ordine di giorno e di ora (prima quelle di tutto il giorno).</summary>
     public IReadOnlyList<Occurrence> Between(DateOnly from, DateOnly to) =>
     [
-        .. AllItems().SelectMany(item => Dates(item, from, to).Select(day => new Occurrence(item, day)))
+        .. AllItems().SelectMany(item => Touching(item, from, to))
             .OrderBy(occurrence => occurrence.Date)
             .ThenBy(occurrence => occurrence.Item.Time is null ? 0 : 1)
             .ThenBy(occurrence => occurrence.Item.Time ?? TimeOnly.MinValue)
@@ -631,7 +773,9 @@ public sealed class Agenda
 
     /// <summary>
     /// Il riepilogo di adesso: le cose da fare e le scadenze rimaste indietro (fino a 30 giorni
-    /// fa), quello che c'e' oggi, quello dei prossimi 7 giorni e i certificati che scadono entro 30.
+    /// fa), quello che c'e' oggi, quello dei prossimi 7 giorni, i certificati che scadono entro 30
+    /// e quello che e' in corso da prima. Una cosa da fare che dura piu' giorni e' di oggi finche'
+    /// dura, ed e' in ritardo solo quando sono passati tutti.
     /// </summary>
     public AgendaSummary Summary(DateTime now)
     {
@@ -640,6 +784,7 @@ public sealed class Agenda
         List<Occurrence> todays = [];
         List<Occurrence> week = [];
         List<Occurrence> certificates = [];
+        List<Occurrence> ongoing = [];
 
         foreach (Occurrence occurrence in Between(today.AddDays(-30), today.AddDays(30)))
         {
@@ -653,12 +798,16 @@ public sealed class Agenda
                 certificates.Add(occurrence);
             }
 
-            if (occurrence.Date < today)
+            if (occurrence.End < today)
             {
-                if (occurrence.Item.Kind is AgendaKinds.Todo or AgendaKinds.Deadline)
+                if (AgendaKinds.IsTask(occurrence.Item.Kind))
                 {
                     overdue.Add(occurrence);
                 }
+            }
+            else if (occurrence.Date < today)
+            {
+                (AgendaKinds.IsTask(occurrence.Item.Kind) ? todays : ongoing).Add(occurrence);
             }
             else if (occurrence.Date == today)
             {
@@ -670,7 +819,7 @@ public sealed class Agenda
             }
         }
 
-        return new AgendaSummary(overdue, todays, week, certificates);
+        return new AgendaSummary(overdue, todays, week, certificates, ongoing);
     }
 
     /// <summary>Il numero accanto a "Calendario" nella barra laterale: quello di oggi e quello rimasto indietro.</summary>
@@ -684,13 +833,68 @@ public sealed class Agenda
 
     /// <summary>
     /// Un cambiamento chiesto dalla pagina del calendario (o da un avviso): put (una voce nuova o
-    /// cambiata), remove, skip (toglie una volta), done (fatta o no), ignore (un host dei
-    /// certificati), certs (impostazioni dei certificati). Torna true se il calendario e' cambiato.
+    /// cambiata), remove (nel cestino), restore (dal cestino), forget (via dal cestino, una o
+    /// tutte), import (voci nuove da un file), back (Annulla e Ripeti: le voci com'erano), skip
+    /// (toglie una volta), done (fatta o no), ignore (un host dei certificati), certs
+    /// (impostazioni dei certificati). Torna true se il calendario e' cambiato.
     /// </summary>
     public bool Apply(JsonObject change)
     {
         switch (Text(change["op"]))
         {
+            case "remove":
+                return Remove(Text(change["id"]), trashed: true);
+
+            case "restore" when Trash.FirstOrDefault(entry => entry.Item.Id == Text(change["id"])) is { } kept && Items.Count < MostItems:
+                Trash.Remove(kept);
+                Items.Add(kept.Item);
+                return true;
+
+            case "forget":
+            {
+                string id = Text(change["id"]);
+                return Trash.RemoveAll(entry => id.Length == 0 || entry.Item.Id == id) > 0;
+            }
+
+            case "import" when change["items"] is JsonArray fresh:
+            {
+                HashSet<string> known = new(Items.Select(item => item.Id), StringComparer.Ordinal);
+                int before = Items.Count;
+
+                foreach (JsonObject written in fresh.OfType<JsonObject>())
+                {
+                    if (Items.Count < MostItems && ReadItem(written) is { } item && known.Add(item.Id))
+                    {
+                        Trash.RemoveAll(entry => entry.Item.Id == item.Id);
+                        Items.Add(item);
+                    }
+                }
+
+                return Items.Count > before;
+            }
+
+            case "back" when change["items"] is JsonArray states:
+            {
+                bool changed = false;
+
+                foreach (JsonObject state in states.OfType<JsonObject>())
+                {
+                    string id = Text(state["id"]);
+
+                    if (state["item"] is JsonObject written && ReadItem(written) is { } item && item.Id == id)
+                    {
+                        changed |= Put(item);
+                    }
+                    else if (state["item"] is null)
+                    {
+                        // Annulla di una voce appena nata non serve nel cestino; quello di una ripresa si'
+                        changed |= Remove(id, Flag(state["trash"]));
+                    }
+                }
+
+                return changed;
+            }
+
             case "put" when change["item"] is JsonObject written && ReadItem(written) is { } item:
             {
                 if (Text(written["id"]).StartsWith(CertificatePrefix, StringComparison.Ordinal))
@@ -698,26 +902,8 @@ public sealed class Agenda
                     return false;
                 }
 
-                int at = Items.FindIndex(other => other.Id == item.Id);
-
-                if (at >= 0)
-                {
-                    Items[at] = item;
-                }
-                else if (Items.Count < MostItems)
-                {
-                    Items.Add(item);
-                }
-                else
-                {
-                    return false;
-                }
-
-                return true;
+                return Put(item);
             }
-
-            case "remove":
-                return Items.RemoveAll(other => other.Id == Text(change["id"])) > 0;
 
             case "skip" when Find(Text(change["id"])) is { Repeat.Length: > 0 } item && Day(Text(change["date"])) is { } day:
                 item.Done.Remove(day);
@@ -750,6 +936,58 @@ public sealed class Agenda
 
             default:
                 return false;
+        }
+    }
+
+    /// <summary>Una voce nuova, o al posto di quella con lo stesso id; se era nel cestino ne esce.</summary>
+    private bool Put(AgendaItem item)
+    {
+        int at = Items.FindIndex(other => other.Id == item.Id);
+
+        if (at >= 0)
+        {
+            Items[at] = item;
+        }
+        else if (Items.Count < MostItems)
+        {
+            Items.Add(item);
+        }
+        else
+        {
+            return false;
+        }
+
+        Trash.RemoveAll(entry => entry.Item.Id == item.Id);
+        return true;
+    }
+
+    private bool Remove(string id, bool trashed)
+    {
+        if (Find(id) is not { } gone)
+        {
+            return false;
+        }
+
+        Items.Remove(gone);
+
+        if (trashed)
+        {
+            Trash.RemoveAll(entry => entry.Item.Id == id);
+            Trash.Insert(0, new TrashedEntry(gone, DateTime.UtcNow));
+            TrimTrash(DateTime.UtcNow);
+        }
+
+        return true;
+    }
+
+    /// <summary>Via dal cestino quello che c'e' da piu' di 30 giorni.</summary>
+    public void TrimTrash(DateTime nowUtc)
+    {
+        Trash.RemoveAll(entry => nowUtc - entry.Deleted > KeepTrash);
+
+        if (Trash.Count > MostTrash)
+        {
+            Trash.RemoveRange(MostTrash, Trash.Count - MostTrash);
         }
     }
 
@@ -849,19 +1087,25 @@ public sealed class Agenda
             Title = item.Title,
             Date = item.Date,
             Time = item.Time,
+            End = item.End,
+            Ends = item.Ends,
+            Born = item.Born,
+            Color = item.Color,
             Notes = item.Notes,
             Remind = [.. item.Remind],
             Repeat = item.Repeat,
             Every = item.Every,
             Until = item.Until,
-            Link = item.Link
+            Link = item.Link,
+            Sheet = item.Sheet,
+            Row = item.Row
         };
         copy.Done.UnionWith(item.Done);
         copy.Skip.UnionWith(item.Skip);
         return copy;
     }
 
-    private static bool IsId(string id) => id.Length is >= 2 and <= 24 && id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c));
+    internal static bool IsId(string id) => id.Length is >= 2 and <= 24 && id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c));
 
     private static bool Flag(JsonNode? node) => node is JsonValue value && value.TryGetValue(out bool on) && on;
 

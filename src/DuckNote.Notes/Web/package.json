@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/history.mjs && node test/run.mjs && node test/calendar.mjs"
+    "test": "node test/history.mjs && node test/holidays.mjs && node test/run.mjs && node test/calendar.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

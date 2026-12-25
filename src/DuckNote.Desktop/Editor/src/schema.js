@@ -4,6 +4,7 @@
 // Invio fa una riga normale, Maiusc+Invio un'altra voce, e la numerazione la fa il CSS.
 import { Schema } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
+import { L } from './words.js';
 
 const lineNode = (cls, extra = {}) => ({
   group: 'block line',
@@ -127,7 +128,7 @@ export const schema = new Schema({
       attrs: { href: {} },
       inclusive: false,
       parseDOM: [{ tag: 'a[href]', getAttrs: (dom) => ({ href: dom.getAttribute('href') }) }],
-      toDOM: (mark) => ['a', { href: mark.attrs.href, title: `${mark.attrs.href}  (${isMac() ? '⌘' : 'Ctrl'}+clic per aprire)` }, 0],
+      toDOM: (mark) => ['a', { href: mark.attrs.href, title: L.T`${mark.attrs.href}  (${isMac() ? '⌘' : 'Ctrl'}+clic per aprire)` }, 0],
     },
     bold: {
       parseDOM: [

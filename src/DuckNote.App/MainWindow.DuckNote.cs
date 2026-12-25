@@ -10,6 +10,8 @@ using DuckNote.App.Theme;
 using DuckNote.App.Ui;
 using DuckNote.App.Vault;
 using DuckNote.Notes.Calendar;
+using DuckNote.Notes.Settings;
+using DuckNote.Notes.Status;
 using CalendarPage = DuckNote.App.Pages.CalendarPage;
 
 namespace DuckNote.App;
@@ -27,7 +29,8 @@ public partial class MainWindow
         {
             ShowVault();
             Navigate("notes");
-            SetStatus($"Riaperta alle {DateTime.Now:HH:mm}.");
+            SetStatus(L.F($"Riaperta alle {DateTime.Now:HH:mm}."));
+            AskFirst();
         };
 
         _ws.Status += message => Dispatcher.BeginInvoke(() => SetStatus(message));
@@ -54,6 +57,10 @@ public partial class MainWindow
         _ws.Unsaved += () => Dispatcher.BeginInvoke(ShowMapCount);
         // un interruttore dei gruppi in Rete cambia quello che il monitoraggio controlla
         _ws.MonitorChanged += ShowMonitor;
+        StatusCard.Toggled += on => _ws.SetMonitor(Scanning.GroupViews.All, on);
+        StatusCard.Stopped += () => _ws.Session.Stop();
+        StatusCard.Asked += async () => await _ws.CheckNow();
+        StatusCard.Paced += _ws.SetPace;
         _ws.NoteReplaced += () => Dispatcher.BeginInvoke(() =>
         {
             ShowMapCount();
@@ -69,13 +76,16 @@ public partial class MainWindow
         _ws.RemindersDue += alerts => Dispatcher.BeginInvoke(() => Remind(alerts));
         _ws.CalendarOpened += summary => Dispatcher.BeginInvoke(() => Summarize(summary));
         _ws.Trashed += items => Dispatcher.BeginInvoke(() => AnnounceTrash(items));
-        _ws.Session.Finished += message =>
+        _ws.Staying += notice => Dispatcher.BeginInvoke(() => Stay(notice));
+        // un altro computer puo' aver scritto nella cartella dei libri mentre si era altrove
+        Activated += (_, _) => _ws.CheckOutside();
+        _ws.Session.Finished += (end, message) =>
         {
             // le analisi partite da sole (monitoraggio, indirizzi appena scritti) non disturbano:
             // il risultato si vede nei colori degli indirizzi e nella scheda in fondo alla sidebar
             if (!_ws.ScanIsAutomatic)
             {
-                Dispatcher.BeginInvoke(() => Announce(message));
+                Dispatcher.BeginInvoke(() => Announce(end, message));
             }
         };
 
@@ -116,31 +126,51 @@ public partial class MainWindow
                 e.Handled = true;
             }
         };
-        PreviewMouseMove += (_, _) => _ws.Activity();
-        PreviewMouseDown += (_, e) =>
+        PreviewMouseDown += (_, e) => DismissPeek(e);
+
+        // anche nelle finestre aperte sopra: chi scrive o legge in una finestra non e' fermo
+        EventManager.RegisterClassHandler(typeof(Window), PreviewMouseMoveEvent, new MouseEventHandler(OnMouseSeen), handledEventsToo: true);
+        EventManager.RegisterClassHandler(typeof(Window), PreviewMouseDownEvent, new MouseButtonEventHandler((_, _) => _ws.Activity()), handledEventsToo: true);
+        EventManager.RegisterClassHandler(typeof(Window), PreviewMouseWheelEvent, new MouseWheelEventHandler((_, _) => _ws.Activity()), handledEventsToo: true);
+        EventManager.RegisterClassHandler(typeof(Window), PreviewKeyDownEvent, new KeyEventHandler((_, _) => _ws.Activity()), handledEventsToo: true);
+    }
+
+    private Point _mouseSeen;
+
+    /// <summary>
+    /// WPF ripete il movimento del mouse ogni volta che sotto cambia qualcosa, anche a mouse fermo:
+    /// con le animazioni sempre accese conterebbe come attivita', e la nota non si bloccherebbe mai
+    /// da sola. Vale solo se il puntatore si e' spostato davvero.
+    /// </summary>
+    private void OnMouseSeen(object sender, MouseEventArgs e)
+    {
+        if (sender is not Window { IsLoaded: true } window)
         {
+            return;
+        }
+
+        Point now = window.PointToScreen(e.GetPosition(window));
+
+        if (now != _mouseSeen)
+        {
+            _mouseSeen = now;
             _ws.Activity();
-            DismissPeek(e);
-        };
+        }
     }
 
     private void Start()
     {
         _ws.Start();
         WarnUnreadableSecrets();
-        // Non sovrapporre il benvenuto alla scelta iniziale della cassaforte.
-        _welcomePending = !_ws.IsLocked && !VaultSession.Exists && !_ws.Settings.SecurityPrompted;
-        if (!_welcomePending) AskWorkMode();
         _ws.WorkModeChanged += () =>
         {
-            Toast.Withdraw(key => key == "workmode");
+            AskFirst();
             ShowMonitor();
         };
 
         // la nota c'e' sempre: i suoi fogli e i suoi comandi stanno nella sidebar
         var notes = (NotesPage)Open("notes");
         NavigatorHost.Content = notes.Navigator;
-        CommandsHost.Content = notes.Commands;
         ToolbarHost.Content = notes.Toolbar;
         notes.Wanted += () =>
         {
@@ -198,14 +228,7 @@ public partial class MainWindow
         }
 
         Navigate("notes");
-
-        if (!VaultSession.Exists && !_ws.Settings.SecurityPrompted)
-        {
-            // il primo avvio propone la cifratura: "Piu' tardi" la rimanda per sempre
-            _ws.Settings.SecurityPrompted = true;
-            _ws.Settings.Save();
-            OpenVault().Offer();
-        }
+        AskFirst();
     }
 
     // ---------------------------------------------------------------- cassaforte e uscita
@@ -226,8 +249,8 @@ public partial class MainWindow
         bool vault = _ws.Vault.IsOpen;
         MenuTitle.Text = DuckNote.Notes.Status.VaultWords.Of(VaultSession.Exists, vault);
         MenuText.Text = vault
-            ? "Bloccandola si salva, la chiave lascia la memoria e per riaprirla serve la password."
-            : "La nota è un file leggibile nella cartella dei dati. Proteggerla porta in Impostazioni › Cassaforte.";
+            ? L.T("Bloccandola si salva, la chiave lascia la memoria e per riaprirla serve la password.")
+            : L.T("La nota è un file leggibile nella cartella dei dati. Proteggerla porta in Impostazioni › Cassaforte.");
         MenuLock.Visibility = vault ? Visibility.Visible : Visibility.Collapsed;
         MenuVault.Visibility = vault ? Visibility.Collapsed : Visibility.Visible;
         AccountMenu.PlacementTarget = BtnLock;
@@ -252,7 +275,7 @@ public partial class MainWindow
             await map.Flush();
         }
 
-        _ws.Lock("a mano");
+        _ws.Lock(L.T("a mano"));
     }
 
     // ---------------------------------------------------------------- la mappa
@@ -347,18 +370,21 @@ public partial class MainWindow
 
     private static readonly (string Title, string Detail, string Target)[] PaletteCommands =
     [
-        ("Riepilogo", "Cosa chiede attenzione oggi", "digest"),
-        ("Modalità scrittura", "Solo il foglio, in una colonna al centro (F11)", "writing"),
-        ("Spazi di lavoro…", "Un cliente o una sede per spazio", "spaces"),
-        ("Nuovo foglio", "Ctrl+N", "new-sheet"),
-        ("Nuovo libro", "Note", "new-book"),
-        ("Vai alle note", "Fogli e libri", "page:notes"),
-        ("Vai a Rete", "Gli host e le analisi", "page:network"),
-        ("Vai alla mappa", "Apparati e cavi", "page:map"),
-        ("Vai al calendario", "Voci e scadenze", "page:calendar"),
-        ("Impostazioni", "Ctrl+,", "page:settings"),
-        ("Torna indietro", "Alt+← dopo un salto dalla palette", "back"),
-        ("Blocca la nota", "Ctrl+L", "lock")
+        (L.T("Riepilogo"), L.T("Cosa chiede attenzione oggi"), "digest"),
+        (L.T("Modalità scrittura"), L.T("Solo la pagina, in una colonna al centro (F11)"), "writing"),
+        (L.T("Spazi di lavoro…"), L.T("Un cliente o una sede per spazio"), "spaces"),
+        (L.T("Indirizzi di una rete…"), L.T("Usati, muti, non scritti e liberi"), "addresses"),
+        (L.T("Nuova pagina"), "Ctrl+N", "new-sheet"),
+        (L.T("Nuovo libro"), L.T("Note"), "new-book"),
+        (L.T("Esporta la pagina in PDF…"), L.T("La pagina aperta, da stampare o da mandare"), "pdf-page"),
+        (L.T("Esporta il libro in PDF…"), L.T("Tutte le pagine del libro aperto, con l'indice, da stampare"), "pdf-book"),
+        (L.T("Vai alle note"), L.T("Pagine e libri"), "page:notes"),
+        (L.T("Vai a Rete"), L.T("Gli host e le analisi"), "page:network"),
+        (L.T("Vai alla mappa"), L.T("Apparati e cavi"), "page:map"),
+        (L.T("Vai al calendario"), L.T("Voci e scadenze"), "page:calendar"),
+        (L.T("Impostazioni"), "Ctrl+,", "page:settings"),
+        (L.T("Torna indietro"), L.T("Alt+← dopo un salto dalla palette"), "back"),
+        (L.T("Blocca la nota"), "Ctrl+L", "lock")
     ];
 
     /// <summary>Ctrl+P: la palette, con un indice in memoria fatto adesso (e buttato quando si chiude o si blocca).</summary>
@@ -432,6 +458,9 @@ public partial class MainWindow
                 Navigate("notes");
                 notes.NewSheet();
                 break;
+            case "pdf-page" or "pdf-book" when Notes() is { } notes:
+                notes.ExportPdf(book: target == "pdf-book");
+                break;
             case "new-book" when Notes() is { } notes:
                 Navigate("notes");
                 notes.NewBook();
@@ -447,6 +476,10 @@ public partial class MainWindow
                 break;
             case "spaces":
                 OpenSpaces();
+                break;
+            case "addresses":
+                Navigate("network");
+                (Page("network") as NetworkPage)?.OpenAddresses();
                 break;
             case "lock" when _ws.Vault.IsOpen:
                 LockNow();
@@ -491,7 +524,7 @@ public partial class MainWindow
         }
 
         notes.Writing = _writing;
-        _ws.Say(_writing ? "Modalità scrittura: solo il foglio. F11 per tornare come prima." : "Modalità scrittura finita.");
+        _ws.Say(_writing ? L.T("Modalità scrittura: solo la pagina. F11 per tornare come prima.") : L.T("Modalità scrittura finita."));
     }
 
     private void OnSpaceChip(object sender, RoutedEventArgs e) => OpenSpaces();
@@ -502,7 +535,7 @@ public partial class MainWindow
         string name = DuckNote.Notes.Settings.AppPaths.SpaceName;
         SpaceChip.Visibility = name.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         SpaceChipText.Text = name;
-        SpaceChip.ToolTip = $"Spazio di lavoro «{name}»: un clic per cambiarlo";
+        SpaceChip.ToolTip = L.F($"Spazio di lavoro «{name}»: un clic per cambiarlo");
     }
 
     /// <summary>Gli spazi di lavoro: dalla palette, o dal nome dello spazio sotto il marchio.</summary>
@@ -510,7 +543,7 @@ public partial class MainWindow
     {
         if (DuckNote.Notes.Settings.AppPaths.SpacesRoot is not { } root)
         {
-            _ws.Say("Con DUCKNOTE_HOME c'è una cartella sola: gli spazi di lavoro non valgono.");
+            _ws.Say(L.T("Con DUCKNOTE_HOME c'è una cartella sola: gli spazi di lavoro non valgono."));
             return;
         }
 
@@ -537,11 +570,12 @@ public partial class MainWindow
         {
             if (spaces.Add(create, root, DuckNote.Notes.Settings.AppPaths.DocumentsFolder) is not { } fresh)
             {
-                Toast.Error("Spazio non creato", "Ci sono già troppi spazi, o il nome è vuoto.");
+                Toast.Error(L.T("Spazio non creato"), L.T("Ci sono già troppi spazi, o il nome è vuoto."));
                 return;
             }
 
             id = fresh.Id;
+            _ws.Settings.Seed(fresh.Folder);
         }
 
         if (id is null || id == spaces.Current)
@@ -558,15 +592,12 @@ public partial class MainWindow
 
         if (!spaces.Write(root))
         {
-            Toast.Error("Spazio non cambiato", "Il registro degli spazi non si è potuto scrivere.");
+            Toast.Error(L.T("Spazio non cambiato"), L.T("Il registro degli spazi non si è potuto scrivere."));
             return;
         }
 
-        if (Environment.ProcessPath is { } exe)
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
-            Application.Current.Shutdown();
-        }
+        DuckNote.Notes.Settings.Relaunch.Wanted = true;
+        Application.Current.Shutdown();
     }
 
     /// <summary>Il riepilogo facoltativo: dalla palette o dall'avviso dell'apertura.</summary>
@@ -687,7 +718,7 @@ public partial class MainWindow
         if (_ws.IsLocked || _ws.IsDamaged)
         {
             Badge(BadgeCalendar, BadgeCalendarText, 0);
-            NavTip(NavCalendar, "Agenda e scadenze");
+            NavTip(NavCalendar, L.T("Agenda e scadenze"));
             _lastCount = -1;
             return;
         }
@@ -698,14 +729,14 @@ public partial class MainWindow
 
         if (DuckNote.Notes.Calendar.DuckMoments.AllDone(_lastCount, count))
         {
-            _ws.Say("Tutto fatto per oggi.");
+            _ws.Say(L.T("Tutto fatto per oggi."));
             Fx.Hop(BrandLogo);
         }
 
         _lastCount = count;
         string tip = late
-            ? $"Oggi {summary.Today.Count}, in ritardo {summary.Overdue.Count}"
-            : count == 0 ? "Agenda e scadenze" : summary.Today.Count == 1 ? "1 voce oggi" : $"{summary.Today.Count} voci oggi";
+            ? L.F($"Oggi {summary.Today.Count}, in ritardo {summary.Overdue.Count}")
+            : count == 0 ? L.T("Agenda e scadenze") : summary.Today.Count == 1 ? L.T("1 voce oggi") : L.F($"{summary.Today.Count} voci oggi");
         BadgeCalendar.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, late ? "Red" : "Orange");
         BadgeCalendarText.SetResourceReference(TextBlock.ForegroundProperty, late ? "LabelOnAccent" : "AccentText");
         Badge(BadgeCalendar, BadgeCalendarText, count);
@@ -739,44 +770,129 @@ public partial class MainWindow
     /// </summary>
     private readonly SummaryGate _summaryGate = new();
 
-    private bool _welcomePending;
+    /// <summary>La domanda dei primi avvii che si vede adesso (<see cref="FirstSteps"/>).</summary>
+    private FirstStep _asking;
 
+    /// <summary>Le Impostazioni hanno gia' tutte le risposte: finche' sono davanti la domanda si toglie di mezzo.</summary>
     private void UpdateWelcome(string next)
     {
         if (next == "settings")
         {
-            Toast.Withdraw(key => key == "workmode");
+            _asking = FirstStep.None;
+            Toast.Withdraw(key => key.StartsWith(FirstSteps.Key, StringComparison.Ordinal));
         }
-        else if (_welcomePending && _current == "settings")
+        else if (_current == "settings")
         {
-            _welcomePending = false;
-            AskWorkMode();
+            AskFirst(next);
         }
     }
 
-    /// <summary>Al primo avvio: scelta rapida della modalità o apertura delle impostazioni.</summary>
-    private void AskWorkMode()
+    /// <summary>
+    /// Ai primi avvii, sopra la pagina di benvenuto e una alla volta: la lingua, come lavorare, la
+    /// password. Rispondere o chiudere con la X e' lo stesso: quella domanda non torna.
+    /// </summary>
+    private void AskFirst(string? page = null)
     {
-        if (_ws.Settings.WorkModeChosen || _ws.IsLocked)
+        FirstStep step = _ws.IsLocked || Relaunch.Wanted || (page ?? _current) == "settings" ? FirstStep.None : FirstSteps.Next(_ws.Settings, VaultSession.Exists, L.System.TwoLetterISOLanguageName);
+
+        if (step == _asking)
         {
             return;
         }
 
-        string now = _ws.Settings.WorkMode;
-        Toast.Show("ChipBlue", "Blue", "\uE909", "Come vuoi lavorare con DuckNote?",
-            $"Ora: {DuckNote.Notes.Settings.WorkModes.Label(now)}. Cambia con «Azioni» o apri le impostazioni.",
-            () =>
+        _asking = step;
+        Toast.Withdraw(key => key.StartsWith(FirstSteps.Key, StringComparison.Ordinal));
+
+        if (step == FirstStep.None)
+        {
+            return;
+        }
+
+        (string title, string text) = FirstSteps.Words(step, _ws.Settings.WorkMode);
+        (string Icon, string Tab, Action Open, List<ToastAction> More) ask = step switch
+        {
+            FirstStep.Language => ("\uE946", "Lingua", SpeakItalian, [new("Passa all'italiano", SpeakItalian)]),
+            FirstStep.WorkMode => ("\uE909", L.T("Benvenuto"), () =>
             {
                 Navigate("settings");
                 ((SettingsPage)Open("settings")).ShowScan();
-            }, sticky: true, tab: "Benvenuto",
-            more: [.. DuckNote.Notes.Settings.WorkModes.All.Select(mode => new ToastAction(DuckNote.Notes.Settings.WorkModes.Label(mode), () =>
+            }, [.. WorkModes.All.Select(mode => new ToastAction(WorkModes.Label(mode), () =>
             {
                 _ws.SetWorkMode(mode);
-                _ws.Say($"{DuckNote.Notes.Settings.WorkModes.Label(mode)}: {DuckNote.Notes.Settings.WorkModes.Describe(mode)}");
-            }))], key: "workmode");
+                _ws.Say($"{WorkModes.Label(mode)}: {WorkModes.Describe(mode)}");
+            }))]),
+            _ => ("\uE72E", L.T("Cassaforte"), () => OpenVault().Offer(), [new(L.T("Imposta una password…"), () => OpenVault().Offer())])
+        };
+        Toast.Show("ChipBlue", "Blue", ask.Icon, title, text, ask.Open, sticky: true, tab: ask.Tab, more: ask.More, key: FirstSteps.Key + step, closed: () =>
+        {
+            FirstSteps.Answer(_ws.Settings, step);
+            _ws.Settings.Save();
+            AskFirst();
+        }, choices: true);
     }
 
+    /// <summary>L'italiano proposto al primo avvio, accettato: si salva, si chiude e si riapre (un aggiornamento pronto s'installa intanto).</summary>
+    private void SpeakItalian()
+    {
+        _ws.Settings.Language = L.Italian;
+        _ws.Settings.LanguageAsked = true;
+        _ws.Settings.Save();
+
+        if (!Updates.AppUpdates.Session.IsReady || !Updates.AppUpdates.Session.InstallNow())
+        {
+            Relaunch.Wanted = true;
+        }
+
+        Close();
+    }
+
+    /// <summary>Un avviso serio: resta finche' non lo si chiude, e porta dove serve.</summary>
+    private void Stay(StayingNotice notice)
+    {
+        if (_ws.IsLocked)
+        {
+            return;
+        }
+
+        Action? go = notice.Goal switch
+        {
+            NoticeGoals.Folder => OpenBooks,
+            NoticeGoals.Versions => () => _ = Views.VersionsDialog.Open(this, _ws, notice.Argument),
+            NoticeGoals.Rescue => () => _ws.TakeRescue(),
+            NoticeGoals.KeepFound => () => _ws.SetKeepFound(true),
+            _ => null
+        };
+        List<ToastAction> more = [];
+
+        if (go is not null)
+        {
+            more.Add(new ToastAction(NoticeGoals.Label(notice.Goal), go));
+        }
+
+        if (notice.Goal == NoticeGoals.Rescue)
+        {
+            more.Add(new ToastAction(L.T("Scarta la copia"), _ws.DropRescue));
+        }
+
+        // una domanda sulla rete non e' un allarme sulla nota: ha la risposta in vista, e se nessuno
+        // risponde se ne va da sola invece di stare sopra all'elenco (si ritrova nel gruppo Ricerca)
+        bool ask = notice.Goal == NoticeGoals.KeepFound;
+        Toast.Show(ask ? "ChipBlue" : "ChipOrange", ask ? "Blue" : "Orange", ask ? "\uE81C" : "\uE7BA", notice.Title, notice.Text, ask ? null : go, sticky: !ask, tab: ask ? L.T("Rete") : L.T("Nota"), more: more, key: "nota/" + notice.Key, choices: ask, seconds: ask ? 20 : 0);
+    }
+
+    private void OpenBooks()
+    {
+        string folder = _ws.Disk.Root;
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        }
+        catch (Exception problem) when (problem is System.ComponentModel.Win32Exception or System.IO.IOException)
+        {
+            _ws.Say(L.T("La cartella non si apre: ") + problem.Message);
+        }
+    }
 
     /// <summary>Qualcosa e' entrato nel cestino: lo si dice, e un clic lo rimette nella nota.</summary>
     private void AnnounceTrash(IReadOnlyList<DuckNote.Notes.Notebook.TrashedItem> items)
@@ -787,16 +903,16 @@ public partial class MainWindow
         }
 
         DuckNote.Notes.Notebook.TrashedItem first = items[0];
-        string title = items.Count == 1 ? DuckNote.Notes.Notebook.NoteTrash.Arrived(first) : $"{items.Count} voci nel Cestino";
+        string title = items.Count == 1 ? DuckNote.Notes.Notebook.NoteTrash.Arrived(first) : L.F($"{items.Count} voci nel Cestino");
         Toast.Show("ChipOrange", "Orange", "\uE74D", title,
-            "Un clic lo rimette nella nota, come copia. Il cestino tiene quello che togli per 30 giorni: tasto destro su un foglio › Cestino.",
+            L.T("Un clic lo rimette nella nota, come copia. Il cestino tiene quello che togli per 30 giorni: tasto destro su una pagina › Cestino."),
             () =>
             {
                 if (_ws.RestoreFromTrash(first.Id))
                 {
-                    _ws.Say("Di nuovo nella nota.");
+                    _ws.Say(L.T("Di nuovo nella nota."));
                 }
-            }, tab: "Nota");
+            }, tab: L.T("Nota"));
     }
 
     /// <summary>
@@ -810,13 +926,13 @@ public partial class MainWindow
             return;
         }
 
-        Toast.Show("ChipOrange", "Orange", "\uE72E", "Password degli accessi da riscrivere",
-            "Alcune password o chiavi sono state salvate su un altro computer e qui non si aprono: restano com'erano, riscrivile in Impostazioni › Accessi.",
+        Toast.Show("ChipOrange", "Orange", "\uE72E", L.T("Password degli accessi da riscrivere"),
+            L.T("Alcune password o chiavi sono state salvate su un altro computer e qui non si aprono: restano com'erano, riscrivile in Impostazioni › Accessi."),
             () =>
             {
                 Navigate("settings");
                 ((SettingsPage)Open("settings")).ShowAccesses();
-            }, sticky: true, tab: "Impostazioni");
+            }, sticky: true, tab: L.T("Impostazioni"));
     }
 
     private void Remind(IReadOnlyList<AgendaAlert> alerts)
@@ -830,8 +946,8 @@ public partial class MainWindow
 
         if (alerts.Count > 3)
         {
-            Toast.Show("ChipOrange", "Orange", "\uEA8F", $"{alerts.Count} promemoria",
-                string.Join(", ", alerts.Take(3).Select(alert => AgendaText.Alert(alert, now).Title)) + " e altri.",
+            Toast.Show("ChipOrange", "Orange", "\uEA8F", L.F($"{alerts.Count} promemoria"),
+                string.Join(", ", alerts.Take(3).Select(alert => AgendaText.Alert(alert, now).Title)) + L.T(" e altri."),
                 () => Navigate("calendar"), sticky: true);
         }
         else
@@ -840,20 +956,15 @@ public partial class MainWindow
             {
                 Occurrence occurrence = alert.Occurrence;
                 (string title, string text) = AgendaText.Alert(alert, now);
-                string tone = occurrence.Item.Certificate ? "Orange" : occurrence.Item.Kind switch
-                {
-                    AgendaKinds.Todo => "Green",
-                    AgendaKinds.Deadline => "Red",
-                    _ => "Blue"
-                };
+                string tone = occurrence.Item.Tone;
 
         // Le altre azioni sono disponibili anche nel menu della notifica.
                 Toast.Show("Chip" + tone, tone, "\uEA8F", title, text, () => ShowOccurrence(occurrence), sticky: true, more:
                 [
-                    new ToastAction("Fatto", () => _ws.MarkDone(occurrence)),
-                    new ToastAction("Rimanda di 10 minuti", () => _ws.Snooze(occurrence, DateTime.Now.AddMinutes(10))),
-                    new ToastAction("Rimanda di un'ora", () => _ws.Snooze(occurrence, DateTime.Now.AddHours(1))),
-                    new ToastAction("Rimanda a domani alle 9", () => _ws.Snooze(occurrence, DateTime.Today.AddDays(1).AddHours(9)))
+                    new ToastAction(L.T("Fatto"), () => _ws.MarkDone(occurrence)),
+                    new ToastAction(L.T("Rimanda di 10 minuti"), () => _ws.Snooze(occurrence, DateTime.Now.AddMinutes(10))),
+                    new ToastAction(L.T("Rimanda di un'ora"), () => _ws.Snooze(occurrence, DateTime.Now.AddHours(1))),
+                    new ToastAction(L.T("Rimanda a domani alle 9"), () => _ws.Snooze(occurrence, DateTime.Today.AddDays(1).AddHours(9)))
                 ], key: occurrence.Key);
             }
         }
@@ -907,7 +1018,7 @@ public partial class MainWindow
     private void ShowMapCount()
     {
         int devices = _ws.IsLocked ? 0 : DuckNote.Notes.Maps.NetworkMap.Devices(_ws.Book.Map);
-        NavTip(NavMap, devices == 0 ? "Apri la mappa di rete" : devices == 1 ? "1 apparato sulla mappa" : $"{devices} apparati sulla mappa");
+        NavTip(NavMap, devices == 0 ? L.T("Apri la mappa di rete") : devices == 1 ? L.T("1 apparato sulla mappa") : L.F($"{devices} apparati sulla mappa"));
     }
 
     private void OnMenuVault(object sender, RoutedEventArgs e)
@@ -936,6 +1047,13 @@ public partial class MainWindow
 
     private void ShowLock()
     {
+        // una finestra aperta sopra (le versioni di una pagina, un'importazione) mostra testo della
+        // nota: col blocco automatico resterebbe li', leggibile, davanti alla schermata di blocco
+        foreach (Window open in OwnedWindows.OfType<Window>().ToArray())
+        {
+            open.Close();
+        }
+
         (Page("map") as MapPage)?.Forget();
         (Page("calendar") as CalendarPage)?.Forget();
         Badge(BadgeCalendar, BadgeCalendarText, 0);
@@ -959,8 +1077,8 @@ public partial class MainWindow
         string state = DuckNote.Notes.Status.VaultWords.Of(VaultSession.Exists, open);
         LockGlyph.Text = _ws.Vault.IsOpen || _ws.IsLocked ? "\uE72E" : "\uE785";
         LockGlyph.SetResourceReference(TextBlock.ForegroundProperty, _ws.Vault.IsOpen ? "Orange" : "LabelSecondary");
-        BtnLock.ToolTip = state + (open ? " · Blocca (Ctrl+L) o esci" : " · Proteggi con password o esci");
-        System.Windows.Automation.AutomationProperties.SetName(BtnLock, $"Cassaforte e uscita · {state}");
+        BtnLock.ToolTip = state + (open ? L.T(" · Blocca (Ctrl+L) o esci") : L.T(" · Proteggi con password o esci"));
+        System.Windows.Automation.AutomationProperties.SetName(BtnLock, L.F($"Cassaforte e uscita · {state}"));
         ContentArea.IsEnabled = Sidebar.IsEnabled = !_ws.IsLocked;
         Brand.Visibility = NavMenu.Visibility = BtnPalette.Visibility = BtnLock.Visibility = BtnSidebar.Visibility = BtnSettings.Visibility =
             _ws.IsLocked ? Visibility.Collapsed : Visibility.Visible;
@@ -978,55 +1096,50 @@ public partial class MainWindow
     {
         var session = _ws.Session;
 
-        if (session.IsRunning)
+        // Solo appunti: la barra resta per scrivere, il riquadro torna solo con un'analisi chiesta a mano
+        bool shown = session.IsRunning || _ws.IsLocked || _ws.Settings.WorkMode != DuckNote.Notes.Settings.WorkModes.Notes;
+        Fx.Reveal(StatusCard, shown);
+        ShowScan(session.IsRunning ? session.Progress : null);
+
+        if (!shown)
         {
-            SetStatusCard("Analisi in corso", session.Message, session.Progress, "Blue",
-                string.Create(CultureInfo.CurrentCulture, $"{session.Progress:P0}"), pulse: true);
             return;
         }
 
-        if (_ws.IsLocked)
+        // gli host di un gruppo spento non si controllano, e non si contano
+        (int all, int up, int down, _) = Scanning.GroupViews.Followed(session.Rows, _ws.Groups);
+        MonitorFace face = MonitorFace.From(new MonitorFacts
         {
-            SetStatusCard("Monitoraggio", "Fermo finché la nota è bloccata.", null, "Gray");
-            return;
-        }
-
-        // Solo appunti: la barra resta per scrivere, la scheda torna solo con un'analisi chiesta a mano
-        string mode = _ws.Settings.WorkMode;
-
-        if (mode == DuckNote.Notes.Settings.WorkModes.Notes)
-        {
-            Fx.Reveal(StatusCard, false);
-            ShowScan(null);
-            return;
-        }
-
-        // gli host che il monitoraggio controlla davvero: quelli dei gruppi col loro interruttore acceso
-        int hosts = _ws.MonitoredCount;
-
-        SetStatusCard(
-            _ws.AutomaticAllowed ? "Monitoraggio" : DuckNote.Notes.Settings.WorkModes.Label(mode),
-            _ws.Settings.MonitorEnabled && _ws.AutomaticAllowed
-                ? string.Create(CultureInfo.CurrentCulture, $"{hosts} host controllati, ogni {_ws.Settings.MonitorIntervalSec} s. {session.UpCount} attivi, {session.DownCount} spenti.")
-                : _ws.AutomaticAllowed ? "Spento: gli host si controllano solo a mano." : "Gli host si controllano quando lo chiedi, con il pulsante qui accanto o da Rete.",
-            null,
-            _ws.Settings.MonitorEnabled && _ws.AutomaticAllowed ? (session.DownCount > 0 ? "Orange" : "Green") : "Gray",
-            _ws.Settings.MonitorEnabled && _ws.AutomaticAllowed ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Settings.MonitorIntervalSec}s") : _ws.AutomaticAllowed ? "fermo" : string.Empty);
+            Locked = _ws.IsLocked,
+            Mode = _ws.Settings.WorkMode,
+            Enabled = _ws.Settings.MonitorEnabled,
+            Running = session.IsRunning,
+            Automatic = _ws.ScanIsAutomatic,
+            Progress = session.Progress,
+            IntervalSec = _ws.Settings.MonitorIntervalSec,
+            // gli host che il monitoraggio controlla davvero: quelli dei gruppi col loro interruttore acceso
+            Hosts = session.IsRunning ? 0 : _ws.MonitoredCount,
+            Reach = session.IsRunning ? 0 : _ws.Reachable().Count,
+            Up = up,
+            Down = down,
+            Total = all
+        });
+        StatusCard.Show(session.IsRunning ? face with { Tip = session.Message } : face, _ws.NextCheck, Math.Max(10, _ws.Settings.MonitorIntervalSec), session.Progress);
     }
 
-    private void Announce(string message)
+    private void Announce(Scanning.ScanEnd end, string message)
     {
-        if (message.StartsWith("Analisi interrotta", StringComparison.Ordinal))
+        if (end == Scanning.ScanEnd.Failed)
         {
-            Toast.Error("Analisi non riuscita", message, () => Navigate("network"), tab: "Rete");
+            Toast.Error(L.T("Analisi non riuscita"), message, () => Navigate("network"), tab: L.T("Rete"));
         }
-        else if (message.StartsWith("Fermata", StringComparison.Ordinal))
+        else if (end == Scanning.ScanEnd.Stopped)
         {
-            Toast.Info("Analisi fermata", message, () => Navigate("network"), tab: "Rete");
+            Toast.Info(L.T("Analisi fermata"), message, () => Navigate("network"), tab: L.T("Rete"));
         }
-        else if (!message.StartsWith("Indica", StringComparison.Ordinal) && !message.StartsWith("Niente", StringComparison.Ordinal))
+        else
         {
-            Toast.Success("Analisi finita", message, () => Navigate("network"), tab: "Rete");
+            Toast.Success(L.T("Analisi finita"), message, () => Navigate("network"), tab: L.T("Rete"));
         }
     }
 

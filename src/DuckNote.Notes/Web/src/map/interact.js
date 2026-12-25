@@ -14,6 +14,7 @@ import { intersects, normalizeRect, moveSegment } from './geometry.js';
 import { under } from './layout.js';
 import { isMac, modKey } from '../common/dom.js';
 import { stop } from '../common/motion.js';
+import { L } from '../common/words.js';
 
 const SNAP_GUIDE = 6;
 const CLICK = 3;
@@ -21,7 +22,7 @@ const CLICK = 3;
 const snap = (value) => Math.round(value / GRID) * GRID;
 
 /** I lati di una scheda detti a parole, per i messaggi. */
-const SIDE_WORDS = { top: 'da sopra', bottom: 'da sotto', left: 'da sinistra', right: 'da destra' };
+const SIDE_WORDS = { top: L.T('da sopra'), bottom: L.T('da sotto'), left: L.T('da sinistra'), right: L.T('da destra') };
 
 export class Pointer {
   /**
@@ -249,6 +250,7 @@ export class Pointer {
           this.store.begin();
           this.scene.host.classList.add('dragging');
           this.scene.quick = true;
+          drag.held = this.store.held(drag.items);
         }
         const primary = drag.items.get(drag.primary) ?? drag.items.values().next().value;
         const guides = [];
@@ -266,7 +268,7 @@ export class Pointer {
           const link = this.store.find(id);
           if (link) link.points = points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
         }
-        this.store.moveTo(positions);
+        this.store.moveTo(positions, drag.held);
         this.scene.guides(guides);
         break;
       }
@@ -489,7 +491,7 @@ export class Pointer {
     const target = this.store.node(aim.node);
     if (!source || !target) return;
     if (aim.busy) {
-      this.ui.hint(`${aim.port.kind === 'cage' ? 'La SFP' : 'La porta'} ${aim.port.n} di ${target.name || 'quell\'apparato'} è già occupata: ogni porta tiene un cavo.`, 'crit');
+      this.ui.hint(L.T`${aim.port.kind === 'cage' ? L.T('La SFP') : L.T('La porta')} ${aim.port.n} di ${target.name || L.T('quell\'apparato')} è già occupata: ogni porta tiene un cavo.`, 'crit');
       return;
     }
     const extra = aim.port ? { pb: portLabel(map, target, aim.port.kind, aim.port.n) } : { sb: aim.side ?? '' };
@@ -498,9 +500,9 @@ export class Pointer {
     this.store.select([link.id]);
     if (aim.port) {
       this.flash([[aim.node, aim.port]]);
-      this.ui.hint(`Collegati: ${source.name || 'un apparato'} e ${aim.port.kind === 'cage' ? 'la SFP' : 'la porta'} ${aim.port.n} di ${target.name || 'un apparato'}.`, 'ok');
+      this.ui.hint(L.T`Collegati: ${source.name || L.T('un apparato')} e ${aim.port.kind === 'cage' ? L.T('la SFP') : L.T('la porta')} ${aim.port.n} di ${target.name || L.T('un apparato')}.`, 'ok');
     } else if (aim.side) {
-      this.ui.hint(`Collegati: il cavo entra in ${target.name || 'quell\'apparato'} ${SIDE_WORDS[aim.side]}, e ci resta.`, 'ok');
+      this.ui.hint(L.T`Collegati: il cavo entra in ${target.name || L.T('quell\'apparato')} ${SIDE_WORDS[aim.side]}, e ci resta.`, 'ok');
     }
   }
 
@@ -514,7 +516,7 @@ export class Pointer {
     if (!link || !aim.node) return;
     const target = this.store.node(aim.node);
     if (aim.busy) {
-      this.ui.hint(`${aim.port.kind === 'cage' ? 'La SFP' : 'La porta'} ${aim.port.n} di ${target.name || 'quell\'apparato'} è già occupata: ogni porta tiene un cavo.`, 'crit');
+      this.ui.hint(L.T`${aim.port.kind === 'cage' ? L.T('La SFP') : L.T('La porta')} ${aim.port.n} di ${target.name || L.T('quell\'apparato')} è già occupata: ogni porta tiene un cavo.`, 'crit');
       return;
     }
     const end = drag.end;
@@ -528,11 +530,11 @@ export class Pointer {
     this.store.select([link.id]);
     if (aim.port) {
       this.flash([[aim.node, aim.port]]);
-      this.ui.hint(`Cavo su ${aim.port.kind === 'cage' ? 'la SFP' : 'la porta'} ${aim.port.n} di ${target.name || 'un apparato'}.`, 'ok');
+      this.ui.hint(L.T`Cavo su ${aim.port.kind === 'cage' ? L.T('la SFP') : L.T('la porta')} ${aim.port.n} di ${target.name || L.T('un apparato')}.`, 'ok');
     } else if (aim.side) {
-      this.ui.hint(`Il capo resta ${SIDE_WORDS[aim.side]} di ${target.name || 'quell\'apparato'}, anche se gli apparati si spostano.`, 'ok');
+      this.ui.hint(L.T`Il capo resta ${SIDE_WORDS[aim.side]} di ${target.name || L.T('quell\'apparato')}, anche se gli apparati si spostano.`, 'ok');
     } else {
-      this.ui.hint(`Capo libero: esce dal lato di ${target.name || 'quell\'apparato'} rivolto all'altro apparato.`, 'ok');
+      this.ui.hint(L.T`Capo libero: esce dal lato di ${target.name || L.T('quell\'apparato')} rivolto all'altro apparato.`, 'ok');
     }
   }
 
@@ -540,7 +542,7 @@ export class Pointer {
   plug(drag, event) {
     const map = this.store.map;
     const source = this.store.node(drag.from);
-    const portName = (port) => `${port.kind === 'cage' ? 'la SFP' : 'la porta'} ${port.n}`;
+    const portName = (port) => `${port.kind === 'cage' ? L.T('la SFP') : L.T('la porta')} ${port.n}`;
     const aim = this.aim(drag, event.clientX, event.clientY);
 
     if (!aim.node) {
@@ -556,13 +558,13 @@ export class Pointer {
         const link = this.store.addLink(drag.from, node.id, { pa: label });
         this.store.select([node.id]);
         return link;
-      }, 'Collega un apparato nuovo');
+      }, L.T('Collega un apparato nuovo'));
       return;
     }
 
     const target = this.store.node(aim.node);
     if (aim.busy) {
-      this.ui.hint(`${portName(aim.port)[0].toUpperCase()}${portName(aim.port).slice(1)} di ${target.name || 'quell\'apparato'} è già occupata: ogni porta tiene un cavo.`, 'crit');
+      this.ui.hint(L.T`${portName(aim.port)[0].toUpperCase()}${portName(aim.port).slice(1)} di ${target.name || L.T('quell\'apparato')} è già occupata: ogni porta tiene un cavo.`, 'crit');
       return;
     }
 
@@ -580,7 +582,7 @@ export class Pointer {
       const farNode = this.store.find(link.id)?.[far];
       const farPort = farNode ? linkAtPortOf(this.store.map, link.id, far) : null;
       this.flash([[aim.node, port], [farNode, farPort]]);
-      this.ui.hint(`Cavo spostato su ${port ? `${portName(port)} di ` : ''}${target.name || 'un altro apparato'}.`, 'ok');
+      this.ui.hint(L.T`Cavo spostato su ${port ? L.T`${portName(port)} di ` : ''}${target.name || L.T('un altro apparato')}.`, 'ok');
       return;
     }
 
@@ -589,7 +591,7 @@ export class Pointer {
     if (link) {
       this.store.select([link.id]);
       this.flash([[drag.from, drag.port], [aim.node, port]]);
-      this.ui.hint(`Collegati: ${portName(drag.port)} di ${source.name || 'un apparato'} e ${port ? `${portName(port)} di ` : ''}${target.name || 'un apparato'}.`, 'ok');
+      this.ui.hint(L.T`Collegati: ${portName(drag.port)} di ${source.name || L.T('un apparato')} e ${port ? L.T`${portName(port)} di ` : ''}${target.name || L.T('un apparato')}.`, 'ok');
     }
   }
 
@@ -655,7 +657,7 @@ export class Pointer {
             const link = this.store.addLink(drag.from, node.id);
             this.store.select([node.id]);
             return link;
-          }, 'Collega un apparato nuovo');
+          }, L.T('Collega un apparato nuovo'));
         } else if (!drag.moved && this.ui.mode() === 'connect') {
           this.store.select([drag.from]);
         }

@@ -16,7 +16,7 @@ namespace DuckNote.Desktop.Pages;
 public sealed partial class NotesPage
 {
     private readonly StackPanel _quick = new() { Margin = new Thickness(10, 0, 10, 0), IsVisible = false };
-    private readonly TextBlock _booksHead = new() { Text = "Libri", FontSize = 11.5, FontWeight = FontWeight.SemiBold, Margin = new Thickness(18, 8, 0, 4), IsVisible = false };
+    private readonly TextBlock _booksHead = new() { Text = L.T("Libri"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Margin = new Thickness(18, 8, 0, 4), IsVisible = false };
     private string _quickShown = string.Empty;
     private HashSet<string> _quickIds = new(StringComparer.Ordinal);
 
@@ -52,8 +52,8 @@ public sealed partial class NotesPage
 
         HashSet<string> before = _quickIds;
         _quickIds = new(StringComparer.Ordinal);
-        Section("Preferiti", "star", "Yellow", OutlineTree.FavoritesKey, favorites, before);
-        Section("Recenti", "clock", "LabelTertiary", OutlineTree.RecentKey, recent, before);
+        Section(L.T("Preferiti"), "star", "Yellow", OutlineTree.FavoritesKey, favorites, before);
+        Section(L.T("Recenti"), "clock", "LabelTertiary", OutlineTree.RecentKey, recent, before);
         _quick.IsVisible = _booksHead.IsVisible = true;
     }
 
@@ -117,15 +117,17 @@ public sealed partial class NotesPage
             }
         }
 
-        ToolTip.SetTip(head, open ? $"Chiudi «{title}»" : $"Apri «{title}»");
+        ToolTip.SetTip(head, open ? L.F($"Chiudi «{title}»") : L.F($"Apri «{title}»"));
         Avalonia.Automation.AutomationProperties.SetName(head, $"{title}, {sheets.Count}");
         head.Click += (_, _) =>
         {
             bool on = !(_open.TryGetValue(key, out bool now) ? now : true);
             _open[key] = on;
-            ToolTip.SetTip(head, on ? $"Chiudi «{title}»" : $"Apri «{title}»");
+            ToolTip.SetTip(head, on ? L.F($"Chiudi «{title}»") : L.F($"Apri «{title}»"));
             Turn(chevron, on);
-            Roll(fold, on);
+            // l'altezza piena la misura Reveal, da libera: quella dell'ultimo fotogramma di una
+            // chiusura e' schiacciata a un pixel, e l'elenco si apriva di colpo alla fine
+            Motion.Reveal(fold, on, 260);
             RememberFolds(Shelf());
         };
 
@@ -162,37 +164,11 @@ public sealed partial class NotesPage
         string id = sheet.Id;
         row.Click += (_, _) => ShowSheet(id);
 
-        MenuItem open = new() { Header = "Apri", Icon = new Glyph { Kind = "sheet" } };
+        MenuItem open = new() { Header = L.T("Apri"), Icon = new Glyph { Kind = "sheet" } };
         open.Click += (_, _) => ShowSheet(id);
-        MenuItem favorite = new() { Header = _ws.IsFavorite(id) ? "Togli dai preferiti" : "Aggiungi ai preferiti", Icon = new Glyph { Kind = "star" } };
+        MenuItem favorite = new() { Header = _ws.IsFavorite(id) ? L.T("Togli dai preferiti") : L.T("Aggiungi ai preferiti"), Icon = new Glyph { Kind = "star" } };
         favorite.Click += (_, _) => _ws.ToggleFavorite(id);
         row.ContextMenu = new ContextMenu { Items = { open, favorite } };
         return row;
-    }
-
-    /// <summary>Una sezione si apre e si chiude come una tendina; quello che sta sotto scivola con lei.</summary>
-    private static void Roll(Border fold, bool open)
-    {
-        double from = fold.IsVisible ? fold.Bounds.Height : 0;
-        fold.IsVisible = true;
-        double full = ((Control)fold.Child!).DesiredSize.Height;
-
-        if (full <= 0)
-        {
-            fold.Height = double.NaN;
-            fold.Measure(new Size(fold.Bounds.Width > 0 ? fold.Bounds.Width : 240, double.PositiveInfinity));
-            full = fold.DesiredSize.Height;
-        }
-
-        Motion.Tween((fold, "roll"), from, open ? full : 0, 220, value =>
-        {
-            fold.Height = Math.Max(0, value);
-            fold.Opacity = full <= 0 ? 1 : Math.Clamp(value / full, 0, 1);
-        }, () =>
-        {
-            fold.Height = double.NaN;
-            fold.Opacity = 1;
-            fold.IsVisible = open;
-        }, open ? Curves.CubicOut : Curves.CubicInOut);
     }
 }

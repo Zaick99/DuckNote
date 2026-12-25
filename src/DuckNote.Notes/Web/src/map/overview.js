@@ -11,11 +11,12 @@ import { vlanTones, wireOf, strokeOf, toneVar, DASH, kindColor, CABLE_KINDS, exp
 import { CABLE } from './model.js';
 import { brandColor, logoSvg } from './vpn.js';
 import { peopleOf, homeDot, devicesText } from './people.js';
+import { L } from '../common/words.js';
 
 /** Le velocita' nell'ordine della legenda. */
 const SPEED_ORDER = ['10M', '100M', '1G', '2.5G', '5G', '10G', '25G', '40G', '100G'];
 /** I nomi dei tipi di cavo nella legenda. */
-const KIND_NAME = { eth: 'Rame', fiber: 'Fibra', wifi: 'Wi-Fi', vpn: 'VPN', wan: 'WAN (via Internet)' };
+const KIND_NAME = { eth: L.T('Rame'), fiber: L.T('Fibra'), wifi: 'Wi-Fi', vpn: 'VPN', wan: L.T('WAN (via Internet)') };
 
 function remembered() {
   try {
@@ -36,7 +37,7 @@ export function networksOf(map) {
     const ids = [...parseVlans(zone.vlan).ids];
     if (!zone.cidr && ids.length === 0) continue;
     for (const id of ids) covered.add(id);
-    rows.push({ key: zone.id, vlan: ids[0] ?? null, vlanText: zone.vlan, name: zone.name || 'Zona', cidr: zone.cidr, tone: zone.tone, zone });
+    rows.push({ key: zone.id, vlan: ids[0] ?? null, vlanText: zone.vlan, name: zone.name || L.T('Zona'), cidr: zone.cidr, tone: zone.tone, zone });
   }
   for (const vlan of mapVlans(map)) {
     if (covered.has(vlan.id) || (!vlan.own && !vlan.links)) continue;
@@ -96,7 +97,7 @@ export class Overview {
     this.nets = h('section', { class: 'dm-over-card dm-nets' });
     this.legend = h('section', { class: 'dm-over-card dm-legend' });
     this.people = h('section', { class: 'dm-over-card dm-over-people' });
-    this.el = h('div', { class: 'dm-overview', 'aria-label': 'Reti, persone e legenda' }, this.nets, this.people, this.legend);
+    this.el = h('div', { class: 'dm-overview', 'aria-label': L.T('Reti, persone e legenda') }, this.nets, this.people, this.legend);
   }
 
   toggle(which) {
@@ -113,7 +114,7 @@ export class Overview {
       class: 'dm-over-head',
       type: 'button',
       'aria-expanded': String(open),
-      title: open ? 'Chiudi il riquadro' : 'Apri il riquadro',
+      title: open ? L.T('Chiudi il riquadro') : L.T('Apri il riquadro'),
       onclick: () => this.toggle(which),
     }, h('span', { class: 'dm-over-title' }, title), h('span', { class: 'dm-spacer' }), icon(open ? uiIcons.down : uiIcons.left, 12));
   }
@@ -125,13 +126,13 @@ export class Overview {
 
     this.nets.hidden = rows.length === 0;
     if (rows.length) {
-      fill(this.nets, this.head('nets', 'Reti'), this.closed.nets ? null : h('div', { class: 'dm-net-list' }, ...rows.map((row) => {
+      fill(this.nets, this.head('nets', L.T('Reti')), this.closed.nets ? null : h('div', { class: 'dm-net-list' }, ...rows.map((row) => {
         const on = row.vlan != null && lit === row.vlan;
         return h('button', {
           class: `dm-net${on ? ' on' : ''}${lit != null && !on ? ' off' : ''}`,
           type: 'button',
           style: { '--net': toneVar(row.tone) },
-          title: row.vlan != null ? (on ? 'Mostra tutte le reti' : `Mostra solo la VLAN ${row.vlan}`) : 'Inquadra la zona',
+          title: row.vlan != null ? (on ? L.T('Mostra tutte le reti') : L.T`Mostra solo la VLAN ${row.vlan}`) : L.T('Inquadra la zona'),
           onclick: () => {
             if (row.vlan != null) this.actions.pickVlan(on ? null : row.vlan);
             else if (row.zone) this.actions.frameZone(row.zone);
@@ -139,8 +140,8 @@ export class Overview {
         },
         h('span', { class: 'dm-net-stripe' }),
         h('span', { class: 'dm-net-text' },
-          h('span', { class: 'dm-net-vlan' }, row.vlanText ? `VLAN ${row.vlanText}` : 'Rete'),
-          h('span', { class: 'dm-net-name' }, row.name || h('span', { class: 'dm-net-none' }, 'senza zona')),
+          h('span', { class: 'dm-net-vlan' }, row.vlanText ? `VLAN ${row.vlanText}` : L.T('Rete')),
+          h('span', { class: 'dm-net-name' }, row.name || h('span', { class: 'dm-net-none' }, L.T('senza zona'))),
           row.cidr ? h('span', { class: 'dm-net-cidr' }, row.cidr) : null));
       })));
     }
@@ -154,14 +155,14 @@ export class Overview {
         sample: line({ width: 2, color: kindColor(kind), dash: kind === 'wifi' ? DASH.dashed : kind === 'vpn' || kind === 'wan' ? DASH.dotted : null, round: kind === 'vpn' || kind === 'wan' }),
         label: KIND_NAME[kind] ?? CABLE[kind]?.label ?? kind,
       })),
-      ...(entries.trunk ? [{ key: 'trunk', sample: line({ width: 1.5, trunk: true }), label: 'Trunk (VLAN taggate)' }] : []),
-      ...(entries.portVlans ? [{ key: 'port-vlans', sample: bars(), label: 'VLAN delle porte · alta = non taggata' }] : []),
+      ...(entries.trunk ? [{ key: 'trunk', sample: line({ width: 1.5, trunk: true }), label: L.T('Trunk (VLAN taggate)') }] : []),
+      ...(entries.portVlans ? [{ key: 'port-vlans', sample: bars(), label: L.T('VLAN delle porte · alta = non taggata') }] : []),
       ...entries.vpns.map((vpn) => ({ key: `vpn-${vpn.id}`, sample: brandLine(vpn), label: vpn.label })),
-      ...(entries.exposed ? [{ key: 'exposed', sample: svg(exposedMarkup({}, 22, 5, 4.6)), label: entries.exposed === 1 ? 'Esposto su Internet' : `Esposti su Internet (${entries.exposed})` }] : []),
+      ...(entries.exposed ? [{ key: 'exposed', sample: svg(exposedMarkup({}, 22, 5, 4.6)), label: entries.exposed === 1 ? L.T('Esposto su Internet') : L.T`Esposti su Internet (${entries.exposed})` }] : []),
     ];
     this.legend.hidden = items.length === 0;
     if (items.length) {
-      fill(this.legend, this.head('legend', 'Legenda'), this.closed.legend ? null : h('div', { class: 'dm-legend-list' }, ...items.map((item) => h('div', { class: 'dm-legend-row', 'data-legend': item.key },
+      fill(this.legend, this.head('legend', L.T('Legenda')), this.closed.legend ? null : h('div', { class: 'dm-legend-list' }, ...items.map((item) => h('div', { class: 'dm-legend-row', 'data-legend': item.key },
         item.sample, h('span', { class: 'dm-legend-label' }, item.label)))));
     }
     // le persone: chi e' a casa e quanti apparati ha; un clic accende solo i suoi
@@ -171,13 +172,13 @@ export class Overview {
     // una mappa senza persone: il riquadro si svuota (non tiene quelle della mappa di prima)
     if (!people.length) fill(this.people);
     else {
-      fill(this.people, this.head('people', 'Persone'), this.closed.people ? null : h('div', { class: 'dm-net-list' }, ...people.map((one) => {
+      fill(this.people, this.head('people', L.T('Persone')), this.closed.people ? null : h('div', { class: 'dm-net-list' }, ...people.map((one) => {
         const on = person === one.id;
         return h('button', {
           class: `dm-net dm-over-person${on ? ' on' : ''}${person && !on ? ' off' : ''}`,
           type: 'button',
           'data-person': one.id,
-          title: on ? 'Torna a vedere tutta la mappa' : `Accende sulla mappa solo gli apparati di ${one.name}`,
+          title: on ? L.T('Torna a vedere tutta la mappa') : L.T`Accende sulla mappa solo gli apparati di ${one.name}`,
           onclick: () => this.actions.pickPerson?.(on ? null : one.id),
         }, homeDot(one), h('span', { class: 'dm-net-text' }, h('span', { class: 'dm-net-name' }, one.name), h('span', { class: 'dm-over-person-count' }, devicesText(one))));
       })));

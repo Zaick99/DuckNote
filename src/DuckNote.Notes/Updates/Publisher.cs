@@ -40,14 +40,14 @@ public static class Publisher
     {
         if (current.Identifier is { Length: > 0 } id && !string.Equals(id, next.Identifier, StringComparison.Ordinal))
         {
-            return $"la nuova versione non è DuckNote (identificativo {next.Identifier ?? "assente"} invece di {id})";
+            return L.F($"la nuova versione non è DuckNote (identificativo {next.Identifier ?? L.T("assente")} invece di {id})");
         }
 
         if (current.Team is { Length: > 0 } team && !string.Equals(team, next.Team, StringComparison.Ordinal))
         {
             return next.Team is null
-                ? "la nuova versione non è firmata dallo stesso sviluppatore (manca la firma Developer ID)"
-                : $"la nuova versione è firmata da un altro sviluppatore ({next.Team} invece di {team})";
+                ? L.T("la nuova versione non è firmata dallo stesso sviluppatore (manca la firma Developer ID)")
+                : L.F($"la nuova versione è firmata da un altro sviluppatore ({next.Team} invece di {team})");
         }
 
         return null;
@@ -65,7 +65,7 @@ public static class Publisher
         }
 
         return next is null
-            ? "la nuova versione non è firmata, o la sua firma non è valida"
-            : string.Equals(current, next, StringComparison.OrdinalIgnoreCase) ? null : "la nuova versione è firmata da un altro editore";
+            ? L.T("la nuova versione non è firmata, o la sua firma non è valida")
+            : string.Equals(current, next, StringComparison.OrdinalIgnoreCase) ? null : L.T("la nuova versione è firmata da un altro editore");
     }
 }

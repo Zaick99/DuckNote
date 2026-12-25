@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Text.RegularExpressions;
 
 namespace DuckNote.Scan;
@@ -59,7 +59,7 @@ public sealed partial class OuiVendorLookup : IVendorLookup
         }
         if ((first & 0x01) != 0)
         {
-            return "Indirizzo multicast";
+            return L.T("Indirizzo multicast");
         }
         if ((first & 0x02) != 0)
         {

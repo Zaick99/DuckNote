@@ -74,8 +74,8 @@ public static partial class CurrentUser
     /// <summary>Account e computer, come si scrivono: utente su PC-UFFICIO.</summary>
     public static string Where =>
         string.Equals(Environment.UserDomainName, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
-            ? $"{Environment.UserName} su {Environment.MachineName}"
-            : $"{Environment.UserDomainName}\\{Environment.UserName} su {Environment.MachineName}";
+            ? L.F($"{Environment.UserName} su {Environment.MachineName}")
+            : L.F($"{Environment.UserDomainName}\\{Environment.UserName} su {Environment.MachineName}");
 
     private const int Ducks = 26;
 

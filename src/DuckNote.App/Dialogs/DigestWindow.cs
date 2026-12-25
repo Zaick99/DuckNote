@@ -41,13 +41,13 @@ public sealed class DigestWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = owner.Left + Math.Max(0, (owner.ActualWidth - Width) / 2);
         Top = owner.Top + 50;
-        Title = "Riepilogo";
+        Title = L.T("Riepilogo");
 
-        TextBlock title = new() { Text = "Riepilogo", FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock title = new() { Text = L.T("Riepilogo"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Label");
-        TextBlock day = new() { Text = DateTime.Now.ToString("dddd d MMMM", CultureInfo.GetCultureInfo("it-IT")), FontSize = 12, Margin = new Thickness(10, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        TextBlock day = new() { Text = DateTime.Now.ToString("dddd d MMMM", CultureInfo.CurrentCulture), FontSize = 12, Margin = new Thickness(10, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         day.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
-        Button close = new() { Style = (Style)FindResource("Toolbtn"), Width = 28, Height = 28, ToolTip = "Chiudi (Esc)", Content = new TextBlock { Text = "\uE711", Style = (Style)FindResource("Icon"), FontSize = 11 } };
+        Button close = new() { Style = (Style)FindResource("Toolbtn"), Width = 28, Height = 28, ToolTip = L.T("Chiudi (Esc)"), Content = new TextBlock { Text = "\uE711", Style = (Style)FindResource("Icon"), FontSize = 11 } };
         close.Click += (_, _) => Finish();
         DockPanel head = new() { Margin = new Thickness(6, 2, 2, 8) };
         DockPanel.SetDock(close, Dock.Right);
@@ -57,8 +57,8 @@ public sealed class DigestWindow : Window
         TextBlock foot = new()
         {
             Text = network
-                ? "Dal calendario e dagli ultimi controlli: il riepilogo non avvia controlli nuovi."
-                : "Solo appunti: il riepilogo non dice lo stato della rete.",
+                ? L.T("Dal calendario e dagli ultimi controlli: il riepilogo non avvia controlli nuovi.")
+                : L.T("Solo appunti: il riepilogo non dice lo stato della rete."),
             FontSize = 11.5,
             Margin = new Thickness(8, 8, 8, 2),
             TextWrapping = TextWrapping.Wrap
@@ -110,7 +110,7 @@ public sealed class DigestWindow : Window
 
         if (_rows.Count == 0)
         {
-            TextBlock calm = new() { Text = _network ? "Tutto in ordine: niente in ritardo, niente da rinnovare, nessun host spento." : "Tutto in ordine: niente in ritardo e niente da rinnovare.", FontSize = 13, Margin = new Thickness(8, 14, 8, 14), TextWrapping = TextWrapping.Wrap };
+            TextBlock calm = new() { Text = _network ? L.T("Tutto in ordine: niente in ritardo, niente da rinnovare, nessun host spento.") : L.T("Tutto in ordine: niente in ritardo e niente da rinnovare."), FontSize = 13, Margin = new Thickness(8, 14, 8, 14), TextWrapping = TextWrapping.Wrap };
             calm.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
             _list.Children.Add(calm);
             return;
@@ -139,7 +139,7 @@ public sealed class DigestWindow : Window
 
         if (row.Fresh)
         {
-            TextBlock word = new() { Text = "Nuovo", FontSize = 10, FontWeight = FontWeights.SemiBold };
+            TextBlock word = new() { Text = L.T("Nuovo"), FontSize = 10, FontWeight = FontWeights.SemiBold };
             word.SetResourceReference(TextBlock.ForegroundProperty, "AccentInk");
             Border fresh = new() { CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = word };
             fresh.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
@@ -150,16 +150,16 @@ public sealed class DigestWindow : Window
         detail.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
 
         StackPanel actions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(Action(null, "Apri", "open", row, "Apri"));
+        actions.Children.Add(Action(null, L.T("Apri"), "open", row, L.T("Apri")));
 
         if (row.Kind is DigestKind.Late or DigestKind.Today or DigestKind.Renewal or DigestKind.Down or DigestKind.Stale)
         {
-            actions.Children.Add(Action("\uE9D5", null, "intervention", row, "Crea intervento"));
+            actions.Children.Add(Action("\uE9D5", null, "intervention", row, L.T("Crea intervento")));
         }
 
         if (row.Kind != DigestKind.Unknown)
         {
-            actions.Children.Add(Action("\uE823", null, "later", row, "Rimanda a domani"));
+            actions.Children.Add(Action("\uE823", null, "later", row, L.T("Rimanda a domani")));
         }
 
         DockPanel line = new();

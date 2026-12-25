@@ -11,7 +11,7 @@ namespace DuckNote.App.Editor;
 /// </summary>
 public sealed class TableCommands(RichTextBox editor, TextCommands commands)
 {
-    private const string Placeholder = "Colonna";
+    private static readonly string Placeholder = L.T("Colonna");
 
     private static readonly Thickness CellBorder = new(0, 0, 1, 1);
     private static readonly Thickness TableEdge = new(1, 1, 0, 0);
@@ -37,7 +37,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
 
         if (Inside() is not null)
         {
-            Refused?.Invoke("Il cursore è dentro una tabella: escine per crearne un'altra.");
+            Refused?.Invoke(L.T("Il cursore è dentro una tabella: escine per crearne un'altra."));
             return;
         }
 
@@ -86,6 +86,36 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
         Land(landing);
     }
 
+    /// <summary>
+    /// Tab nella tabella: la cella dopo (con Maiusc quella prima), a capo di riga in riga;
+    /// dall'ultima si apre una riga nuova, cosi' una tabella si riempie senza lasciare la
+    /// tastiera. False fuori dalle tabelle: Tab fa quello di sempre.
+    /// </summary>
+    public bool Hop(bool forward)
+    {
+        if (Inside() is not { } spot)
+        {
+            return false;
+        }
+
+        List<TableCell> cells = [.. spot.Group.Rows.SelectMany(row => row.Cells)];
+        int next = cells.IndexOf(spot.Cell) + (forward ? 1 : -1);
+
+        if (next == cells.Count)
+        {
+            AddRow();
+            return true;
+        }
+
+        if (next >= 0 && cells[next].Blocks.LastBlock is Paragraph last)
+        {
+            editor.CaretPosition = last.ContentEnd;
+            editor.Focus();
+        }
+
+        return true;
+    }
+
     public void AddRow() => AddRow(below: true);
 
     /// <summary>Una riga sopra a quella del cursore. Non sopra l'intestazione: la prima riga resta lei.</summary>
@@ -95,7 +125,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
     {
         if (Inside() is not { } spot)
         {
-            Refused?.Invoke("Metti il cursore dentro una tabella.");
+            Refused?.Invoke(L.T("Metti il cursore dentro una tabella."));
             return;
         }
 
@@ -103,7 +133,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
 
         if (!below && at == 0 && IsHeader(spot))
         {
-            Refused?.Invoke("L'intestazione resta la prima riga: sopra non si aggiunge.");
+            Refused?.Invoke(L.T("L'intestazione resta la prima riga: sopra non si aggiunge."));
             return;
         }
 
@@ -134,7 +164,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
     {
         if (Inside() is not { } spot)
         {
-            Refused?.Invoke("Metti il cursore dentro una tabella.");
+            Refused?.Invoke(L.T("Metti il cursore dentro una tabella."));
             return;
         }
 
@@ -142,7 +172,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
 
         if (at == 0)
         {
-            Refused?.Invoke("L'intestazione non si toglie: per togliere tutto, seleziona la tabella e cancellala.");
+            Refused?.Invoke(L.T("L'intestazione non si toglie: per togliere tutto, seleziona la tabella e cancellala."));
             return;
         }
 
@@ -163,7 +193,7 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
     {
         if (Inside() is not { } spot)
         {
-            Refused?.Invoke("Metti il cursore dentro una tabella.");
+            Refused?.Invoke(L.T("Metti il cursore dentro una tabella."));
             return;
         }
 
@@ -186,13 +216,13 @@ public sealed class TableCommands(RichTextBox editor, TextCommands commands)
     {
         if (Inside() is not { } spot)
         {
-            Refused?.Invoke("Metti il cursore dentro una tabella.");
+            Refused?.Invoke(L.T("Metti il cursore dentro una tabella."));
             return;
         }
 
         if (spot.Row.Cells.Count <= 1)
         {
-            Refused?.Invoke("Resta una colonna sola.");
+            Refused?.Invoke(L.T("Resta una colonna sola."));
             return;
         }
 

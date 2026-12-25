@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using DuckNote.Notes.Search;
 
 namespace DuckNote.Notes.Outline;
 
@@ -43,6 +43,9 @@ public sealed record OutlineRow
     /// <summary>Quante volte il filtro compare nel testo della pagina (0 = non mostrarlo).</summary>
     public int Hits { get; init; }
 
+    /// <summary>Niente era uguale a quello che si e' cercato: questa riga ci somiglia.</summary>
+    public bool Near { get; init; }
+
     /// <summary>
     /// Sotto il nome di una pagina, come nelle Note: la prima riga del testo che non e' il titolo,
     /// o con la ricerca la riga in cui si e' trovata la parola. Vuota se la pagina non ha testo.
@@ -66,8 +69,10 @@ public sealed record OutlineRow
 /// La struttura delle pagine (e, se ci sono, dei libri: sotto ogni libro le sue pagine). Sotto ogni pagina i suoi titoli di primo grado, sotto ognuno
 /// quelli di secondo grado che lo seguono. Un secondo grado senza un primo davanti sta sotto
 /// la pagina: nessun titolo sparisce per come e' scritta la nota. Il terzo grado e' dettaglio
-/// e resta fuori. Il filtro cerca nei nomi, nei titoli e nel testo; una pagina trovata solo nel
-/// testo dice quante volte.
+/// e resta fuori. Il filtro cerca nei nomi, nei titoli e nel testo, come la palette
+/// (<see cref="WordSearch"/>): tutte le parole, in qualsiasi ordine, anche una nel nome e una nel
+/// testo; se non c'e' niente di uguale, quello che somiglia. Una pagina trovata nel testo dice
+/// quante volte.
 /// </summary>
 public static class OutlineTree
 {
@@ -83,12 +88,29 @@ public static class OutlineTree
     public static IReadOnlyList<OutlineRow> Build(
         IEnumerable<OutlinePage> pages, string? currentPageId, string? filter, IReadOnlyDictionary<string, bool> open)
     {
-        string wanted = (filter ?? string.Empty).Trim();
+        OutlinePage[] all = [.. pages];
+        string[] words = WordSearch.Words(filter);
+        IReadOnlyList<OutlineRow> found = Pages(all, currentPageId, new Wanted(words, false), open);
+        return found.Count > 0 || words.Length == 0 ? found : Pages(all, currentPageId, new Wanted(words, true), open);
+    }
+
+    /// <summary>Le parole cercate, uguali o anche solo somiglianti.</summary>
+    private sealed record Wanted(string[] Words, bool Near)
+    {
+        public static readonly Wanted Everything = new([], false);
+
+        public bool IsEmpty => Words.Length == 0;
+
+        public bool In(params ReadOnlySpan<string> folded) => IsEmpty || WordSearch.All(Words, Near, folded);
+    }
+
+    private static List<OutlineRow> Pages(OutlinePage[] pages, string? currentPageId, Wanted wanted, IReadOnlyDictionary<string, bool> open)
+    {
         List<Node> roots = [];
 
         foreach (OutlinePage page in pages)
         {
-            if (Branch(page, currentPageId, wanted, open) is { } root)
+            if (Branch(page, currentPageId, wanted, string.Empty, open) is { } root)
             {
                 Tag(root, string.Empty, Stable(page.Id) % Palette);
                 roots.Add(root);
@@ -109,15 +131,22 @@ public static class OutlineTree
     public static IReadOnlyList<OutlineRow> Build(
         IEnumerable<OutlineVolume> volumes, string? currentPageId, string? filter, IReadOnlyDictionary<string, bool> open)
     {
-        string wanted = (filter ?? string.Empty).Trim();
-        List<Node> roots = [];
         OutlineVolume[] shelf = [.. volumes];
+        string[] words = WordSearch.Words(filter);
+        IReadOnlyList<OutlineRow> found = Books(shelf, currentPageId, new Wanted(words, false), open);
+        return found.Count > 0 || words.Length == 0 ? found : Books(shelf, currentPageId, new Wanted(words, true), open);
+    }
+
+    private static List<OutlineRow> Books(OutlineVolume[] shelf, string? currentPageId, Wanted wanted, IReadOnlyDictionary<string, bool> open)
+    {
+        List<Node> roots = [];
         IReadOnlyDictionary<string, int> colours = Colours(shelf.Select(volume => volume.Id));
 
         foreach (OutlineVolume volume in shelf)
         {
-            bool named = wanted.Length > 0 && Matches(wanted, volume.Title);
-            string inner = named ? string.Empty : wanted;
+            string title = PaletteIndex.Fold(volume.Title);
+            bool named = !wanted.IsEmpty && wanted.In(title);
+            Wanted inner = named ? Wanted.Everything : wanted;
             string key = $"v:{volume.Id}";
 
             Node root = new()
@@ -133,20 +162,21 @@ public static class OutlineTree
                     Depth = 0,
                     IsOpen = !open.TryGetValue(key, out bool unfolded) || unfolded,
                     Colour = colours[volume.Id],
-                    Pages = volume.Pages.Count
+                    Pages = volume.Pages.Count,
+                    Near = wanted.Near
                 }
             };
 
             foreach (OutlinePage page in volume.Pages)
             {
-                if (Branch(page, currentPageId, inner, open) is { } branch)
+                if (Branch(page, currentPageId, inner, title, open) is { } branch)
                 {
                     Tag(branch, volume.Id, colours[volume.Id]);
                     root.Children.Add(branch);
                 }
             }
 
-            if (wanted.Length == 0 || named || root.Children.Count > 0)
+            if (wanted.IsEmpty || named || root.Children.Count > 0)
             {
                 roots.Add(root);
             }
@@ -157,9 +187,6 @@ public static class OutlineTree
 
         return rows;
     }
-
-    public static bool Matches(string filter, string text) =>
-        filter.Length == 0 || text.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Al massimo tante chiavi chiuse da ricordare: un settings.json scritto a mano non cresce senza fine.</summary>
     public const int MostClosed = 2000;
@@ -223,6 +250,11 @@ public static class OutlineTree
     /// </summary>
     public static string Preview(string title, string body, string wanted = "", IReadOnlyList<Heading>? headings = null)
     {
+        if (WordSearch.Words(wanted) is { Length: > 0 } words)
+        {
+            return Preview(title, body, new Wanted(words, false));
+        }
+
         foreach (ReadOnlySpan<char> raw in body.AsSpan().EnumerateLines())
         {
             ReadOnlySpan<char> line = raw.Trim();
@@ -232,19 +264,6 @@ public static class OutlineTree
                 continue;
             }
 
-            if (wanted.Length > 0)
-            {
-                int at = line.IndexOf(wanted, StringComparison.OrdinalIgnoreCase);
-
-                if (at < 0)
-                {
-                    continue;
-                }
-
-                // la parola resta in vista anche in fondo a una riga lunga
-                return at > 18 ? "…" + Tidy(line[(at - 12)..]) : Tidy(line);
-            }
-
             if (!line.Equals(title.AsSpan().Trim(), StringComparison.OrdinalIgnoreCase) && !IsHeading(line, headings))
             {
                 return Tidy(line);
@@ -252,6 +271,43 @@ public static class OutlineTree
         }
 
         return string.Empty;
+    }
+
+    /// <summary>La riga che ha piu' parole fra quelle cercate, tagliata attorno alla prima.</summary>
+    private static string Preview(string title, string body, Wanted wanted)
+    {
+        string best = string.Empty;
+        int most = 0;
+
+        foreach (ReadOnlySpan<char> raw in body.AsSpan().EnumerateLines())
+        {
+            ReadOnlySpan<char> line = raw.Trim();
+
+            if (line.IsEmpty)
+            {
+                continue;
+            }
+
+            string folded = PaletteIndex.Fold(line.ToString());
+            int[] spots = [.. wanted.Words.Select(word => WordSearch.Place(folded, word, wanted.Near).At).Where(at => at >= 0)];
+
+            if (spots.Length <= most)
+            {
+                continue;
+            }
+
+            // la parola resta in vista anche in fondo a una riga lunga
+            int at = spots.Min();
+            most = spots.Length;
+            best = at > 18 ? "…" + Tidy(line[(at - 12)..]) : Tidy(line);
+
+            if (most == wanted.Words.Length)
+            {
+                break;
+            }
+        }
+
+        return best;
     }
 
     private static bool IsHeading(ReadOnlySpan<char> line, IReadOnlyList<Heading>? headings)
@@ -332,14 +388,12 @@ public static class OutlineTree
         return false;
     }
 
-    public static int Count(string text, string word) =>
-        word.Length == 0 ? 0 : Regex.Matches(text, Regex.Escape(word), RegexOptions.IgnoreCase).Count;
-
-    private static Node? Branch(OutlinePage page, string? current, string filter, IReadOnlyDictionary<string, bool> open)
+    private static Node? Branch(OutlinePage page, string? current, Wanted wanted, string book, IReadOnlyDictionary<string, bool> open)
     {
         string key = $"p:{page.Id}";
-        bool named = Matches(filter, page.Title);
-        string inner = named ? string.Empty : filter;
+        string title = PaletteIndex.Fold(page.Title);
+        bool named = wanted.In(title);
+        Wanted inner = named ? Wanted.Everything : wanted;
 
         Node root = Make(key, page.Id, true, page.Title, 0, -1, open, page.Id == current);
         root.Row = root.Row with { Preview = Preview(page.Title, page.Body, string.Empty, page.Headings) };
@@ -347,7 +401,7 @@ public static class OutlineTree
 
         foreach (Heading heading in page.Headings.Where(h => h.Level is 1 or 2))
         {
-            if (!Matches(inner, heading.Text))
+            if (!inner.In(inner.IsEmpty ? string.Empty : PaletteIndex.Fold(heading.Text)))
             {
                 continue;
             }
@@ -366,14 +420,24 @@ public static class OutlineTree
             }
         }
 
-        if (filter.Length == 0 || named || root.Children.Count > 0)
+        if (wanted.IsEmpty || named || root.Children.Count > 0)
         {
             return root;
         }
 
-        int hits = Count(page.Body, filter);
+        // le parole possono stare una nel nome del libro, una nel titolo e una nel testo
+        string body = PaletteIndex.Fold(page.Body);
 
-        return hits == 0 ? null : new Node { Row = root.Row with { Hits = hits, Preview = Preview(page.Title, page.Body, filter) } };
+        if (!wanted.In(title, body, book))
+        {
+            return null;
+        }
+
+        string line = Preview(page.Title, page.Body, wanted);
+        return new Node
+        {
+            Row = root.Row with { Hits = WordSearch.Count(body, wanted.Words), Near = wanted.Near, Preview = line.Length > 0 ? line : root.Row.Preview }
+        };
     }
 
     private static void Tag(Node node, string volumeId, int colour)

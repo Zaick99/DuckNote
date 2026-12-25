@@ -14,14 +14,13 @@ public static class MapPage
     private static readonly Lazy<string> Style = new(() => Resource("DuckNote.Notes.map.css"));
 
     /// <summary>La pagina intera; <paramref name="emptyArt"/> e' il PNG dell'invito della mappa vuota.</summary>
-    public static string Html(byte[]? emptyArt = null)
+    public static string Html(WebBoot boot, byte[]? emptyArt = null)
     {
         string art = emptyArt is { Length: > 0 } ? $"<style>:root{{--empty-art:url(data:image/png;base64,{Convert.ToBase64String(emptyArt)})}}</style>" : string.Empty;
 
-        return "<!doctype html><html lang=\"it\"><head><meta charset=\"utf-8\">"
-               + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        return boot.Head()
                + "<style>" + Style.Value + "</style>" + art + "</head><body>"
-               + "<script>" + Script.Value + "</script></body></html>";
+               + boot.Script(Script.Value) + "</body></html>";
     }
 
     /// <summary>

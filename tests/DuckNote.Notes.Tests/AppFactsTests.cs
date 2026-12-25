@@ -76,10 +76,10 @@ public sealed class AppFactsTests : IDisposable
         NoteFacts facts = AppFacts.Note(3, map, agenda.Write(), groups);
 
         Assert.Equal(new NoteFacts(3, 2, 4, 2, 1, 1), facts);
-        Assert.Equal("3 fogli", facts.SheetsText);
+        Assert.Equal("3 pagine", facts.SheetsText);
         Assert.Equal("2 mappe, 4 apparati e 2 cavi", facts.MapsText);
         Assert.Equal("1 voce nel calendario · 1 gruppo di scansione", facts.MoreText);
-        Assert.Equal($"3 fogli · 2 mappe, 4 apparati e 2 cavi{Environment.NewLine}1 voce nel calendario · 1 gruppo di scansione", facts.Text);
+        Assert.Equal($"3 pagine · 2 mappe, 4 apparati e 2 cavi{Environment.NewLine}1 voce nel calendario · 1 gruppo di scansione", facts.Text);
         Assert.Equal((2, 4, 2), NetworkMap.Totals(map));
     }
 
@@ -88,7 +88,7 @@ public sealed class AppFactsTests : IDisposable
     {
         NoteFacts facts = AppFacts.Note(1, null, null, null);
 
-        Assert.Equal("1 foglio", facts.SheetsText);
+        Assert.Equal("1 pagina", facts.SheetsText);
         Assert.Equal("nessuna mappa", facts.MapsText);
         Assert.Equal("0 voci nel calendario · 0 gruppi di scansione", facts.MoreText);
         Assert.Equal((0, 0, 0), NetworkMap.Totals(Encoding.UTF8.GetBytes("non e' json")));

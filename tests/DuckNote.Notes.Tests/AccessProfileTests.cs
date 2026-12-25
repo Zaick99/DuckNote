@@ -121,16 +121,18 @@ public class AccessProfileTests
         List<AccessProfile> all = [good];
 
         Assert.Null(AccessProfiles.Problem(good, all));
-        Assert.Contains("nome", AccessProfiles.Problem(new AccessProfile { Name = " " }, all), StringComparison.Ordinal);
-        Assert.Contains("già un accesso", AccessProfiles.Problem(new AccessProfile { Name = "SWITCH" }, all), StringComparison.Ordinal);
-        Assert.Contains("utente", AccessProfiles.Problem(new AccessProfile { Name = "v3", SnmpVersion = "3" }, all), StringComparison.Ordinal);
-        Assert.Contains("chiave", AccessProfiles.Problem(new AccessProfile { Name = "UniFi", Kind = AccessProfile.UniFi }, all), StringComparison.Ordinal);
-        Assert.Contains("utente", AccessProfiles.Problem(new AccessProfile { Name = "Router", Kind = AccessProfile.MikroTik }, all), StringComparison.Ordinal);
+        Assert.Equal(AccessField.Key, AccessProfiles.Problem(new AccessProfile { Name = "UniFi", Kind = AccessProfile.UniFi }, all)!.Field);
+        Assert.Equal(AccessField.Hosts, AccessProfiles.Problem(new AccessProfile { Name = "Reti", Hosts = "10.0.0.0/40" }, all)!.Field);
+        Assert.Contains("nome", AccessProfiles.Problem(new AccessProfile { Name = " " }, all)!.Text, StringComparison.Ordinal);
+        Assert.Contains("già un accesso", AccessProfiles.Problem(new AccessProfile { Name = "SWITCH" }, all)!.Text, StringComparison.Ordinal);
+        Assert.Contains("utente", AccessProfiles.Problem(new AccessProfile { Name = "v3", SnmpVersion = "3" }, all)!.Text, StringComparison.Ordinal);
+        Assert.Contains("chiave", AccessProfiles.Problem(new AccessProfile { Name = "UniFi", Kind = AccessProfile.UniFi }, all)!.Text, StringComparison.Ordinal);
+        Assert.Contains("utente", AccessProfiles.Problem(new AccessProfile { Name = "Router", Kind = AccessProfile.MikroTik }, all)!.Text, StringComparison.Ordinal);
         Assert.Contains("non è un indirizzo",
-            AccessProfiles.Problem(new AccessProfile { Name = "UniFi", Kind = AccessProfile.UniFi, ApiKey = "k", Address = "https://192.168.1.1/manage" }, all), StringComparison.Ordinal);
+            AccessProfiles.Problem(new AccessProfile { Name = "UniFi", Kind = AccessProfile.UniFi, ApiKey = "k", Address = "https://192.168.1.1/manage" }, all)!.Text, StringComparison.Ordinal);
         Assert.Contains("«10.0.0.0/40»",
-            AccessProfiles.Problem(new AccessProfile { Name = "Reti", Hosts = "10.0.0.0/40" }, all), StringComparison.Ordinal);
-        Assert.Contains("«sw?»", AccessProfiles.Problem(new AccessProfile { Name = "Nomi", Hosts = "sw?" }, all), StringComparison.Ordinal);
+            AccessProfiles.Problem(new AccessProfile { Name = "Reti", Hosts = "10.0.0.0/40" }, all)!.Text, StringComparison.Ordinal);
+        Assert.Contains("«sw?»", AccessProfiles.Problem(new AccessProfile { Name = "Nomi", Hosts = "sw?" }, all)!.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -238,7 +240,7 @@ public class AccessProfileTests
     {
         AccessProfile hand = new AccessProfile { Name = "@v1", Community = "mano" }.Sane();
         Assert.Equal("v1", hand.Name);
-        Assert.Equal("Un nome che comincia con @ è degli accessi già pronti della scheda: scegline un altro.", AccessProfiles.Problem(new AccessProfile { Name = " @casa" }, []));
+        Assert.Equal("Un nome che comincia con @ è degli accessi già pronti della scheda: scegline un altro.", AccessProfiles.Problem(new AccessProfile { Name = " @casa" }, [])!.Text);
 
         // anche se ce n'e' uno cosi' (scritto prima delle regole), la scheda non lo vede e @v1 resta quello pronto
         AppSettings settings = new() { SnmpCommunity = "casa" };

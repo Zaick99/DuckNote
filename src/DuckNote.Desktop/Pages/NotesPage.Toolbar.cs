@@ -71,85 +71,85 @@ public sealed partial class NotesPage
 
     private static string Alt => OperatingSystem.IsMacOS() ? "⌥" : "Alt+";
 
-    private static string Shift => OperatingSystem.IsMacOS() ? "⇧" : "Maiusc+";
+    private static string Shift => OperatingSystem.IsMacOS() ? "⇧" : L.T("Maiusc+");
 
     private IReadOnlyList<Tool> Tools() =>
     [
         // con la barra laterale aperta, Nuovo foglio e la ricerca nei fogli stanno gia' li' (+ e lente):
         // nella barra del foglio compaiono quando la barra laterale e' nascosta
-        new("foglio", "Nuovo foglio", () => Icon("add"), () => AddSheet())
+        new("pagina", L.T("Nuova pagina"), () => Icon("add"), () => AddSheet())
         {
             Keys = $"{Mod}N", CanRun = _ => !_ws.IsLocked && !_ws.IsDamaged, Shown = _ => !SidebarShown,
-            Hint = "Un foglio vuoto in fondo alla nota, col cursore sul titolo."
+            Hint = L.T("Una pagina vuota in fondo alla nota, col cursore sul titolo.")
         },
-        new("foglio", "Cerca nel foglio", () => Icon("search"), () => Command("find"))
+        new("pagina", L.T("Cerca nella pagina"), () => Icon("search"), () => Command("find"))
         {
-            Keys = $"{Mod}F", Always = true, Hint = "Cerca e sostituisci nel foglio aperto. F3 va alla successiva."
+            Keys = $"{Mod}F", Always = true, Hint = L.T("Cerca e sostituisci nella pagina aperta. F3 va alla successiva.")
         },
-        new("foglio", "Cerca in tutti i fogli", () => SearchAll(), () => ShowFilter(true))
+        new("pagina", L.T("Cerca in tutte le pagine"), () => SearchAll(), () => ShowFilter(true))
         {
             Keys = $"{Mod}{Shift}F", Always = true, Shown = _ => !SidebarShown,
-            Hint = "Mostra nella barra laterale solo i fogli che contengono le parole cercate."
+            Hint = L.T("Mostra nella barra laterale solo le pagine che contengono le parole cercate.")
         },
 
-        new("storia", "Annulla", () => Icon("undo"), () => Command("undo")) { Keys = $"{Mod}Z", CanRun = s => Flag(s, "canUndo") },
-        new("storia", "Ripeti", () => Icon("redo"), () => Command("redo")) { Keys = $"{Mod}Y", CanRun = s => Flag(s, "canRedo") },
+        new("storia", L.In("undo", "Annulla"), () => Icon("undo"), () => Command("undo")) { Keys = $"{Mod}Z", CanRun = s => Flag(s, "canUndo") },
+        new("storia", L.T("Ripeti"), () => Icon("redo"), () => Command("redo")) { Keys = $"{Mod}Y", CanRun = s => Flag(s, "canRedo") },
 
-        StyleTool("Testo normale", "T", 13, "text", $"{Mod}{Alt}0", "Toglie titolo, citazione o codice dalla riga."),
-        StyleTool("Titolo 1", "H1", 13, "h1", $"{Mod}{Alt}1", "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        StyleTool("Titolo 2", "H2", 11.5, "h2", $"{Mod}{Alt}2", "Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        StyleTool("Titolo 3", "H3", 10, "h3", $"{Mod}{Alt}3", "Oppure scrivi ### e uno spazio a inizio riga."),
-        StyleTool("Citazione", "quote", 0, "quote", OperatingSystem.IsMacOS() ? "⌥⌘4" : $"{Mod}{Shift}Q", "Oppure scrivi > e uno spazio a inizio riga."),
-        new("stile", "Blocco di codice", () => Icon("code"), () => Command("codeBlock"))
+        StyleTool(L.T("Testo normale"), "T", 13, "text", $"{Mod}{Alt}0", L.T("Toglie titolo, citazione o codice dalla riga.")),
+        StyleTool(L.T("Titolo 1"), "H1", 13, "h1", $"{Mod}{Alt}1", L.T("Oppure scrivi # e uno spazio a inizio riga. Va nell'indice delle pagine.")),
+        StyleTool(L.T("Titolo 2"), "H2", 11.5, "h2", $"{Mod}{Alt}2", L.T("Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice delle pagine.")),
+        StyleTool(L.T("Titolo 3"), "H3", 10, "h3", $"{Mod}{Alt}3", L.T("Oppure scrivi ### e uno spazio a inizio riga.")),
+        StyleTool(L.T("Citazione"), "quote", 0, "quote", OperatingSystem.IsMacOS() ? "⌥⌘4" : $"{Mod}{Shift}Q", L.T("Oppure scrivi > e uno spazio a inizio riga.")),
+        new("stile", L.T("Blocco di codice"), () => Icon("code"), () => Command("codeBlock"))
         {
-            Under = "Stile", Keys = $"{Mod}{Alt}C", IsOn = s => Text(s, "look") == "code", Shown = s => !Flag(s, "inTable"),
-            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio."
+            Under = L.T("Stile"), Keys = $"{Mod}{Alt}C", IsOn = s => Text(s, "look") == "code", Shown = s => !Flag(s, "inTable"),
+            Hint = L.T("Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio.")
         },
-        new("stile", "Togli la formattazione", () => Icon("clear"), () => Command("clear"))
+        new("stile", L.T("Togli la formattazione"), () => Icon("clear"), () => Command("clear"))
         {
-            Under = "Stile", Keys = OperatingSystem.IsMacOS() ? "⇧⌘Spazio" : $"{Mod}Spazio", Shown = s => !Flag(s, "inTable"), Hint = "Toglie segni e tipo di riga dalla selezione."
+            Under = L.T("Stile"), Keys = OperatingSystem.IsMacOS() ? L.T("⇧⌘Spazio") : L.F($"{Mod}Spazio"), Shown = s => !Flag(s, "inTable"), Hint = L.T("Toglie segni e tipo di riga dalla selezione.")
         },
         // nelle celle ci sono solo righe di testo: li' al posto di «Stile» c'e' «Tabella»
-        TableTool("Aggiungi riga sopra", "addRowAbove", outsideHeader: true),
-        TableTool("Aggiungi riga sotto", "addRow"),
-        TableTool("Aggiungi colonna a sinistra", "addColumnLeft"),
-        TableTool("Aggiungi colonna a destra", "addColumn"),
-        TableTool("Togli riga", "removeRow", outsideHeader: true),
-        TableTool("Togli colonna", "removeColumn"),
+        TableTool(L.T("Aggiungi riga sopra"), "addRowAbove", outsideHeader: true),
+        TableTool(L.T("Aggiungi riga sotto"), "addRow"),
+        TableTool(L.T("Aggiungi colonna a sinistra"), "addColumnLeft"),
+        TableTool(L.T("Aggiungi colonna a destra"), "addColumn"),
+        TableTool(L.T("Togli riga"), "removeRow", outsideHeader: true),
+        TableTool(L.T("Togli colonna"), "removeColumn"),
 
-        MarkTool("Grassetto", () => Letters("B", 13.5, FontWeight.Bold), "bold", $"{Mod}B"),
-        MarkTool("Corsivo", () => Letters("I", 13.5, FontWeight.SemiBold, FontStyle.Italic), "italic", $"{Mod}I"),
-        MarkTool("Sottolineato", () => Letters("U", 13, FontWeight.SemiBold, decorations: TextDecorations.Underline), "underline", $"{Mod}U"),
-        MarkTool("Barrato", () => Letters("S", 13, FontWeight.SemiBold, decorations: TextDecorations.Strikethrough), "strike", $"{Mod}{Shift}X"),
-        MarkTool("Evidenziato", () => Marker(), "highlight", OperatingSystem.IsMacOS() ? "⇧⌘H" : $"{Mod}{Alt}H"),
-        new("segni", "Colore del testo", () => Coloured(), () => { })
+        MarkTool(L.T("Grassetto"), () => Letters("B", 13.5, FontWeight.Bold), "bold", $"{Mod}B"),
+        MarkTool(L.T("Corsivo"), () => Letters("I", 13.5, FontWeight.SemiBold, FontStyle.Italic), "italic", $"{Mod}I"),
+        MarkTool(L.T("Sottolineato"), () => Letters("U", 13, FontWeight.SemiBold, decorations: TextDecorations.Underline), "underline", $"{Mod}U"),
+        MarkTool(L.T("Barrato"), () => Letters("S", 13, FontWeight.SemiBold, decorations: TextDecorations.Strikethrough), "strike", $"{Mod}{Shift}X"),
+        MarkTool(L.T("Evidenziato"), () => Marker(), "highlight", OperatingSystem.IsMacOS() ? "⇧⌘H" : $"{Mod}{Alt}H"),
+        new("segni", L.T("Colore del testo"), () => Coloured(), () => { })
         {
-            Hint = "Sulla selezione, sulla parola sotto il cursore o su quel che scrivi dopo. Segue il tema chiaro o scuro.",
+            Hint = L.T("Sulla selezione, sulla parola sotto il cursore o su quel che scrivi dopo. Segue il tema chiaro o scuro."),
             Menu = [.. ThemeColours.TextColours.Select(colour =>
                 (colour.Name, (Action)(() => Command("colour", colour.Token)), (Func<JsonNode, bool>)(_ => true), (Func<Control?>?)(() => Swatch(colour.Token))))]
         },
-        MarkTool("Codice nel testo", () => Letters("</>", 10, FontWeight.SemiBold, mono: true), "code", $"{Mod}E"),
+        MarkTool(L.T("Codice nel testo"), () => Letters("</>", 10, FontWeight.SemiBold, mono: true), "code", $"{Mod}E"),
 
-        ListTool("Elenco puntato", "bullet", $"{Mod}{Shift}8", "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi - e uno spazio a inizio riga."),
-        ListTool("Elenco numerato", "number", $"{Mod}{Shift}7", "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi 1. e uno spazio."),
-        ListTool("Spunte", "todo", $"{Mod}{Shift}9", "Clic sul quadratino per segnarla fatta. Maiusc+Invio aggiunge una spunta. Oppure scrivi [] e uno spazio."),
+        ListTool(L.T("Elenco puntato"), "bullet", $"{Mod}{Shift}8", L.T("Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi - e uno spazio a inizio riga.")),
+        ListTool(L.T("Elenco numerato"), "number", $"{Mod}{Shift}7", L.T("Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi 1. e uno spazio.")),
+        ListTool(L.T("Spunte"), "todo", $"{Mod}{Shift}9", L.T("Clic sul quadratino per segnarla fatta. Maiusc+Invio aggiunge una spunta. Oppure scrivi [] e uno spazio.")),
 
-        new("inserisci", "Tabella", () => Icon("table"), () => Command("table")) { Under = "Inserisci", CanRun = s => !Flag(s, "inTable") },
-        new("inserisci", "Immagine", () => Icon("image"), PickPicture) { Under = "Inserisci", Hint = "Anche incollando o trascinando un'immagine nel foglio." },
-        new("inserisci", "Disegno a mano libera", () => Icon("drawing"), NewDrawing) { Under = "Inserisci" },
-        new("inserisci", "Grafico", () => Icon("chart"), NewChart) { Under = "Inserisci", Hint = "Una procedura guidata: tipo, dati, aspetto." },
-        new("inserisci", "Separazione", () => Icon("rule"), () => Command("rule")) { Under = "Inserisci", Keys = $"{Mod}{Shift}-", Hint = "Oppure scrivi --- e premi Invio." },
-        new("inserisci", "Collegamento", () => Icon("link"), () => Command("askLink"))
+        new("inserisci", L.T("Tabella"), () => Icon("table"), () => Command("table")) { Under = L.T("Inserisci"), CanRun = s => !Flag(s, "inTable") },
+        new("inserisci", L.T("Immagine"), () => Icon("image"), PickPicture) { Under = L.T("Inserisci"), Hint = L.T("Anche incollando o trascinando un'immagine nella pagina.") },
+        new("inserisci", L.T("Disegno a mano libera"), () => Icon("drawing"), NewDrawing) { Under = L.T("Inserisci") },
+        new("inserisci", L.T("Grafico"), () => Icon("chart"), NewChart) { Under = L.T("Inserisci"), Hint = L.T("Una procedura guidata: tipo, dati, aspetto.") },
+        new("inserisci", L.T("Separazione"), () => Icon("rule"), () => Command("rule")) { Under = L.T("Inserisci"), Keys = $"{Mod}{Shift}-", Hint = L.T("Oppure scrivi --- e premi Invio.") },
+        new("inserisci", L.T("Collegamento"), () => Icon("link"), () => Command("askLink"))
         {
             Keys = $"{Mod}K", IsOn = s => s["link"] is JsonValue,
-            Hint = "Sul testo selezionato, o sul collegamento dove sta il cursore per cambiarlo."
+            Hint = L.T("Sul testo selezionato, o sul collegamento dove sta il cursore per cambiarlo.")
         }
     ];
 
     private Tool StyleTool(string name, string face, double size, string look, string keys, string hint) =>
         new("stile", name, () => size > 0 ? Letters(face, size, FontWeight.SemiBold) : Icon(face), () => Command("look", look))
         {
-            Under = "Stile", Keys = keys, Hint = hint, IsOn = s => Text(s, "look") == look, Shown = s => !Flag(s, "inTable")
+            Under = L.T("Stile"), Keys = keys, Hint = hint, IsOn = s => Text(s, "look") == look, Shown = s => !Flag(s, "inTable")
         };
 
     private Tool ListTool(string name, string look, string keys, string hint) =>
@@ -162,7 +162,7 @@ public sealed partial class NotesPage
         new("segni", name, face, () => Command(mark))
         {
             Keys = keys, IsOn = s => s["marks"]?[mark] is JsonValue on && on.GetValue<bool>(),
-            Hint = "Senza selezione vale per la parola sotto il cursore, o per quel che scrivi dopo."
+            Hint = L.T("Senza selezione vale per la parola sotto il cursore, o per quel che scrivi dopo.")
         };
 
     /// <summary>
@@ -172,26 +172,35 @@ public sealed partial class NotesPage
     private Tool TableTool(string name, string command, bool outsideHeader = false) =>
         new("stile", name, () => Icon("table"), () => Command(command))
         {
-            Under = "Tabella", Shown = s => Flag(s, "inTable"), CanRun = s => Flag(s, "inTable") && !(outsideHeader && Flag(s, "headerRow"))
+            Under = L.T("Tabella"), Shown = s => Flag(s, "inTable"), CanRun = s => Flag(s, "inTable") && !(outsideHeader && Flag(s, "headerRow"))
         };
 
     /// <summary>Il nome breve dello stile dove sta il cursore, sul pulsante «Stile».</summary>
     private static string StyleName(JsonNode state) => Text(state, "look") switch
     {
-        "h1" => "Titolo 1",
-        "h2" => "Titolo 2",
-        "h3" => "Titolo 3",
-        "quote" => "Citazione",
-        "code" => "Codice",
-        _ => "Testo"
+        "h1" => L.T("Titolo 1"),
+        "h2" => L.T("Titolo 2"),
+        "h3" => L.T("Titolo 3"),
+        "quote" => L.T("Citazione"),
+        "code" => L.T("Codice"),
+        _ => L.T("Testo")
     };
 
     private static bool Flag(JsonNode state, string name) => state[name] is JsonValue value && value.GetValue<bool>();
 
     private static string? Text(JsonNode state, string name) => state[name] is JsonValue value ? value.GetValue<string>() : null;
 
-    private void Command(string name, string? argument = null) =>
+    private void Command(string name, string? argument = null)
+    {
         Call(argument is null ? $"dn.cmd({Js(name)})" : $"dn.cmd({Js(name)}, {Js(argument)})");
+
+        // il clic sulla barra ha portato la tastiera fuori dal foglio: ci torna, e si continua a
+        // scrivere. Il collegamento no: si apre una finestra che la vuole per se'
+        if (name != "askLink")
+        {
+            GiveKeyboard();
+        }
+    }
 
     /// <summary>Un foglio nuovo, anche dalla finestra (⌘N, Ctrl+N).</summary>
     public void NewSheet() => AddSheet();
@@ -287,8 +296,8 @@ public sealed partial class NotesPage
 
         _more.Content = Icon("more");
         _more.Theme = Find("Tool");
-        ToolTip.SetTip(_more, "Altri comandi");
-        Avalonia.Automation.AutomationProperties.SetName(_more, "Altri comandi");
+        ToolTip.SetTip(_more, L.T("Altri comandi"));
+        Avalonia.Automation.AutomationProperties.SetName(_more, L.T("Altri comandi"));
         _more.Click += (_, _) => ShowMore();
         DockPanel.SetDock(_strip, Dock.Left);
         DockPanel.SetDock(_more, Dock.Left);
@@ -302,12 +311,12 @@ public sealed partial class NotesPage
     private Folder MakeFolder(string name, Tool first)
     {
         // «Tabella» compare solo nelle tabelle, al posto di «Stile» e largo uguale
-        TextBlock label = new() { Text = name == "Stile" ? "Testo" : name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock label = new() { Text = name == L.T("Stile") ? L.T("Testo") : name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         StackPanel face = new() { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(7, 0, 5, 0) };
 
-        if (name != "Stile")
+        if (name != L.T("Stile"))
         {
-            face.Children.Add(new Glyph { Kind = name == "Tabella" ? "table" : "add", Width = name == "Tabella" ? 14 : 12, Height = name == "Tabella" ? 14 : 12, VerticalAlignment = VerticalAlignment.Center });
+            face.Children.Add(new Glyph { Kind = name == L.T("Tabella") ? "table" : "add", Width = name == L.T("Tabella") ? 14 : 12, Height = name == L.T("Tabella") ? 14 : 12, VerticalAlignment = VerticalAlignment.Center });
         }
 
         face.Children.Add(label);
@@ -315,15 +324,15 @@ public sealed partial class NotesPage
         face.Children.Add(new Glyph { Kind = "down", Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 });
 
         // «Stile» ha una larghezza fissa: cambiando riga il pulsante non salta
-        Button button = new() { Content = face, Theme = Find("Tool"), MinWidth = name is "Stile" or "Tabella" ? 86 : 0, HorizontalContentAlignment = HorizontalAlignment.Left };
+        Button button = new() { Content = face, Theme = Find("Tool"), MinWidth = name == L.T("Stile") || name == L.T("Tabella") ? 86 : 0, HorizontalContentAlignment = HorizontalAlignment.Left };
         Folder folder = new(name, button, label, [first]);
         button.Click += (_, _) => OpenFolder(folder, button);
 
         string tip = name switch
         {
-            "Stile" => "Stile della riga: testo, titoli, citazione, codice",
-            "Inserisci" => "Inserisci tabella, immagine, disegno, grafico o separazione",
-            _ => "Tabella: aggiungi o togli righe e colonne"
+            _ when name == L.T("Stile") => L.T("Stile della riga: testo, titoli, citazione, codice"),
+            _ when name == L.T("Inserisci") => L.T("Inserisci tabella, immagine, disegno, grafico o separazione"),
+            _ => L.T("Tabella: aggiungi o togli righe e colonne")
         };
         ToolTip.SetTip(button, tip);
         ToolTip.SetShowDelay(button, 450);
@@ -349,14 +358,14 @@ public sealed partial class NotesPage
 
             if (on)
             {
-                Avalonia.Automation.AutomationProperties.SetName(item, $"{tool.Name}, attivo");
+                Avalonia.Automation.AutomationProperties.SetName(item, L.F($"{tool.Name}, attivo"));
             }
 
             item.Click += (_, _) => tool.Run();
             menu.Items.Add(item);
 
             // nel menu «Stile» il togliere la formattazione sta da solo, in fondo
-            if (folder.Name == "Stile" && tool.Name == "Blocco di codice")
+            if (folder.Name == L.T("Stile") && tool.Name == L.T("Blocco di codice"))
             {
                 menu.Items.Add(new Separator());
             }
@@ -460,10 +469,10 @@ public sealed partial class NotesPage
         {
             folder.Button.IsEnabled = writable;
 
-            if (folder.Name == "Stile")
+            if (folder.Name == L.T("Stile"))
             {
                 folder.Label.Text = StyleName(state);
-                Avalonia.Automation.AutomationProperties.SetName(folder.Button, $"Stile: {folder.Label.Text}");
+                Avalonia.Automation.AutomationProperties.SetName(folder.Button, L.F($"Stile: {folder.Label.Text}"));
             }
 
             // «Tabella» c'e' solo col cursore in una tabella

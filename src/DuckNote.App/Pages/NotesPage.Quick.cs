@@ -43,8 +43,8 @@ public partial class NotesPage
 
         HashSet<string> before = _quickIds;
         _quickIds = new(StringComparer.Ordinal);
-        Section("Preferiti", "\uE735", "Yellow", OutlineTree.FavoritesKey, favorites, before);
-        Section("Recenti", "\uE81C", "LabelTertiary", OutlineTree.RecentKey, recent, before);
+        Section(L.T("Preferiti"), "\uE735", "Yellow", OutlineTree.FavoritesKey, favorites, before);
+        Section(L.T("Recenti"), "\uE81C", "LabelTertiary", OutlineTree.RecentKey, recent, before);
         QuickPanel.Visibility = BooksHead.Visibility = Visibility.Visible;
     }
 
@@ -91,7 +91,7 @@ public partial class NotesPage
             Height = 26,
             Margin = new Thickness(0, QuickPanel.Children.Count == 0 ? 0 : 6, 0, 2),
             Content = words,
-            ToolTip = open ? $"Chiudi \"{title}\"" : $"Apri \"{title}\""
+            ToolTip = open ? L.F($"Chiudi «{title}»") : L.F($"Apri «{title}»")
         };
         System.Windows.Automation.AutomationProperties.SetName(head, $"{title}, {sheets.Count}");
 
@@ -126,9 +126,9 @@ public partial class NotesPage
         {
             bool on = !(!_openBranches.TryGetValue(key, out bool now) || now);
             _openBranches[key] = on;
-            head.ToolTip = on ? $"Chiudi \"{title}\"" : $"Apri \"{title}\"";
+            head.ToolTip = on ? L.F($"Chiudi «{title}»") : L.F($"Apri «{title}»");
             turn.BeginAnimation(RotateTransform.AngleProperty, Motion.Slide(turn.Angle, on ? 90 : 0, 200, Motion.Ease()));
-            Roll(fold, on);
+            Fx.Reveal(fold, on, 260);
             RememberFolds(Shelf());
         };
 
@@ -182,46 +182,12 @@ public partial class NotesPage
         string id = sheet.Id;
         row.Click += (_, _) => ShowSheet(id);
 
-        MenuItem open = new() { Header = "Apri" };
+        MenuItem open = new() { Header = L.T("Apri") };
         open.Click += (_, _) => ShowSheet(id);
-        MenuItem favorite = new() { Header = _ws.IsFavorite(id) ? "Togli dai preferiti" : "Aggiungi ai preferiti", Icon = new TextBlock { Text = "\uE734", Style = (Style)FindResource("Icon"), FontSize = 12 } };
+        MenuItem favorite = new() { Header = _ws.IsFavorite(id) ? L.T("Togli dai preferiti") : L.T("Aggiungi ai preferiti"), Icon = new TextBlock { Text = "\uE734", Style = (Style)FindResource("Icon"), FontSize = 12 } };
         favorite.Click += (_, _) => _ws.ToggleFavorite(id);
         row.ContextMenu = new ContextMenu { Items = { open, favorite } };
         return row;
-    }
-
-    /// <summary>Una sezione si apre e si chiude come una tendina; quello che sta sotto scivola con lei.</summary>
-    private static void Roll(Border fold, bool open)
-    {
-        double from = fold.Visibility == Visibility.Visible ? fold.ActualHeight : 0;
-        fold.BeginAnimation(HeightProperty, null);
-        fold.BeginAnimation(OpacityProperty, null);
-        fold.Tag = open;
-
-        if (Motion.Still)
-        {
-            fold.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            return;
-        }
-
-        fold.Visibility = Visibility.Visible;
-        fold.Child.Measure(new Size(fold.ActualWidth > 0 ? fold.ActualWidth : 240, double.PositiveInfinity));
-        double full = fold.Child.DesiredSize.Height;
-        DoubleAnimation roll = Motion.Slide(from, open ? full : 0, 220, Motion.Ease(mode: open ? EasingMode.EaseOut : EasingMode.EaseInOut));
-        roll.Completed += (_, _) =>
-        {
-            // un altro clic nel frattempo: conta l'ultimo
-            if (!Equals(fold.Tag, open))
-            {
-                return;
-            }
-
-            fold.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            fold.BeginAnimation(HeightProperty, null);
-            fold.BeginAnimation(OpacityProperty, null);
-        };
-        fold.BeginAnimation(OpacityProperty, Motion.Slide(full <= 0 ? 1 : Math.Clamp(from / full, 0, 1), open ? 1 : 0, 220, Motion.Ease()));
-        fold.BeginAnimation(HeightProperty, roll);
     }
 
     private void OnFavorite(object sender, RoutedEventArgs e)
@@ -232,6 +198,6 @@ public partial class NotesPage
         }
 
         bool on = _ws.ToggleFavorite(sheet.Id);
-        _ws.Say(on ? $"\"{sheet.Title}\" è fra i preferiti, in cima alla barra laterale." : $"\"{sheet.Title}\" non è più fra i preferiti.");
+        _ws.Say(on ? L.F($"«{sheet.Title}» è fra i preferiti, in cima alla barra laterale.") : L.F($"«{sheet.Title}» non è più fra i preferiti."));
     }
 }

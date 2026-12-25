@@ -283,7 +283,7 @@ public sealed partial class NotesPage
         bool across = into != sheet.VolumeId;
         int now = across ? -1 : _ws.Book.Sheets.Where(other => other.VolumeId == into).ToList().IndexOf(sheet);
 
-        if (to == now || across && _ws.Book.Sheets.Count(other => other.VolumeId == sheet.VolumeId) < 2)
+        if (to == now)
         {
             None();
             return;
@@ -383,7 +383,7 @@ public sealed partial class NotesPage
         _arriving = row => row.VolumeId == volume.Id;
         RefreshOutline();
         _rows.Children.FirstOrDefault(child => child.Tag is OutlineRow { IsVolume: true } row && row.VolumeId == volume.Id)?.BringIntoView();
-        _ws.Say($"Libro \"{volume.Title}\" spostato: ora è il {to + 1}° di {_ws.Book.Volumes.Count}.");
+        _ws.Say(L.F($"Libro «{volume.Title}» spostato: ora è il {to + 1}° di {_ws.Book.Volumes.Count}."));
     }
 
     /// <summary>
@@ -399,13 +399,10 @@ public sealed partial class NotesPage
 
         bool across = sheet.VolumeId != volume.Id;
 
+        NoteVolume? from = _ws.Book.VolumeById(sheet.VolumeId);
+
         if (!_ws.Book.MovePage(sheet, volume, to))
         {
-            if (across)
-            {
-                _ws.Say("È l'unico foglio del libro: resta dov'è. Per toglierlo elimina il libro.");
-            }
-
             return;
         }
 
@@ -417,8 +414,8 @@ public sealed partial class NotesPage
         int count = _ws.Book.SheetsOf(volume).Count();
         int place = _ws.Book.SheetsOf(volume).ToList().IndexOf(sheet) + 1;
         _ws.Say(across
-            ? $"\"{sheet.Title}\" ora sta in \"{volume.Title}\": è il {place}° di {count} fogli."
-            : $"Foglio \"{sheet.Title}\" spostato: ora è il {place}° di {count} in \"{volume.Title}\".");
+            ? L.F($"«{sheet.Title}» ora sta in «{volume.Title}»: è la {place}ª di {count} pagine.") + Emptied(from)
+            : L.F($"Pagina «{sheet.Title}» spostata: ora è la {place}ª di {count} in «{volume.Title}»."));
     }
 
     private void StopBookDrag()

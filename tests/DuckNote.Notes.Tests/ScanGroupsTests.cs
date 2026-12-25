@@ -132,4 +132,28 @@ public class ScanGroupsTests
 
         Assert.Equal(ScanGroupFlags.Default, ScanGroups.ReadFlags("non e' json"u8.ToArray()));
     }
+
+    [Fact]
+    public void Pages_with_checks_paused_stay_with_the_note()
+    {
+        byte[]? written = ScanGroups.Write([], ScanGroupFlags.Default, ["pagb", "paga", "paga"]);
+        Assert.NotNull(written);
+        Assert.Equal(["paga", "pagb"], ScanGroups.ReadQuiet(written).Order());
+        Assert.Equal(ScanGroupFlags.Default, ScanGroups.ReadFlags(written));
+        Assert.Empty(ScanGroups.Read(written));
+
+        // coi gruppi e il monitoraggio di prima, e niente se non c'e' niente da dire
+        ScanGroupFlags flags = new(NoteMonitor: false);
+        byte[] all = ScanGroups.Write([new ScanGroup("g1", "Casa", ["10.0.0.0/24"], true)], flags, ["paga"])!;
+        Assert.Equal((1, flags, 1), (ScanGroups.Read(all).Count, ScanGroups.ReadFlags(all), ScanGroups.ReadQuiet(all).Count));
+        Assert.Null(ScanGroups.Write([], ScanGroupFlags.Default, []));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{ rotto")]
+    [InlineData("{\"quiet\":7}")]
+    [InlineData("{\"quiet\":[7,null,\"../fuori\",{}]}")]
+    public void A_broken_list_of_paused_pages_pauses_nothing(string json) =>
+        Assert.Empty(ScanGroups.ReadQuiet(System.Text.Encoding.UTF8.GetBytes(json)));
 }

@@ -7,7 +7,7 @@ public sealed class PaletteTests
     private static PaletteIndex Sample()
     {
         PaletteIndex index = new();
-        index.Add(new PaletteEntry(PaletteKind.Command, "Nuovo foglio", "Ctrl+N", string.Empty, "new-sheet"));
+        index.Add(new PaletteEntry(PaletteKind.Command, "Nuova pagina", "Ctrl+N", string.Empty, "new-sheet"));
         index.Add(new PaletteEntry(PaletteKind.Sheet, "Stampanti", "Ufficio", "Il toner della stampante del primo piano è finito. Ordinare il nero.", "s1"));
         index.Add(new PaletteEntry(PaletteKind.Sheet, "Toner e carta", "Ufficio", "Scorte", "s2"));
         index.Add(new PaletteEntry(PaletteKind.Device, "Stampante piano 1", "Stampante · 10.0.0.40 · Casa", string.Empty, "n1", "m1"));
@@ -43,7 +43,7 @@ public sealed class PaletteTests
     public void No_words_show_the_commands_and_a_cleared_index_finds_nothing()
     {
         PaletteIndex index = Sample();
-        Assert.Equal(["Nuovo foglio"], index.Find("  ").Select(hit => hit.Entry.Title));
+        Assert.Equal(["Nuova pagina"], index.Find("  ").Select(hit => hit.Entry.Title));
         Assert.Empty(index.Find("nessuna parola così"));
 
         index.Clear();

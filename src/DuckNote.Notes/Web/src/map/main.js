@@ -21,8 +21,9 @@ import { SNMP_KINDS, SNMP_EVERY, SNMP_LOST, WIRING_KINDS, NO_AUTO_WIRE, normaliz
 import { explorePlan, pickPlan, summarize, placeExplored, knowledgeOf, knowledgeLines } from './explore.js';
 import { mapPng, mapSvg, mapDrawio, mapJson, withoutHidden, devicesTable, linksTable, fileName } from './exporter.js';
 import { ticketMap, ticketStore, ticketText } from './ticket.js';
-import { pressable, stop, pageAway, pageArrive } from '../common/motion.js';
-import { send, takeOutbox, activity, windowKey, applyTheme } from '../common/bridge.js';
+import { pressable, stop, pageAway, pageArrive, pageWarm } from '../common/motion.js';
+import { send, takeOutbox, activity, windowKey, applyTheme, painted } from '../common/bridge.js';
+import { L } from '../common/words.js';
 
 // ------------------------------------------------------------------ la pagina
 
@@ -32,7 +33,7 @@ const popupLayer = h('div', { class: 'dm-popups' });
 const toolbar = h('header', { class: 'dm-toolbar' });
 const stage = h('div', { class: 'dm-stage' });
 const canvas = h('div', { class: 'dm-canvas', tabindex: '-1' });
-const sink = h('textarea', { class: 'dm-sink', 'aria-label': 'Mappa della rete', tabindex: '0', spellcheck: 'false', autocomplete: 'off' });
+const sink = h('textarea', { class: 'dm-sink', 'aria-label': L.T('Mappa della rete'), tabindex: '0', spellcheck: 'false', autocomplete: 'off' });
 stage.append(canvas);
 document.body.append(app, popupLayer, sink);
 
@@ -93,47 +94,47 @@ const pointer = new Pointer(scene, store, {
 
 // ------------------------------------------------------------------ barra in alto
 
-const libraryToggle = toolButton(uiIcons.library, 'Mostra o nascondi la libreria', () => (app.classList.contains('narrow') ? openLibrary(!app.classList.contains('library-open')) : setLibrary(app.classList.contains('no-library'))));
+const libraryToggle = toolButton(uiIcons.library, L.T('Mostra o nascondi la libreria'), () => (app.classList.contains('narrow') ? openLibrary(!app.classList.contains('library-open')) : setLibrary(app.classList.contains('no-library'))));
 libraryToggle.setAttribute('aria-controls', 'dm-library');
 // in vista le mappe della nota sono schede, come in Vantage; in modifica il menu col nome
-const mapTabs = h('nav', { class: 'dm-map-tabs', 'aria-label': 'Le mappe della nota' });
+const mapTabs = h('nav', { class: 'dm-map-tabs', 'aria-label': L.T('Le mappe della nota') });
 mapTabs.addEventListener('keydown', (event) => {
   if (!event.target.classList.contains('add')) focusByKey(event, mapTabs.querySelectorAll('.dm-map-tab:not(.add)'), 'horizontal');
 });
-const mapButton = h('button', { class: 'dm-tool wide dm-map-button dm-press', type: 'button', title: 'Le mappe della nota' },
+const mapButton = h('button', { class: 'dm-tool wide dm-map-button dm-press', type: 'button', title: L.T('Le mappe della nota') },
   icon(uiIcons.map, 15), h('span', { class: 'dm-map-name' }), icon(uiIcons.down, 12));
 mapButton.addEventListener('click', () => (popups.current?.anchor === mapButton ? popups.close() : mapMenu()));
 
 const modes = segments([
-  { id: 'move', label: 'Sposta', icon: uiIcons.pointer, title: 'Seleziona e sposta (V)' },
-  { id: 'connect', label: 'Collega', icon: uiIcons.link, title: 'Tira un cavo da un apparato all\'altro (C)' },
+  { id: 'move', label: L.T('Sposta'), icon: uiIcons.pointer, title: L.T('Seleziona e sposta (V)') },
+  { id: 'connect', label: L.T('Collega'), icon: uiIcons.link, title: L.T('Tira un cavo da un apparato all\'altro (C)') },
 ], (value) => setMode(value));
 
 // lo strumento Zona: premuto, il prossimo trascinamento sulla mappa disegna una zona; finita
 // la zona si spegne, per un'altra si ripreme (gli apparati scelti si raggruppano dal menu)
-const zoneButton = textButton(uiIcons.zone, 'Zona', 'Disegna una zona: premi e trascina sulla mappa (Z). Una alla volta', () => setMode(mode === 'zone' ? 'move' : 'zone'), { 'aria-pressed': 'false' });
-const undoButton = toolButton(uiIcons.undo, `Annulla (${shortcut('Z')})`, () => undo());
-const redoButton = toolButton(uiIcons.redo, `Ripeti (${isMac() ? '⇧⌘Z' : 'Ctrl+Y'})`, () => redo());
-const vlanButton = textButton(null, 'VLAN', 'Mostra solo una VLAN', () => (popups.current?.anchor === vlanButton ? popups.close() : vlanMenu()));
+const zoneButton = textButton(uiIcons.zone, L.T('Zona'), L.T('Disegna una zona: premi e trascina sulla mappa (Z). Una alla volta'), () => setMode(mode === 'zone' ? 'move' : 'zone'), { 'aria-pressed': 'false' });
+const undoButton = toolButton(uiIcons.undo, L.T`Annulla (${shortcut('Z')})`, () => undo());
+const redoButton = toolButton(uiIcons.redo, L.T`Ripeti (${isMac() ? '⇧⌘Z' : 'Ctrl+Y'})`, () => redo());
+const vlanButton = textButton(null, 'VLAN', L.T('Mostra solo una VLAN'), () => (popups.current?.anchor === vlanButton ? popups.close() : vlanMenu()));
 vlanButton.dataset.menuAlign = 'right';
 const search = h('input', {
-  class: 'dm-field dm-search', type: 'search', placeholder: 'Cerca', spellcheck: 'false', 'aria-label': 'Cerca un apparato',
+  class: 'dm-field dm-search', type: 'search', placeholder: L.T('Cerca'), spellcheck: 'false', 'aria-label': L.T('Cerca un apparato'),
   role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': 'dm-search-results',
 });
 // i risultati della ricerca: nome, stato e indirizzo, da scorrere con le frecce (e per chi usa un
 // lettore di schermo l'elenco degli apparati che il disegno non sa dire)
-const searchResults = h('div', { class: 'dm-search-results', id: 'dm-search-results', role: 'listbox', 'aria-label': 'Apparati trovati', hidden: true });
+const searchResults = h('div', { class: 'dm-search-results', id: 'dm-search-results', role: 'listbox', 'aria-label': L.T('Apparati trovati'), hidden: true });
 const searchBox = h('label', { class: 'dm-search-box' }, icon(uiIcons.search, 13), search, searchResults);
 // quello che si dice a chi non vede la mappa: l'apparato raggiunto, il ritorno alla vista intera
 const spoken = h('div', { class: 'dm-sr', 'aria-live': 'polite', role: 'status' });
 document.body.append(spoken);
-const layoutButton = textButton(uiIcons.layout, 'Disponi', 'Mette in ordine la mappa nel verso scelto: dall\'alto (Internet) in basso, o da sinistra a destra', () => arrangeNow());
+const layoutButton = textButton(uiIcons.layout, L.T('Disponi'), L.T('Mette in ordine la mappa nel verso scelto: dall\'alto (Internet) in basso, o da sinistra a destra'), () => arrangeNow());
 // accanto a Disponi: il verso, e le bolle e i nascosti (anche col destro sulla mappa vuota)
-const layoutMenuButton = toolButton(uiIcons.down, 'Verso di Disponi, gruppi compressi e apparati nascosti', () => (popups.current?.anchor === layoutMenuButton ? popups.close() : layoutMenu(layoutMenuButton)));
+const layoutMenuButton = toolButton(uiIcons.down, L.T('Verso di Disponi, gruppi compressi e apparati nascosti'), () => (popups.current?.anchor === layoutMenuButton ? popups.close() : layoutMenu(layoutMenuButton)));
 layoutMenuButton.classList.add('dm-split');
-const exportButton = textButton(uiIcons.export, 'Esporta', 'Immagine, disegno o inventario', () => (popups.current?.anchor === exportButton ? popups.close() : exportMenu()));
+const exportButton = textButton(uiIcons.export, L.T('Esporta'), L.T('Immagine, disegno o inventario'), () => (popups.current?.anchor === exportButton ? popups.close() : exportMenu()));
 exportButton.dataset.menuAlign = 'right';
-const readonlyChip = h('span', { class: 'dm-chip tone-Orange', hidden: true }, 'Sola lettura');
+const readonlyChip = h('span', { class: 'dm-chip tone-Orange', hidden: true }, L.T('Sola lettura'));
 const editButton = h('button', { class: 'dm-button small primary dm-press dm-edit-toggle', type: 'button', onclick: () => setEditing(!editing) });
 
 // in vista restano la mappa, la ricerca, il filtro VLAN e l'esportazione
@@ -181,7 +182,7 @@ const inspector = new Inspector(store, {
   wake: (node) => {
     if (!node?.mac) return;
     send({ t: 'wake', mac: node.mac, host: node.host, name: node.name || KIND[node.kind]?.label || '' });
-    hint(`Pacchetto di accensione mandato a ${node.name || 'l\'apparato'}: se lo accetta, fra poco risponde`);
+    hint(L.T`Pacchetto di accensione mandato a ${node.name || L.T('l\'apparato')}: se lo accetta, fra poco risponde`);
   },
   // gli avvisi dell'apparato (warnings.js), per la sezione «Avvisi» della scheda
   warnings: (id) => scene.warnings().get(id) ?? [],
@@ -203,7 +204,7 @@ const inspector = new Inspector(store, {
     const report = node ? store.snmpOf(node) : null;
     if (!report?.ok) return;
     copyPlain(diagnosticsText(node, report, scene.liveOf(node))).then((ok) => {
-      hint(ok ? `Diagnostica di ${node.name || 'questo apparato'} copiata negli appunti` : 'Non sono riuscito a copiare negli appunti', ok ? 'ok' : 'crit');
+      hint(ok ? L.T`Diagnostica di ${node.name || L.T('questo apparato')} copiata negli appunti` : L.T('Non sono riuscito a copiare negli appunti'), ok ? 'ok' : 'crit');
     });
   },
   // le prese lette via SNMP (accese, spente, disattivate, con errori), per la sezione «Porte»
@@ -288,22 +289,22 @@ const inspector = new Inspector(store, {
   },
 });
 
-const zoomLabel = h('button', { class: 'dm-zoom-value', type: 'button', title: 'Zoom al 100%', onclick: () => zoomTo(1) });
+const zoomLabel = h('button', { class: 'dm-zoom-value', type: 'button', title: L.T('Zoom al 100%'), onclick: () => zoomTo(1) });
 const zoom = h('div', { class: 'dm-zoom' },
-  toolButton(uiIcons.minus, `Riduci (${shortcut('-')})`, () => zoomBy(1 / 1.25)),
+  toolButton(uiIcons.minus, L.T`Riduci (${shortcut('-')})`, () => zoomBy(1 / 1.25)),
   zoomLabel,
-  toolButton(uiIcons.add, `Ingrandisci (${shortcut('+')})`, () => zoomBy(1.25)),
-  textButton(null, 'Adatta', `Adatta alla finestra (${shortcut('0')})`, () => fitAll(), { class: 'dm-tool wide dm-press dm-fit' }));
+  toolButton(uiIcons.add, L.T`Ingrandisci (${shortcut('+')})`, () => zoomBy(1.25)),
+  textButton(null, L.T('Adatta'), L.T`Adatta alla finestra (${shortcut('0')})`, () => fitAll(), { class: 'dm-tool wide dm-press dm-fit' }));
 
 const statusLine = h('div', { class: 'dm-statusbar' });
 const toastLayer = h('div', { class: 'dm-toasts', role: 'status' });
 
 const emptyAdd = h('button', { class: 'dm-button primary dm-press', type: 'button', onclick: () => addHosts(store.hosts) });
-const emptyScan = h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => send({ t: 'network' }) }, icon(uiIcons.network, 14), h('span', {}, 'Analizza la rete'));
+const emptyScan = h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => send({ t: 'network' }) }, icon(uiIcons.network, 14), h('span', {}, L.T('Analizza la rete')));
 const empty = h('div', { class: 'dm-empty', hidden: true },
   h('div', { class: 'dm-empty-art' }),
-  h('div', { class: 'dm-empty-title' }, 'Disegna la tua rete'),
-  h('div', { class: 'dm-empty-text' }, 'Trascina un apparato dalla libreria, oppure parti dagli host che DuckNote ha già trovato. Per collegare due apparati tira un cavo dal bordo dell\'uno all\'altro.'),
+  h('div', { class: 'dm-empty-title' }, L.T('Disegna la tua rete')),
+  h('div', { class: 'dm-empty-text' }, L.T('Trascina un apparato dalla libreria, oppure parti dagli host che DuckNote ha già trovato. Per collegare due apparati tira un cavo dal bordo dell\'uno all\'altro.')),
   h('div', { class: 'dm-empty-buttons' }, emptyAdd, emptyScan));
 
 const overview = new Overview(store, {
@@ -319,6 +320,49 @@ const overview = new Overview(store, {
 function covered() {
   return !editing && !overview.el.hidden && !app.classList.contains('inspecting') ? overview.el.getBoundingClientRect().width + 24 : 0;
 }
+
+/** Quanto della tela copre a destra quello che c'e' adesso: la scheda aperta, o i riquadri della vista. */
+function sideRoom() {
+  return app.classList.contains('inspecting') ? inspector.el.offsetWidth + 24 : covered();
+}
+
+// La scheda si apre sopra la destra della tela. Se l'apparato scelto finisce li' sotto la mappa si
+// fa da parte quanto basta, e chiusa la scheda torna dov'era, se intanto nessuno l'ha mossa.
+let aside = null;
+let asideTimer = 0;
+
+/** Non subito: un doppio clic deve trovare l'apparato dov'era. */
+function stepAsideSoon() {
+  clearTimeout(asideTimer);
+  asideTimer = setTimeout(stepAside, 260);
+}
+
+function stepAside() {
+  if (pointer.drag) return;
+  const [id] = store.sel;
+  if (store.sel.size === 0) {
+    if (aside) scene.animateTo(aside.from.x, aside.from.y, aside.from.k);
+    aside = null;
+    return;
+  }
+  const node = store.sel.size === 1 ? store.node(id) : null;
+  if (!node || inspector.el.hidden) return;
+  const { left, top, w } = scene.size;
+  const size = sizeOf(node);
+  const from = scene.toScreen(node.x, node.y);
+  const to = scene.toScreen(node.x + size.w, node.y + size.h);
+  const panel = inspector.el;
+  if (to.y < top + panel.offsetTop || from.y > top + panel.offsetTop + panel.offsetHeight) return;
+  // mai tanto da far uscire l'apparato dall'altra parte
+  const over = Math.min(to.x + 16 - (left + w - 12 - panel.offsetWidth), from.x - left - 12);
+  if (over < 4) return;
+  const { x, y, k } = scene.view;
+  aside ??= { from: { x, y, k } };
+  scene.animateTo(x - over, y, k);
+}
+
+canvas.addEventListener('pointerdown', () => clearTimeout(asideTimer), true);
+canvas.addEventListener('pointerup', stepAsideSoon);
 
 stage.append(empty, overview.el, inspector.el, zoom, h('div', { class: 'dm-statusline' }, statusLine, toastLayer));
 app.append(toolbar, h('div', { class: 'dm-main' }, library.el, stage));
@@ -339,13 +383,19 @@ function flush() {
   send({ t: 'changed', doc: store.doc });
 }
 
+// la mappa e' tutta inquadrata e nessuno l'ha spostata: se cambia la finestra si inquadra di nuovo
+let fitted = false;
+
 function rememberView() {
-  const { x, y, k } = scene.view;
-  store.map.view = { x: Math.round(x), y: Math.round(y), k: Math.round(k * 1000) / 1000 };
+  // spostata solo per lasciare posto alla scheda: si ricorda dov'era
+  const { x, y, k } = aside?.from ?? scene.view;
+  store.map.view = { x: Math.round(x), y: Math.round(y), k: Math.round(k * 1000) / 1000, ...(fitted ? { fit: 1 } : {}) };
 }
 
 let viewTimer = 0;
 function viewChanged() {
+  fitted = false;
+  aside = null;
   // la vista si ricorda col prossimo salvataggio: scorrere da sola non riscrive la nota
   clearTimeout(viewTimer);
   viewTimer = setTimeout(rememberView, 400);
@@ -384,6 +434,7 @@ store.on((what) => {
   // la scheda di un apparato si apre a destra, dove stanno i riquadri: per il tempo che serve li copre
   app.classList.toggle('inspecting', store.sel.size > 0);
   inspector.refresh(what);
+  if (what === 'select') stepAsideSoon();
   if (what !== 'select') {
     library.renderHosts();
     library.renderVlans();
@@ -404,11 +455,11 @@ function showChrome() {
   readonlyChip.hidden = !damaged;
   for (const el of [zoneButton, layoutButton]) el.disabled = store.readonly;
   modes.el.classList.toggle('disabled', store.readonly);
-  fill(editButton, icon(editing ? uiIcons.check : uiIcons.pen, 13), h('span', {}, editing ? 'Fine' : 'Modifica mappa'));
+  fill(editButton, icon(editing ? uiIcons.check : uiIcons.pen, 13), h('span', {}, editing ? L.In('modifica', 'Fine') : L.T('Modifica mappa')));
   editButton.disabled = damaged;
   editButton.title = damaged
-    ? 'La nota non si è letta per intero: la mappa si può solo guardare'
-    : editing ? 'Torna a guardare la mappa (E)' : 'Sposta, collega, aggiungi apparati e zone (E)';
+    ? L.T('La nota non si è letta per intero: la mappa si può solo guardare')
+    : editing ? L.T('Torna a guardare la mappa (E)') : L.T('Sposta, collega, aggiungi apparati e zone (E)');
   showEmpty();
   showStatus();
 }
@@ -423,7 +474,7 @@ function showTabs() {
       class: `dm-map-tab${item.id === current ? ' on' : ''}`,
       type: 'button',
       'aria-current': item.id === current ? 'page' : null,
-      title: item.id === current ? 'La mappa aperta' : `Apri «${item.name}»`,
+      title: item.id === current ? L.T('La mappa aperta') : L.T`Apri «${item.name}»`,
       onclick: () => {
         if (item.id !== store.map.id) switchMap(item.id);
       },
@@ -434,7 +485,7 @@ function showTabs() {
         mapMenu(mapTabs.querySelector('.on'));
       },
     }, item.name)),
-    damaged ? null : h('button', { class: 'dm-map-tab add', type: 'button', title: 'Una mappa nuova nella nota', onclick: () => editThen(newMap) }, '+ Nuova mappa'));
+    damaged ? null : h('button', { class: 'dm-map-tab add', type: 'button', title: L.T('Una mappa nuova nella nota'), onclick: () => editThen(newMap) }, L.T('+ Nuova mappa')));
   if (editing) return;
   if (focused) mapTabs.querySelector('.on')?.focus({ preventScroll: true });
   revealTab();
@@ -473,14 +524,18 @@ function setEditing(on) {
 function showEmpty() {
   const blank = store.map.nodes.length === 0 && store.map.zones.length === 0;
   const count = store.hosts.length;
-  fill(emptyAdd, icon(uiIcons.add, 14), h('span', {}, count === 1 ? 'Aggiungi l\'host trovato' : `Aggiungi i ${count} host trovati`));
+  fill(emptyAdd, icon(uiIcons.add, 14), h('span', {}, count === 1 ? L.T('Aggiungi l\'host trovato') : L.T`Aggiungi i ${count} host trovati`));
   emptyAdd.hidden = count === 0 || damaged;
   emptyScan.hidden = count > 0;
   empty.hidden = !blank;
 }
 
 // Un avviso che passa: separato dai contatori che si aggiornano anche mentre lo si legge.
+// Nella parte libera della tela: a destra la scheda aperta (o la legenda) lo coprirebbe a meta'.
 function hint(text, tone = 'ok') {
+  const side = scene.size.w - sideRoom() > 260 ? sideRoom() : 0;
+  toastLayer.style.left = side ? `calc((100% - ${side}px) / 2)` : '';
+  toastLayer.style.maxWidth = side ? `min(460px, 100% - ${side + 24}px)` : '';
   showToast(toastLayer, text, { className: 'dm-status-pass', tone, duration: 3600 });
   showStatus();
 }
@@ -488,8 +543,8 @@ function hint(text, tone = 'ok') {
 function showStatus() {
   const map = store.map;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const parts = [plural(map.nodes.length, 'apparato', 'apparati'), plural(map.links.length, 'cavo', 'cavi')];
-  if (map.zones.length) parts.push(plural(map.zones.length, 'zona', 'zone'));
+  const parts = [plural(map.nodes.length, L.T('apparato'), L.T('apparati')), plural(map.links.length, L.T('cavo'), L.T('cavi'))];
+  if (map.zones.length) parts.push(plural(map.zones.length, L.T('zona'), 'zone'));
   const down = map.nodes.filter((node) => store.stateOf(node) === 'down').length;
   const sel = store.sel.size;
   const seen = scene.visible();
@@ -500,35 +555,35 @@ function showStatus() {
   const level = warned.red ? 'red' : 'yellow';
   fill(statusLine,
     h('span', {}, parts.join(' · ')),
-    down ? h('span', { class: 'dm-status-down' }, h('span', { class: 'dm-dot st-down' }), plural(down, 'spento', 'spenti')) : null,
+    down ? h('span', { class: 'dm-status-down' }, h('span', { class: 'dm-dot st-down' }), plural(down, L.T('spento'), L.T('spenti'))) : null,
     warned.total ? h('button', {
       class: `dm-status-link dm-status-warn ${level}`,
       type: 'button',
-      title: warned.red ? `${plural(warned.red, 'rosso', 'rossi')}, ${plural(warned.yellow, 'giallo', 'gialli')}: l'elenco, un clic porta all'apparato` : 'L\'elenco degli avvisi: un clic porta all\'apparato',
+      title: warned.red ? L.T`${plural(warned.red, L.T('rosso'), L.T('rossi'))}, ${plural(warned.yellow, 'giallo', L.T('gialli'))}: l'elenco, un clic porta all'apparato` : L.T('L\'elenco degli avvisi: un clic porta all\'apparato'),
       'aria-haspopup': 'dialog',
       onclick: (event) => warningsPop(event.currentTarget),
-    }, h('span', { class: `dm-warn-dot ${level}` }), plural(warned.total, 'avviso', 'avvisi')) : null,
-    hidden ? h('button', { class: 'dm-status-link', type: 'button', title: scene.showHidden ? 'Toglie di nuovo dalla mappa gli apparati nascosti' : 'Rimette sulla mappa, sbiaditi, gli apparati nascosti', onclick: () => toggleHidden() },
-      scene.showHidden ? `Nascondi di nuovo (${hidden})` : plural(hidden, 'nascosto', 'nascosti')) : null,
-    seen.bubbles.length ? h('button', { class: 'dm-status-link', type: 'button', title: 'Riapre tutte le bolle', onclick: () => openAll() }, plural(seen.bubbles.length, 'bolla', 'bolle')) : null,
-    personOn ? h('button', { class: 'dm-status-link', type: 'button', title: 'Torna a vedere tutta la mappa', onclick: () => setPerson(null) }, `Solo di ${personOn.name} ×`) : null,
+    }, h('span', { class: `dm-warn-dot ${level}` }), plural(warned.total, L.T('avviso'), L.T('avvisi'))) : null,
+    hidden ? h('button', { class: 'dm-status-link', type: 'button', title: scene.showHidden ? L.T('Toglie di nuovo dalla mappa gli apparati nascosti') : L.T('Rimette sulla mappa, sbiaditi, gli apparati nascosti'), onclick: () => toggleHidden() },
+      scene.showHidden ? L.T`Nascondi di nuovo (${hidden})` : plural(hidden, L.T('nascosto'), L.T('nascosti'))) : null,
+    seen.bubbles.length ? h('button', { class: 'dm-status-link', type: 'button', title: L.T('Riapre tutte le bolle'), onclick: () => openAll() }, plural(seen.bubbles.length, L.T('bolla'), L.T('bolle'))) : null,
+    personOn ? h('button', { class: 'dm-status-link', type: 'button', title: L.T('Torna a vedere tutta la mappa'), onclick: () => setPerson(null) }, L.T`Solo di ${personOn.name} ×`) : null,
     // l'esplorazione SNMP: mentre gira (un clic porta all'apparato da cui parte) e finita da rivedere
     exploring && exploring.mapId === map.id ? h('button', {
       class: 'dm-status-link dm-status-explore',
       type: 'button',
-      title: 'L\'apparato da cui parte l\'esplorazione',
+      title: L.T('L\'apparato da cui parte l\'esplorazione'),
       onclick: () => reveal(exploring.seedId),
-    }, h('span', { class: 'dm-explore-spin', 'aria-hidden': 'true' }), `Esplorazione SNMP: ${plural(exploring.done, 'letto', 'letti')}…`) : null,
+    }, h('span', { class: 'dm-explore-spin', 'aria-hidden': 'true' }), L.T`Esplorazione SNMP: ${plural(exploring.done, L.T('letto'), L.T('letti'))}…`) : null,
     !exploring && explored?.pending && explored.mapId === map.id ? h('button', {
       class: 'dm-status-link dm-status-explore',
       type: 'button',
-      title: 'Quello che l\'esplorazione ha trovato e alla mappa manca',
+      title: L.T('Quello che l\'esplorazione ha trovato e alla mappa manca'),
       'aria-haspopup': 'dialog',
       onclick: (event) => exploreReview(event.currentTarget),
-    }, h('span', { class: 'dm-explore-ready', 'aria-hidden': 'true' }), 'Esplorazione finita: rivedi') : null,
-    sel > 1 ? h('span', {}, `${sel} selezionati`) : null,
-    mode === 'connect' ? h('span', { class: 'dm-status-hint' }, 'Trascina da un apparato all\'altro per collegarli. Esc per tornare a Sposta.') : null,
-    mode === 'zone' ? h('span', { class: 'dm-status-hint' }, 'Trascina sulla mappa per disegnare la zona. Esc per annullare.') : null);
+    }, h('span', { class: 'dm-explore-ready', 'aria-hidden': 'true' }), L.T('Esplorazione finita: rivedi')) : null,
+    sel > 1 ? h('span', {}, L.T`${sel} selezionati`) : null,
+    mode === 'connect' ? h('span', { class: 'dm-status-hint' }, L.T('Trascina da un apparato all\'altro per collegarli. Esc per tornare a Sposta.')) : null,
+    mode === 'zone' ? h('span', { class: 'dm-status-hint' }, L.T('Trascina sulla mappa per disegnare la zona. Esc per annullare.')) : null);
 }
 
 /**
@@ -537,7 +592,7 @@ function showStatus() {
  * testo, la X che chiude; sotto, quello che segue (body: un elenco, i pulsanti).
  */
 function noticePop({ kind, at = Date.now(), tone = 'blue', glyph, grid = 16, title, text = '', label = kind, extra = '' }, ...body) {
-  const time = new Date(at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const time = new Date(at).toLocaleTimeString(L.locale, { hour: '2-digit', minute: '2-digit' });
   return h('div', { class: `dm-pop dm-notice tone-${tone}${extra ? ` ${extra}` : ''}`, role: 'dialog', 'aria-label': label },
     h('div', { class: 'dm-notice-tab' }, h('span', { class: 'dm-notice-kind' }, kind), h('span', { class: 'dm-notice-time' }, time)),
     h('div', { class: 'dm-notice-face' },
@@ -546,7 +601,7 @@ function noticePop({ kind, at = Date.now(), tone = 'blue', glyph, grid = 16, tit
         h('div', { class: 'dm-notice-text' },
           h('div', { class: 'dm-notice-title' }, title),
           text ? h('div', { class: 'dm-notice-said' }, text) : null),
-        h('button', { class: 'dm-notice-close dm-press', type: 'button', title: 'Chiudi', 'aria-label': 'Chiudi', onclick: () => popups.close() }, icon(uiIcons.close, 10))),
+        h('button', { class: 'dm-notice-close dm-press', type: 'button', title: L.T('Chiudi'), 'aria-label': L.T('Chiudi'), onclick: () => popups.close() }, icon(uiIcons.close, 10))),
       h('div', { class: 'dm-notice-body' }, ...body.filter(Boolean))));
 }
 
@@ -586,19 +641,19 @@ function warningsPop(anchor) {
   },
   h('span', { class: 'dm-warn-icon' }, icon(kindIcons[node.kind] ?? kindIcons.other, 15, 24)),
   h('span', { class: 'dm-warn-text' },
-    h('span', { class: 'dm-warn-name' }, node.name || KIND[node.kind]?.label || 'Apparato'),
+    h('span', { class: 'dm-warn-name' }, node.name || KIND[node.kind]?.label || L.T('Apparato')),
     h('span', { class: 'dm-warn-title' }, one.title)),
   h('span', { class: 'dm-warn-go', 'aria-hidden': 'true' }, icon(uiIcons.right, 12)))));
   const red = rows.filter((row) => row.one.level === 'red').length;
   const yellow = rows.length - red;
-  const said = [red ? `${red} ${red === 1 ? 'rosso' : 'rossi'}` : '', yellow ? `${yellow} ${yellow === 1 ? 'giallo' : 'gialli'}` : ''].filter(Boolean).join(', ');
+  const said = [red ? `${red} ${red === 1 ? L.T('rosso') : L.T('rossi')}` : '', yellow ? `${yellow} ${yellow === 1 ? 'giallo' : L.T('gialli')}` : ''].filter(Boolean).join(', ');
   const el = noticePop({
-    kind: 'Avvisi',
+    kind: L.T('Avvisi'),
     tone: red ? 'red' : 'yellow',
     glyph: uiIcons.warn,
-    title: rows.length === 1 ? '1 avviso sulla mappa' : `${rows.length} avvisi sulla mappa`,
-    text: `${said}. Un clic porta all'apparato e ne apre la scheda; dalla scheda un avviso si ignora.`,
-    label: 'Avvisi della mappa',
+    title: rows.length === 1 ? L.T('1 avviso sulla mappa') : L.T`${rows.length} avvisi sulla mappa`,
+    text: L.T`${said}. Un clic porta all'apparato e ne apre la scheda; dalla scheda un avviso si ignora.`,
+    label: L.T('Avvisi della mappa'),
     extra: 'dm-warn-pop',
   }, list);
   popups.open(el, anchor);
@@ -669,6 +724,7 @@ function fitAll(animate = true) {
     scene.setView(w / 2, height / 3, 1);
   }
   viewChanged();
+  fitted = true;
 }
 
 /**
@@ -683,16 +739,28 @@ function showMap() {
   scene.render();
   const view = store.map.view;
   needsFit = false;
-  if (view) scene.setView(view.x, view.y, view.k);
+  fitted = false;
+  aside = null;
+  if (view && !view.fit) scene.setView(view.x, view.y, view.k);
   else if (scene.size.w < 10 || scene.size.h < 10) needsFit = true;
   else fitAll(false);
   if (front) scene.enter();
   else pendingEnter = true;
 }
 
+// La finestra (o la libreria che si apre) cambia lo spazio: una mappa tutta inquadrata resta tutta
+// inquadrata; una spostata a mano sta dove l'hanno messa.
+let lastSize = null;
 new ResizeObserver(() => {
-  if (needsFit && scene.size.w >= 10 && scene.size.h >= 10) {
+  const { w, h: height } = scene.size;
+  if (w < 10 || height < 10) return;
+  const before = lastSize;
+  lastSize = { w, h: height };
+  if (needsFit) {
     needsFit = false;
+    fitAll(false);
+  } else if (fitted && before && (before.w !== w || before.h !== height)) {
+    stop(scene, 'view');
     fitAll(false);
   }
 }).observe(canvas);
@@ -706,12 +774,26 @@ function spot(clientX, clientY, kind) {
     const at = scene.toWorld(clientX, clientY);
     return { x: at.x - size.w / 2, y: at.y - size.h / 2 };
   }
-  const middle = scene.middle();
-  let x = snap(middle.x - size.w / 2);
-  let y = snap(middle.y - size.h / 2);
-  while (store.map.nodes.some((node) => Math.abs(node.x - x) < 12 && Math.abs(node.y - y) < 12)) {
-    x += 24;
-    y += 24;
+  // al centro di quello che resta libero accanto alla scheda, che si apre appena l'apparato c'e'
+  const { left, top, w, h: height } = scene.size;
+  const side = Math.max(sideRoom(), w > 760 ? inspector.el.offsetWidth + 24 || 344 : 0);
+  const middle = scene.toWorld(left + (w - side) / 2, top + height / 2);
+  return freeSpot(snap(middle.x - size.w / 2), snap(middle.y - size.h / 2), size);
+}
+
+/** Il posto libero piu' vicino a quello dato: gli apparati nuovi si affiancano, non si ammucchiano. */
+function freeSpot(x, y, size) {
+  const taken = store.map.nodes.map((node) => ({ x: node.x, y: node.y, ...sizeOf(node) }));
+  const free = (px, py) => !taken.some((box) => px < box.x + box.w + 16 && px + size.w + 16 > box.x && py < box.y + box.h + 16 && py + size.h + 16 > box.y);
+  const [across, down] = [snap(size.w + 40), snap(size.h + 48)];
+  for (let ring = 0; ring < 24; ring++) {
+    const around = [];
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) if (Math.max(Math.abs(i), Math.abs(j)) === ring) around.push({ x: x + i * across, y: y + j * down });
+    }
+    const near = (p) => Math.hypot(p.x - x, p.y - y) + (p.y < y ? 1 : 0) + (p.x < x ? 0.5 : 0);
+    const spot = around.filter((p) => free(p.x, p.y)).sort((p, q) => near(p) - near(q))[0];
+    if (spot) return spot;
   }
   return { x, y };
 }
@@ -728,7 +810,49 @@ function addKind(kind, clientX, clientY) {
   added(store.addNode(kind, at.x, at.y));
 }
 
+/**
+ * Un host trovato lasciato sopra un apparato gia' disegnato: e' lui, e prende quell'indirizzo. Se
+ * ne ha gia' un altro si chiede; il resto della scheda si completa, non si riscrive.
+ */
+function giveHost(node, host, clientX, clientY) {
+  const address = host.key || host.ip;
+  const named = node.name || KIND[node.kind]?.label || L.T('Apparato');
+  if (hostKey(node.host || '') === hostKey(address)) {
+    store.select([node.id]);
+    return;
+  }
+  const give = () => {
+    store.cut();
+    store.update(node.id, { host: address, ...(host.mac && (!node.mac || node.host) ? { mac: host.mac } : {}), ...(host.vendor && !node.model ? { model: host.vendor } : {}) });
+    store.cut();
+    scene.pulse.add(node.id);
+    store.select([node.id]);
+    hint(L.T`${named} ora ha l'indirizzo ${address}. Si annulla con Annulla`);
+  };
+  if (!node.host) {
+    give();
+    return;
+  }
+  popups.menu({ x: clientX, y: clientY }, [
+    { header: L.T`${named} ha già l'indirizzo ${node.host}` },
+    { label: L.T`Cambialo in ${address}`, icon: uiIcons.pen, action: give },
+    {
+      label: L.T('Un apparato nuovo, qui accanto'),
+      icon: uiIcons.add,
+      action: () => {
+        const at = freeSpot(node.x, node.y, sizeOf({ kind: kindFromScan(host) }));
+        added(store.nodeFromHost(host, at.x, at.y));
+      },
+    },
+  ], { width: 270 });
+}
+
 function addHost(host, clientX, clientY) {
+  const under = clientX != null ? store.node(pointer.nodeAt(clientX, clientY)) : null;
+  if (under && !store.readonly) {
+    giveHost(under, host, clientX, clientY);
+    return;
+  }
   const at = spot(clientX, clientY, kindFromScan(host));
   added(store.nodeFromHost(host, at.x, at.y));
 }
@@ -777,8 +901,8 @@ function connectNodes(a, b) {
   if (!link) return;
   store.cut();
   store.select([link.id]);
-  const said = (node, port) => `${node.name || 'un apparato'}${port ? ` (porta ${port})` : ''}`;
-  hint(`Collegati: ${said(from, ends[0])} e ${said(to, ends[1])}.`, 'ok');
+  const said = (node, port) => `${node.name || L.T('un apparato')}${port ? L.T` (porta ${port})` : ''}`;
+  hint(L.T`Collegati: ${said(from, ends[0])} e ${said(to, ends[1])}.`, 'ok');
 }
 
 /**
@@ -812,14 +936,14 @@ function connectMany(ids, target) {
   });
   const links = store.addLinks(list);
   if (links.length === 0) {
-    hint('Sono già tutti collegati a lui.', 'ok');
+    hint(L.T('Sono già tutti collegati a lui.'), 'ok');
     return;
   }
   store.cut();
   store.select(links.map((link) => link.id));
   const ports = links.map((link) => link.pb).filter(Boolean);
-  const many = links.length === 1 ? '1 apparato collegato' : `${links.length} apparati collegati`;
-  hint(`${many} a ${hub.name || 'un apparato'}${ports.length ? ` (${ports.length === 1 ? `porta ${ports[0]}` : `porte ${ports[0]}–${ports[ports.length - 1]}`})` : ''}.`, 'ok');
+  const many = links.length === 1 ? L.T('1 apparato collegato') : L.T`${links.length} apparati collegati`;
+  hint(L.T`${many} a ${hub.name || L.T('un apparato')}${ports.length ? ` (${ports.length === 1 ? L.T`porta ${ports[0]}` : L.T`porte ${ports[0]}–${ports[ports.length - 1]}`})` : ''}.`, 'ok');
 }
 
 // ------------------------------------------------------------------ completare dall'indirizzo
@@ -846,7 +970,7 @@ function fillFrom(node, host) {
   if (!more) return false;
   store.update(node.id, more.patch);
   store.cut();
-  hint(`${node.name || 'Apparato'}: dalla rete ${more.said.join(', ')}.`, 'ok');
+  hint(L.T`${node.name || L.T('Apparato')}: dalla rete ${more.said.join(', ')}.`, 'ok');
   return true;
 }
 
@@ -921,7 +1045,7 @@ function openAll() {
 function setAutoFold(on) {
   folds.setAuto(on);
   afterFold();
-  hint(on ? `Gli apparati con più di 8 apparati finali sotto si comprimono in una bolla` : 'Le bolle automatiche sono spente: restano solo quelle fatte a mano');
+  hint(on ? L.T`Gli apparati con più di 8 apparati finali sotto si comprimono in una bolla` : L.T('Le bolle automatiche sono spente: restano solo quelle fatte a mano'));
 }
 
 function afterFold() {
@@ -941,7 +1065,7 @@ function hideNodes(ids, hide = true) {
     const keep = [...store.sel].filter((one) => seen.ids.has(one) || store.typeOf(one) !== 'node');
     store.select(keep);
     const count = seen.hidden.size;
-    hint(`${count === 1 ? '1 apparato nascosto' : `${count} apparati nascosti`}: si rivedono da «Mostra i nascosti», in basso`);
+    hint(L.T`${count === 1 ? L.T('1 apparato nascosto') : L.T`${count} apparati nascosti`}: si rivedono da «Mostra i nascosti», in basso`);
   }
   showStatus();
 }
@@ -973,13 +1097,13 @@ function layoutItems() {
   const ro = store.readonly;
   const hidden = seen.hidden.size;
   return [
-    ro ? null : { header: 'Disponi' },
-    ro ? null : { label: 'Dall\'alto in basso', icon: uiIcons.layout, checked: store.map.orient !== 'right', action: () => setOrient('down') },
-    ro ? null : { label: 'Da sinistra a destra', icon: uiIcons.layoutRight, checked: store.map.orient === 'right', action: () => setOrient('right') },
+    ro ? null : { header: L.T('Disponi') },
+    ro ? null : { label: L.T('Dall\'alto in basso'), icon: uiIcons.layout, checked: store.map.orient !== 'right', action: () => setOrient('down') },
+    ro ? null : { label: L.T('Da sinistra a destra'), icon: uiIcons.layoutRight, checked: store.map.orient === 'right', action: () => setOrient('right') },
     ro ? null : 'sep',
-    { label: 'Comprimi i gruppi grandi', icon: uiIcons.group, checked: folds.auto, title: 'Più di 8 apparati finali sotto lo stesso apparato vanno in una bolla', action: () => setAutoFold(!folds.auto) },
-    { label: 'Espandi tutti i gruppi', icon: uiIcons.fit, disabled: seen.bubbles.length === 0, action: () => openAll() },
-    hidden ? { label: scene.showHidden ? 'Nascondi di nuovo i nascosti' : `Mostra i nascosti (${hidden})`, icon: scene.showHidden ? uiIcons.eyeOff : uiIcons.eye, action: () => toggleHidden() } : null,
+    { label: L.T('Comprimi i gruppi grandi'), icon: uiIcons.group, checked: folds.auto, title: L.T('Più di 8 apparati finali sotto lo stesso apparato vanno in una bolla'), action: () => setAutoFold(!folds.auto) },
+    { label: L.T('Espandi tutti i gruppi'), icon: uiIcons.fit, disabled: seen.bubbles.length === 0, action: () => openAll() },
+    hidden ? { label: scene.showHidden ? L.T('Nascondi di nuovo i nascosti') : L.T`Mostra i nascosti (${hidden})`, icon: scene.showHidden ? uiIcons.eyeOff : uiIcons.eye, action: () => toggleHidden() } : null,
   ];
 }
 
@@ -1303,11 +1427,11 @@ function setPerson(id) {
 let hits = [];
 let hitIndex = -1;
 
-const STATE_WORDS = { up: 'attivo', down: 'spento', wait: 'da verificare', unknown: 'mai controllato' };
+const STATE_WORDS = { up: L.T('attivo'), down: L.T('spento'), wait: L.T('da verificare'), unknown: L.T('mai controllato') };
 
 /** "Switch core · attivo · 192.168.10.2": quello che si legge di un apparato. */
 function describe(node) {
-  return [node.name || KIND[node.kind]?.label || 'Apparato', STATE_WORDS[store.stateOf(node)] ?? '', node.host].filter(Boolean).join(' · ');
+  return [node.name || KIND[node.kind]?.label || L.T('Apparato'), STATE_WORDS[store.stateOf(node)] ?? '', node.host].filter(Boolean).join(' · ');
 }
 
 function say(text) {
@@ -1334,7 +1458,7 @@ function showResults() {
 function goToHit() {
   if (hitIndex < 0 || !hits[hitIndex]) return;
   reveal(hits[hitIndex].id);
-  say(`${describe(hits[hitIndex])}. ${hitIndex + 1} di ${hits.length}. Esc due volte torna alla mappa intera.`);
+  say(L.T`${describe(hits[hitIndex])}. ${hitIndex + 1} di ${hits.length}. Esc due volte torna alla mappa intera.`);
   showResults();
 }
 
@@ -1344,7 +1468,7 @@ search.addEventListener('input', () => {
   hitIndex = -1;
   scene.invalidate();
   showResults();
-  if (search.value.trim()) say(hits.length ? `${hits.length === 1 ? '1 apparato' : `${hits.length} apparati`}: frecce per scorrerli, Invio per andarci.` : 'Nessun apparato.');
+  if (search.value.trim()) say(hits.length ? L.T`${hits.length === 1 ? L.T('1 apparato') : L.T`${hits.length} apparati`}: frecce per scorrerli, Invio per andarci.` : L.T('Nessun apparato.'));
 });
 search.addEventListener('focus', () => showResults());
 search.addEventListener('blur', () => { searchResults.hidden = true; search.setAttribute('aria-expanded', 'false'); });
@@ -1372,7 +1496,7 @@ search.addEventListener('keydown', (event) => {
     // la seconda volta: niente filtri, la mappa intera, il fuoco alla mappa
     clearFilters();
     fitAll();
-    say('Mappa intera.');
+    say(L.T('Mappa intera.'));
     focusSink();
   }
 });
@@ -1393,8 +1517,8 @@ function setVlan(vlan) {
 
 function vlanMenu() {
   popups.menu(vlanButton, [
-    { header: 'Mostra solo una VLAN' },
-    { label: 'Tutte', checked: scene.filter.vlan == null, action: () => setVlan(null) },
+    { header: L.T('Mostra solo una VLAN') },
+    { label: L.T('Tutte'), checked: scene.filter.vlan == null, action: () => setVlan(null) },
     'sep',
     ...mapVlans(store.map).slice(0, 200).map((vlan) => ({ label: `VLAN ${vlan.id}`, hint: vlan.name, swatch: `var(--c-${vlan.tone})`, checked: scene.filter.vlan === vlan.id, action: () => setVlan(vlan.id) })),
   ], { width: 240 });
@@ -1405,14 +1529,14 @@ function vlanMenu() {
 function mapMenu(anchor = mapButton) {
   const map = store.map;
   popups.menu(anchor, [
-    { header: 'Le mappe della nota' },
+    { header: L.T('Le mappe della nota') },
     ...store.doc.maps.map((item) => ({ label: item.name, hint: String(item.nodes.length), checked: item.id === map.id, action: () => switchMap(item.id) })),
     'sep',
-    { label: 'Nuova mappa', icon: uiIcons.add, disabled: damaged, action: () => editThen(newMap) },
-    { label: 'Rinomina...', icon: uiIcons.pen, disabled: damaged, action: () => editThen(renameMap) },
-    { label: 'Duplica', icon: uiIcons.duplicate, disabled: damaged, action: () => editThen(duplicateMap) },
+    { label: L.T('Nuova mappa'), icon: uiIcons.add, disabled: damaged, action: () => editThen(newMap) },
+    { label: L.T('Rinomina...'), icon: uiIcons.pen, disabled: damaged, action: () => editThen(renameMap) },
+    { label: L.T('Duplica'), icon: uiIcons.duplicate, disabled: damaged, action: () => editThen(duplicateMap) },
     'sep',
-    { label: 'Elimina la mappa', icon: uiIcons.trash, danger: true, disabled: damaged || (store.doc.maps.length === 1 && map.nodes.length === 0 && map.zones.length === 0), action: () => editThen(deleteMap) },
+    { label: L.T('Elimina la mappa'), icon: uiIcons.trash, danger: true, disabled: damaged || (store.doc.maps.length === 1 && map.nodes.length === 0 && map.zones.length === 0), action: () => editThen(deleteMap) },
   ], { width: 240 });
 }
 
@@ -1430,7 +1554,7 @@ function switchMap(id) {
 }
 
 async function newMap() {
-  const name = await popups.prompt(editing ? mapButton : mapTabs, { title: 'Nuova mappa', value: store.freeName('Mappa'), ok: 'Crea' });
+  const name = await popups.prompt(editing ? mapButton : mapTabs, { title: L.T('Nuova mappa'), value: store.freeName(L.T('Mappa')), ok: L.T('Crea') });
   if (!name) return;
   rememberView();
   store.addMap(name);
@@ -1438,7 +1562,7 @@ async function newMap() {
 }
 
 async function renameMap() {
-  const name = await popups.prompt(mapButton, { title: 'Nome della mappa', value: store.map.name, ok: 'Rinomina' });
+  const name = await popups.prompt(mapButton, { title: L.T('Nome della mappa'), value: store.map.name, ok: L.T('Rinomina') });
   if (name) store.renameMap(name);
 }
 
@@ -1452,9 +1576,9 @@ async function deleteMap() {
   const map = store.map;
   const count = map.nodes.length;
   const yes = await popups.confirm(mapButton, {
-    title: `Eliminare «${map.name}»?`,
-    text: count ? `La mappa e i suoi ${count === 1 ? 'un apparato' : `${count} apparati`} spariscono dalla nota. Non si può annullare.` : 'La mappa sparisce dalla nota.',
-    ok: 'Elimina',
+    title: L.T`Eliminare «${map.name}»?`,
+    text: count ? L.T`La mappa e i suoi ${count === 1 ? L.T('un apparato') : L.T`${count} apparati`} spariscono dalla nota. Non si può annullare.` : L.T('La mappa sparisce dalla nota.'),
+    ok: L.T('Elimina'),
   });
   if (!yes) return;
   store.removeMap();
@@ -1465,16 +1589,16 @@ function exportMenu() {
   const map = store.map;
   const blank = map.nodes.length === 0 && map.zones.length === 0;
   popups.menu(exportButton, [
-    { header: 'Esporta la mappa' },
-    { label: 'Per ticket…', icon: uiIcons.shield, disabled: blank && !(map.vlans?.length), title: 'Una copia senza dati riservati: nomi, indirizzi e MAC diventano alias, persone e note restano fuori', action: () => ticketPanel() },
+    { header: L.T('Esporta la mappa') },
+    { label: L.T('Per ticket…'), icon: uiIcons.shield, disabled: blank && !(map.vlans?.length), title: L.T('Una copia senza dati riservati: nomi, indirizzi e MAC diventano alias, persone e note restano fuori'), action: () => ticketPanel() },
     'sep',
-    { label: 'Immagine PNG', icon: uiIcons.image, disabled: blank, action: () => exportPng() },
-    { label: 'Disegno SVG', icon: uiIcons.pen, disabled: blank, action: () => exportSvg() },
-    { label: 'Diagramma draw.io', icon: uiIcons.layout, disabled: blank, title: 'Si apre e si modifica in draw.io (diagrams.net)', action: () => send({ t: 'export', format: 'drawio', name: fileName(map, '', 'drawio'), text: mapDrawio(map, store, { hidden: scene.showHidden ? null : scene.visible().hidden }) }) },
+    { label: L.T('Immagine PNG'), icon: uiIcons.image, disabled: blank, action: () => exportPng() },
+    { label: L.T('Disegno SVG'), icon: uiIcons.pen, disabled: blank, action: () => exportSvg() },
+    { label: L.T('Diagramma draw.io'), icon: uiIcons.layout, disabled: blank, title: L.T('Si apre e si modifica in draw.io (diagrams.net)'), action: () => send({ t: 'export', format: 'drawio', name: fileName(map, '', 'drawio'), text: mapDrawio(map, store, { hidden: scene.showHidden ? null : scene.visible().hidden }) }) },
     'sep',
-    { label: 'Inventario apparati (CSV)', icon: uiIcons.table, disabled: map.nodes.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'apparati', 'csv'), ...devicesTable(map, store) }) },
-    { label: 'Elenco cavi (CSV)', icon: uiIcons.link, disabled: map.links.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, 'cavi', 'csv'), ...linksTable(map) }) },
-    { label: 'Dati della mappa (JSON)', icon: uiIcons.copy, disabled: blank && !(map.vlans?.length || map.people?.length), title: 'Apparati, cavi, zone e VLAN di questa mappa', action: () => send({ t: 'export', format: 'json', name: fileName(map, '', 'json'), text: mapJson(map) }) },
+    { label: L.T('Inventario apparati (CSV)'), icon: uiIcons.table, disabled: map.nodes.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, L.T('apparati'), 'csv'), ...devicesTable(map, store) }) },
+    { label: L.T('Elenco cavi (CSV)'), icon: uiIcons.link, disabled: map.links.length === 0, action: () => send({ t: 'export', format: 'csv', name: fileName(map, L.T('cavi'), 'csv'), ...linksTable(map) }) },
+    { label: L.T('Dati della mappa (JSON)'), icon: uiIcons.copy, disabled: blank && !(map.vlans?.length || map.people?.length), title: L.T('Apparati, cavi, zone e VLAN di questa mappa'), action: () => send({ t: 'export', format: 'json', name: fileName(map, '', 'json'), text: mapJson(map) }) },
   ], { width: 250 });
 }
 
@@ -1490,18 +1614,18 @@ function ticketPanel() {
     const { report } = ticketMap(exportable(), { text });
     const d = report.dropped;
     const out = [
-      ['Lasciati fuori', d.people, 'persone'], ['', d.owners, 'proprietari'], ['', d.serials, 'seriali'], ['', d.places, 'posizioni'],
-      ['', d.access, 'accessi'], ['', d.urls, 'indirizzi pubblici'], ['', d.notes, 'note'],
+      [L.T('Lasciati fuori'), d.people, L.T('persone')], ['', d.owners, L.T('proprietari')], ['', d.serials, L.T('seriali')], ['', d.places, L.T('posizioni')],
+      ['', d.access, L.T('accessi')], ['', d.urls, L.T('indirizzi pubblici')], ['', d.notes, 'note'],
     ].filter(([, n]) => n > 0).map(([, n, what]) => `${n} ${what}`);
     summary.replaceChildren(
-      h('li', {}, `${report.names} apparati con un alias`, report.examples.length ? h('span', { class: 'dm-ticket-eg' }, ` (${report.examples.map(([from, to]) => `«${from}» → «${to}»`).join(', ')}…)`) : null),
-      report.hosts ? h('li', {}, `${report.hosts} indirizzi in 10.99.x.y, le stesse ${report.nets === 1 ? 'sottorete' : `${report.nets} sottoreti`}`) : null,
-      report.macs ? h('li', {}, `${report.macs} MAC → indirizzi di documentazione`) : null,
-      report.ssids ? h('li', {}, `${report.ssids} reti Wi-Fi → «Wi-Fi 1», «Wi-Fi 2»…`) : null,
-      out.length ? h('li', {}, `Lasciati fuori: ${out.join(', ')}`) : null,
-      h('li', {}, text ? 'Note, nomi delle zone e delle VLAN inclusi' : 'Zone e VLAN col solo numero, niente note'));
+      h('li', {}, L.T`${report.names} apparati con un alias`, report.examples.length ? h('span', { class: 'dm-ticket-eg' }, ` (${report.examples.map(([from, to]) => `«${from}» → «${to}»`).join(', ')}…)`) : null),
+      report.hosts ? h('li', {}, L.T`${report.hosts} indirizzi in 10.99.x.y, le stesse ${report.nets === 1 ? L.T('sottorete') : L.T`${report.nets} sottoreti`}`) : null,
+      report.macs ? h('li', {}, L.T`${report.macs} MAC → indirizzi di documentazione`) : null,
+      report.ssids ? h('li', {}, L.T`${report.ssids} reti Wi-Fi → «Wi-Fi 1», «Wi-Fi 2»…`) : null,
+      out.length ? h('li', {}, L.T`Lasciati fuori: ${out.join(', ')}`) : null,
+      h('li', {}, text ? L.T('Note, nomi delle zone e delle VLAN inclusi') : L.T('Zone e VLAN col solo numero, niente note')));
   };
-  const consent = h('input', { type: 'checkbox', class: 'dm-check', 'aria-label': 'Includi il testo libero' });
+  const consent = h('input', { type: 'checkbox', class: 'dm-check', 'aria-label': L.T('Includi il testo libero') });
   consent.addEventListener('change', () => {
     text = consent.checked;
     paint();
@@ -1512,41 +1636,41 @@ function ticketPanel() {
     return { clean, quiet: ticketStore(store, original) };
   };
   const formats = [
-    ['Immagine PNG', uiIcons.image, async () => {
+    [L.T('Immagine PNG'), uiIcons.image, async () => {
       const { clean, quiet } = make();
       try {
         send({ t: 'export', format: 'png', name: fileName(clean, 'ticket', 'png'), data: await mapPng(clean, quiet) });
       } catch (problem) {
-        send({ t: 'error', text: `L'immagine non si è potuta creare: ${problem?.message ?? problem}` });
+        send({ t: 'error', text: L.T`L'immagine non si è potuta creare: ${problem?.message ?? problem}` });
       }
     }],
-    ['Disegno SVG', uiIcons.pen, () => {
+    [L.T('Disegno SVG'), uiIcons.pen, () => {
       const { clean, quiet } = make();
       send({ t: 'export', format: 'svg', name: fileName(clean, 'ticket', 'svg'), text: mapSvg(clean, quiet).svg });
     }],
-    ['Apparati (CSV)', uiIcons.table, () => {
+    [L.T('Apparati (CSV)'), uiIcons.table, () => {
       const { clean, quiet } = make();
-      send({ t: 'export', format: 'csv', name: fileName(clean, 'ticket apparati', 'csv'), ...devicesTable(clean, quiet) });
+      send({ t: 'export', format: 'csv', name: fileName(clean, L.T('ticket apparati'), 'csv'), ...devicesTable(clean, quiet) });
     }],
-    ['Cavi (CSV)', uiIcons.link, () => {
+    [L.T('Cavi (CSV)'), uiIcons.link, () => {
       const { clean } = make();
-      send({ t: 'export', format: 'csv', name: fileName(clean, 'ticket cavi', 'csv'), ...linksTable(clean) });
+      send({ t: 'export', format: 'csv', name: fileName(clean, L.T('ticket cavi'), 'csv'), ...linksTable(clean) });
     }],
-    ['Dati (JSON)', uiIcons.copy, () => {
+    [L.T('Dati (JSON)'), uiIcons.copy, () => {
       const { clean } = make();
       send({ t: 'export', format: 'json', name: fileName(clean, 'ticket', 'json'), text: mapJson(clean) });
     }],
-    ['Copia come testo', uiIcons.copy, async () => {
+    [L.T('Copia come testo'), uiIcons.copy, async () => {
       const { clean, quiet } = make();
       const done = await copyPlain(ticketText(clean, quiet.stateOf));
-      hint(done ? 'Copiato per il ticket: apparati e collegamenti, con gli alias' : 'Gli appunti non rispondono: prova con un file');
+      hint(done ? L.T('Copiato per il ticket: apparati e collegamenti, con gli alias') : L.T('Gli appunti non rispondono: prova con un file'));
     }],
   ];
-  const el = h('div', { class: 'dm-pop dm-ticket', role: 'dialog', 'aria-label': 'Esporta per ticket' },
-    h('div', { class: 'dm-pop-title' }, 'Esporta per ticket'),
-    h('div', { class: 'dm-pop-text' }, 'Una copia da mandare al supporto: la mappa resta com\'è.'),
+  const el = h('div', { class: 'dm-pop dm-ticket', role: 'dialog', 'aria-label': L.T('Esporta per ticket') },
+    h('div', { class: 'dm-pop-title' }, L.T('Esporta per ticket')),
+    h('div', { class: 'dm-pop-text' }, L.T('Una copia da mandare al supporto: la mappa resta com\'è.')),
     summary,
-    h('label', { class: 'dm-ticket-consent' }, consent, h('span', {}, 'Includi note e nomi di zone e VLAN (testo libero)')),
+    h('label', { class: 'dm-ticket-consent' }, consent, h('span', {}, L.T('Includi note e nomi di zone e VLAN (testo libero)'))),
     h('div', { class: 'dm-ticket-formats' }, formats.map(([label, path, run]) => h('button', {
       class: 'dm-button small dm-press',
       type: 'button',
@@ -1569,7 +1693,7 @@ async function exportPng() {
   try {
     send({ t: 'export', format: 'png', name: fileName(store.map, '', 'png'), data: await mapPng(exportable(), store) });
   } catch (problem) {
-    send({ t: 'error', text: `L'immagine non si è potuta creare: ${problem?.message ?? problem}` });
+    send({ t: 'error', text: L.T`L'immagine non si è potuta creare: ${problem?.message ?? problem}` });
   }
 }
 
@@ -1588,45 +1712,45 @@ function contextMenu(x, y, hit, world) {
     const renames = known ? snmpRenames(ids) : [];
     const cables = known ? snmpCables(ids) : null;
     items = [
-      { label: 'Rinomina', icon: uiIcons.pen, disabled: ro, hint: 'F2', action: () => inspector.focus('name') },
-      { label: 'Duplica', icon: uiIcons.duplicate, disabled: ro, hint: shortcut('D'), action: () => duplicate() },
+      { label: L.T('Rinomina'), icon: uiIcons.pen, disabled: ro, hint: 'F2', action: () => inspector.focus('name') },
+      { label: L.T('Duplica'), icon: uiIcons.duplicate, disabled: ro, hint: shortcut('D'), action: () => duplicate() },
       known ? 'sep' : null,
-      known ? { label: 'Rinomina da SNMP', icon: uiIcons.pen, disabled: renames.length === 0, title: renameTitle(renames), action: () => renameFromSnmp(ids) } : null,
-      known ? { label: 'Collega da SNMP', icon: uiIcons.link, disabled: cables.links.length + cables.patches.length === 0, title: cableTitle(cables.links.length + cables.patches.length), action: () => connectFromSnmp(ids) } : null,
+      known ? { label: L.T('Rinomina da SNMP'), icon: uiIcons.pen, disabled: renames.length === 0, title: renameTitle(renames), action: () => renameFromSnmp(ids) } : null,
+      known ? { label: L.T('Collega da SNMP'), icon: uiIcons.link, disabled: cables.links.length + cables.patches.length === 0, title: cableTitle(cables.links.length + cables.patches.length), action: () => connectFromSnmp(ids) } : null,
       node?.host ? 'sep' : null,
-      node?.host ? { label: 'Controlla adesso', icon: uiIcons.pulse, action: () => send({ t: 'check', host: node.host }) } : null,
-      node?.host ? { label: 'Apri nella pagina Rete', icon: uiIcons.open, action: () => send({ t: 'reveal', host: node.host }) } : null,
+      node?.host ? { label: L.T('Controlla adesso'), icon: uiIcons.pulse, action: () => send({ t: 'check', host: node.host }) } : null,
+      node?.host ? { label: L.T('Apri nella pagina Rete'), icon: uiIcons.open, action: () => send({ t: 'reveal', host: node.host }) } : null,
       'sep',
       ...foldItems(hit.id),
-      store.selected('node').length >= 1 ? { label: 'Raggruppa in una zona', icon: uiIcons.zone, disabled: ro, action: () => addZone() } : null,
-      ro ? null : { label: node?.hide ? 'Rimetti sulla mappa' : 'Nascondi', icon: node?.hide ? uiIcons.eye : uiIcons.eyeOff, title: 'Con tutto quello che ha sotto; si rivede da «Mostra i nascosti»', action: () => hideNodes(store.selected('node').map((one) => one.id), !node?.hide) },
-      { label: 'Elimina', icon: uiIcons.trash, danger: true, disabled: ro, action: () => removeSelection() },
+      store.selected('node').length >= 1 ? { label: L.T('Raggruppa in una zona'), icon: uiIcons.zone, disabled: ro, action: () => addZone() } : null,
+      ro ? null : { label: node?.hide ? L.T('Rimetti sulla mappa') : L.T('Nascondi'), icon: node?.hide ? uiIcons.eye : uiIcons.eyeOff, title: L.T('Con tutto quello che ha sotto; si rivede da «Mostra i nascosti»'), action: () => hideNodes(store.selected('node').map((one) => one.id), !node?.hide) },
+      { label: L.T('Elimina'), icon: uiIcons.trash, danger: true, disabled: ro, action: () => removeSelection() },
     ];
   } else if (hit.type === 'link') {
     items = [
-      { label: 'Scambia i capi', icon: uiIcons.swap, disabled: ro, action: () => store.swapEnds(hit.id) },
+      { label: L.T('Scambia i capi'), icon: uiIcons.swap, disabled: ro, action: () => store.swapEnds(hit.id) },
       'sep',
-      { label: 'Elimina il cavo', icon: uiIcons.trash, danger: true, disabled: ro, action: () => removeSelection() },
+      { label: L.T('Elimina il cavo'), icon: uiIcons.trash, danger: true, disabled: ro, action: () => removeSelection() },
     ];
   } else if (hit.type === 'zone') {
     const zone = store.find(hit.id);
     items = [
-      { label: 'Rinomina', icon: uiIcons.pen, disabled: ro, action: () => inspector.focus('name') },
-      { label: 'Seleziona gli apparati', icon: uiIcons.pointer, action: () => store.select(store.map.nodes.filter((n) => centerOf(n).x >= zone.x && centerOf(n).x <= zone.x + zone.w && centerOf(n).y >= zone.y && centerOf(n).y <= zone.y + zone.h).map((n) => n.id)) },
+      { label: L.T('Rinomina'), icon: uiIcons.pen, disabled: ro, action: () => inspector.focus('name') },
+      { label: L.T('Seleziona gli apparati'), icon: uiIcons.pointer, action: () => store.select(store.map.nodes.filter((n) => centerOf(n).x >= zone.x && centerOf(n).x <= zone.x + zone.w && centerOf(n).y >= zone.y && centerOf(n).y <= zone.y + zone.h).map((n) => n.id)) },
       'sep',
-      { label: 'Elimina la zona', icon: uiIcons.trash, danger: true, disabled: ro, action: () => removeSelection() },
+      { label: L.T('Elimina la zona'), icon: uiIcons.trash, danger: true, disabled: ro, action: () => removeSelection() },
     ];
   } else {
     items = [
-      { label: 'Aggiungi un apparato...', icon: uiIcons.add, disabled: ro, action: () => kindPicker(popups, x, y, (kind) => {
+      { label: L.T('Aggiungi un apparato...'), icon: uiIcons.add, disabled: ro, action: () => kindPicker(popups, x, y, (kind) => {
         const node = store.addNode(kind, world.x - sizeOf({ kind }).w / 2, world.y - sizeOf({ kind }).h / 2);
         added(node);
       }) },
-      { label: 'Incolla', icon: uiIcons.copy, disabled: ro || !clip, hint: shortcut('V'), action: () => pasteFragment(clip) },
+      { label: L.T('Incolla'), icon: uiIcons.copy, disabled: ro || !clip, hint: shortcut('V'), action: () => pasteFragment(clip) },
       'sep',
-      { label: 'Seleziona tutto', icon: uiIcons.pointer, hint: shortcut('A'), action: () => store.selectAll() },
-      { label: 'Adatta alla finestra', icon: uiIcons.fit, hint: shortcut('0'), action: () => fitAll() },
-      { label: 'Disponi', icon: uiIcons.layout, disabled: ro, action: () => arrangeNow() },
+      { label: L.T('Seleziona tutto'), icon: uiIcons.pointer, hint: shortcut('A'), action: () => store.selectAll() },
+      { label: L.T('Adatta alla finestra'), icon: uiIcons.fit, hint: shortcut('0'), action: () => fitAll() },
+      { label: L.T('Disponi'), icon: uiIcons.layout, disabled: ro, action: () => arrangeNow() },
       'sep',
       ...layoutItems().filter((item) => item && typeof item === 'object' && !item.header && item.icon !== uiIcons.layout && item.icon !== uiIcons.layoutRight),
     ];
@@ -1641,9 +1765,9 @@ function foldItems(id) {
   if (kids === 0) return [];
   const folded = seen.bubbles.some((bubble) => bubble.id === id);
   return [{
-    label: folded ? `Espandi i figli (${kids})` : `Comprimi i figli (${kids})`,
+    label: folded ? L.T`Espandi i figli (${kids})` : L.T`Comprimi i figli (${kids})`,
     icon: uiIcons.group,
-    hint: 'clic centrale',
+    hint: L.T('clic centrale'),
     action: () => fold(id, !folded),
   }];
 }
@@ -1798,20 +1922,20 @@ function askWiring() {
 
 /** Cosa si e' collegato da solo, in una riga: «AP» alla porta 5 di «Switch» · 1G · tabella MAC; piu' d'uno, i nomi. */
 function wiredText(wired) {
-  const nameOf = (node) => node.name || KIND[node.kind]?.label || 'apparato';
-  const via = { lldp: 'LLDP', cdp: 'CDP', mndp: 'MNDP', mac: 'tabella MAC' };
+  const nameOf = (node) => node.name || KIND[node.kind]?.label || L.T('apparato');
+  const via = { lldp: 'LLDP', cdp: 'CDP', mndp: 'MNDP', mac: L.T('tabella MAC') };
   if (wired.length === 1 && wired[0].wires.length === 1) {
     const { node, wires: [wire] } = wired[0];
-    const where = wire.extra.kind === 'wifi' ? `in Wi-Fi su «${nameOf(wire.owner)}»`
-      : wire.label ? `alla porta ${wire.label} di «${nameOf(wire.owner)}»`
-        : wire.behind ? `dietro «${nameOf(wire.owner)}»` : `a «${nameOf(wire.owner)}»`;
-    const parts = [`Collegato da solo: «${nameOf(node)}» ${where}`, wire.extra.speed, via[wire.via]].filter(Boolean);
-    return `${parts.join(' · ')}. Si annulla con Annulla`;
+    const where = wire.extra.kind === 'wifi' ? L.T`in Wi-Fi su «${nameOf(wire.owner)}»`
+      : wire.label ? L.T`alla porta ${wire.label} di «${nameOf(wire.owner)}»`
+        : wire.behind ? L.T`dietro «${nameOf(wire.owner)}»` : L.T`a «${nameOf(wire.owner)}»`;
+    const parts = [L.T`Collegato da solo: «${nameOf(node)}» ${where}`, wire.extra.speed, via[wire.via]].filter(Boolean);
+    return L.T`${parts.join(' · ')}. Si annulla con Annulla`;
   }
-  const names = wired.map(({ node }) => `«${nameOf(node)}»`);
-  const shown = names.length > 4 ? [...names.slice(0, 3), `altri ${names.length - 3}`] : names;
-  const list = shown.length > 1 ? `${shown.slice(0, -1).join(', ')} e ${shown[shown.length - 1]}` : shown[0];
-  return `Collegati da soli: ${list}. Si annulla con Annulla`;
+  const names = wired.map(({ node }) => L.quote(nameOf(node)));
+  const shown = names.length > 4 ? [...names.slice(0, 3), L.T`altri ${names.length - 3}`] : names;
+  const list = shown.length > 1 ? L.T`${shown.slice(0, -1).join(', ')} e ${shown[shown.length - 1]}` : shown[0];
+  return L.T`Collegati da soli: ${list}. Si annulla con Annulla`;
 }
 
 /** Le velocita' dei cavi automatici come le dicono le porte lette: senza Annulla, anche in vista. */
@@ -1856,11 +1980,11 @@ function filledText(list) {
   const parts = [];
   for (const one of list) {
     const patch = one.apply.patches[0]?.patch ?? {};
-    if (one.kind === 'panel') parts.push(`${plural(patch.ports ?? 0, 'porta', 'porte')}${patch.sfp ? ` e ${patch.sfp} SFP` : ''}`);
-    else if (one.kind === 'bays') parts.push(plural(patch.bays ?? 0, 'alloggiamento per i dischi', 'alloggiamenti per i dischi'));
+    if (one.kind === 'panel') parts.push(`${plural(patch.ports ?? 0, L.T('porta'), L.T('porte'))}${patch.sfp ? L.T` e ${patch.sfp} SFP` : ''}`);
+    else if (one.kind === 'bays') parts.push(plural(patch.bays ?? 0, L.T('alloggiamento per i dischi'), L.T('alloggiamenti per i dischi')));
     else parts.push(...(one.card?.said ?? []));
   }
-  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0] ?? '';
+  return parts.length > 1 ? L.T`${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0] ?? '';
 }
 
 /** La lettura chiesta da «Leggi l'apparato» e' tornata: la scheda prende quello che dice (un passo di Annulla). */
@@ -1868,20 +1992,20 @@ function fillFromReading(id) {
   const node = store.node(id);
   if (!node || store.readonly || damaged) return;
   const report = store.snmpOf(node);
-  const who = `«${node.name || KIND[node.kind]?.label || node.host}»`;
+  const who = L.quote(node.name || KIND[node.kind]?.label || node.host);
   if (!report?.ok) {
-    hint(`${who} non si è fatto leggere: la scheda resta com'era (il motivo è nella linguetta Lettura)`, 'crit');
+    hint(L.T`${who} non si è fatto leggere: la scheda resta com'era (il motivo è nella linguetta Lettura)`, 'crit');
     return;
   }
   const own = (snmpView(id)?.proposals ?? [])
     .filter((one) => OWN_OFFERS.includes(one.kind) && one.other === id)
     .sort((a, b) => OWN_OFFERS.indexOf(a.kind) - OWN_OFFERS.indexOf(b.kind));
   if (own.length === 0) {
-    hint(`${who} letto: la scheda ha già tutto quello che dice`);
+    hint(L.T`${who} letto: la scheda ha già tutto quello che dice`);
     return;
   }
   store.applyAll(mergeProposals(own.map((one) => ({ ...one, from: id }))));
-  hint(`${who} letto, scheda completata: ${filledText(own)}. Si annulla con Annulla`);
+  hint(L.T`${who} letto, scheda completata: ${filledText(own)}. Si annulla con Annulla`);
 }
 
 setInterval(snmpTick, 15_000);
@@ -1923,11 +2047,11 @@ function applySnmp(id, list) {
   const vlans = (store.map.vlans?.length ?? 0) - vlansBefore;
   const fixed = chosen.filter((one) => one.kind !== 'link' && one.kind !== 'vlans').length;
   const said = [
-    added ? (added === 1 ? '1 cavo nuovo' : `${added} cavi nuovi`) : '',
-    vlans ? (vlans === 1 ? '1 VLAN nuova' : `${vlans} VLAN nuove`) : '',
-    fixed ? (fixed === 1 ? '1 correzione' : `${fixed} correzioni`) : '',
-  ].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' e $1');
-  if (said) hint(`Fatto: ${said}. Si annulla con Annulla`);
+    added ? (added === 1 ? L.T('1 cavo nuovo') : L.T`${added} cavi nuovi`) : '',
+    vlans ? (vlans === 1 ? L.T('1 VLAN nuova') : L.T`${vlans} VLAN nuove`) : '',
+    fixed ? (fixed === 1 ? L.T('1 correzione') : L.T`${fixed} correzioni`) : '',
+  ].filter(Boolean).join(', ').replace(/, ([^,]*)$/, L.T(' e $1'));
+  if (said) hint(L.T`Fatto: ${said}. Si annulla con Annulla`);
 }
 
 /**
@@ -1991,13 +2115,13 @@ function proposalsOf(id) {
   const net = fromNetwork(node, node.host ? store.hostOf(node) : null, renamed ? ['name'] : []);
   if (net) {
     out.push({
-      key: 'net', kind: 'net', from: id, title: `Dalla scansione: ${net.said.join(', ')}`, detail: net.shown.join(' · '), hint: '',
+      key: 'net', kind: 'net', from: id, title: L.T`Dalla scansione: ${net.said.join(', ')}`, detail: net.shown.join(' · '), hint: '',
       apply: { links: [], patches: [{ id, patch: net.patch }] },
     });
   }
   if (renamed) {
     out.push({
-      key: 'name', kind: 'name', from: id, title: `Nome: «${renamed.name}»`, detail: `Lo dice ${whoSays(renamed.from)}`, hint: '',
+      key: 'name', kind: 'name', from: id, title: L.T`Nome: «${renamed.name}»`, detail: L.T`Lo dice ${whoSays(renamed.from)}`, hint: '',
       apply: { links: [], patches: [{ id, patch: { name: renamed.name } }] },
     });
   }
@@ -2010,7 +2134,7 @@ function proposalsOf(id) {
 
 /** Una proposta della scheda senza il nome; null se non resta niente da proporre. */
 function withoutName(proposal) {
-  const at = proposal.card?.said.indexOf('nome') ?? -1;
+  const at = proposal.card?.said.indexOf(L.T('nome')) ?? -1;
   if (at < 0) return proposal;
   const said = proposal.card.said.filter((_, i) => i !== at);
   const shown = proposal.card.shown.filter((_, i) => i !== at);
@@ -2021,7 +2145,7 @@ function withoutName(proposal) {
   });
   return {
     ...proposal,
-    title: `Scheda: ${said.join(', ')}`,
+    title: L.T`Scheda: ${said.join(', ')}`,
     detail: `${shown.join(' · ')} · ${proposal.card.via}`,
     card: { ...proposal.card, said, shown },
     apply: { ...proposal.apply, patches },
@@ -2040,11 +2164,11 @@ function snmpFromOthers(node, own) {
     if (from === node.id || proposal.other !== node.id) continue;
     if (proposal.kind === 'link' && pairs.has(from)) continue;
     const reader = store.node(from);
-    const who = `«${reader?.name || KIND[reader?.kind]?.label || 'Apparato'}»`;
-    const title = proposal.kind === 'link' ? `Collega ${who}`
-      : proposal.kind === 'ports' ? `Cavo con ${who}`
-        : proposal.title.replace(/^Scheda di «.*?»: /, 'Scheda: ');
-    out.push({ ...proposal, key: `${from}/${proposal.key}`, from, title, seen: `Dalla lettura di ${who}` });
+    const who = L.quote(reader?.name || KIND[reader?.kind]?.label || L.T('Apparato'));
+    const title = proposal.kind === 'link' ? L.T`Collega ${who}`
+      : proposal.kind === 'ports' ? L.T`Cavo con ${who}`
+        : proposal.title.replace(/^Scheda di «.*?»: /, L.T('Scheda: '));
+    out.push({ ...proposal, key: `${from}/${proposal.key}`, from, title, seen: L.T`Dalla lettura di ${who}` });
   }
   return out;
 }
@@ -2119,13 +2243,13 @@ function snmpCables(ids) {
 }
 
 function renameTitle(list) {
-  if (list.length === 0) return 'Le letture SNMP non sanno nomi diversi';
-  return list.length === 1 ? `Diventa «${list[0].name}», il nome che dice ${list[0].from}` : `${list.length} apparati prendono il nome che dicono SNMP e l'API della marca`;
+  if (list.length === 0) return L.T('Le letture SNMP non sanno nomi diversi');
+  return list.length === 1 ? L.T`Diventa «${list[0].name}», il nome che dice ${list[0].from}` : L.T`${list.length} apparati prendono il nome che dicono SNMP e l'API della marca`;
 }
 
 function cableTitle(count) {
-  if (count === 0) return 'Le letture SNMP non vedono cavi nuovi';
-  return count === 1 ? 'Un cavo (o le sue porte) da quello che vedono le letture' : `${count} cavi (o le loro porte) da quello che vedono le letture`;
+  if (count === 0) return L.T('Le letture SNMP non vedono cavi nuovi');
+  return count === 1 ? L.T('Un cavo (o le sue porte) da quello che vedono le letture') : L.T`${count} cavi (o le loro porte) da quello che vedono le letture`;
 }
 
 /** «Rinomina da SNMP»: gli apparati ids prendono il nome che le letture sanno di loro; un passo di Annulla. */
@@ -2133,11 +2257,11 @@ function renameFromSnmp(ids) {
   if (store.readonly) return;
   const list = snmpRenames(ids);
   if (list.length === 0) {
-    hint(ids.length === 1 ? 'Le letture SNMP non sanno un nome diverso per questo apparato' : 'Le letture SNMP non sanno nomi diversi per questi apparati');
+    hint(ids.length === 1 ? L.T('Le letture SNMP non sanno un nome diverso per questo apparato') : L.T('Le letture SNMP non sanno nomi diversi per questi apparati'));
     return;
   }
   store.applyAll({ patches: list.map(({ id, name }) => ({ id, patch: { name } })) });
-  hint(list.length === 1 ? `Ora si chiama «${list[0].name}» (da ${list[0].from}). Si annulla con Annulla` : `${list.length} apparati rinominati da SNMP. Si annulla con Annulla`);
+  hint(list.length === 1 ? L.T`Ora si chiama «${list[0].name}» (da ${list[0].from}). Si annulla con Annulla` : L.T`${list.length} apparati rinominati da SNMP. Si annulla con Annulla`);
 }
 
 /** «Collega da SNMP»: i cavi che le letture vedono per gli apparati ids, e le loro porte; un passo di Annulla. */
@@ -2145,12 +2269,12 @@ function connectFromSnmp(ids) {
   if (store.readonly) return;
   const { links, patches } = snmpCables(ids);
   if (links.length + patches.length === 0) {
-    hint(ids.length === 1 ? 'Le letture SNMP non vedono cavi nuovi per questo apparato' : 'Le letture SNMP non vedono cavi nuovi per questi apparati');
+    hint(ids.length === 1 ? L.T('Le letture SNMP non vedono cavi nuovi per questo apparato') : L.T('Le letture SNMP non vedono cavi nuovi per questi apparati'));
     return;
   }
   const added = store.applyAll({ links, patches }).length;
-  const said = [added ? plural(added, 'cavo nuovo', 'cavi nuovi') : '', patches.length ? plural(patches.length, 'cavo sistemato', 'cavi sistemati') : ''].filter(Boolean).join(' e ');
-  hint(`Da SNMP: ${said}. Si annulla con Annulla`);
+  const said = [added ? plural(added, L.T('cavo nuovo'), L.T('cavi nuovi')) : '', patches.length ? plural(patches.length, L.T('cavo sistemato'), L.T('cavi sistemati')) : ''].filter(Boolean).join(L.T(' e '));
+  hint(L.T`Da SNMP: ${said}. Si annulla con Annulla`);
 }
 
 /** La lettura accesa (o spenta) per gli apparati ids che hanno un indirizzo; un passo di Annulla. */
@@ -2160,7 +2284,7 @@ function setRead(ids, on) {
   if (going.length === 0) return;
   store.applyAll({ patches: going.map((node) => ({ id: node.id, patch: { snmp: on } })) });
   if (on) for (const node of going) askSnmp(store.node(node.id), true);
-  hint(`${on ? 'Lettura accesa' : 'Lettura spenta'} per ${plural(going.length, 'apparato', 'apparati')}. Si annulla con Annulla`);
+  hint(L.T`${on ? L.T('Lettura accesa') : L.T('Lettura spenta')} per ${plural(going.length, L.T('apparato'), L.T('apparati'))}. Si annulla con Annulla`);
 }
 
 /** Lo stesso accesso (solo il nome; '' e' Automatico) per gli apparati ids; si rileggono con quello. */
@@ -2173,7 +2297,7 @@ function setAccess(ids, name) {
     const now = store.node(node.id);
     if (now?.snmp && now.host) askSnmp(now, true);
   }
-  hint(`Accesso ${name ? `«${name}»` : 'automatico'} per ${plural(going.length, 'apparato', 'apparati')}. Si annulla con Annulla`);
+  hint(L.T`Accesso ${name ? L.quote(name) : L.T('automatico')} per ${plural(going.length, L.T('apparato'), L.T('apparati'))}. Si annulla con Annulla`);
 }
 
 // ------------------------------------------------------------------ esplorazione SNMP
@@ -2204,7 +2328,7 @@ function exploreStart(id, auto = false) {
   const host = node?.host?.trim() ?? '';
   if (!node || store.readonly || !node.snmp || !host || !SNMP_KINDS.has(node.kind)) return;
   if (exploring) {
-    hint('C\'è già un\'esplorazione in corso: si aspetta che finisca', 'crit');
+    hint(L.T('C\'è già un\'esplorazione in corso: si aspetta che finisca'), 'crit');
     return;
   }
   popups.close();
@@ -2212,15 +2336,15 @@ function exploreStart(id, auto = false) {
   explored = null;
   send(snmpAsk('snmp-explore', node));
   hint(auto
-    ? `${node.name || host} risponde: DuckNote raccoglie tutto quello che sa (apparati, client, reti) e poi lo mostra`
-    : `Esplorazione da ${node.name || host}: DuckNote legge l'apparato e poi i vicini, a cascata`);
+    ? L.T`${node.name || host} risponde: DuckNote raccoglie tutto quello che sa (apparati, client, reti) e poi lo mostra`
+    : L.T`Esplorazione da ${node.name || host}: DuckNote legge l'apparato e poi i vicini, a cascata`);
   inspector.refresh('snmp');
 }
 
 function exploreLost() {
   if (!exploring) return;
   exploring = null;
-  hint('L\'esplorazione SNMP non ha più risposto', 'crit');
+  hint(L.T('L\'esplorazione SNMP non ha più risposto'), 'crit');
   inspector.refresh('snmp');
 }
 
@@ -2248,8 +2372,8 @@ function exploreStep(step) {
       const read = (Array.isArray(o.read) ? o.read : []).filter((one) => typeof one === 'string' && one.trim()).slice(0, 256);
       explored = { seedId: was.seedId, mapId: was.mapId, host: was.host, read, silent: count(o.silent), cut: o.cut === true, vendors: was.vendors, at: Date.now() };
       exploreFinished();
-    } else if (o.state === 'busy') hint('C\'è già un\'esplorazione in corso: si aspetta che finisca', 'crit');
-    else hint(`Esplorazione da ${was.host} non riuscita`, 'crit');
+    } else if (o.state === 'busy') hint(L.T('C\'è già un\'esplorazione in corso: si aspetta che finisca'), 'crit');
+    else hint(L.T`Esplorazione da ${was.host} non riuscita`, 'crit');
   }
   inspector.refresh('snmp');
   showStatus();
@@ -2260,12 +2384,12 @@ function exploreFinished() {
   const seed = store.node(explored.seedId);
   if (!seed || explored.mapId !== store.map.id) return;
   if (explored.read.length === 0) {
-    hint(`${seed.name || explored.host} non ha risposto via SNMP: niente da esplorare`, 'crit');
+    hint(L.T`${seed.name || explored.host} non ha risposto via SNMP: niente da esplorare`, 'crit');
     return;
   }
   if (!front || damaged || popups.isOpen) {
     explored.pending = true;
-    hint('Esplorazione finita: «Rivedi» nella barra in basso o nella scheda dell\'apparato');
+    hint(L.T('Esplorazione finita: «Rivedi» nella barra in basso o nella scheda dell\'apparato'));
     return;
   }
   exploreReview();
@@ -2356,17 +2480,17 @@ function exploreView(id) {
   if (exploring) {
     if (!sameSeed(exploring, id)) return { state: 'other', text: '' };
     const { done, waiting, silent } = exploring;
-    const parts = [plural(done, 'apparato letto', 'apparati letti')];
-    if (waiting) parts.push(`${waiting} in coda`);
-    if (silent) parts.push(`${silent} non ${silent === 1 ? 'risponde' : 'rispondono'}`);
-    return { state: 'running', text: `Esplorazione in corso: ${parts.join(' · ')}…` };
+    const parts = [plural(done, L.T('apparato letto'), L.T('apparati letti'))];
+    if (waiting) parts.push(L.T`${waiting} in coda`);
+    if (silent) parts.push(L.T`${silent} non ${silent === 1 ? L.T('risponde') : L.T('rispondono')}`);
+    return { state: 'running', text: L.T`Esplorazione in corso: ${parts.join(' · ')}…` };
   }
   if (!sameSeed(explored, id)) return { state: 'idle', text: '' };
-  const when = new Date(explored.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-  const parts = [plural(explored.read.length, 'apparato letto', 'apparati letti')];
-  if (explored.silent) parts.push(explored.silent === 1 ? '1 non ha risposto' : `${explored.silent} non hanno risposto`);
-  if (explored.cut) parts.push('fermata prima della fine (64 apparati o 5 minuti al massimo)');
-  return { state: 'done', text: `Esplorazione delle ${when}: ${parts.join(' · ')}.` };
+  const when = new Date(explored.at).toLocaleTimeString(L.locale, { hour: '2-digit', minute: '2-digit' });
+  const parts = [plural(explored.read.length, L.T('apparato letto'), L.T('apparati letti'))];
+  if (explored.silent) parts.push(explored.silent === 1 ? L.T('1 non ha risposto') : L.T`${explored.silent} non hanno risposto`);
+  if (explored.cut) parts.push(L.T('fermata prima della fine (64 apparati o 5 minuti al massimo)'));
+  return { state: 'done', text: L.T`Esplorazione delle ${when}: ${parts.join(' · ')}.` };
 }
 
 /**
@@ -2385,17 +2509,17 @@ function exploreReview(anchor = null) {
   const known = knowledgeLines(knowledgeFor(reports, reports[0] ?? null), { wans: true });
   const knownBlock = known.length ? h('div', { class: 'dm-know dm-know-pop' }, ...known.map(knowRow)) : null;
   if (groups.length === 0) {
-    hint('La mappa ha già tutto quello che l\'esplorazione ha trovato');
+    hint(L.T('La mappa ha già tutto quello che l\'esplorazione ha trovato'));
     if (!knownBlock) return;
-    const close = h('button', { class: 'dm-button primary dm-press', type: 'button', onclick: () => popups.close() }, 'Chiudi');
+    const close = h('button', { class: 'dm-button primary dm-press', type: 'button', onclick: () => popups.close() }, L.T('Chiudi'));
     const done = noticePop({
-      kind: 'Esplorazione SNMP',
+      kind: L.T('Esplorazione SNMP'),
       at: explored.at,
       tone: 'green',
       glyph: uiIcons.explore,
-      title: `Quello che sa ${seed.name || explored.host}`,
-      text: 'La mappa ha già tutto: niente da aggiungere.',
-      label: 'Esplorazione SNMP',
+      title: L.T`Quello che sa ${seed.name || explored.host}`,
+      text: L.T('La mappa ha già tutto: niente da aggiungere.'),
+      label: L.T('Esplorazione SNMP'),
       extra: 'dm-explore-pop',
     }, knownBlock, h('div', { class: 'dm-pop-buttons' }, close));
     popups.open(done, anchor instanceof Element && anchor.isConnected ? anchor : popWhere(), { band: popBand() });
@@ -2407,7 +2531,7 @@ function exploreReview(anchor = null) {
   const update = () => {
     const picked = pickPlan(plan, chosen);
     const count = picked.nodes.length + picked.links.length + picked.patches.length + picked.vlans.length;
-    fill(go, count ? `Aggiungi (${count})` : 'Aggiungi');
+    fill(go, count ? L.T`Aggiungi (${count})` : L.T('Aggiungi'));
     go.disabled = count === 0;
   };
   const rows = groups.map((group) => {
@@ -2432,24 +2556,24 @@ function exploreReview(anchor = null) {
     return row;
   });
   const read = plan.read;
-  const said = [plural(read, 'apparato letto', 'apparati letti')];
-  if (explored.silent) said.push(explored.silent === 1 ? '1 non ha risposto' : `${explored.silent} non hanno risposto`);
+  const said = [plural(read, L.T('apparato letto'), L.T('apparati letti'))];
+  if (explored.silent) said.push(explored.silent === 1 ? L.T('1 non ha risposto') : L.T`${explored.silent} non hanno risposto`);
   const el = noticePop({
-    kind: 'Esplorazione SNMP',
+    kind: L.T('Esplorazione SNMP'),
     at: explored.at,
     tone: explored.cut || explored.silent ? 'orange' : 'green',
     glyph: uiIcons.explore,
-    title: `Quello che sa ${seed.name || explored.host}`,
-    text: `${said.join(' · ')}. Scegli cosa aggiungere: va sulla mappa in un passo solo, che si annulla con Annulla.`,
-    label: 'Esplorazione SNMP',
+    title: L.T`Quello che sa ${seed.name || explored.host}`,
+    text: L.T`${said.join(' · ')}. Scegli cosa aggiungere: va sulla mappa in un passo solo, che si annulla con Annulla.`,
+    label: L.T('Esplorazione SNMP'),
     extra: 'dm-explore-pop',
   },
-  explored.cut ? h('div', { class: 'dm-explore-cut' }, icon(uiIcons.warn, 13), h('span', {}, 'Fermata prima della fine (al massimo 64 apparati e 5 minuti): si può ripartire da un apparato più in là.')) : null,
+  explored.cut ? h('div', { class: 'dm-explore-cut' }, icon(uiIcons.warn, 13), h('span', {}, L.T('Fermata prima della fine (al massimo 64 apparati e 5 minuti): si può ripartire da un apparato più in là.'))) : null,
   knownBlock,
-  knownBlock ? h('div', { class: 'dm-explore-head' }, 'Da aggiungere alla mappa') : null,
+  knownBlock ? h('div', { class: 'dm-explore-head' }, L.T('Da aggiungere alla mappa')) : null,
   h('div', { class: 'dm-explore-list' }, ...rows),
   h('div', { class: 'dm-pop-buttons' },
-    h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => popups.close() }, 'Annulla'),
+    h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => popups.close() }, L.T('Annulla')),
     go));
   update();
   popups.open(el, anchor instanceof Element && anchor.isConnected ? anchor : popWhere(), { band: popBand() });
@@ -2479,23 +2603,23 @@ function exploreApply(plan, chosen) {
   const vlansBefore = store.map.vlans?.length ?? 0;
   const done = store.applyExplore(picked, (map, added) => placeExplored(map, added, { seedId, orient: map.orient, full: before <= 3 }));
   if (!done) {
-    hint('Niente da aggiungere: la mappa ha già tutto');
+    hint(L.T('Niente da aggiungere: la mappa ha già tutto'));
     return;
   }
   const vlans = (store.map.vlans?.length ?? 0) - vlansBefore;
   const edits = picked.patches.filter((one) => store.find(one.id)).length;
   const said = [
-    done.nodes.length ? plural(done.nodes.length, 'apparato', 'apparati') : '',
-    done.links.length ? plural(done.links.length, 'cavo', 'cavi') : '',
-    vlans ? (vlans === 1 ? '1 VLAN' : `${vlans} VLAN`) : '',
-    edits ? plural(edits, 'scheda completata', 'schede completate') : '',
-  ].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' e $1');
+    done.nodes.length ? plural(done.nodes.length, L.T('apparato'), L.T('apparati')) : '',
+    done.links.length ? plural(done.links.length, L.T('cavo'), L.T('cavi')) : '',
+    vlans ? (vlans === 1 ? '1 VLAN' : L.T`${vlans} VLAN`) : '',
+    edits ? plural(edits, L.T('scheda completata'), L.T('schede completate')) : '',
+  ].filter(Boolean).join(', ').replace(/, ([^,]*)$/, L.T(' e $1'));
   for (const node of done.nodes) scene.pulse.add(node.id);
   scene.render();
   const ids = new Set([seedId, ...done.nodes.map((node) => node.id)]);
   const box = boundsOf(store.map, ids);
   if (box) scene.frameRect(box, { right: covered() });
-  hint(`Esplorazione: ${said || 'mappa aggiornata'}. Si annulla con Annulla`);
+  hint(L.T`Esplorazione: ${said || L.T('mappa aggiornata')}. Si annulla con Annulla`);
   // quelli aggiunti dall'esplorazione non sono «inseriti»: non ripartono da soli
   for (const node of store.map.nodes) if (!bootKeys.has(node.id)) bootKeys.set(node.id, readKey(node));
   // gli apparati di rete nuovi si leggono da soli, ogni 10 minuti, come quelli che c'erano
@@ -2558,6 +2682,13 @@ window.dm = {
       pendingEnter = false;
       scene.enter();
     }
+    painted();
+    return true;
+  },
+
+  /** Nascosta, si prepara: la finestra la disegna prima che la si apra. */
+  warm() {
+    pageWarm(app, () => send({ t: 'warm' }));
     return true;
   },
 
@@ -2651,7 +2782,7 @@ window.dm = {
     store.cut();
     const now = store.node(node.id);
     if (now?.snmp && now.host) askSnmp(now, true);
-    hint(`«${wanted}» per ${now?.name || 'l\'apparato'}: si legge con questo accesso. Si annulla con Annulla`);
+    hint(L.T`«${wanted}» per ${now?.name || L.T('l\'apparato')}: si legge con questo accesso. Si annulla con Annulla`);
     return true;
   },
 
@@ -2675,7 +2806,7 @@ window.dm = {
     if (!count) return 0;
     const wanted = String(to ?? '').trim();
     for (const node of snmpNodes()) if (String(node.access ?? '').trim() === wanted) askSnmp(node, true);
-    hint(`«${wanted}»: ${count === 1 ? 'l\'apparato che usava l\'accesso lo segue' : `i ${count} apparati che usavano l'accesso lo seguono`} col nome nuovo`);
+    hint(L.T`«${wanted}»: ${count === 1 ? L.T('l\'apparato che usava l\'accesso lo segue') : L.T`i ${count} apparati che usavano l'accesso lo seguono`} col nome nuovo`);
     return count;
   },
 

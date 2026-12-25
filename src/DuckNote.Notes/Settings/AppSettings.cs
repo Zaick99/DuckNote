@@ -15,10 +15,25 @@ public sealed class AppSettings
     public string Theme { get; set; } = "light";
     public bool FollowSystemTheme { get; set; } = true;
 
+    /// <summary>La lingua dell'interfaccia: "en" (com'e' all'inizio) o "it". Vale dall'avvio dopo.</summary>
+    public string Language { get; set; } = L.English;
+
+    /// <summary>L'italiano e' gia' stato proposto a chi ha il computer in italiano (<see cref="FirstSteps"/>).</summary>
+    public bool LanguageAsked { get; set; }
+
     public bool AutosaveEnabled { get; set; } = true;
     public int AutosaveDebounceMs { get; set; } = 1200;
     public int FormatDebounceMs { get; set; } = 350;
     public int HostDebounceMs { get; set; } = 5000;
+
+    /// <summary>
+    /// Invio in un elenco o in un blocco di codice: spento chiude con una riga pulita (e
+    /// Maiusc+Invio continua), acceso apre la voce o la riga dopo, come negli altri editor.
+    /// </summary>
+    public bool EnterContinues { get; set; }
+
+    /// <summary>Come si continua un elenco e' gia' stato spiegato: si dice una volta sola.</summary>
+    public bool EnterExplained { get; set; }
 
     public bool MonitorEnabled { get; set; } = true;
     public int MonitorIntervalSec { get; set; } = 60;
@@ -87,6 +102,15 @@ public sealed class AppSettings
         "3389,5000,5060,5432,5900,5985,5986,6379,8000,8006,8080,8443,8888,9100,32400";
 
     public string LastRange { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gli host trovati al volo (la Ricerca) restano anche alla prossima apertura, con quando si
+    /// sono visti l'ultima volta. Spento, restano finche' DuckNote e' aperto.
+    /// </summary>
+    public bool KeepFound { get; set; }
+
+    /// <summary>Che la Ricerca e' di passaggio, e come tenerla, si e' gia' detto: una volta sola.</summary>
+    public bool FoundExplained { get; set; }
     public string IgnoredHosts { get; set; } = string.Empty;
 
     public int SidebarWidth { get; set; } = 232;
@@ -115,8 +139,24 @@ public sealed class AppSettings
     /// <summary>La barra laterale e' nascosta: tutta la finestra e' del foglio (F9 la riporta).</summary>
     public bool SidebarHidden { get; set; }
     public int InspectorWidth { get; set; } = 330;
+
+    /// <summary>Il calendario per mese ("month") o per settimana con le ore ("week").</summary>
+    public string CalendarView { get; set; } = "month";
+
+    /// <summary>
+    /// Le festivita' nel calendario: la sigla del paese ("IT"), "none" per non averle, vuoto finche'
+    /// nessuno sceglie (vale il paese del computer).
+    /// </summary>
+    public string CalendarHolidays { get; set; } = string.Empty;
     public int WindowWidth { get; set; } = 1240;
     public int WindowHeight { get; set; } = 800;
+
+    /// <summary>L'angolo della finestra quando non e' ingrandita (null: al centro dello schermo).</summary>
+    public int? WindowLeft { get; set; }
+    public int? WindowTop { get; set; }
+
+    /// <summary>Com'era alla chiusura: normal, maximized o fullscreen (vedi <see cref="WindowPlace"/>).</summary>
+    public string WindowState { get; set; } = WindowPlace.Normal;
 
     public bool DuckBackground { get; set; } = true;
     public int DuckCount { get; set; } = 22;
@@ -230,6 +270,14 @@ public sealed class AppSettings
         foreach ((string key, Func<string> get, Action<string> set) in Secrets().ToList())
         {
             string value = get();
+
+            // la community di fabbrica non e' un segreto: sigillata, su un altro computer
+            // risulterebbe una password da riscrivere
+            if (value == "public" && key.EndsWith("Community", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             set(value.Length == 0 && leftovers.TryGetValue(key, out string? kept) ? kept : SecretSeal.Seal(value));
         }
     }
@@ -312,11 +360,32 @@ public sealed class AppSettings
         }
     }
 
+    /// <summary>
+    /// Le impostazioni di uno spazio nuovo: come la prima volta (nessun controllo da solo), ma con
+    /// la lingua e il tema che si stanno usando. Quello che c'e' gia' non si tocca.
+    /// </summary>
+    public bool Seed(string folder)
+    {
+        string path = Path.Combine(folder, "settings.json");
+        return File.Exists(path) || new AppSettings
+        {
+            WorkMode = WorkModes.Manual,
+            MonitorEnabled = false,
+            Language = Language,
+            Theme = Theme,
+            FollowSystemTheme = FollowSystemTheme
+        }.Save(path);
+    }
+
     /// <summary>Un settings.json scritto a mano non puo' rompere niente: ogni numero torna nel suo intervallo.</summary>
     public AppSettings Sane()
     {
         Theme = Theme == "dark" ? "dark" : "light";
+        Language = L.Known(Language);
         WorkMode = WorkModes.Clean(WorkMode);
+        // «controlli manuali» col monitoraggio acceso non vuol dire niente: vale come si lavora, e un
+        // altro interruttore delle Impostazioni non deve far partire i controlli da soli
+        MonitorEnabled &= WorkModes.AllowsAutomatic(WorkMode);
         AutosaveDebounceMs = Math.Clamp(AutosaveDebounceMs, 200, 60000);
         MonitorIntervalSec = Math.Clamp(MonitorIntervalSec, 10, 86400);
         MaxThreads = Math.Clamp(MaxThreads, 1, 1024);
@@ -330,6 +399,9 @@ public sealed class AppSettings
         AutoLockMinutes = Math.Clamp(AutoLockMinutes, 0, 1440);
         SidebarWidth = Math.Clamp(SidebarWidth, 170, 600);
         InspectorWidth = Math.Clamp(InspectorWidth, 260, 700);
+        WindowWidth = Math.Clamp(WindowWidth, 980, 15360);
+        WindowHeight = Math.Clamp(WindowHeight, 640, 8640);
+        WindowState = WindowPlace.Clean(WindowState);
         DnsServer ??= string.Empty;
         SnmpCommunity ??= "public";
         SnmpVersion = SnmpVersion is "3" or "3+2c" ? SnmpVersion : "2c";

@@ -16,6 +16,7 @@ import { Fragment } from 'prosemirror-model';
 import { schema, looks, lookOf } from './schema.js';
 import { tidyLanguage } from './lexer.js';
 import { liveDrawing } from './insets.js';
+import { L } from './words.js';
 
 const n = schema.nodes;
 const m = schema.marks;
@@ -41,7 +42,65 @@ function ruleFromDashes(state, dispatch) {
   return true;
 }
 
+// Tab non esce mai dal testo (finirebbe nel titolo, e quello che si scrive dopo con lui): nella
+// tabella passa alla cella dopo, e dall'ultima apre una riga nuova; nel codice sono quattro spazi
+export function tabForward(state, dispatch) {
+  if (isInTable(state)) {
+    if (goToNextCell(1)(state, dispatch)) return true;
+    if (!dispatch) return true;
+    const { tableStart } = selectedRect(state);
+    let tr = null;
+    addRowAfter(state, (grown) => { tr = grown; });
+    if (!tr) return true;
+    const table = tr.doc.nodeAt(tableStart - 1);
+    const row = tableStart + table.content.size - table.lastChild.nodeSize;
+    dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(row + 2))).scrollIntoView());
+    return true;
+  }
+  if (dispatch) dispatch(state.tr.insertText(inCode(state) ? '    ' : '\t').scrollIntoView());
+  return true;
+}
+
+// Impostazioni > Scrittura: Invio chiude elenchi e codice con una riga pulita (cosi' com'e'
+// sempre stato), o li continua come negli altri editor
+let continues = false;
+export function setEnterContinues(on) { continues = !!on; }
+
+const listed = (type) => type === n.bullet || type === n.number || type === n.todo;
+
+// Invio che continua: una voce nuova nell'elenco, una riga nuova nel codice; sulla voce vuota, o
+// sull'ultima riga vuota del codice, si esce
+function carryOn(state, dispatch) {
+  const { $from, empty } = state.selection;
+  const block = $from.parent;
+  if (inCode(state)) {
+    const end = empty && $from.parentOffset === block.content.size;
+    if (!end || !/\n$/.test(block.textContent)) return newlineInCode(state, dispatch);
+    if (!dispatch) return true;
+    const tr = state.tr.delete($from.pos - 1, $from.pos);
+    const after = tr.selection.$from.after();
+    if (!(tr.doc.resolve(after).nodeAfter?.type === n.paragraph && tr.doc.resolve(after).nodeAfter.content.size === 0)) tr.insert(after, n.paragraph.create());
+    tr.setSelection(TextSelection.create(tr.doc, after + 1));
+    dispatch(tr.scrollIntoView());
+    return true;
+  }
+  if (!listed(block.type)) return false;
+  if (empty && block.content.size === 0) {
+    dispatch?.(state.tr.setBlockType($from.pos, $from.pos, n.paragraph).scrollIntoView());
+    return true;
+  }
+  return keepEnter(state, dispatch);
+}
+
+// Invio che ha appena chiuso un elenco o un blocco di codice: la prima volta la finestra spiega
+// come si continua
+export function endsByEnter(state) {
+  const block = state.selection.$from.parent;
+  return !continues && (inCode(state) || (listed(block.type) && block.content.size > 0));
+}
+
 export function plainEnter(state, dispatch) {
+  if (continues && carryOn(state, dispatch)) return true;
   if (inCode(state)) {
     // Invio esce dal blocco di codice: la riga dopo e' testo (quella vuota che c'e' gia', se c'e')
     const { $from } = state.selection;
@@ -472,7 +531,7 @@ export function historyRedo(state, dispatch) {
 export function insertTable(state, dispatch, columns = 3, rows = 2) {
   if (isInTable(state)) return false;
   if (dispatch) {
-    const header = Array.from({ length: columns }, (_, i) => n.table_header.create(null, n.paragraph.create(null, schema.text(`Colonna ${i + 1}`))));
+    const header = Array.from({ length: columns }, (_, i) => n.table_header.create(null, n.paragraph.create(null, schema.text(L.T`Colonna ${i + 1}`))));
     const body = Array.from({ length: rows - 1 }, () =>
       n.table_row.create(null, Array.from({ length: columns }, () => n.table_cell.create(null, n.paragraph.create()))));
     placeTable(state, dispatch, n.table.create(null, [n.table_row.create(null, header), ...body]));
@@ -619,8 +678,8 @@ export function editorKeys(actions) {
     Delete: openFoldedNeighbour(1),
     'Mod-Delete': openFoldedNeighbour(1),
     'Alt-Delete': openFoldedNeighbour(1),
-    Tab: (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : inCode(state) ? (dispatch && dispatch(state.tr.insertText('    ')), true) : false),
-    'Shift-Tab': (state, dispatch) => (isInTable(state) ? goToNextCell(-1)(state, dispatch) : false),
+    Tab: tabForward,
+    'Shift-Tab': (state, dispatch) => (isInTable(state) ? (goToNextCell(-1)(state, dispatch), true) : false),
     'Mod-Enter': exitCode,
 
     [`${mod}z`]: historyUndo,

@@ -24,15 +24,23 @@ public static class WorkModes
 
     public static string Label(string? mode) => Clean(mode) switch
     {
-        Notes => "Solo appunti",
-        Manual => "Controlli manuali",
-        _ => "Monitoraggio"
+        Notes => L.T("Solo appunti"),
+        Manual => L.T("Controlli manuali"),
+        _ => L.T("Monitoraggio")
+    };
+
+    /// <summary>In poche parole, per scegliere: tutte e tre stanno in un avviso.</summary>
+    public static string Brief(string? mode) => Clean(mode) switch
+    {
+        Notes => L.T("si scrive e basta, DuckNote non contatta nessuno."),
+        Manual => L.T("gli indirizzi si controllano quando lo chiedi tu."),
+        _ => L.T("DuckNote controlla da solo, a intervalli, gli host delle pagine.")
     };
 
     public static string Describe(string? mode) => Clean(mode) switch
     {
-        Notes => "Si scrive e basta: DuckNote non contatta da solo nessun indirizzo scritto nella nota e la scheda del monitoraggio lascia la barra laterale. Rete e Mappa restano a portata, a mano.",
-        Manual => "Gli host si controllano quando lo chiedi tu, da Rete, dalla mappa o col tasto destro su un indirizzo. Niente parte da solo.",
-        _ => "Gli host scritti nella nota si controllano da soli a intervalli, gli indirizzi appena scritti subito, e la mappa rilegge i suoi apparati."
+        Notes => L.T("Si scrive e basta: DuckNote non contatta da solo nessun indirizzo scritto nella nota e la scheda del monitoraggio lascia la barra laterale. Rete e Mappa restano a portata, a mano."),
+        Manual => L.T("Gli host si controllano quando lo chiedi tu, da Rete, dalla mappa o col tasto destro su un indirizzo. Niente parte da solo."),
+        _ => L.T("Gli host scritti nella nota si controllano da soli a intervalli, gli indirizzi appena scritti subito, e la mappa rilegge i suoi apparati.")
     };
 }

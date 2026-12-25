@@ -52,7 +52,7 @@ public static class SnmpUsm
     {
         if (password.Length == 0)
         {
-            throw new ArgumentException("Password vuota.", nameof(password));
+            throw new ArgumentException(L.T("Password vuota."), nameof(password));
         }
 
         byte[] buffer = new byte[Expanded];

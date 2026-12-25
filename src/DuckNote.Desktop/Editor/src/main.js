@@ -19,8 +19,9 @@ import { CodeView, foldGuard } from './codeview.js';
 import { still } from './motion.js';
 import {
   editorKeys, markdownRules, toolbarState, toggle, colour, link, linkRange, setLook, toggleCode, insertRule,
-  clearFormatting, insertTable, insertFilledTable, historyUndo, historyRedo, tableCommands, tableSpot, toggleTodo, tidyPlugin, withTrailingLine, insetSpot,
+  clearFormatting, insertTable, insertFilledTable, setEnterContinues, endsByEnter, historyUndo, historyRedo, tableCommands, tableSpot, toggleTodo, tidyPlugin, withTrailingLine, insetSpot,
 } from './commands.js';
+import { L } from './words.js';
 
 // ------------------------------------------------------------------ verso la finestra
 
@@ -42,15 +43,15 @@ document.body.innerHTML = `
   <div class="dn-margin" aria-hidden="true"></div>
   <main class="dn-page">
     <header class="dn-header">
-      <input class="dn-title" placeholder="Senza titolo" spellcheck="false" aria-label="Titolo della pagina" maxlength="120">
+      <input class="dn-title" placeholder="${L.T('Senza titolo')}" spellcheck="false" aria-label="${L.T('Titolo della pagina')}" maxlength="120">
       <div class="dn-meta"></div>
     </header>
     <div id="dn-editor"></div>
   </main>
   <div class="dn-empty" hidden aria-hidden="true">
     <div class="dn-empty-art"></div>
-    <div class="dn-empty-title">Una pagina bianca</div>
-    <div class="dn-empty-text">Scrivi qui. Titoli, elenchi, spunte e tabelle sono nella barra; gli indirizzi che scrivi vengono controllati da soli.</div>
+    <div class="dn-empty-title">${L.T('Una pagina bianca')}</div>
+    <div class="dn-empty-text"></div>
   </div>
   <div class="dn-overlay"></div>`;
 
@@ -87,6 +88,14 @@ function pageArrive(fade) {
 const titleBox = document.querySelector('.dn-title');
 const metaLine = document.querySelector('.dn-meta');
 const emptyHint = document.querySelector('.dn-empty');
+
+// quello che la pagina bianca dice degli indirizzi: la verita', secondo le Impostazioni
+function sayChecks(automatic) {
+  emptyHint.querySelector('.dn-empty-text').textContent = automatic
+    ? L.T('Scrivi qui. Titoli, elenchi, spunte e tabelle sono nella barra; gli indirizzi che scrivi vengono controllati da soli.')
+    : L.T('Scrivi qui. Titoli, elenchi, spunte e tabelle sono nella barra; gli indirizzi che scrivi si controllano quando lo chiedi tu.');
+}
+sayChecks(true);
 const mount = document.getElementById('dn-editor');
 
 let readonly = false;
@@ -96,6 +105,14 @@ let findBar = null;
 // ------------------------------------------------------------------ chi ascolta l'editor
 
 let changeTimer = null;
+let titleTimer = null;
+
+function sendTitle() {
+  if (!titleTimer) return;
+  clearTimeout(titleTimer);
+  titleTimer = null;
+  send({ t: 'title', page: pageId, turn, text: titleBox.value });
+}
 let stateFrame = 0;
 let lastState = '';
 let lastActivity = 0;
@@ -128,7 +145,7 @@ function isBlank(doc) {
 }
 
 function showEmpty() {
-  emptyHint.hidden = !(view && isBlank(view.state.doc) && !titleBox.value);
+  emptyHint.hidden = !(view && isBlank(view.state.doc));
 }
 
 const watcher = new Plugin({
@@ -149,10 +166,34 @@ const watcher = new Plugin({
   }),
 });
 
+// la pagina che c'e' adesso nell'editor: ogni modifica dice di quale e', perche' la finestra puo'
+// essere gia' passata a un'altra quando le arriva
+let pageId = '';
+// quale caricamento: se nel frattempo la finestra ha cambiato il testo di questa pagina (e' arrivato
+// quello di un altro computer) le parole del caricamento di prima non ci vanno sopra
+let turn = 0;
+
 function flush() {
   clearTimeout(changeTimer);
   changeTimer = null;
-  if (view) send({ t: 'changed', doc: view.state.doc.toJSON(), typing: typingHost(view.state) });
+  if (view) send({ t: 'changed', page: pageId, turn, doc: view.state.doc.toJSON(), typing: typingHost(view.state) });
+}
+
+// quello che si e' scritto da meno di un attimo (testo e titolo) e la finestra non sa ancora
+function settleNow() {
+  if (changeTimer) flush();
+  sendTitle();
+}
+
+// Le ultime pagine viste: tornandoci si ritrovano Annulla, il cursore e il punto in cui si era.
+const visited = new Map();
+const VISITED = 16;
+
+function leavePage() {
+  if (!view || !pageId) return;
+  visited.delete(pageId);
+  visited.set(pageId, { state: view.state, top: window.scrollY });
+  if (visited.size > VISITED) visited.delete(visited.keys().next().value);
 }
 
 // ------------------------------------------------------------------ incollare
@@ -170,7 +211,7 @@ function pastePlain(text, editorView) {
 
 function readImage(file) {
   const reader = new FileReader();
-  reader.onload = () => send({ t: 'pasteImage', dataUrl: reader.result, name: file.name || 'immagine' });
+  reader.onload = () => send({ t: 'pasteImage', dataUrl: reader.result, name: file.name || L.T('immagine') });
   reader.readAsDataURL(file);
 }
 
@@ -263,12 +304,16 @@ function keepCaret() {
   if (at <= start) view.focus();
 }
 
+// il cursore l'ha messo chi scrive (un clic, un tasto), non l'apertura della pagina
+let placed = false;
+
 function create(doc) {
   for (const name of touchEvents) window.addEventListener(name, () => { lastTouch = Date.now(); }, true);
   // prima dell'editor: chi ascolta per primo rimette a posto il cursore prima che ProseMirror lo legga
   document.addEventListener('selectionchange', keepCaret);
   // un clic nel testo, o un tasto che non e' Annulla o Ripeti: si torna dal disegno al testo
   mount.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('.dn-inset')) leaveDrawing(); }, true);
+  for (const name of ['pointerdown', 'keydown']) mount.addEventListener(name, () => { placed = true; }, true);
   mount.addEventListener('keydown', (e) => {
     const history = (e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key);
     if (!history && !['Shift', 'Control', 'Meta', 'Alt'].includes(e.key)) leaveDrawing();
@@ -276,7 +321,7 @@ function create(doc) {
   view = new EditorView(mount, {
     state: makeState(doc),
     editable: () => !readonly,
-    attributes: { role: 'textbox', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', 'aria-label': 'Testo della pagina', 'aria-multiline': 'true' },
+    attributes: { role: 'textbox', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', 'aria-label': L.T('Testo della pagina'), 'aria-multiline': 'true' },
     nodeViews: {
       inset: (node, editorView, getPos) => new InsetView(node, editorView, getPos, send),
       code_block: (node, editorView, getPos) => new CodeView(node, editorView, getPos, send),
@@ -360,6 +405,10 @@ function create(doc) {
       },
       keydown(editorView, event) {
         activity();
+        if (dropPicked(event)) return true;
+        if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing && endsByEnter(editorView.state)) {
+          send({ t: 'enterEnds' });
+        }
         return appKey(event);
       },
       mousedown(editorView, event) { activity(); return endOfNote(event); },
@@ -386,6 +435,25 @@ function endOfNote(event) {
   view.dispatch(state.tr.setSelection(selection).scrollIntoView());
   return true;
 }
+
+// La pagina e' stata appena scelta nella barra laterale e nessuno ha ancora toccato il testo:
+// Canc (o Cmd+Backspace) e' per lei, non per la prima lettera, che sparirebbe senza che si noti.
+// La finestra chiede conferma. Un clic nel foglio, o un tasto qualunque, e Canc e' di nuovo del testo
+let picked = false;
+
+function dropPicked(event) {
+  if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'F2'].includes(event.key)) return false;
+  const wasPicked = picked && !readonly;
+  picked = false;
+  const drops = (event.key === 'Delete' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)
+    || (event.key === 'Backspace' && isMac() && event.metaKey);
+  if (!wasPicked || !drops) return false;
+  event.preventDefault();
+  send({ t: 'key', key: 'dropSheet' });
+  return true;
+}
+
+window.addEventListener('pointerdown', () => { picked = false; }, true);
 
 // fuori dal testo (il margine in fondo al foglio): ProseMirror non lo vede, lo si prende qui
 document.addEventListener('mousedown', (event) => {
@@ -418,6 +486,7 @@ function appKey(event) {
   else if (mod && !event.shiftKey && !event.altKey && (key === 'n' || key === 'N')) name = 'newSheet';
   else if (mod && event.shiftKey && (key === 'f' || key === 'F')) name = 'searchSheets';
   else if (mod && !event.shiftKey && (key === 'f' || key === 'F')) { findBar.open(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, ' ')); event.preventDefault(); return true; }
+  else if (key === 'F2' && !mod && !event.altKey && !event.shiftKey && !titleBox.readOnly) { titleBox.focus(); titleBox.select(); event.preventDefault(); return true; }
   else if (key === 'F3') { if (findBar.isOpen) findBar.hop(event.shiftKey ? -1 : 1); else findBar.open(''); event.preventDefault(); return true; }
   else if (mod && (key === '+' || key === '=' )) name = 'zoomIn';
   else if (mod && (key === '-' || key === '_') && !event.shiftKey) name = 'zoomOut';
@@ -452,26 +521,27 @@ window.addEventListener('pointerdown', activity, true);
 
 // ------------------------------------------------------------------ il titolo
 
-let titleTimer = null;
 titleBox.addEventListener('input', () => {
   showEmpty();
   clearTimeout(titleTimer);
-  titleTimer = setTimeout(() => send({ t: 'title', text: titleBox.value }), 400);
+  titleTimer = setTimeout(sendTitle, 400);
 });
 titleBox.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === 'ArrowDown') {
     event.preventDefault();
-    send({ t: 'title', text: titleBox.value, done: true });
+    titleTimer ??= 1;
+    sendTitle();
     view?.focus();
   } else if (event.key === 'Escape') {
     event.preventDefault();
     titleBox.value = titleBox.dataset.saved ?? '';
+    if (titleTimer) sendTitle();
     view?.focus();
   }
 });
 titleBox.addEventListener('blur', () => {
-  clearTimeout(titleTimer);
-  if (titleBox.value !== (titleBox.dataset.saved ?? '')) send({ t: 'title', text: titleBox.value, done: true });
+  if (titleBox.value !== (titleBox.dataset.saved ?? '')) titleTimer ??= 1;
+  sendTitle();
 });
 
 // ------------------------------------------------------------------ cosa chiede la finestra
@@ -538,14 +608,21 @@ const commands = {
 };
 
 window.dn = {
-  // un foglio nuovo nell'editor: cronologia di Annulla nuova, cursore in cima
+  // un foglio nell'editor. Quello di prima manda alla finestra le ultime parole. Se c'e' gia'
+  // stato e il testo e' lo stesso si ritrovano la sua cronologia di Annulla e il cursore
   load(doc, options = {}) {
+    settleNow();
+    picked = false;
+    leavePage();
     const node = withTrailingLine(PMNode.fromJSON(schema, typeof doc === 'string' ? JSON.parse(doc) : doc));
-    clearTimeout(changeTimer);
-    changeTimer = null;
+    pageId = options.id ?? '';
+    turn = options.turn ?? 0;
     if (findBar?.isOpen) findBar.close();
+    const seen = pageId ? visited.get(pageId) : null;
+    const back = seen && seen.state.doc.eq(node) ? seen : null;
+    placed = !!back;
     if (!view) create(node);
-    else view.updateState(makeState(node));
+    else view.updateState(back ? back.state : makeState(node));
     readonly = !!options.readonly;
     view.setProps({ editable: () => !readonly });
     titleBox.value = options.title ?? '';
@@ -554,16 +631,23 @@ window.dn = {
     metaLine.textContent = options.meta ?? '';
     if (options.hosts) this.hosts(options.hosts.states, options.hosts.hidden);
     if (options.settleMs) setSettleDelay(options.settleMs);
-    window.scrollTo(0, 0);
+    window.scrollTo(0, back ? back.top : 0);
     showEmpty();
     lastState = '';
     reportState();
     if (options.focus !== false && !readonly) {
-      view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
+      if (!back) view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
       view.focus();
+      if (back) window.scrollTo(0, back.top);
     }
     return true;
   },
+
+  // Impostazioni > Scrittura: Invio continua elenchi e codice
+  enter(continues) { setEnterContinues(continues); return true; },
+
+  // i controlli automatici sono accesi (la pagina bianca lo dice com'e')
+  checks(automatic) { sayChecks(!!automatic); return true; },
 
   // l'impostazione "Una parola diventa host dopo (ms)"
   settle(ms) { setSettleDelay(ms); },
@@ -573,12 +657,22 @@ window.dn = {
     if (!view) return null;
     clearTimeout(changeTimer);
     changeTimer = null;
+    sendTitle();
     return JSON.stringify(view.state.doc.toJSON());
   },
+
+  // come doc(), e di quale pagina e': la finestra puo' averne chiesta un'altra nel frattempo
+  now() { return view ? JSON.stringify({ page: pageId, turn, doc: JSON.parse(this.doc()) }) : null; },
 
   // via tutto dalla pagina: la nota si chiude a chiave
   clear() {
     forgetInsets();
+    visited.clear();
+    pageId = '';
+    clearTimeout(changeTimer);
+    changeTimer = null;
+    clearTimeout(titleTimer);
+    titleTimer = null;
     if (view) view.updateState(makeState(schema.nodes.doc.create(null, schema.nodes.paragraph.create())));
     titleBox.value = '';
     metaLine.textContent = '';
@@ -627,7 +721,12 @@ window.dn = {
   // pagina della nota puo' non essere in primo piano, quindi niente fuoco
   insertRows(header, rows) {
     if (!view || readonly) return false;
-    return insertFilledTable(view.state, view.dispatch, header, rows);
+    // nessuno ha messo il cursore in questa pagina: sta in cima perche' si e' appena aperta, e la
+    // tabella finirebbe sopra a tutto. Va in fondo, dove si aggiunge
+    if (!placed && view.state.selection.from <= 1) view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    const done = insertFilledTable(view.state, view.dispatch, header, rows);
+    view.dispatch(view.state.tr.scrollIntoView());
+    return done;
   },
 
   cmd(name, arg) {
@@ -637,7 +736,8 @@ window.dn = {
     return done !== false;
   },
 
-  focus() { view?.focus(); },
+  // `row`: la tastiera arriva da una pagina appena scelta nella barra laterale (vedi dropPicked)
+  focus(row) { view?.focus(); picked = !!row; },
 
   /** La modalita' scrittura: il testo in una colonna comoda al centro. */
   writing(on) {
@@ -655,6 +755,8 @@ window.dn = {
   /** La pagina torna in primo piano; fade: entra con una dissolvenza breve. */
   shown(fade = false) {
     pageArrive(fade);
+    // il disegno di adesso e' sullo schermo (due fotogrammi): la finestra puo' mostrare la pagina
+    requestAnimationFrame(() => requestAnimationFrame(() => send({ t: 'painted' })));
     return true;
   },
 

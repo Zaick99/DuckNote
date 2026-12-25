@@ -17,8 +17,9 @@ import { under } from './layout.js';
 import { trafficOf, bytesText, liveJacks, diskProblems, diskOtherProblems, levelOf } from './snmp.js';
 import { vendorOf, vendorMarkup, withoutVendor, logoSize, LOGO_GAP } from './vendors.js';
 import { kinds as kindIcons } from '../common/icons.js';
-import { cableRoutes } from './geometry.js';
-import { tween, Curves, still } from '../common/motion.js';
+import { cableRoutes, blend } from './geometry.js';
+import { tween, stop, Curves, still } from '../common/motion.js';
+import { L } from '../common/words.js';
 
 export const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 export const MONO = '"SF Mono", ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace';
@@ -68,7 +69,7 @@ export function tabOf(node, state) {
   const status = STATUS[state] ?? '';
   const statusW = status ? Math.ceil(measure(status, STATUS_FONT)) : 0;
   const room = Math.max(48, size.w - 2 * PAD_X - 20 - (status ? statusW + 6 : 0));
-  const name = fit(node.name || KIND[node.kind]?.label || 'Apparato', NAME_FONT, room);
+  const name = fit(node.name || KIND[node.kind]?.label || L.T('Apparato'), NAME_FONT, room);
   const nameW = Math.ceil(measure(name, NAME_FONT));
   const left = room - nameW - 6;
   const role = node.place && left > 24 ? fit(`· ${node.place}`, ROLE_FONT, left) : '';
@@ -86,30 +87,30 @@ export function cardLines(node, host, state, used, storage = null, power = null,
   // il logo della marca sta prima del modello: il modello ha quel che resta della riga
   const logo = vendor ? logoSize(vendor).w + LOGO_GAP : 0;
   const room = (panel ? TEXT_W : sizeOf(node).w - PAD_X) - PAD_X - ICON - 10;
-  const kind = KIND[node.kind]?.label ?? 'Apparato';
+  const kind = KIND[node.kind]?.label ?? L.T('Apparato');
   const platform = node.kind === 'hypervisor' ? PLATFORM[node.platform] : null;
   const bays = BAY_KINDS.has(node.kind) ? node.bays || 0 : 0;
-  const plain = bays ? `${kind} · ${bays} ${bays === 1 ? 'alloggiamento' : 'alloggiamenti'}` : panel && node.ports ? `${kind} · ${node.ports} ${node.ports === 1 ? 'porta' : 'porte'}` : kind;
+  const plain = bays ? `${kind} · ${bays} ${bays === 1 ? L.T('alloggiamento') : L.T('alloggiamenti')}` : panel && node.ports ? `${kind} · ${node.ports} ${node.ports === 1 ? L.T('porta') : L.T('porte')}` : kind;
   // la marca la dice il logo: «Cisco Catalyst 9200» si scrive «Catalyst 9200», «Ubiquiti Inc.» il tipo
   const model = vendor ? withoutVendor(node.model, vendor) : node.model;
   const title = fit(model || (platform && platform.id !== 'other' ? platform.label : '') || plain, MODEL_FONT, room - logo);
   // un UPS dice quanto regge: potenza e autonomia scritte, o quello che dice la sua lettura
-  const nominal = node.kind === 'ups' ? [node.va ? { label: '', value: `${node.va} VA` } : null, node.runtime ? { label: '', value: `${node.runtime} min di autonomia` } : null].filter(Boolean) : [];
+  const nominal = node.kind === 'ups' ? [node.va ? { label: '', value: `${node.va} VA` } : null, node.runtime ? { label: '', value: L.T`${node.runtime} min di autonomia` } : null].filter(Boolean) : [];
   const live = node.kind === 'ups' && power ? [
-    power.minutes != null ? { label: 'Autonomia', value: `${power.minutes} min` } : null,
-    power.load != null ? { label: 'Carico', value: `${power.load}%` } : null,
+    power.minutes != null ? { label: L.T('Autonomia'), value: L.T`${power.minutes} min` } : null,
+    power.load != null ? { label: L.T('Carico'), value: `${power.load}%` } : null,
   ].filter(Boolean) : [];
   const address = node.host ? fit(node.host, ADDRESS_FONT, room) : '';
   const full = sizeOf(node).w - 2 * PAD_X - (panel ? sizeOf(node).w - PAD_X - TEXT_W : 0);
   let figure;
-  if (state === 'down') figure = { text: 'Non risponde', tone: 'var(--vt-crit-text)' };
-  else if (state === 'wait') figure = { text: 'Da verificare', tone: 'var(--vt-warn)' };
-  else if (state === 'unknown') figure = { text: 'Mai controllato', tone: 'var(--vt-muted)' };
-  else if (state === 'none') figure = nominal.length ? fitPairs(nominal, Math.max(60, full)) : { text: node.place || 'Senza indirizzo: non si controlla', tone: 'var(--vt-muted)' };
+  if (state === 'down') figure = { text: L.T('Non risponde'), tone: 'var(--vt-crit-text)' };
+  else if (state === 'wait') figure = { text: L.T('Da verificare'), tone: 'var(--vt-warn)' };
+  else if (state === 'unknown') figure = { text: L.T('Mai controllato'), tone: 'var(--vt-muted)' };
+  else if (state === 'none') figure = nominal.length ? fitPairs(nominal, Math.max(60, full)) : { text: node.place || L.T('Senza indirizzo: non si controlla'), tone: 'var(--vt-muted)' };
   else if (node.kind === 'ups' && power?.onBattery) {
     // a batteria: lo si dice prima di tutto, coi minuti che restano
     const low = (power.charge != null && power.charge < 20) || power.battery === 'low' || power.battery === 'depleted';
-    figure = { text: `A batteria${power.minutes != null ? ` · ${power.minutes} min` : ''}${power.charge != null ? ` · ${power.charge}%` : ''}`, tone: low ? 'var(--vt-crit-text)' : 'var(--vt-warn)' };
+    figure = { text: L.T`A batteria${power.minutes != null ? L.T` · ${power.minutes} min` : ''}${power.charge != null ? ` · ${power.charge}%` : ''}`, tone: low ? 'var(--vt-crit-text)' : 'var(--vt-warn)' };
   } else {
     let pairs = live.length ? [...live] : [...nominal];
     // autonomia e carico di un UPS si leggono tutti e due: se per esteso non stanno, in breve
@@ -117,23 +118,23 @@ export function cardLines(node, host, state, used, storage = null, power = null,
       const minutes = power.minutes;
       const load = power.load;
       pairs = [
-        [{ label: '', value: `${minutes} min` }, { label: 'Carico', value: `${load}%` }],
-        [{ label: '', value: `${minutes}′` }, { label: 'Carico', value: `${load}%` }],
+        [{ label: '', value: L.T`${minutes} min` }, { label: L.T('Carico'), value: `${load}%` }],
+        [{ label: '', value: `${minutes}′` }, { label: L.T('Carico'), value: `${load}%` }],
         [{ label: '', value: `${minutes}′` }, { label: '', value: `${load}%` }],
       ].find((compact) => fits(compact, Math.max(60, full))) ?? live;
     }
     // un NAS letto: quanti dischi ci sono (e quanti guasti) e quanto spazio resta
     const disks = bays && storage?.disks?.length ? storage.disks.filter((disk) => disk.state !== 'empty') : null;
     // (i guasti li dicono gli avvisi, col segno rosso sulla scheda)
-    if (disks) pairs.push({ label: 'Dischi', value: `${disks.length}/${bays}` });
+    if (disks) pairs.push({ label: L.T('Dischi'), value: `${disks.length}/${bays}` });
     const free = bays && storage?.volumes?.length ? storage.volumes.reduce((sum, volume) => sum + volume.free, 0) : 0;
-    if (free > 0) pairs.push({ label: 'Libero', value: bytesText(free) });
-    if (panel && used && (node.ports || node.sfp)) pairs.push({ label: 'Porte', value: `${used.size}/${(node.ports || 0) + (node.sfp || 0)}` });
+    if (free > 0) pairs.push({ label: L.T('Libero'), value: bytesText(free) });
+    if (panel && used && (node.ports || node.sfp)) pairs.push({ label: L.T('Porte'), value: `${used.size}/${(node.ports || 0) + (node.sfp || 0)}` });
     // le porte aperte verso Internet contano piu' della risposta: vengono prima
-    if (node.exposed && node.expose && node.kind !== 'internet') pairs.push({ label: 'Esposto', value: node.expose });
-    if (host?.rtt) pairs.push({ label: 'Risposta', value: host.rtt });
-    if (host?.os) pairs.push({ label: 'Sistema', value: host.os });
-    if (pairs.length === 0) pairs.push({ label: 'Stato', value: 'risponde' });
+    if (node.exposed && node.expose && node.kind !== 'internet') pairs.push({ label: L.T('Esposto'), value: node.expose });
+    if (host?.rtt) pairs.push({ label: L.T('Risposta'), value: host.rtt });
+    if (host?.os) pairs.push({ label: L.T('Sistema'), value: host.os });
+    if (pairs.length === 0) pairs.push({ label: L.T('Stato'), value: L.T('risponde') });
     figure = fitPairs(pairs, Math.max(60, full));
   }
   return { title, address, figure, vendor };
@@ -141,14 +142,14 @@ export function cardLines(node, host, state, used, storage = null, power = null,
 
 /** Da dove arriva la corrente di un UPS, detto per esteso. */
 export const UPS_SOURCE = {
-  line: 'dalla rete elettrica',
-  battery: 'a batteria',
-  bypass: 'in bypass',
-  boost: 'dalla rete, alza la tensione',
-  trim: 'dalla rete, abbassa la tensione',
-  eco: 'dalla rete, in eco',
-  test: 'in prova',
-  off: 'uscita spenta',
+  line: L.T('dalla rete elettrica'),
+  battery: L.T('a batteria'),
+  bypass: L.T('in bypass'),
+  boost: L.T('dalla rete, alza la tensione'),
+  trim: L.T('dalla rete, abbassa la tensione'),
+  eco: L.T('dalla rete, in eco'),
+  test: L.T('in prova'),
+  off: L.T('uscita spenta'),
 };
 
 /**
@@ -179,12 +180,12 @@ function batteryMarkup(battery, power) {
       + `<path d="M0.9 -4.6 L-3 0.7 H-0.3 L-1 4.6 L3 -0.9 H0.3 Z" fill="${power.source === 'bypass' ? 'var(--vt-warn)' : 'var(--vt-ok)'}"/></g>`);
   }
   const said = power ? [
-    charge != null ? `Batteria ${Math.round(charge)}%` : 'Batteria',
-    power.minutes != null ? `${power.minutes} min di autonomia` : '',
-    power.load != null ? `carico ${power.load}%` : '',
+    charge != null ? L.T`Batteria ${Math.round(charge)}%` : L.T('Batteria'),
+    power.minutes != null ? L.T`${power.minutes} min di autonomia` : '',
+    power.load != null ? L.T`carico ${power.load}%` : '',
     UPS_SOURCE[power.source] ?? '',
-    power.replace ? 'da sostituire' : power.battery === 'fault' ? 'guasta' : power.battery === 'absent' ? 'manca' : '',
-  ].filter(Boolean).join(' · ') : 'Batteria: la dice la lettura SNMP dell\'UPS';
+    power.replace ? L.T('da sostituire') : power.battery === 'fault' ? L.T('guasta') : power.battery === 'absent' ? L.T('manca') : '',
+  ].filter(Boolean).join(' · ') : L.T('Batteria: la dice la lettura SNMP dell\'UPS');
   return `<g class="dm-battery ${state}" transform="translate(${r1(battery.x)} ${r1(battery.y)})"><title>${esc(said)}</title>${parts.join('')}</g>`;
 }
 
@@ -196,7 +197,7 @@ export function powerOf(store, node) {
 }
 
 /** Lo stato di un disco detto per esteso. */
-const DISK_SAID = { ok: 'funziona', warning: 'da controllare', failed: 'guasto', empty: 'vuoto' };
+const DISK_SAID = { ok: L.T('funziona'), warning: L.T('da controllare'), failed: L.T('guasto'), empty: L.T('vuoto') };
 
 /**
  * Un alloggiamento del pannello di un NAS, come una presa: il cassetto, coi graffi della maniglia
@@ -219,9 +220,9 @@ function bayMarkup(bay, disk, known, titles = false) {
     parts.push(`<circle class="dm-bay-led" cx="${r1(bay.w / 2 - 3)}" cy="5.5" r="1.7" fill="${led}"/>`);
     parts.push(`<circle class="dm-bay-alert" cx="${r1(bay.w / 2 + 3)}" cy="5.5" r="1.7" fill="${alert}"/>`);
   }
-  const what = disk ? [disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', disk.celsius ? `${disk.celsius} °C` : '', disk.detail || DISK_SAID[disk.state], ...diskOtherProblems(problems).map((one) => one.text)].filter(Boolean).join(' · ') : known ? 'vuoto' : 'disco';
+  const what = disk ? [disk.model || disk.name, disk.bytes ? bytesText(disk.bytes) : '', disk.celsius ? `${disk.celsius} °C` : '', disk.detail || DISK_SAID[disk.state], ...diskOtherProblems(problems).map((one) => one.text)].filter(Boolean).join(' · ') : known ? L.T('vuoto') : L.T('disco');
   const classes = ['dm-bay', state, level ? `issue-${level}` : ''].filter(Boolean).join(' ');
-  return `<g class="${classes}" data-bay="${bay.n}" transform="translate(${r1(bay.x)} ${r1(bay.y)})">${titles ? `<title>${esc(`Alloggiamento ${bay.n}: ${what}`)}</title>` : ''}`
+  return `<g class="${classes}" data-bay="${bay.n}" transform="translate(${r1(bay.x)} ${r1(bay.y)})">${titles ? `<title>${esc(L.T`Alloggiamento ${bay.n}: ${what}`)}</title>` : ''}`
     + `<rect width="${r1(bay.w)}" height="${r1(bay.h)}" fill="transparent"/>${parts.join('')}</g>`;
 }
 
@@ -338,7 +339,7 @@ export const speedText = (link) => {
     const named = [link.ssid, link.band ? `${link.band} GHz` : ''].filter(Boolean).join(' · ');
     return named || link.speed || 'Wi-Fi';
   }
-  if ((link.lag ?? 1) > 1) return link.speed ? `${link.lag} × ${link.speed}` : `${link.lag} cavi`;
+  if ((link.lag ?? 1) > 1) return link.speed ? `${link.lag} × ${link.speed}` : L.T`${link.lag} cavi`;
   return link.speed || '';
 };
 
@@ -401,6 +402,8 @@ export function midPoint(points) {
   return { x: points[0].x, y: points[0].y - 7, anchor: 'middle' };
 }
 
+const pathOf = (points) => points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
+
 export function zoneLabel(zone) {
   const parts = [];
   if (zone.cidr) parts.push(zone.cidr);
@@ -410,7 +413,7 @@ export function zoneLabel(zone) {
 
 /** La linguetta di una zona: nome e rete, tagliati perche' stiano nella zona, e la sua larghezza. */
 export function zoneHead(zone) {
-  const name = fit(zone.name || 'Zona', ZONE_FONT, Math.max(40, zone.w - 70));
+  const name = fit(zone.name || L.T('Zona'), ZONE_FONT, Math.max(40, zone.w - 70));
   const nameWidth = Math.ceil(measure(name, ZONE_FONT));
   const label = zoneLabel(zone);
   const sub = label ? fit(label, ZONE_SUB_FONT, Math.max(0, zone.w - nameWidth - 84)) : '';
@@ -424,11 +427,16 @@ export const zoneHeadRect = (zone) => ({ x: zone.x + PAD_X, y: zone.y - TAB_RAIS
 /**
  * I cavi da disegnare: la strada di ognuno (ad angolo retto, dalla presa della porta quando la
  * nomina), come disegnarlo e la velocita' da scriverci accanto. Lo usano lo schermo e
- * l'esportazione.
+ * l'esportazione. kept: dove tenere le strade da un giro all'altro; con lo stesso nome (la mappa
+ * non e' cambiata) e le stesse linguette non si ricercano: a ogni controllo cambiano solo gli
+ * stati, cioe' i colori.
  */
-export function linkLayout(map, quick = false, stateOf = () => 'none') {
+export function linkLayout(map, quick = false, stateOf = () => 'none', kept = null, name = '') {
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  const routes = cableRoutes(map, { quick, tabEnd: (node) => PAD_X + tabOf(node, stateOf(node)).width });
+  const tabs = new Map(map.nodes.map((node) => [node.id, PAD_X + tabOf(node, stateOf(node)).width]));
+  const key = kept ? `${name}|${[...tabs.values()].join()}` : '';
+  const routes = kept && kept.key === key ? kept.routes : cableRoutes(map, { quick, tabEnd: (node) => tabs.get(node.id) });
+  if (kept) Object.assign(kept, { key, routes });
   const tones = vlanTones(map);
   const entries = [];
   for (const link of map.links) {
@@ -458,7 +466,7 @@ export function linkLayout(map, quick = false, stateOf = () => 'none') {
 
 /** Il cavo in una riga, per il cartellino che compare col mouse sopra. */
 function cableTitle(link, a, b) {
-  const end = (node, port) => `${node.name || 'apparato'}${port ? ` ${port}` : ''}`;
+  const end = (node, port) => `${node.name || L.T('apparato')}${port ? ` ${port}` : ''}`;
   const parts = [`${end(a, link.pa)} → ${end(b, link.pb)}`];
   const brand = vpnOf(link);
   if (brand) parts.push(brand.label);
@@ -500,8 +508,8 @@ export function usedPorts(entries, stateOf = () => 'none', tones = new Map()) {
         auto: entry.link.auto === true,
         vlans: { untagged: ids.length === 1 && !vlans.all ? ids[0] : null, tagged: ids.length > 1 ? ids : [], all: vlans.all },
         // il cavo in una riga; title aggiunge lo stato dei due capi (quando la porta non e' letta via SNMP)
-        about: `${label} → ${other.name || 'apparato'}${entry.link.speed ? ` · ${entry.link.speed}` : ''}${entry.link.vlan ? ` · VLAN ${entry.link.vlan}` : ''}`,
-        title: `${label} → ${other.name || 'apparato'}${entry.link.speed ? ` · ${entry.link.speed}` : ''}${entry.link.vlan ? ` · VLAN ${entry.link.vlan}` : ''}${link === 'up' ? ' · UP' : link === 'down' ? ' · DOWN' : ''}`,
+        about: `${label} → ${other.name || L.T('apparato')}${entry.link.speed ? ` · ${entry.link.speed}` : ''}${entry.link.vlan ? ` · VLAN ${entry.link.vlan}` : ''}`,
+        title: `${label} → ${other.name || L.T('apparato')}${entry.link.speed ? ` · ${entry.link.speed}` : ''}${entry.link.vlan ? ` · VLAN ${entry.link.vlan}` : ''}${link === 'up' ? ' · UP' : link === 'down' ? ' · DOWN' : ''}`,
       });
     }
   }
@@ -582,10 +590,10 @@ function jackMarkup(jack, used, flags, titles = false, live = null) {
       parts.push(`<text x="${r1(jack.w / 2)}" y="${r1(jack.captionY + 8.5)}" text-anchor="middle" font-size="8.5" fill="var(--vt-muted)">${esc(fit(used.caption, CAPTION_FONT, jack.w))}</text>`);
     }
   }
-  const head = `${jack.kind === 'cage' ? 'SFP' : 'Porta'} ${jack.n}`;
+  const head = `${jack.kind === 'cage' ? 'SFP' : L.T('Porta')} ${jack.n}`;
   const title = used
     ? `${head}: ${live?.text ? `${used.about} · ${live.text}` : used.title}`
-    : `${head}: ${live?.text ? `libera sulla mappa · ${live.text}` : 'libera'}`;
+    : `${head}: ${live?.text ? L.T`libera sulla mappa · ${live.text}` : L.T('libera')}`;
   const classes = ['dm-jack', used ? 'used' : '', down ? 'down' : '', state ? `st-${state}` : '', live?.errors ? 'errors' : '', live?.half ? 'half' : '', live?.level ? `issue-${live.level}` : ''].filter(Boolean).join(' ');
   return `<g class="${classes}" data-port="${jack.n}" data-kind="${jack.kind}" transform="translate(${r1(jack.x)} ${r1(jack.y)})">${titles ? `<title>${esc(title)}</title>` : ''}`
     + `<rect width="${r1(jack.w)}" height="${r1(jack.h)}" fill="transparent"/>${parts.join('')}</g>`;
@@ -605,7 +613,7 @@ export function cardMarkup(node, state, host, ports, { titles = false, warn = nu
   const icon = kindIcons[node.kind] ?? kindIcons.other;
 
   if (node.kind === 'internet') {
-    const name = fit(node.name || 'Internet', CLOUD_FONT, w * 0.6);
+    const name = fit(node.name || L.T('Internet'), CLOUD_FONT, w * 0.6);
     const sub = fit([node.isp, node.host].filter(Boolean).join(' · '), `11px ${FONT}`, w * 0.62);
     const speed = node.down || node.up ? `↓ ${node.down ? `${node.down}` : '?'}  ↑ ${node.up ? `${node.up}` : '?'} Mbit/s` : '';
     const lines = [sub, speed].filter(Boolean);
@@ -704,7 +712,7 @@ function marksMarkup(node, w, warn) {
 
 /** Il segno degli avvisi: un tondo giallo o rosso col punto esclamativo, o quanti sono se piu' d'uno. */
 export function warnMarkup(warn, x, y, r) {
-  const said = warn.count === 1 ? warn.text : `${warn.count} avvisi:\n${warn.text}`;
+  const said = warn.count === 1 ? warn.text : L.T`${warn.count} avvisi:\n${warn.text}`;
   return `<g class="dm-node-warn ${warn.level}" transform="translate(${r1(x)} ${r1(y)})"><title>${esc(said)}</title>`
     + `<circle r="${r}" fill="${warn.level === 'red' ? 'var(--vt-crit)' : 'var(--vt-warn)'}" stroke="var(--vt-panel)" stroke-width="1.5"/>`
     + `<text y="${r1(r * 0.42)}" text-anchor="middle" font-size="${r1(r * 1.25)}" font-weight="800" fill="${warn.level === 'red' ? 'var(--vt-crit-on)' : 'var(--vt-warn-on)'}">${warn.count === 1 ? '!' : warn.count > 9 ? '9+' : warn.count}</text></g>`;
@@ -719,13 +727,13 @@ export function bubbleMarkup(bubble, orient = 'down', warn = null) {
   const size = sizeOf(node);
   const from = orient === 'right' ? { x: node.x + size.w, y: node.y + size.h / 2 } : { x: node.x + size.w / 2, y: node.y + size.h };
   const to = orient === 'right' ? { x, y: y + h / 2 } : { x: x + w / 2, y };
-  const label = count === 1 ? '1 apparato' : `${count} apparati`;
+  const label = count === 1 ? L.T('1 apparato') : L.T`${count} apparati`;
   const states = [
-    up ? `<tspan fill="var(--vt-ok-text)">${up} attiv${up === 1 ? 'o' : 'i'}</tspan>` : '',
-    down ? `<tspan fill="var(--vt-crit-text)">${down} spent${down === 1 ? 'o' : 'i'}</tspan>` : '',
+    up ? `<tspan fill="var(--vt-ok-text)">${up === 1 ? L.T('1 attivo') : L.T`${up} attivi`}</tspan>` : '',
+    down ? `<tspan fill="var(--vt-crit-text)">${down === 1 ? L.T('1 spento') : L.T`${down} spenti`}</tspan>` : '',
   ].filter(Boolean).join('<tspan fill="var(--vt-muted)"> · </tspan>');
   const tx = x + 16;
-  return `<title>Apri: ${esc(label)} sotto ${esc(node.name || 'questo apparato')}</title>`
+  return L.T`<title>Apri: ${esc(label)} sotto ${esc(node.name || L.T('questo apparato'))}</title>`
     + `<path class="dm-bubble-wire" d="M${r1(from.x)} ${r1(from.y)} L${r1(to.x)} ${r1(to.y)}" fill="none" stroke="var(--vt-line)" stroke-width="1.5" stroke-dasharray="4 3"/>`
     + `<rect class="dm-bubble-body" x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="var(--vt-panel)" stroke="var(--vt-line)" stroke-width="1.2"/>`
     + `<text x="${tx}" y="${states ? y + 17 : y + h / 2 + 4.5}" font-size="12.5" font-weight="700" fill="var(--vt-ink)">${esc(label)}</text>`
@@ -736,7 +744,7 @@ export function bubbleMarkup(bubble, orient = 'down', warn = null) {
 
 /** Il segno di un apparato esposto su Internet: il globo bianco su un cerchio arancio. */
 export function exposedMarkup(node, cx, cy, r = 8.5) {
-  const said = ['Esposto su Internet', node.expose ? `porte ${node.expose}` : '', node.url].filter(Boolean).join(' · ');
+  const said = [L.T('Esposto su Internet'), node.expose ? L.T`porte ${node.expose}` : '', node.url].filter(Boolean).join(' · ');
   const k = r1(((r * 1.3) / 16) * 1000) / 1000;
   return `<g class="dm-node-exposed"><title>${esc(said)}</title>`
     + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--c-Orange)" stroke="var(--vt-panel)" stroke-width="1.5"/>`
@@ -775,6 +783,8 @@ export class Scene {
     this.frame = 0;
     // durante un trascinamento le etichette si sistemano alla buona, a fine gesto per bene
     this.quick = false;
+    /** Come sono tesi i cavi sullo schermo (string): da li' passano alla strada nuova. */
+    this.strung = new Map();
     this.listeners = new Set();
     this.pulse = new Set();
     // i cavi nuovi si tracciano da un capo all'altro, ma solo sulla mappa gia' aperta (non
@@ -786,7 +796,7 @@ export class Scene {
     this.statesFor = null;
     this.flashing = new Map();
 
-    this.svg = s('svg', { class: 'dm-svg', role: 'img', 'aria-label': 'Mappa della rete', 'font-family': FONT });
+    this.svg = s('svg', { class: 'dm-svg', role: 'img', 'aria-label': L.T('Mappa della rete'), 'font-family': FONT });
     this.svg.innerHTML = DEFS;
     this.world = s('g', { class: 'dm-world' });
     this.layers = {
@@ -1131,7 +1141,8 @@ export class Scene {
     const revision = `${this.seen?.key ?? this.store.revision}:${this.store.hostsRevision ?? 0}:${map.id}:${this.quick ? 'q' : ''}`;
     if (this.layout?.revision !== revision) {
       const stateOf = (node) => this.store.stateOf(node);
-      const entries = linkLayout(map, this.quick, stateOf);
+      const drawing = `${this.store.revision}:${map.id}:${this.folds?.version ?? 0}:${this.showHidden ? 1 : 0}:${this.quick ? 'q' : ''}`;
+      const entries = linkLayout(map, this.quick, stateOf, this.paths ??= {}, drawing);
       // le prese dei cavi che stanno in una bolla (o nascosti) restano accese sul pannello
       const hidden = full === map ? [] : hiddenEntries(full, new Set(map.links.map((link) => link.id)));
       this.layout = { revision, entries, ports: usedPorts([...entries, ...hidden], stateOf, vlanTones(full)) };
@@ -1139,9 +1150,11 @@ export class Scene {
     const traffic = this.traffic();
     const animate = this.drawnFor === map.id && !still();
     let drawn = 0;
+    if (this.drawnFor !== map.id) this.strung.clear();
     for (const entry of this.layout.entries) {
       const { link } = entry;
       keep.add(link.id);
+      const swung = this.string(entry, animate);
       let line = this.els.links.get(link.id);
       const fresh = !line;
       if (!line) {
@@ -1162,11 +1175,55 @@ export class Scene {
       }
       this.updateLink(line, tags, entry, lit, traffic.get(link.id) ?? null);
       if (fresh && animate && drawn++ < 30) this.draw(line, tags);
+      else if (swung) this.swing(link.id, line, tags);
     }
+    for (const id of this.strung.keys()) if (!keep.has(id)) this.strung.delete(id);
     this.drawnFor = map.id;
     this.prune(this.els.links, keep);
     this.prune(this.els.labels, keep);
     this.renderBends();
+  }
+
+  /**
+   * Com'e' teso un cavo adesso: i punti, il lato e il posto dei suoi capi. Vero se ha appena
+   * cambiato lato o posto, o ha rifatto il gomito a gesto finito, con gli apparati quasi fermi:
+   * allora passa dalla strada di prima alla nuova invece di saltarci (swing).
+   */
+  string(entry, animate) {
+    const { link, a, b, points, route } = entry;
+    const before = this.strung.get(link.id);
+    if (!points || !route) {
+      if (before) stop(before, 'swing');
+      this.strung.delete(link.id);
+      return false;
+    }
+    const spot = ({ side, rank }) => `${side}${rank ?? ''}`;
+    const look = `${this.quick ? 'q' : ''}${spot(route.ends.a)}>${spot(route.ends.b)}`;
+    const now = before ?? { from: null, t: 1 };
+    const near = (node, at) => Math.abs(node.x - at.x) < 80 && Math.abs(node.y - at.y) < 80;
+    const swung = !!before && animate && before.look !== look && near(a, before.a) && near(b, before.b)
+      && (before.points.length !== points.length || before.points.some((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y) > 10));
+    if (swung) now.from = this.tense(before);
+    Object.assign(now, { look, points, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } });
+    if (swung) now.t = 0;
+    this.strung.set(link.id, now);
+    return swung;
+  }
+
+  /** I punti da disegnare: quelli veri, o a meta' fra la strada di prima e la nuova. */
+  tense(cable) {
+    return cable.t < 1 && cable.from ? blend(cable.from, cable.points, cable.t) : cable.points;
+  }
+
+  /** Il cavo che ha cambiato lato ci va in un attimo; la velocita' e il logo ricompaiono all'arrivo. */
+  swing(id, line, tags) {
+    const cable = this.strung.get(id);
+    tween(cable, 'swing', 0, 1, 240, (t) => {
+      cable.t = t;
+      const d = pathOf(this.tense(cable));
+      for (const path of line.querySelectorAll('path')) attr(path, 'd', d);
+    }, () => { cable.from = null; }, Curves.cubicOut);
+    tags.animate?.([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
   }
 
   /**
@@ -1200,7 +1257,7 @@ export class Scene {
         'data-part': String(i),
         transform: `translate(${((p.x + q.x) / 2).toFixed(1)} ${((p.y + q.y) / 2).toFixed(1)})`,
       });
-      handle.innerHTML = `<title>${horizontal ? 'Trascina in su o in giu\'' : 'Trascina a destra o a sinistra'} per spostare il tratto</title>`
+      handle.innerHTML = L.T`<title>${horizontal ? L.T('Trascina in su o in giu\'') : L.T('Trascina a destra o a sinistra')} per spostare il tratto</title>`
         + '<g class="dm-bend-shape"><rect x="-8" y="-8" width="16" height="16" rx="4" class="dm-bend-hit"/><rect x="-4.5" y="-4.5" width="9" height="9" rx="2.5" class="dm-bend-dot"/></g>';
       layer.append(handle);
     }
@@ -1215,7 +1272,7 @@ export class Scene {
         'data-part': end,
         transform: `translate(${info.point.x.toFixed(1)} ${info.point.y.toFixed(1)})`,
       });
-      handle.innerHTML = `<title>${info.fixed ? 'Capo fissato a questo lato' : 'Capo libero: va sul lato rivolto all\'altro apparato'}. Trascinalo su una porta, sul bordo di un apparato (si fissa a quel lato) o nel mezzo (torna libero)</title>`
+      handle.innerHTML = L.T`<title>${info.fixed ? L.T('Capo fissato a questo lato') : L.T('Capo libero: va sul lato rivolto all\'altro apparato')}. Trascinalo su una porta, sul bordo di un apparato (si fissa a quel lato) o nel mezzo (torna libero)</title>`
         + '<g class="dm-end-shape"><circle r="9" class="dm-end-hit"/><circle r="4.8" class="dm-end-dot"/></g>';
       layer.append(handle);
     }
@@ -1233,7 +1290,8 @@ export class Scene {
       return;
     }
     shown(line, true);
-    const d = points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
+    const cable = this.strung.get(link.id);
+    const d = pathOf(cable ? this.tense(cable) : points);
     const width = widthOf(link, wire);
     const [titleEl, halo, under, main, hit] = line.children;
     text(titleEl, traffic ? `${title}\n${traffic.title}` : title);

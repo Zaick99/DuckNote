@@ -22,11 +22,11 @@ public static class DoorLauncher
                 _ => new ProcessStartInfo(door.Target) { UseShellExecute = true }
             };
             Process.Start(start);
-            say($"Aperto {door.Label}.");
+            say(L.F($"Aperto {door.Label}."));
         }
         catch (Exception problem) when (problem is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
         {
-            say($"Non si è aperto {door.Label}: {problem.Message}");
+            say(L.F($"Non si è aperto {door.Label}: {problem.Message}"));
         }
     }
 }

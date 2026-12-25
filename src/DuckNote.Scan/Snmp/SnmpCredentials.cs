@@ -133,26 +133,26 @@ public sealed record SnmpCredentials
     /// <summary>Il nome che si legge (nelle impostazioni e nei messaggi): "SHA-256", "AES-128".</summary>
     public static string Label(SnmpAuth auth) => auth switch
     {
-        SnmpAuth.None => "Nessuna",
+        SnmpAuth.None => L.T("Nessuna"),
         SnmpAuth.Md5 => "MD5",
         SnmpAuth.Sha1 => "SHA",
         SnmpAuth.Sha224 => "SHA-224",
         SnmpAuth.Sha256 => "SHA-256",
         SnmpAuth.Sha384 => "SHA-384",
         SnmpAuth.Sha512 => "SHA-512",
-        _ => "Automatica"
+        _ => L.T("Automatica")
     };
 
     public static string Label(SnmpPriv priv) => priv switch
     {
-        SnmpPriv.None => "Nessuna",
+        SnmpPriv.None => L.T("Nessuna"),
         SnmpPriv.Des => "DES",
         SnmpPriv.Aes128 => "AES-128",
         SnmpPriv.Aes192 => "AES-192",
         SnmpPriv.Aes256 => "AES-256",
         SnmpPriv.Aes192Cisco => "AES-192 (Cisco)",
         SnmpPriv.Aes256Cisco => "AES-256 (Cisco)",
-        _ => "Automatica"
+        _ => L.T("Automatica")
     };
 
     /// <summary>Le password non si stampano: nei log e nei messaggi d'errore resta solo chi e' l'utente.</summary>

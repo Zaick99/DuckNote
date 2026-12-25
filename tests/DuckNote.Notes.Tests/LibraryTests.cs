@@ -421,7 +421,7 @@ public sealed class LibraryTests : IDisposable
 
         LibraryRead read = new LibraryFolder(_root, Seal(keys)).Read();
 
-        Assert.True(read.Lost >= 1);
+        Assert.True(read.Held.Count >= 1);
         Assert.DoesNotContain(read.Archive!.Pages, page => page.Id == "pag001" && page.Xaml.AsSpan().SequenceEqual(Xaml("server")));
     }
 
@@ -612,11 +612,14 @@ public sealed class LibraryTests : IDisposable
             new LibraryFolder(_root, Seal(keys)).Write(Sample());
         }
 
+        // la decifratura si e' fermata dopo aver scritto la cartella in chiaro e la copia
+        byte[] copy = Sample().Save();
+        new LibraryFolder(_root).Write(Sample(), LibraryFolder.StampOf(copy));
         File.WriteAllText(Path.Combine(_root, "mio.txt"), "resta");
 
-        LibraryOpened opened = LibraryStartup.Open(new LibraryFolder(_root), Sample().Save(), Delete, dropSealed: true);
+        LibraryOpened opened = LibraryStartup.Open(new LibraryFolder(_root), copy, Delete, dropSealed: true);
 
-        Assert.Equal(LibraryStart.Migrated, opened.Start);
+        Assert.Equal(LibraryStart.Tree, opened.Start);
         Assert.False(LibraryFolder.HasSealed(_root));
         Assert.DoesNotContain(Directory.EnumerateDirectories(_root), dir => LibraryFolder.IsCode(Path.GetFileName(dir)));
         Assert.True(File.Exists(Path.Combine(_root, "mio.txt")));

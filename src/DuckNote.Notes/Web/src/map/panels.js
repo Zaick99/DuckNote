@@ -7,6 +7,7 @@ import { KINDS, CARD_W, CARD_H, TAB_RAISE, hostKey, kindFromScan, nameFromScan }
 import { segments } from '../common/segments.js';
 import { VlanPanel } from './vlans.js';
 import { PeoplePanel } from './people.js';
+import { L } from '../common/words.js';
 
 // ------------------------------------------------------------------ pulsanti
 
@@ -73,7 +74,7 @@ export function dragOut(event, { label, kind, canvas, onClick, onDrop }) {
 
 // ------------------------------------------------------------------ la libreria
 
-const STATE_LABEL = { up: 'attivo', down: 'spento', wait: 'da verificare', unknown: 'mai controllato' };
+const STATE_LABEL = { up: L.T('attivo'), down: L.T('spento'), wait: L.T('da verificare'), unknown: L.T('mai controllato') };
 
 /** I gruppi che ci sono sempre: tutti gli host, quelli della nota, quelli fuori da tutto. */
 const ALL = '*';
@@ -106,7 +107,7 @@ export class Library {
       const tile = h('button', {
         class: `dm-kind-tile dm-press${['hypervisor', 'vm'].includes(kind.id) ? ' wide' : ''}`,
         type: 'button',
-        title: `${kind.label}: trascinalo sulla mappa, o clic per metterlo al centro`,
+        title: L.T`${kind.label}: trascinalo sulla mappa, o clic per metterlo al centro`,
         style: { '--tone': `var(--c-${kind.tone})`, '--tone-soft': `var(--t-${kind.tone}-soft)` },
       }, h('span', { class: 'dm-kind-tile-icon' }, icon(kindIcons[kind.id], 20, 24)), h('span', { class: 'dm-kind-tile-label' }, kind.label));
       // Il puntatore passa già da dragOut; tastiera e tecnologie assistive generano solo click.
@@ -127,34 +128,34 @@ export class Library {
     }
 
     this.count = h('span', { class: 'dm-count' });
-    this.allButton = h('button', { class: 'dm-link-button', type: 'button', onclick: () => actions.addAll(this.groupHosts()), title: 'Mette sulla mappa gli host del gruppo che non ci sono ancora' }, 'Aggiungi tutti');
+    this.allButton = h('button', { class: 'dm-link-button', type: 'button', onclick: () => actions.addAll(this.groupHosts()), title: L.T('Mette sulla mappa gli host del gruppo che non ci sono ancora') }, L.T('Aggiungi tutti'));
     // il gruppo di scansione: tutti, la nota, un gruppo fatto nella pagina Rete, o chi non sta in nessuno
-    this.groupLabel = h('span', { class: 'dm-group-label' }, 'Tutti i gruppi');
+    this.groupLabel = h('span', { class: 'dm-group-label' }, L.T('Tutti i gruppi'));
     this.groupButton = h('button', {
       class: 'dm-group-pick dm-press',
       type: 'button',
-      'aria-label': 'Gruppo da mostrare',
+      'aria-label': L.T('Gruppo da mostrare'),
       onclick: () => (this.popups?.current?.anchor === this.groupButton ? this.popups.close() : this.groupMenu()),
     }, icon(uiIcons.group, 13), this.groupLabel, icon(uiIcons.down, 11));
-    this.search = h('input', { class: 'dm-field small', type: 'search', placeholder: 'Filtra gli host', spellcheck: 'false', 'aria-label': 'Filtra gli host trovati' });
+    this.search = h('input', { class: 'dm-field small', type: 'search', placeholder: L.T('Filtra gli host'), spellcheck: 'false', 'aria-label': L.T('Filtra gli host trovati') });
     this.search.addEventListener('input', () => {
       this.query = this.search.value.trim().toLowerCase();
       this.renderHosts();
     });
     this.list = h('div', { class: 'dm-hosts', role: 'list' });
-    this.emptyText = h('div', {}, 'Nessun host trovato finora.');
+    this.emptyText = h('div', {}, L.T('Nessun host trovato finora.'));
     this.empty = h('div', { class: 'dm-hosts-empty', hidden: true },
       this.emptyText,
-      h('button', { class: 'dm-button small dm-press', type: 'button', onclick: () => actions.openNetwork() }, icon(uiIcons.network, 13), h('span', {}, 'Analizza la rete')));
+      h('button', { class: 'dm-button small dm-press', type: 'button', onclick: () => actions.openNetwork() }, icon(uiIcons.network, 13), h('span', {}, L.T('Analizza la rete'))));
 
     // due linguette: gli apparati e gli host (la libreria) e le VLAN della mappa
     this.vlans = new VlanPanel(store, popups, { vlan: () => actions.vlan?.() ?? null, pickVlan: (id) => actions.pickVlan?.(id) });
-    this.noMatch = h('div', { class: 'dm-no-match', hidden: true, role: 'status' }, 'Nessun host corrisponde al filtro.');
+    this.noMatch = h('div', { class: 'dm-no-match', hidden: true, role: 'status' }, L.T('Nessun host corrisponde al filtro.'));
     const network = h('div', { class: 'dm-network-body' }, this.groupButton, this.search, this.list, this.noMatch, this.empty);
     this.books = h('div', { class: 'dm-library-page dm-books' },
-      disclosure('dm-kinds', kinds, 'dm-section-title', 'Apparati'), kinds,
+      disclosure('dm-kinds', kinds, 'dm-section-title', L.T('Apparati')), kinds,
       h('div', { class: 'dm-network-head' },
-        disclosure('dm-network', network, 'dm-section-title', 'Dalla rete', this.count), this.allButton), network);
+        disclosure('dm-network', network, 'dm-section-title', L.T('Dalla rete'), this.count), this.allButton), network);
     this.vlanPage = h('div', { class: 'dm-library-page', hidden: true }, this.vlans.el);
     // le persone della mappa: chi ha quali apparati, chi e' a casa
     this.people = new PeoplePanel(store, popups, {
@@ -165,13 +166,13 @@ export class Library {
     });
     this.peoplePage = h('div', { class: 'dm-library-page', hidden: true }, this.people.el);
     this.tabs = segments([
-      { id: 'library', label: 'Libreria', icon: uiIcons.library, title: 'Gli apparati e gli host da mettere sulla mappa' },
-      { id: 'vlans', label: 'VLAN', icon: uiIcons.network, title: 'Le VLAN della mappa: crearle, darle un nome e un colore' },
-      { id: 'people', label: 'Persone', icon: uiIcons.person, title: 'Chi ha quali apparati, e chi è a casa' },
+      { id: 'library', label: L.T('Libreria'), icon: uiIcons.library, title: L.T('Gli apparati e gli host da mettere sulla mappa') },
+      { id: 'vlans', label: 'VLAN', icon: uiIcons.network, title: L.T('Le VLAN della mappa: crearle, darle un nome e un colore') },
+      { id: 'people', label: L.T('Persone'), icon: uiIcons.person, title: L.T('Chi ha quali apparati, e chi è a casa') },
     ], (value) => this.showTab(value));
     this.tabs.el.classList.add('dm-library-tabs');
     this.tabs.set('library', true);
-    this.el = h('aside', { id: 'dm-library', class: 'dm-library', 'aria-label': 'Libreria' }, this.tabs.el, this.books, this.vlanPage, this.peoplePage);
+    this.el = h('aside', { id: 'dm-library', class: 'dm-library', 'aria-label': L.T('Libreria') }, this.tabs.el, this.books, this.vlanPage, this.peoplePage);
   }
 
   /** La linguetta: 'library' (apparati e host), 'vlans' (le VLAN della mappa) o 'people' (le persone). */
@@ -200,13 +201,13 @@ export class Library {
 
   /** Il nome del gruppo scelto; un gruppo che non c'e' piu' torna a "Tutti i gruppi". */
   groupName() {
-    if (this.group === ALL) return 'Tutti i gruppi';
-    if (this.group === NOTE) return 'Nota';
-    if (this.group === NONE) return 'Ricerca';
+    if (this.group === ALL) return L.T('Tutti i gruppi');
+    if (this.group === NOTE) return L.T('Nota');
+    if (this.group === NONE) return L.T('Ricerca');
     const group = this.store.groups.find((g) => g.id === this.group);
     if (group) return group.name;
     this.group = ALL;
-    return 'Tutti i gruppi';
+    return L.T('Tutti i gruppi');
   }
 
   pickGroup(id) {
@@ -221,14 +222,14 @@ export class Library {
     const entry = (id, label, title) => ({ label, hint: count(id), checked: this.group === id, action: () => this.pickGroup(id), title });
     const groups = this.store.groups;
     this.popups.menu(this.groupButton, [
-      entry(ALL, 'Tutti i gruppi'),
-      entry(NOTE, 'Nota'),
+      entry(ALL, L.T('Tutti i gruppi')),
+      entry(NOTE, L.T('Nota')),
       groups.length ? 'sep' : null,
       ...groups.map((group) => ({ ...entry(group.id, group.name), icon: group.monitor ? uiIcons.pulse : null })),
       'sep',
-      entry(NONE, 'Ricerca'),
+      entry(NONE, L.T('Ricerca')),
       'sep',
-      { label: groups.length ? 'Modifica i gruppi in Rete' : 'Crea i gruppi in Rete', icon: uiIcons.network, action: () => this.actions.openNetwork() },
+      { label: groups.length ? L.T('Modifica i gruppi in Rete') : L.T('Crea i gruppi in Rete'), icon: uiIcons.network, action: () => this.actions.openNetwork() },
     ], { width: 250 });
   }
 
@@ -238,7 +239,7 @@ export class Library {
     this.groupLabel.textContent = this.groupName();
     const hosts = this.groupHosts();
     const q = this.query;
-    const shown = hosts.filter((host) => !q || `${host.key} ${host.ip} ${host.name} ${host.vendor} ${host.type} ${host.mac}`.toLowerCase().includes(q));
+    const shown = hosts.filter((host) => !q || `${host.key} ${host.ip} ${host.name} ${host.vendor} ${host.type} ${host.typeText ?? ''} ${host.mac}`.toLowerCase().includes(q));
     // prima quelli che mancano dalla mappa, poi in ordine di indirizzo
     const order = (host) => (placed.has(hostKey(host.key || host.ip)) ? 1 : 0);
     shown.sort((a, b) => order(a) - order(b) || compareHosts(a, b));
@@ -248,7 +249,7 @@ export class Library {
     this.groupButton.hidden = all.length === 0 && this.store.groups.length === 0;
     this.groupButton.classList.toggle('chosen', this.group !== ALL);
     this.empty.hidden = hosts.length > 0;
-    this.emptyText.textContent = all.length === 0 ? 'Nessun host trovato finora.' : 'Nessun host in questo gruppo, per ora: analizzalo dalla pagina Rete.';
+    this.emptyText.textContent = all.length === 0 ? L.T('Nessun host trovato finora.') : L.T('Nessun host in questo gruppo, per ora: analizzalo dalla pagina Rete.');
     this.search.hidden = hosts.length < 8 && !q && document.activeElement !== this.search;
     this.noMatch.hidden = !hosts.length || !!shown.length;
 
@@ -257,11 +258,11 @@ export class Library {
       const node = placed.get(key);
       const state = host.state ?? 'unknown';
       const title = host.name || host.key || host.ip;
-      const sub = [host.name && host.ip !== title ? host.ip : '', host.type || host.vendor].filter(Boolean).join(' · ');
+      const sub = [host.name && host.ip !== title ? host.ip : '', host.typeText || host.type || host.vendor].filter(Boolean).join(' · ');
       const row = h('div', {
         class: `dm-host${node ? ' placed' : ''}`,
         role: 'listitem',
-        title: node ? `${title}: è già sulla mappa (clic per trovarlo)` : `${title} (${STATE_LABEL[state] ?? state}): trascinalo sulla mappa`,
+        title: node ? L.T`${title}: è già sulla mappa (clic per trovarlo)` : L.T`${title} (${STATE_LABEL[state] ?? state}): trascinalo sulla mappa`,
       },
       h('span', { class: `dm-dot st-${state}` }),
       h('span', { class: 'dm-host-text' }, h('span', { class: 'dm-host-name' }, title), sub ? h('span', { class: 'dm-host-sub' }, sub) : null),

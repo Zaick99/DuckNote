@@ -498,7 +498,7 @@ public partial class SettingsPage
 
         if (FoundList.Children.Count == 0)
         {
-            FoundList.Children.Add(new TextBlock { Text = "Nessuna impostazione con queste parole.", Style = (Style)FindResource("SetNote"), Margin = new Thickness(9, 6, 9, 6) });
+            FoundList.Children.Add(new TextBlock { Text = L.T("Nessuna impostazione con queste parole."), Style = (Style)FindResource("SetNote"), Margin = new Thickness(9, 6, 9, 6) });
         }
 
         for (int i = 0; i < FoundList.Children.Count; i++)
@@ -511,7 +511,7 @@ public partial class SettingsPage
     {
         SettingsSection section = Sections[IndexOf(entry.Section)];
         TextBlock name = new() { Text = entry.Label, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
-        TextBlock where = new() { Text = row is null ? "Sezione" : section.Title, FontSize = 11 };
+        TextBlock where = new() { Text = row is null ? L.T("Sezione") : section.Title, FontSize = 11 };
         where.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
         StackPanel words = new() { Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(name);

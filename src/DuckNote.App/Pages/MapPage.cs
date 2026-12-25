@@ -31,9 +31,7 @@ public sealed class MapPage : UserControl, IDuckPage
 
     private readonly Workspace _ws;
     private readonly SafeWebView _web = new() { Focusable = true };
-    private readonly Border _missing;
-    private readonly TextBlock _missingTitle = new();
-    private readonly TextBlock _missingText = new();
+    private readonly EngineNotice _missing = new();
     private readonly DispatcherTimer _hosts = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
     private bool _starting;
@@ -49,11 +47,10 @@ public sealed class MapPage : UserControl, IDuckPage
             // dati di DuckNote e fuori dalla cartella del programma (che puo' essere in sola lettura)
             UserDataFolder = AppPaths.WebEngine,
             IsInPrivateModeEnabled = true,
-            Language = "it-IT"
+            Language = System.Globalization.CultureInfo.CurrentCulture.Name
         };
         _web.SetResourceReference(BackgroundProperty, "BgContent");
 
-        _missing = Missing();
         _web.Failed += ShowMissing;
         Grid root = new();
         root.Children.Add(_web);
@@ -154,7 +151,7 @@ public sealed class MapPage : UserControl, IDuckPage
         if (_ready)
         {
             // la pagina la fa entrare gia' la finestra (Fx.PageIn): qui solo l'onda, se aspettava
-            Call("dm.shown(false)");
+            Enter();
             PushHosts();
             PushInterventions();
             _web.Focus();
@@ -165,6 +162,12 @@ public sealed class MapPage : UserControl, IDuckPage
             // il motore non c'e' (non e' ancora partito, o si e' fermato): riparte
             _ = Start();
         }
+    }
+
+    private void Enter()
+    {
+        _web.Expect();
+        Call("dm.shown(false)");
     }
 
     public void OnHidden()
@@ -270,45 +273,14 @@ public sealed class MapPage : UserControl, IDuckPage
             // la mappa vuota resta senza disegno
         }
 
-        return MapWeb.Html(art);
-    }
-
-    /// <summary>Senza il motore WebView2 (Windows vecchi o ridotti) la mappa dice cosa manca, invece di fermare la finestra.</summary>
-    private Border Missing()
-    {
-        _missingTitle.FontSize = 17;
-        _missingTitle.FontWeight = FontWeights.Bold;
-        _missingTitle.TextAlignment = TextAlignment.Center;
-        _missingTitle.SetResourceReference(TextBlock.ForegroundProperty, "Label");
-        _missingText.TextWrapping = TextWrapping.Wrap;
-        _missingText.TextAlignment = TextAlignment.Center;
-        _missingText.Margin = new Thickness(0, 8, 0, 0);
-        _missingText.MaxWidth = 460;
-        _missingText.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
-
-        return new Border
-        {
-            Visibility = Visibility.Collapsed,
-            Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { _missingTitle, _missingText } }
-        };
+        return MapWeb.Html(DuckNote.Notes.WebBoot.Theme(ThemeManager.Effective), art);
     }
 
     private void ShowMissing(Exception problem)
     {
-        if (problem is WebView2RuntimeNotFoundException)
-        {
-            _missingTitle.Text = "Per la mappa serve Microsoft Edge WebView2";
-            _missingText.Text = "È già in Windows 10 e 11 aggiornati. Se manca si installa gratis da Microsoft (\"WebView2 Runtime\"); poi riapri DuckNote. Il resto di DuckNote funziona anche senza.";
-        }
-        else
-        {
-            _missingTitle.Text = "La mappa non è partita";
-            _missingText.Text = $"Il motore della pagina (WebView2) ha dato un errore: {problem.Message} Aggiorna Windows e WebView2 Runtime, poi riapri DuckNote. Il resto di DuckNote funziona anche senza; la mappa salvata nella nota resta com'è.";
-        }
-
         _ready = false;
         _web.Visibility = Visibility.Collapsed;
-        _missing.Visibility = Visibility.Visible;
+        _missing.Show(problem, L.T("La mappa non è partita"), L.T("Il resto di DuckNote funziona anche senza; la mappa salvata nella nota resta com'è."));
     }
 
     // ------------------------------------------------------------------ verso la pagina
@@ -367,7 +339,7 @@ public sealed class MapPage : UserControl, IDuckPage
         }
         catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException or System.Net.Http.HttpRequestException)
         {
-            _ws.Say($"Lettura di {host} non riuscita: {problem.Message}");
+            _ws.Say(L.F($"Lettura di {host} non riuscita: {problem.Message}"));
         }
     }
 
@@ -423,7 +395,7 @@ public sealed class MapPage : UserControl, IDuckPage
         }
         catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or IOException or System.Net.Http.HttpRequestException)
         {
-            _ws.Say($"Esplorazione da {host} non riuscita: {problem.Message}");
+            _ws.Say(L.F($"Esplorazione da {host} non riuscita: {problem.Message}"));
             if (!_ws.IsLocked)
             {
                 Call($"dm.snmpExplore({Js(MapFeed.ExploreDone(host, null, failed: true))})");
@@ -444,13 +416,13 @@ public sealed class MapPage : UserControl, IDuckPage
 
         if (result.Read.Count == 0)
         {
-            Toast.Warning("Esplorazione finita", $"Da {host} non ha risposto nessun apparato: controlla l'accesso nella sua scheda.", () => ShowWanted?.Invoke(host), tab: "Mappa");
+            Toast.Warning(L.T("Esplorazione finita"), L.F($"Da {host} non ha risposto nessun apparato: controlla l'accesso nella sua scheda."), () => ShowWanted?.Invoke(host), tab: L.T("Mappa"));
             return;
         }
 
-        string read = result.Read.Count == 1 ? "1 apparato letto" : $"{result.Read.Count} apparati letti";
-        string silent = result.Silent switch { 0 => string.Empty, 1 => ", 1 senza risposta", _ => $", {result.Silent} senza risposta" };
-        Toast.Success("Esplorazione finita", $"Da {host}: {read}{silent}. Le proposte sono nella scheda dell'apparato.", () => ShowWanted?.Invoke(host), tab: "Mappa");
+        string read = result.Read.Count == 1 ? L.T("1 apparato letto") : L.F($"{result.Read.Count} apparati letti");
+        string silent = result.Silent switch { 0 => string.Empty, 1 => L.T(", 1 senza risposta"), _ => L.F($", {result.Silent} senza risposta") };
+        Toast.Success(L.T("Esplorazione finita"), L.F($"Da {host}: {read}{silent}. Le proposte sono nella scheda dell'apparato."), () => ShowWanted?.Invoke(host), tab: L.T("Mappa"));
     }
 
     /// <summary>
@@ -488,7 +460,7 @@ public sealed class MapPage : UserControl, IDuckPage
         PushAccess();
         string made = choice.Profile.Name.Trim();
         Call($"dm.accessMade({Js(node)}, {Js(made)})");
-        Toast.Success("Accesso aggiunto", $"«{made}» è nelle Impostazioni › Accessi e l'apparato lo usa già.", tab: "Mappa");
+        Toast.Success(L.T("Accesso aggiunto"), L.F($"«{made}» è nelle Impostazioni › Accessi e l'apparato lo usa già."), tab: L.T("Mappa"));
     }
 
     /// <summary>
@@ -506,7 +478,7 @@ public sealed class MapPage : UserControl, IDuckPage
         List<AccessProfile> list = _ws.Settings.AccessProfiles;
         if (list.FirstOrDefault(one => string.Equals(one.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) is not { } profile)
         {
-            Toast.Info("Accesso non trovato", $"«{name}» non c'è più nelle Impostazioni › Accessi.", tab: "Mappa");
+            Toast.Info(L.T("Accesso non trovato"), L.F($"«{name}» non c'è più nelle Impostazioni › Accessi."), tab: L.T("Mappa"));
             return;
         }
 
@@ -523,7 +495,7 @@ public sealed class MapPage : UserControl, IDuckPage
         if (choice.Removed)
         {
             list.Remove(profile);
-            Toast.Info("Accesso eliminato", $"«{before}» non c'è più: gli apparati che lo usavano si leggono con l'accesso del loro indirizzo o con l'SNMP predefinito.", tab: "Mappa");
+            Toast.Info(L.T("Accesso eliminato"), L.F($"«{before}» non c'è più: gli apparati che lo usavano si leggono con l'accesso del loro indirizzo o con l'SNMP predefinito."), tab: L.T("Mappa"));
         }
         else
         {
@@ -536,7 +508,7 @@ public sealed class MapPage : UserControl, IDuckPage
                 list.Add(choice.Profile);
             }
 
-            Toast.Success("Accesso salvato", $"«{after}»: gli apparati che lo usano si rileggono con i dati nuovi.", tab: "Mappa");
+            Toast.Success(L.T("Accesso salvato"), L.F($"«{after}»: gli apparati che lo usano si rileggono con i dati nuovi."), tab: L.T("Mappa"));
         }
 
         _ws.AccessEdited();
@@ -668,8 +640,13 @@ public sealed class MapPage : UserControl, IDuckPage
                 _ready = true;
                 PushTheme();
                 // la pagina sa se si vede: l'onda dell'apertura aspetta che si veda
-                Call(_front ? "dm.shown(false)" : "dm.hidden()");
+                Call("dm.hidden()");
                 Load(focus: _front);
+
+                if (_front)
+                {
+                    Enter();
+                }
 
                 if (_reveal is { } what)
                 {
@@ -681,6 +658,10 @@ public sealed class MapPage : UserControl, IDuckPage
 
             case "changed" when message["doc"] is { } doc:
                 _ws.UpdateMap(doc.ToJsonString());
+                break;
+
+            case "painted":
+                _web.Unveil();
                 break;
 
             case "activity":
@@ -731,13 +712,13 @@ public sealed class MapPage : UserControl, IDuckPage
 
             case "check" when message["host"]?.GetValue<string>() is { Length: > 0 } host:
                 _ = _ws.Analyse(host);
-                _ws.Say($"Controllo di {host}...");
+                _ws.Say(L.F($"Controllo di {host}..."));
                 break;
 
             // la sottorete di una zona: si analizza tenendo quello che la tabella sa gia'
             case "scan" when message["range"]?.GetValue<string>() is { Length: > 0 } range && MapFeed.IsSubnet(range):
                 _ = _ws.Scan(range.Trim(), keep: true);
-                _ws.Say($"Analisi di {range.Trim()}: gli host trovati arrivano nella libreria della mappa.");
+                _ws.Say(L.F($"Analisi di {range.Trim()}: gli host trovati arrivano nella libreria della mappa."));
                 break;
 
             // un'apertura della scheda dell'apparato: si apre solo quella che la tabella conosce
@@ -787,7 +768,7 @@ public sealed class MapPage : UserControl, IDuckPage
                 }
                 else
                 {
-                    _ws.Say($"{host}: niente da aprire finché un controllo non trova le sue porte.");
+                    _ws.Say(L.F($"{host}: niente da aprire finché un controllo non trova le sue porte."));
                 }
 
                 break;
@@ -797,7 +778,7 @@ public sealed class MapPage : UserControl, IDuckPage
                 break;
 
             case "error" when message["text"]?.GetValue<string>() is { } text:
-                Toast.Error("Esportazione non riuscita", text);
+                Toast.Error(L.T("Esportazione non riuscita"), text);
                 break;
         }
     }
@@ -806,7 +787,7 @@ public sealed class MapPage : UserControl, IDuckPage
     private void Export(JsonNode message)
     {
         string format = message["format"]?.GetValue<string>() ?? string.Empty;
-        string name = message["name"]?.GetValue<string>() ?? "Mappa";
+        string name = message["name"]?.GetValue<string>() ?? L.T("Mappa");
         byte[] bytes;
         string filter;
 
@@ -816,23 +797,23 @@ public sealed class MapPage : UserControl, IDuckPage
             {
                 case "png":
                     bytes = Convert.FromBase64String(message["data"]?.GetValue<string>() ?? string.Empty);
-                    filter = "Immagine PNG|*.png";
+                    filter = L.T("Immagine PNG|*.png");
                     break;
 
                 case "svg":
                     bytes = Encoding.UTF8.GetBytes(message["text"]?.GetValue<string>() ?? string.Empty);
-                    filter = "Disegno SVG|*.svg";
+                    filter = L.T("Disegno SVG|*.svg");
                     break;
 
                 // il diagramma di draw.io e i dati della mappa: testo che la pagina ha gia' scritto
                 case "drawio":
                     bytes = Encoding.UTF8.GetBytes(message["text"]?.GetValue<string>() ?? string.Empty);
-                    filter = "Diagramma draw.io|*.drawio";
+                    filter = L.T("Diagramma draw.io|*.drawio");
                     break;
 
                 case "json":
                     bytes = Encoding.UTF8.GetBytes(message["text"]?.GetValue<string>() ?? string.Empty);
-                    filter = "Dati JSON|*.json";
+                    filter = L.T("Dati JSON|*.json");
                     break;
 
                 case "csv":
@@ -841,7 +822,7 @@ public sealed class MapPage : UserControl, IDuckPage
                         .Select(row => (IReadOnlyList<string>)(row?.AsArray().Select(cell => cell?.GetValue<string>() ?? string.Empty).ToList() ?? []))
                         .ToList() ?? [];
                     bytes = CsvTable.Write(header, rows);
-                    filter = "CSV (separato da punto e virgola)|*.csv";
+                    filter = L.T("CSV (separato da punto e virgola)|*.csv");
                     break;
 
                 default:
@@ -850,11 +831,11 @@ public sealed class MapPage : UserControl, IDuckPage
         }
         catch (Exception problem) when (problem is FormatException or InvalidOperationException)
         {
-            Toast.Error("Esportazione non riuscita", problem.Message);
+            Toast.Error(L.T("Esportazione non riuscita"), problem.Message);
             return;
         }
 
-        SaveFileDialog pick = new() { Title = DuckNote.Notes.Settings.ExportNotice.Title("Esporta la mappa", DuckNote.App.Vault.VaultSession.Exists), Filter = filter, FileName = name };
+        SaveFileDialog pick = new() { Title = DuckNote.Notes.Settings.ExportNotice.Title(L.T("Esporta la mappa"), DuckNote.App.Vault.VaultSession.Exists), Filter = filter, FileName = name };
 
         if (pick.ShowDialog(Window.GetWindow(this)) != true)
         {
@@ -864,11 +845,11 @@ public sealed class MapPage : UserControl, IDuckPage
         try
         {
             File.WriteAllBytes(pick.FileName, bytes);
-            Toast.Success("Mappa esportata", DuckNote.Notes.Settings.ExportNotice.Done(Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists));
+            Toast.Success(L.T("Mappa esportata"), DuckNote.Notes.Settings.ExportNotice.Done(Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            Toast.Error("Esportazione non riuscita", problem.Message);
+            Toast.Error(L.T("Esportazione non riuscita"), problem.Message);
         }
     }
 }

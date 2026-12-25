@@ -31,9 +31,9 @@ public static class GroupDialog
 
         GroupChoice? choice = null;
         bool editing = group is not null;
-        Window window = Dialog.Make(editing ? "Modifica il gruppo" : "Nuovo gruppo", 500);
+        Window window = Dialog.Make(editing ? L.T("Modifica il gruppo") : L.T("Nuovo gruppo"), 500);
 
-        TextBox name = new() { Text = group?.Name ?? string.Empty, PlaceholderText = "Ufficio, Server, Laboratorio…", MaxLength = 60 };
+        TextBox name = new() { Text = group?.Name ?? string.Empty, PlaceholderText = L.T("Ufficio, Server, Laboratorio…"), MaxLength = 60 };
         TextBox targets = new()
         {
             Text = group is null ? string.Join('\n', ScanGroups.Split(suggested)) : string.Join('\n', group.Targets),
@@ -55,8 +55,8 @@ public static class GroupDialog
         {
             Children =
             {
-                Dialog.Tinted(new TextBlock { Text = "Monitora", FontWeight = FontWeight.SemiBold }, "Label"),
-                Dialog.Caption("Gli host del gruppo si controllano da soli, come quelli della nota: gli indirizzi singoli subito, quelli delle reti dopo la prima analisi.")
+                Dialog.Tinted(new TextBlock { Text = L.T("Monitora"), FontWeight = FontWeight.SemiBold }, "Label"),
+                Dialog.Caption(L.T("Gli host del gruppo si controllano da soli, come quelli della nota: gli indirizzi singoli subito, quelli delle reti dopo la prima analisi."))
             }
         });
         Grid.SetColumn(monitor, 1);
@@ -83,15 +83,15 @@ public static class GroupDialog
 
             if (title.Length == 0)
             {
-                Refuse("Dai un nome al gruppo.", name);
+                Refuse(L.T("Dai un nome al gruppo."), name);
                 return;
             }
 
-            if (title.Equals("Nota", StringComparison.OrdinalIgnoreCase) || title.Equals("Ricerca", StringComparison.OrdinalIgnoreCase)
-                || title.Equals("Tutti i gruppi", StringComparison.OrdinalIgnoreCase)
+            if (L.Same(title, "Nota") || L.Same(title, "Ricerca")
+                || L.Same(title, "Tutti i gruppi")
                 || others.Any(other => other.Id != group?.Id && other.Name.Equals(title, StringComparison.OrdinalIgnoreCase)))
             {
-                Refuse($"C'è già un gruppo che si chiama «{title}».", name);
+                Refuse(L.F($"C'è già un gruppo che si chiama «{title}»."), name);
                 return;
             }
 
@@ -126,10 +126,10 @@ public static class GroupDialog
 
         if (group is not null)
         {
-            buttons.Add(Dialog.Button("Elimina il gruppo", "Danger", async () =>
+            buttons.Add(Dialog.Button(L.T("Elimina il gruppo"), "Danger", async () =>
             {
-                if (await Message.Ask(window, $"Eliminare «{group.Name}»?",
-                        "Il gruppo sparisce dalla nota e dalla mappa; gli host già trovati restano in tabella.", "Elimina", danger: true))
+                if (await Message.Ask(window, L.F($"Eliminare «{group.Name}»?"),
+                        L.T("Il gruppo sparisce dalla nota e dalla mappa; gli host già trovati restano in tabella."), L.T("Elimina"), danger: true))
                 {
                     choice = new GroupChoice(group, Removed: true);
                     window.Close();
@@ -137,8 +137,8 @@ public static class GroupDialog
             }));
         }
 
-        buttons.Add(Dialog.Button("Annulla", "Quiet", window.Close));
-        buttons.Add(Dialog.Button(editing ? "Salva" : "Crea il gruppo", "Primary", Save));
+        buttons.Add(Dialog.Button(L.T("Annulla"), "Quiet", window.Close));
+        buttons.Add(Dialog.Button(editing ? L.T("Salva") : L.T("Crea il gruppo"), "Primary", Save));
 
         window.Content = new StackPanel
         {
@@ -146,9 +146,9 @@ public static class GroupDialog
             Children =
             {
                 Dialog.Heading(window.Title ?? string.Empty),
-                Dialog.Caption("Reti, intervalli e indirizzi da analizzare insieme. Il gruppo si salva nella nota (e nella cassaforte, se la nota è cifrata)."),
-                Dialog.Label("NOME"), name,
-                Dialog.Label("RETI E INDIRIZZI, UNO PER RIGA"), targets,
+                Dialog.Caption(L.T("Reti, intervalli e indirizzi da analizzare insieme. Il gruppo si salva nella nota (e nella cassaforte, se la nota è cifrata).")),
+                Dialog.Label(L.T("NOME")), name,
+                Dialog.Label(L.T("RETI E INDIRIZZI, UNO PER RIGA")), targets,
                 summary,
                 problem,
                 monitorRow,
@@ -166,7 +166,7 @@ public static class GroupDialog
     {
         if (targets.Count == 0)
         {
-            return "Ancora vuoto: si può creare e riempire dopo.";
+            return L.T("Ancora vuoto: si può creare e riempire dopo.");
         }
 
         CultureInfo culture = CultureInfo.CurrentCulture;
@@ -177,18 +177,18 @@ public static class GroupDialog
 
         if (ranges > 0)
         {
-            parts.Add(string.Create(culture, $"{ranges} {(ranges == 1 ? "rete o intervallo" : "reti e intervalli")} ({matcher.Addresses:N0} indirizzi)"));
+            parts.Add(L.F(culture, $"{ranges} {(ranges == 1 ? L.T("rete o intervallo") : L.T("reti e intervalli"))} ({matcher.Addresses:N0} indirizzi)"));
         }
 
         if (matcher.Singles.Count > 0)
         {
-            parts.Add(string.Create(culture, $"{matcher.Singles.Count} {(matcher.Singles.Count == 1 ? "indirizzo singolo" : "indirizzi singoli")}"));
+            parts.Add(string.Create(culture, $"{matcher.Singles.Count} {(matcher.Singles.Count == 1 ? L.T("indirizzo singolo") : L.T("indirizzi singoli"))}"));
         }
 
         string text = string.Join(" · ", parts);
 
         return matcher.Addresses + matcher.Singles.Count > MostScanned
-            ? text + string.Create(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti più strette.")
+            ? text + L.F(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti più strette.")
             : text + ".";
     }
 }

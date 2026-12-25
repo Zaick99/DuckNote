@@ -1,8 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
@@ -19,6 +19,7 @@ using DuckNote.App.Scanning;
 using DuckNote.Desktop.Ui;
 using DuckNote.Desktop.Views;
 using DuckNote.Notes.Groups;
+using DuckNote.Notes.Status;
 using DuckNote.Notes.Hosts;
 using DuckNote.Notes.Scanning;
 
@@ -32,7 +33,7 @@ namespace DuckNote.Desktop.Pages;
 public sealed partial class NetworkPage : UserControl, IDuckPage
 {
     private static readonly string[] CsvHeader =
-        ["Indirizzo", "Stato", "Nome", "NetBIOS", "mDNS", "MAC", "Produttore", "Risposta", "TTL", "Sistema", "Tipo", "Porte aperte", "Servizi", "Titolo web", "Ultima verifica"];
+        [L.T("Indirizzo"), L.T("Stato"), L.T("Nome"), "NetBIOS", "mDNS", "MAC", L.T("Produttore"), L.T("Risposta"), "TTL", L.T("Sistema"), L.T("Tipo"), L.T("Porte aperte"), L.T("Servizi"), L.T("Titolo web"), L.T("Ultima verifica")];
 
     /// <summary>Il filtro per gruppo: tutti gli host, o quelli fuori dalla nota e dai gruppi.</summary>
     private const string AllGroups = GroupViews.All;
@@ -58,20 +59,16 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     // un pulsante solo per l'analisi: Analizza, e Ferma mentre e' in corso
     private readonly Button _scan;
     private readonly Glyph _scanIcon = Icon("play", 11);
-    private readonly TextBlock _scanText = new() { Text = "Analizza intervallo", VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _scanText = new() { Text = L.T("Analizza intervallo"), VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _note;
     private readonly Glyph _noteIcon = Icon("check", 11);
-    private readonly TextBlock _noteText = new() { Text = "Controlla la nota", VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _noteText = new() { Text = L.T("Controlla la nota"), VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _export;
 
     private readonly RadioButton _all;
     private readonly RadioButton _up;
     private readonly RadioButton _down;
     private readonly RadioButton _wait;
-    private readonly Run _countAll = new("0") { FontWeight = FontWeight.Bold };
-    private readonly Run _countUp = new("0") { FontWeight = FontWeight.Bold };
-    private readonly Run _countDown = new("0") { FontWeight = FontWeight.Bold };
-    private readonly Run _countWait = new("0") { FontWeight = FontWeight.Bold };
     // il filtro di stato scelto: lo tiene questo campo, non i pulsanti (vedi StateSegment)
     private HostState _state = HostState.All;
     private string _group = AllGroups;
@@ -81,29 +78,23 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     private Grid _pageGrid = null!;
     private Border _hostCard = null!;
     private bool _docked = true;
+    private bool _forMenu;
+    private bool _filling;
 
-    /// <summary>Le tre misure della pagina: larga, media, stretta (vedi <see cref="Dock"/>).</summary>
-    private enum Fit
-    {
-        Wide,
-        Medium,
-        Narrow
-    }
-
-    private Fit? _fit;
+    private WorkspaceLayout.NetworkFit? _fit;
     private Control _groupsPanel = null!;
     private Border _tableCard = null!;
-    private readonly Control _states;
-    private bool _splitCommands;
-    private Control _rangeTools = null!;
-    private Control _exportTools = null!;
     private Button _groupsButton = null!;
     private Button _back = null!;
     private readonly TextBox _filter;
     private readonly Button _hidden;
-    private readonly TextBlock _hiddenText = new() { Text = "Messi da parte" };
+    private readonly TextBlock _hiddenText = new() { Text = L.T("Messi da parte") };
 
     private readonly DataGrid _table;
+    private readonly DataGridCollectionView _rows;
+
+    /// <summary>L'ultimo clic era con Maiusc, Ctrl o ⌘.</summary>
+    private bool _many;
     private readonly StackPanel _empty;
     private readonly TextBlock _emptyTitle;
     private readonly TextBlock _emptyText;
@@ -144,19 +135,17 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _range = new TextBox
         {
             Height = 34,
-            MaxWidth = 340,
+            Classes = { "lit" },
             FontFamily = Mono,
             FontSize = 12.5,
-            PlaceholderText = "Intervallo o CIDR",
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Center,
+            PlaceholderText = L.T("Intervallo o CIDR"),
             Text = ws.Settings.LastRange
         };
-        Avalonia.Automation.AutomationProperties.SetName(_range, "Intervallo di rete");
-        ToolTip.SetTip(_range, "CIDR, da-a, .1-254 oppure più indirizzi separati da virgole");
+        Avalonia.Automation.AutomationProperties.SetName(_range, L.T("Intervallo di rete"));
+        ToolTip.SetTip(_range, L.T("CIDR, da-a, .1-254 oppure più indirizzi separati da virgole"));
         _range.KeyDown += OnRangeKey;
 
-        _scan = Labelled("Primary", _scanIcon, _scanText, "Analizza l'intervallo scritto a sinistra (Invio)");
+        _scan = Labelled("Primary", _scanIcon, _scanText, L.T("Analizza l'intervallo scritto a sinistra (Invio)"));
         _scan.Click += async (_, _) =>
         {
             if (_ws.Session.IsRunning)
@@ -168,7 +157,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 await OnScanRange();
             }
         };
-        _note = Labelled("Soft", _noteIcon, _noteText, "Controlla adesso gli indirizzi scritti nella nota e sulle sue mappe");
+        _note = Labelled("Soft", _noteIcon, _noteText, L.T("Controlla adesso gli indirizzi scritti nella nota e sulle sue mappe"));
         _note.Click += async (_, _) => await _ws.ScanGroup(CheckTarget());
 
         // portare fuori gli host mostrati: nella nota come tabella, o in un file
@@ -176,97 +165,64 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         {
             Theme = Themes.Of("Quiet"),
             Height = 34,
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Icon("export", 12), new TextBlock { Text = "Esporta", VerticalAlignment = VerticalAlignment.Center }, Icon("down", 9) } }
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Icon("export", 12), _exportText, Icon("down", 9) } }
         };
-        ToolTip.SetTip(_export, "Gli host mostrati: come tabella nella nota, o in un file CSV");
+        ToolTip.SetTip(_export, L.T("Gli host mostrati: come tabella nella nota, o in un file CSV"));
         _export.Click += (_, _) => OnExportMenu();
 
-        TextBlock title = new() { Text = "Rete", FontSize = 21, FontWeight = FontWeight.Bold };
+        TextBlock title = new() { Text = L.T("Rete"), FontSize = 21, FontWeight = FontWeight.Bold };
         title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("Label"));
 
-        Grid commands = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 12) };
-        commands.Children.Add(Art.Picture("art/network.png", 44));
-        commands.Children.Add(Cell(new StackPanel { Margin = new Thickness(12, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center, Children = { title, _summary } }, 1));
-        commands.Children.Add(Cell(_range, 2));
-        _rangeTools = Cell(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(10, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { _scan, _note }
-        }, 3);
-        commands.Children.Add(_rangeTools);
-        _exportTools = Cell(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(14, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { Separator(), _export }
-        }, 4);
-        commands.Children.Add(_exportTools);
-        commands.RowDefinitions = new RowDefinitions("Auto,Auto");
-
-        // ------------------------------------------------------------ filtri
-        _all = StateSegment(HostState.All, Counted("Tutti ", _countAll), true);
-        _up = StateSegment(HostState.Up, Counted("Attivi ", _countUp));
-        _down = StateSegment(HostState.Down, Counted("Spenti ", _countDown));
-        _wait = StateSegment(HostState.Wait, Counted("Da controllare ", _countWait));
-        _filter = new TextBox
-        {
-            Height = 32,
-            Width = 280,
-            PlaceholderText = "Cerca host",
-            VerticalAlignment = VerticalAlignment.Center,
-            InnerLeftContent = new Glyph { Kind = "search", Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0), Opacity = 0.6 }
-        };
-        Avalonia.Automation.AutomationProperties.SetName(_filter, "Cerca host");
-        ToolTip.SetTip(_filter, "Testo libero, oppure per campo: ip: nome: mac: porta: os: tipo: produttore: gruppo: web: nota: stato:");
+        _filter = new TextBox { Height = 34, Classes = { "lit" }, PlaceholderText = L.T("Cerca host") };
+        Avalonia.Automation.AutomationProperties.SetName(_filter, L.T("Cerca host"));
+        ToolTip.SetTip(_filter, L.T("Testo libero, oppure per campo: ip: nome: mac: porta: os: tipo: produttore: gruppo: web: nota: stato:"));
         _filter.TextChanged += (_, _) => OnFilter();
 
         _hidden = new Button
         {
             Theme = Themes.Of("Quiet"),
-            Height = 32,
-            Margin = new Thickness(10, 0, 0, 0),
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Icon("hide", 10), _hiddenText } }
+            Height = 34,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Icon("hide", 11), _hiddenText } }
         };
-        ToolTip.SetTip(_hidden, "Gli host che non entrano in nessuna scansione");
+        ToolTip.SetTip(_hidden, L.T("Gli host che non entrano in nessuna scansione"));
         _hidden.Click += (_, _) => OnHiddenMenu();
 
-        // la ricerca si stringe quando la pagina e' stretta: i filtri e "Messi da parte" restano interi
-        _filter.Width = double.NaN;
-        _filter.MaxWidth = 280;
-        _filter.MinWidth = 120;
-        _filter.HorizontalAlignment = HorizontalAlignment.Stretch;
         // a pagina stretta i gruppi stanno in un menu: il loro pulsante apre la stessa colonna
         _groupsButton = new Button
         {
             Theme = Themes.Of("Quiet"),
-            Height = 32,
+            Height = 34,
             Margin = new Thickness(0, 0, 10, 0),
             IsVisible = false,
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Icon("group", 12), new TextBlock { Text = "Gruppi", VerticalAlignment = VerticalAlignment.Center }, Icon("down", 9) } }
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Icon("group", 12), new TextBlock { Text = L.T("Gruppi"), VerticalAlignment = VerticalAlignment.Center }, Icon("down", 9) } }
         };
-        ToolTip.SetTip(_groupsButton, "I gruppi, coi loro interruttori del monitoraggio");
-        Avalonia.Automation.AutomationProperties.SetName(_groupsButton, "Gruppi");
+        ToolTip.SetTip(_groupsButton, L.T("I gruppi, coi loro interruttori del monitoraggio"));
+        Avalonia.Automation.AutomationProperties.SetName(_groupsButton, L.T("Gruppi"));
 
-        Grid filters = new() { RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 12) };
-        filters.Children.Add(_groupsButton);
-        _states = Cell(Well(_all, _up, _down, _wait), 1);
-        filters.Children.Add(_states);
-        filters.Children.Add(Cell(_filter, 2, new Thickness(10, 0, 0, 0)));
-        filters.Children.Add(Cell(_hidden, 3));
+        _all = StateSegment(HostState.All, _countAll, true);
+        _up = StateSegment(HostState.Up, _countUp);
+        _down = StateSegment(HostState.Down, _countDown);
+        _wait = StateSegment(HostState.Wait, _countWait);
+        BuildBar(title);
 
         // ------------------------------------------------------------ tabella
         _table = HostTable();
-        _table.ItemsSource = _visible;
+        _rows = new DataGridCollectionView(_visible);
+        _table.ItemsSource = _rows;
+        // ordinata per un'altra colonna, si guarda dall'inizio
+        _table.Sorting += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (SortedRows().FirstOrDefault() is { } top)
+            {
+                _table.ScrollIntoView(top, null);
+            }
+        }, DispatcherPriority.Background);
         _table.LoadingRow += OnLoadingRow;
-        _table.SelectionChanged += (_, _) => Show(_table.SelectedItem as HostRow);
+        _table.SelectionChanged += (_, _) => Picking();
         _table.AddHandler(PointerPressedEvent, OnTablePress, RoutingStrategies.Tunnel);
         _table.ContextMenu = RowMenu();
 
-        _emptyTitle = new TextBlock { Text = "Nessun host da mostrare", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
+        _emptyTitle = new TextBlock { Text = L.T("Nessun host da mostrare"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         _emptyTitle.Classes.Add("sub");
         _emptyText = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
         _emptyText.Classes.Add("muted");
@@ -297,11 +253,11 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _tableCard = tableCard;
 
         // ------------------------------------------------------------ scheda dell'host
-        TextBlock pick = new() { Text = "Scegli un host", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
+        TextBlock pick = new() { Text = L.T("Scegli un host"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         pick.Classes.Add("sub");
         TextBlock pickText = new()
         {
-            Text = "Qui compare tutto quello che la scansione ha raccolto: nomi, MAC e produttore, servizi, certificato, SNMP.",
+            Text = L.T("Qui compare tutto quello che la scansione ha raccolto: nomi, MAC e produttore, servizi, certificato, SNMP."),
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             Margin = new Thickness(0, 4, 0, 0)
@@ -325,7 +281,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         dotWell.Bind(Border.BackgroundProperty, dotWell.GetResourceObservable("BgFieldAlt"));
 
         Button close = new() { Theme = Themes.Of("Tool"), Width = 26, Height = 26, MinWidth = 26, Content = Icon("close", 11), VerticalAlignment = VerticalAlignment.Top };
-        ToolTip.SetTip(close, "Chiudi la scheda (Esc)");
+        ToolTip.SetTip(close, L.T("Chiudi la scheda (Esc)"));
         close.Click += (_, _) => CloseCard();
 
         Grid head = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -333,7 +289,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         head.Children.Add(Cell(new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _cardTitle, _cardSub, _cardChip } }, 1));
         head.Children.Add(Cell(close, 2));
 
-        _cardCheck = CardButton("refresh", "Ricontrolla", "Analizza di nuovo questo host, per intero");
+        _cardCheck = CardButton("refresh", L.T("Ricontrolla"), L.T("Analizza di nuovo questo host, per intero"));
         _cardCheck.Click += async (_, _) =>
         {
             if (_shown is { } row)
@@ -341,9 +297,9 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 await _ws.Analyse(Target(row));
             }
         };
-        _cardOpen = CardButton("open", "Apri", "Le pagine web, le condivisioni e il terminale di questo host", chevron: true);
+        _cardOpen = CardButton("open", L.T("Apri"), L.T("Le pagine web, le condivisioni e il terminale di questo host"), chevron: true);
         _cardOpen.Click += (_, _) => OnOpenMenu(_cardOpen);
-        _cardRemind = CardButton("bell", null, "Aggiungi un promemoria su questo host");
+        _cardRemind = CardButton("bell", null, L.T("Aggiungi un promemoria su questo host"));
         _cardRemind.Click += (_, _) =>
         {
             if (_shown is { } row)
@@ -351,7 +307,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 ReminderWanted?.Invoke(Reminder(row));
             }
         };
-        _cardMore = CardButton("more", null, "Altro: copia l'indirizzo, mostralo sulla mappa, mettilo da parte");
+        _cardMore = CardButton("more", null, L.T("Altro: copia l'indirizzo, mostralo sulla mappa, mettilo da parte"));
         _cardMore.Click += (_, _) => OnMoreMenu(_cardMore);
 
         Grid actions = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), Margin = new Thickness(0, 12, 0, 0) };
@@ -368,9 +324,9 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             Margin = new Thickness(-6, -4, 0, 8),
             HorizontalAlignment = HorizontalAlignment.Left,
             IsVisible = false,
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Icon("left", 11), new TextBlock { Text = "Torna ai risultati", VerticalAlignment = VerticalAlignment.Center } } }
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Icon("left", 11), new TextBlock { Text = L.T("Torna ai risultati"), VerticalAlignment = VerticalAlignment.Center } } }
         };
-        ToolTip.SetTip(_back, "Torna alla tabella, sulla stessa riga (Esc)");
+        ToolTip.SetTip(_back, L.T("Torna alla tabella, sulla stessa riga (Esc)"));
         _back.Click += (_, _) => BackToResults();
 
         Border headBar = new() { Padding = new Thickness(16, 14), BorderThickness = new Thickness(0, 0, 0, 1), Child = new StackPanel { Children = { _back, head, actions } } };
@@ -389,23 +345,21 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         Grid page = new()
         {
             Margin = new Thickness(20, 14, 20, 14),
-            RowDefinitions = new RowDefinitions("Auto,Auto,*"),
+            // quattro righe per i comandi (due quando c'e' posto), poi il corpo: BarRow e BodyRow
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*"),
             ColumnDefinitions = new ColumnDefinitions("250,14,*,14,340")
         };
         _pageGrid = page;
-        page.Children.Add(Span(commands, 0));
+        page.Children.AddRange([_head, _top, _find, _second]);
         Control groupsPanel = GroupsPanel();
         _groupsPanel = groupsPanel;
         _groupsButton.Click += (_, _) => OpenGroups();
-        Grid.SetRow(groupsPanel, 2);
+        Grid.SetRow(groupsPanel, BodyRow);
         page.Children.Add(groupsPanel);
-        Grid.SetRow(filters, 1);
-        Grid.SetColumnSpan(filters, 5);
-        page.Children.Add(filters);
-        Grid.SetRow(tableCard, 2);
+        Grid.SetRow(tableCard, BodyRow);
         Grid.SetColumn(tableCard, 2);
         page.Children.Add(tableCard);
-        Grid.SetRow(_hostCard, 2);
+        Grid.SetRow(_hostCard, BodyRow);
         Grid.SetColumn(_hostCard, 4);
         page.Children.Add(_hostCard);
         Content = page;
@@ -441,6 +395,15 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         ws.Session.PropertyChanged += (_, _) => Later();
         ws.HostsChanged += Later;
+        // l'intervallo sta con le impostazioni riservate: al blocco esce anche dal campo, e quando la
+        // cassaforte si apre torna (la pagina nasce prima, e lo leggeva vuoto)
+        ws.NoteReplaced += () =>
+        {
+            if (ws.IsLocked || string.IsNullOrEmpty(_range.Text))
+            {
+                _range.Text = ws.IsLocked ? string.Empty : ws.Settings.LastRange;
+            }
+        };
         ws.GroupsChanged += OnGroupsChanged;
         ShowGroup();
         ShowSession(force: true);
@@ -503,7 +466,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     {
         if (_ws.Session.Find(host) is not { } row)
         {
-            _ws.Say($"Di {host} non c'è ancora nulla da mostrare.");
+            _ws.Say(L.F($"Di {host} non c'è ancora nulla da mostrare."));
             return;
         }
 
@@ -533,6 +496,48 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     /// </summary>
     private void Fill()
     {
+        // togliendo la riga scelta la tabella ne sceglierebbe un'altra da sola, e ne aprirebbe la
+        // scheda: la scelta si rimette (o si toglie) qui, dopo
+        List<HostRow> picked = [.. _table.SelectedItems.OfType<HostRow>()];
+        _filling = true;
+
+        try
+        {
+            // con un ordine scelto chi rientra va al suo posto, e non in fondo
+            if (Align() && _rows.SortDescriptions.Count > 0)
+            {
+                _rows.Refresh();
+            }
+
+            HashSet<HostRow> still = [.. _visible];
+            picked.RemoveAll(row => !still.Contains(row));
+
+            if (!_table.SelectedItems.OfType<HostRow>().ToHashSet().SetEquals(picked))
+            {
+                _table.SelectedItem = null;
+
+                foreach (HostRow row in picked)
+                {
+                    _table.SelectedItems.Add(row);
+                }
+            }
+        }
+        finally
+        {
+            _filling = false;
+        }
+
+        // la scheda di un host che filtri e ricerca nascondono si chiude, non passa a un altro
+        if (_shown is not null && picked.Count == 0 && !_visible.Contains(_shown))
+        {
+            Show(null);
+        }
+    }
+
+    /// <summary>Le righe dei filtri; vero se ne e' entrata almeno una.</summary>
+    private bool Align()
+    {
+        bool entered = false;
         List<HostRow> wanted = [.. _ws.Session.Rows.Where(Wanted)];
         HashSet<HostRow> keep = [.. wanted];
 
@@ -566,7 +571,6 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
             if (shown.Contains(wanted[i]))
             {
-                HostRow? chosen = _table.SelectedItem as HostRow;
                 _visible.Clear();
 
                 foreach (HostRow row in wanted)
@@ -574,17 +578,15 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                     _visible.Add(row);
                 }
 
-                if (chosen is not null && keep.Contains(chosen))
-                {
-                    _table.SelectedItem = chosen;
-                }
-
-                return;
+                return true;
             }
 
             _visible.Insert(i, wanted[i]);
             shown.Add(wanted[i]);
+            entered = true;
         }
+
+        return entered;
     }
 
     private void ShowSession(bool force = false)
@@ -600,22 +602,19 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         // i numeri dei filtri contano dentro il gruppo scelto e la ricerca: sono le righe che mostrano
         (int all, int up, int down, int wait) = GroupViews.Count(session.Rows.Where(row => InGroup(row) && _query.Matches(row.Facts())));
-        _countAll.Text = all.ToString(culture);
-        _countUp.Text = up.ToString(culture);
-        _countDown.Text = down.ToString(culture);
-        _countWait.Text = wait.ToString(culture);
-        _hiddenText.Text = session.Hidden.Count == 0 ? "Messi da parte" : string.Create(culture, $"Messi da parte ({session.Hidden.Count})");
+        _countAll.Show(all, _turning);
+        _countUp.Show(up, _turning);
+        _countDown.Show(down, _turning);
+        _countWait.Show(wait, _turning);
+        _hiddenText.Text = session.Hidden.Count == 0 ? L.T("Messi da parte") : L.F(culture, $"Messi da parte ({session.Hidden.Count})");
 
         Avalonia.Automation.AutomationProperties.SetName(_hidden, _hiddenText.Text);
-        int fromNote = session.Rows.Count(row => row.FromNote);
-        _summary.Text = session.Rows.Count == 0
-            ? "Nessun host ancora"
-            : string.Create(culture, $"{session.Rows.Count} host, {fromNote} dalla nota · {session.UpCount} attivi");
+        _summary.Text = GroupViews.Summary(session.Rows, _ws.Groups);
 
         bool running = session.IsRunning;
         _scanIcon.Kind = running ? "stop" : "play";
-        _scanText.Text = running ? "Ferma" : "Analizza intervallo";
-        ToolTip.SetTip(_scan, running ? "Ferma l'analisi in corso" : "Analizza l'intervallo scritto a sinistra (Invio)");
+        ShowScanWord();
+        ToolTip.SetTip(_scan, running ? L.T("Ferma l'analisi in corso") : L.T("Analizza l'intervallo scritto a sinistra (Invio)"));
         _note.IsEnabled = !running;
         _range.IsEnabled = !running;
         _export.IsEnabled = _visible.Count > 0 || session.Rows.Count > 0;
@@ -625,15 +624,29 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         int shown = _visible.Count;
         Motion.Appear(_empty, shown == 0, 8, 240);
-        _emptyTitle.Text = session.Rows.Count == 0 ? "Nessun host da mostrare" : "Nessun host corrisponde ai filtri";
+        _emptyTitle.Text = session.Rows.Count == 0 ? L.T("Nessun host da mostrare") : L.T("Nessun host corrisponde ai filtri");
         _emptyText.Text = session.Rows.Count == 0
-            ? "Scrivi un intervallo e premi Analizza, oppure scrivi degli indirizzi in una pagina della nota."
-            : "Cambia filtro o ricerca per vederne altri.";
+            ? L.T("Scrivi un intervallo e premi Analizza, oppure scrivi degli indirizzi in una pagina della nota.")
+            : L.T("Cambia filtro o ricerca per vederne altri.");
 
         // l'avanzamento dell'analisi si vede solo nel menu, sulla voce Rete
-        _footer.Text = session.IsRunning
-            ? string.Create(culture, $"{shown} di {session.Rows.Count} mostrati")
-            : string.Create(culture, $"{shown} di {session.Rows.Count} mostrati · {session.Message}");
+        string foot = session.IsRunning
+            ? L.F(culture, $"{shown} di {session.Rows.Count(InGroup)} mostrati")
+            : L.F(culture, $"{shown} di {session.Rows.Count(InGroup)} mostrati · {session.Message}");
+
+        if (_table.SelectedItems.Count > 1)
+        {
+            foot = L.F(culture, $"{_table.SelectedItems.Count} host scelti · tasto destro per aggiungerli alla nota o copiarne gli indirizzi");
+        }
+
+        if (_turning)
+        {
+            Motion.Reword(_footer, foot);
+        }
+        else
+        {
+            _footer.Text = foot;
+        }
 
         if (_shown is not null && !session.Rows.Contains(_shown))
         {
@@ -645,6 +658,10 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         }
     }
 
+    /// <summary>Accanto all'intervallo basta «Analizza»; le due parole quando il pulsante sta sopra la scheda.</summary>
+    private void ShowScanWord() =>
+        _scanText.Text = _ws.Session.IsRunning ? L.T("Ferma") : _docked ? L.T("Analizza intervallo") : L.T("Analizza");
+
     private async Task OnScanRange()
     {
         string range = _range.Text?.Trim() ?? string.Empty;
@@ -652,7 +669,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         if (range.Length == 0)
         {
             Shake(_range);
-            _ws.Say("Indica un intervallo, per esempio 192.168.1.0/24");
+            _ws.Say(L.T("Indica un intervallo, per esempio 192.168.1.0/24"));
             return;
         }
 
@@ -675,6 +692,35 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     }
 
     // ------------------------------------------------------------------ scheda
+
+    /// <summary>La scelta e' cambiata: una riga apre la sua scheda; piu' righe si contano in fondo.</summary>
+    private void Picking()
+    {
+        // mentre le righe si allineano ai filtri la tabella sceglie da sola: non conta
+        if (_filling)
+        {
+            return;
+        }
+
+        int count = _table.SelectedItems.Count;
+        Later();
+
+        // con Maiusc, Ctrl o ⌘ si scelgono piu' righe: dove la scheda prende il posto della
+        // tabella non si apre, o la scelta finirebbe li'
+        if (_forMenu || count > 1 || (count == 1 && !_docked && _many))
+        {
+            return;
+        }
+
+        Show(_table.SelectedItem as HostRow);
+    }
+
+    /// <summary>Le righe scelte, nell'ordine della tabella.</summary>
+    private List<HostRow> Picked()
+    {
+        HashSet<HostRow> chosen = [.. _table.SelectedItems.OfType<HostRow>()];
+        return [.. SortedRows().Where(chosen.Contains)];
+    }
 
     private void Show(HostRow? row)
     {
@@ -755,36 +801,39 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         _cardTitle.Text = row.Name.Length > 0 ? row.Name : row.IP;
         // l'IP sotto al titolo solo se il titolo e' un nome: due volte lo stesso numero non serve
-        _cardSub.Text = string.Join("  ·  ", ((string[])[row.Name.Length > 0 ? row.IP : string.Empty, row.DeviceType]).Where(part => part.Length > 0));
+        _cardSub.Text = string.Join("  ·  ", ((string[])[row.Name.Length > 0 ? row.IP : string.Empty, row.Kind]).Where(part => part.Length > 0));
         _cardSub.IsVisible = _cardSub.Text.Length > 0;
-        _cardStatus.Text = row.Status.ToUpperInvariant();
+        _cardStatus.Text = row.StatusShown.ToUpperInvariant();
         _cardHalo.Show(row.Tone);
+        // spento a meta', come il pallino in tabella: quello che si vede e' dell'altra volta
+        _cardHalo.Opacity = row.Presence;
         _cardStatus.Bind(TextBlock.ForegroundProperty, _cardStatus.GetResourceObservable(row.Tone));
         _cardChip.Bind(Border.BackgroundProperty, _cardChip.GetResourceObservable(row.Tone + "Soft"));
 
         _cardBody.Children.Clear();
 
-        Section("Identità",
-            ("Indirizzo IP", row.IP), ("Nella nota come", row.NoteKey == row.IP ? string.Empty : row.NoteKey),
-            ("Nome DNS", row.Hostname), ("Nome NetBIOS", row.NetBiosName), ("Nome mDNS", row.MdnsName),
-            ("Gruppo/Dominio", First(row.Workgroup, row.Domain)), ("Indirizzo MAC", row.Mac), ("Produttore", row.Vendor),
-            ("Utente", row.LoggedUser));
-        Section("Raggiungibilità",
-            ("Stato", row.Status), ("Latenza", row.RoundTrip), ("Perdita", row.Loss), ("TTL", row.Ttl),
-            ("Ultima volta attivo", row.LastSeen), ("Durata analisi", row.ScanMs > 0 ? $"{row.ScanMs} ms" : string.Empty));
-        Section("Sistema",
-            ("Stima OS", row.Os), ("Tipo", row.DeviceType), ("Modello", First(row.Model, row.WmiModel)), ("Riconosciuto da", row.Evidence),
-            ("Sistema (WMI)", row.WmiOs),
-            ("Seriale", row.WmiSerial), ("CPU", row.WmiCpu), ("Memoria", row.WmiRam), ("Dischi", row.WmiDisks), ("Uptime", row.WmiUptime));
-        Section("Servizi",
-            ("Porte aperte", row.OpenPorts), ("Servizi", row.Services), ("Servizi mDNS", row.MdnsServices), ("Condivisioni", row.Shares), ("RDP", row.RdpInfo));
-        Section("Applicazioni",
-            ("Titolo web", row.HttpTitle), ("Server HTTP", row.HttpServer), ("SSH", row.SshBanner), ("FTP", row.FtpBanner),
+        Section(L.T("Identità"),
+            (L.T("Indirizzo IP"), row.IP), (L.T("Nella nota come"), row.NoteKey == row.IP ? string.Empty : row.NoteKey),
+            (L.T("Nome DNS"), row.Hostname), (L.T("Nome NetBIOS"), row.NetBiosName), (L.T("Nome mDNS"), row.MdnsName),
+            ("Gruppo/Dominio", First(row.Workgroup, row.Domain)), (L.T("Indirizzo MAC"), row.Mac), (L.T("Produttore"), row.Vendor),
+            (L.T("Utente"), row.LoggedUser));
+        Section(L.T("Raggiungibilità"),
+            (L.T("Stato"), row.Status), (L.T("Latenza"), row.RoundTrip), (L.T("Perdita"), row.Loss), ("TTL", row.Ttl),
+            (L.T("Ultima volta attivo"), row.LastSeenText), (L.T("Durata analisi"), row.ScanMs > 0 ? $"{row.ScanMs} ms" : string.Empty));
+        Section(L.In("storia", "Storia"), [.. StoryLines(row)]);
+        Section(L.T("Sistema"),
+            (L.T("Stima OS"), row.Os), (L.T("Tipo"), row.Kind), (L.T("Modello"), First(row.Model, row.WmiModel)), (L.T("Riconosciuto da"), row.Evidence),
+            (L.T("Sistema (WMI)"), row.WmiOs),
+            (L.T("Seriale"), row.WmiSerial), ("CPU", row.WmiCpu), (L.T("Memoria"), row.WmiRam), (L.T("Dischi"), row.WmiDisks), ("Uptime", row.WmiUptime));
+        Section(L.T("Servizi"),
+            (L.T("Porte aperte"), row.OpenPorts), (L.T("Servizi"), row.Services), (L.T("Servizi mDNS"), row.MdnsServices), (L.T("Condivisioni"), row.Shares), ("RDP", row.RdpInfo));
+        Section(L.T("Applicazioni"),
+            (L.T("Titolo web"), row.HttpTitle), (L.T("Server HTTP"), row.HttpServer), ("SSH", row.SshBanner), ("FTP", row.FtpBanner),
             ("SMTP", row.SmtpBanner), ("UPnP", string.Join(" / ", ((string[])[row.UpnpDevice, row.UpnpServer]).Where(p => p.Length > 0))));
-        Section("Certificato TLS", ("Soggetto", row.TlsSubject), ("Emittente", row.TlsIssuer), ("Scadenza", row.TlsExpiry));
+        Section(L.T("Certificato TLS"), (L.T("Soggetto"), row.TlsSubject), (L.T("Emittente"), row.TlsIssuer), (L.T("Scadenza"), row.TlsExpiry));
         Section("SNMP",
-            ("Nome", row.SnmpName), ("Descrizione", row.SnmpDescr), ("Posizione", row.SnmpLocation),
-            ("Contatto", row.SnmpContact), ("Uptime", row.SnmpUptime));
+            (L.T("Nome"), row.SnmpName), (L.T("Descrizione"), row.SnmpDescr), (L.T("Posizione"), row.SnmpLocation),
+            (L.T("Contatto"), row.SnmpContact), ("Uptime", row.SnmpUptime));
 
         if (row.Findings.Length > 0)
         {
@@ -797,9 +846,22 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         if (!row.IsChecked)
         {
-            TextBlock wait = new() { Text = "Non ancora analizzato: il controllo parte da solo fra poco.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) };
+            TextBlock wait = new() { Text = L.T("Non ancora analizzato: il controllo parte da solo fra poco."), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) };
             wait.Classes.Add("muted");
             _cardBody.Children.Add(wait);
+        }
+    }
+
+    /// <summary>Da quando e' acceso o spento, quante volte e' caduto, e gli ultimi cambi con l'ora.</summary>
+    private static IEnumerable<(string Label, string? Value)> StoryLines(HostRow row)
+    {
+        DateTime now = DateTime.Now;
+        yield return (row.IsStale ? L.T("All'ultimo controllo") : L.In("storia", "Adesso"), row.IsChecked ? HostStory.Summary(row.History, row.IsUp, now) : string.Empty);
+
+        // il primo momento e' quello di adesso, gia' detto
+        foreach ((string when, string what) in HostStory.Tell(row.History, now).Skip(1))
+        {
+            yield return (when, what);
         }
     }
 
@@ -835,7 +897,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             // attimo dice «Copiato» al posto del nome
             Border line = new() { Child = grid, Padding = new Thickness(6, 2), Margin = new Thickness(-6, 0, -6, 3), CornerRadius = new CornerRadius(6), Cursor = new Cursor(StandardCursorType.Hand) };
             line.Classes.Add("copyline");
-            ToolTip.SetTip(line, $"Clic per copiare: {Short(value, 80)}");
+            ToolTip.SetTip(line, L.F($"Clic per copiare: {Short(value, 80)}"));
             line.PointerReleased += async (_, e) =>
             {
                 if (e.InitialPressMouseButton == MouseButton.Left)
@@ -859,7 +921,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         int stamp = (line.Tag is int previous ? previous : 0) + 1;
         line.Tag = stamp;
-        name.Text = "Copiato";
+        name.Text = L.T("Copiato");
         line.Classes.Set("copied", true);
 
         await Task.Delay(1200);
@@ -881,10 +943,12 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     /// <summary>Il tasto destro sceglie la riga sotto al puntatore, come in Esplora risorse.</summary>
     private void OnTablePress(object? sender, PointerPressedEventArgs e)
     {
+        _many = (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+
         if (!e.GetCurrentPoint(_table).Properties.IsRightButtonPressed)
         {
             // la riga gia' scelta dopo «Torna ai risultati»: un clic riapre la scheda
-            if (_shown is null && _table.SelectedItem is HostRow chosen && e.Source is Visual source
+            if (!_many && _shown is null && _table.SelectedItems.Count == 1 && _table.SelectedItem is HostRow chosen && e.Source is Visual source
                 && source.GetVisualAncestors().OfType<DataGridRow>().FirstOrDefault() is { DataContext: HostRow pressed } && ReferenceEquals(pressed, chosen))
             {
                 Dispatcher.UIThread.Post(() => Show(chosen));
@@ -897,7 +961,18 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         {
             if (at is DataGridRow { DataContext: HostRow row })
             {
+                // su una delle righe scelte il menu vale per tutte: la scelta resta
+                if (_table.SelectedItems.Count > 1 && _table.SelectedItems.Contains(row))
+                {
+                    e.Handled = true;
+                    return;
+                }
+
+                // la riga e' scelta per il suo menu: dove la scheda prende il posto della tabella
+                // non la apre, o il menu perderebbe la riga da sotto
+                _forMenu = !_docked;
                 _table.SelectedItem = row;
+                Dispatcher.UIThread.Post(() => _forMenu = false);
                 return;
             }
         }
@@ -909,10 +984,18 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
+            List<HostRow> picked = Picked();
+
+            if (picked.Count > 1)
+            {
+                ManyMenu(menu, picked);
+                return;
+            }
+
             HostRow? row = Chosen;
             bool any = row is not null;
 
-            menu.Items.Add(MenuEntry("Analizza di nuovo", "refresh", "Green", any && !_ws.Session.IsRunning, async () =>
+            menu.Items.Add(MenuEntry(L.T("Analizza di nuovo"), "refresh", "Green", any && !_ws.Session.IsRunning, async () =>
             {
                 if (Chosen is { } chosen)
                 {
@@ -923,12 +1006,12 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             {
                 foreach (HostDoor door in Doors(row))
                 {
-                    menu.Items.Add(MenuEntry($"Apri {door.Label}", DoorIcon(door), "Blue", true, () => Open(door)));
+                    menu.Items.Add(MenuEntry(L.F($"Apri {door.Label}"), DoorIcon(door), "Blue", true, () => Open(door)));
                 }
 
                 if (_ws.MapHostOf(row) is { } onMap)
                 {
-                    menu.Items.Add(MenuEntry("Mostra sulla mappa", "map", "Teal", true, () =>
+                    menu.Items.Add(MenuEntry(L.T("Mostra sulla mappa"), "map", "Teal", true, () =>
                     {
                         MapWanted?.Invoke(onMap);
                         return Task.CompletedTask;
@@ -936,14 +1019,23 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 }
             }
 
-            menu.Items.Add(MenuEntry("Copia indirizzo", "copy", null, any, async () =>
+            menu.Items.Add(MenuEntry(L.T("Copia indirizzo"), "copy", null, any, async () =>
             {
                 if (Chosen is { } chosen)
                 {
                     await CopyAddress(chosen);
                 }
             }));
-            menu.Items.Add(MenuEntry("Aggiungi un promemoria…", "bell", "Orange", any && !_ws.IsLocked, () =>
+            menu.Items.Add(MenuEntry(L.T("Aggiungi alla nota"), "note", "Accent", any && !_ws.IsLocked && !_ws.IsDamaged, () =>
+            {
+                if (Chosen is { } chosen)
+                {
+                    ToNote([chosen]);
+                }
+
+                return Task.CompletedTask;
+            }));
+            menu.Items.Add(MenuEntry(L.T("Aggiungi un promemoria…"), "bell", "Orange", any && !_ws.IsLocked, () =>
             {
                 if (Chosen is { } chosen)
                 {
@@ -952,7 +1044,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
                 return Task.CompletedTask;
             }));
-            menu.Items.Add(MenuEntry("Apri intervento", "todo", "Accent", any && !_ws.IsLocked && !_ws.IsDamaged, () =>
+            menu.Items.Add(MenuEntry(L.T("Apri intervento"), "todo", "Accent", any && !_ws.IsLocked && !_ws.IsDamaged, () =>
             {
                 if (Chosen is { } chosen)
                 {
@@ -964,11 +1056,16 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             }));
             if (row is not null)
             {
+                menu.Items.Add(MenuEntry(L.T("Indirizzi della sua rete…"), "grid", "Blue", !_ws.IsLocked, () =>
+                {
+                    OpenAddresses(row.IP);
+                    return Task.CompletedTask;
+                }));
                 menu.Items.Add(GroupsMenu(row));
             }
 
             menu.Items.Add(new Separator());
-            menu.Items.Add(MenuEntry(row is null ? "Metti da parte" : $"Metti da parte {row.Shown}", "hide", "Red", any, () =>
+            menu.Items.Add(MenuEntry(row is null ? L.T("Metti da parte") : L.F($"Metti da parte {row.Shown}"), "hide", "Red", any, () =>
             {
                 if (Chosen is { } chosen)
                 {
@@ -981,11 +1078,11 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             // chi e' stato messo da parte non e' piu' in tabella: si riprende da qui, col tasto destro
             if (_ws.Session.Hidden.Count > 0)
             {
-                MenuItem list = new() { Header = "Host messi da parte", Icon = MenuIcon("show", "Green") };
+                MenuItem list = new() { Header = L.T("Host messi da parte"), Icon = MenuIcon("show", "Green") };
 
                 foreach (string host in _ws.Session.Hidden.ToList())
                 {
-                    MenuItem item = new() { Header = $"Rimetti in lista {host}" };
+                    MenuItem item = new() { Header = L.F($"Rimetti in lista {host}") };
                     item.Click += (_, _) => _ws.Show(host);
                     list.Items.Add(item);
                 }
@@ -995,6 +1092,39 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         };
 
         return menu;
+    }
+
+    /// <summary>Gli indirizzi di una rete, uno per casella; senza dirla, la piu' popolata.</summary>
+    public void OpenAddresses(string? near = null) => _ = AddressDialog.Open(TopLevel.GetTopLevel(this) as Window, _ws, near, Reveal);
+
+    /// <summary>Il tasto destro su piu' righe scelte: quello che ha senso fare a tutte insieme.</summary>
+    private void ManyMenu(ContextMenu menu, List<HostRow> picked)
+    {
+        menu.Items.Add(MenuEntry(L.F($"Aggiungi {picked.Count} host alla nota"), "note", "Accent", !_ws.IsLocked && !_ws.IsDamaged, () =>
+        {
+            ToNote(picked);
+            return Task.CompletedTask;
+        }));
+        menu.Items.Add(MenuEntry(L.F($"Copia {picked.Count} indirizzi"), "copy", null, true, async () =>
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(string.Join(Environment.NewLine, picked.Select(row => row.Address)));
+                _ws.Say(L.F($"{picked.Count} indirizzi copiati."));
+            }
+        }));
+        menu.Items.Add(MenuEntry(L.F($"Analizza di nuovo {picked.Count} host"), "refresh", "Green", !_ws.Session.IsRunning,
+            () => _ws.Analyse(picked.Select(Target))));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry(L.F($"Metti da parte {picked.Count} host"), "hide", "Red", true, () =>
+        {
+            foreach (HostRow row in picked)
+            {
+                _ws.Hide(Target(row));
+            }
+
+            return Task.CompletedTask;
+        }));
     }
 
     /// <summary>Il menu degli host messi da parte: uno per riga, un clic li riprende.</summary>
@@ -1008,13 +1138,13 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         if (_ws.Session.Hidden.Count == 0)
         {
-            menu.Items.Add(new MenuItem { Header = "Nessuno. Si mette da parte col tasto destro, nella nota o qui.", IsEnabled = false });
+            menu.Items.Add(new MenuItem { Header = L.T("Nessuno. Si mette da parte col tasto destro, nella nota o qui."), IsEnabled = false });
         }
 
         foreach (string host in _ws.Session.Hidden.ToList())
         {
-            MenuItem item = new() { Header = $"Riprendi {host}" };
-            ToolTip.SetTip(item, "Torna ad analizzarlo");
+            MenuItem item = new() { Header = L.F($"Riprendi {host}") };
+            ToolTip.SetTip(item, L.T("Torna ad analizzarlo"));
             item.Click += (_, _) => _ws.Show(host);
             menu.Items.Add(item);
         }
@@ -1034,7 +1164,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     /// </summary>
     private MenuItem GroupsMenu(HostRow row)
     {
-        MenuItem menu = new() { Header = "Gruppi", Icon = MenuIcon("group", "Accent"), IsEnabled = !_ws.IsLocked };
+        MenuItem menu = new() { Header = L.T("Gruppi"), Icon = MenuIcon("group", "Accent"), IsEnabled = !_ws.IsLocked };
         GroupHosts groups = _ws.Groups;
         string[] names = [.. row.Names()];
 
@@ -1044,23 +1174,23 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
             if (!groups.Contains(group, row))
             {
-                menu.Items.Add(MenuEntry($"Aggiungi a «{name}»", "add", "Green", true, () =>
+                menu.Items.Add(MenuEntry(L.F($"Aggiungi a «{name}»"), "add", "Green", true, () =>
                 {
-                    ChangeGroup(ScanGroups.WithTarget(group, Target(row)), $"{row.Shown} aggiunto a «{group.Name}».");
+                    ChangeGroup(ScanGroups.WithTarget(group, Target(row)), L.F($"{row.Shown} aggiunto a «{group.Name}»."));
                     return Task.CompletedTask;
                 }));
             }
             else if (ScanGroups.Listed(group, names).Count > 0)
             {
-                menu.Items.Add(MenuEntry($"Togli da «{name}»", "close", "Red", true, () =>
+                menu.Items.Add(MenuEntry(L.F($"Togli da «{name}»"), "close", "Red", true, () =>
                 {
-                    ChangeGroup(ScanGroups.WithoutHost(group, names), $"{row.Shown} tolto da «{group.Name}».");
+                    ChangeGroup(ScanGroups.WithoutHost(group, names), L.F($"{row.Shown} tolto da «{group.Name}»."));
                     return Task.CompletedTask;
                 }));
             }
             else
             {
-                MenuItem covered = new() { Header = $"In «{name}» per la sua rete", IsEnabled = false, Icon = MenuIcon("check", null) };
+                MenuItem covered = new() { Header = L.F($"In «{name}» per la sua rete"), IsEnabled = false, Icon = MenuIcon("check", null) };
                 menu.Items.Add(covered);
             }
         }
@@ -1070,7 +1200,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             menu.Items.Add(new Separator());
         }
 
-        menu.Items.Add(MenuEntry("Nuovo gruppo con questo host…", "add", "Accent", true, () => EditGroup(null, Target(row))));
+        menu.Items.Add(MenuEntry(L.T("Nuovo gruppo con questo host…"), "add", "Accent", true, () => EditGroup(null, Target(row))));
         return menu;
     }
 
@@ -1131,7 +1261,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             opened = false;
         }
 
-        _ws.Say(opened ? $"Aperto {door.Label}." : $"Non si è aperto {door.Label}: nessuna app lo sa aprire.");
+        _ws.Say(opened ? L.F($"Aperto {door.Label}.") : L.F($"Non si è aperto {door.Label}: nessuna app lo sa aprire."));
     }
 
     private async Task CopyAddress(HostRow row)
@@ -1139,7 +1269,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
         {
             await clipboard.SetTextAsync(row.IP.Length > 0 ? row.IP : row.NoteKey);
-            _ws.Say($"{row.Shown} copiato.");
+            _ws.Say(L.F($"{row.Shown} copiato."));
         }
     }
 
@@ -1170,17 +1300,17 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         }
 
         ContextMenu menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, PlacementTarget = anchor };
-        menu.Items.Add(MenuEntry("Copia indirizzo", "copy", null, true, () => CopyAddress(row)));
+        menu.Items.Add(MenuEntry(L.T("Copia indirizzo"), "copy", null, true, () => CopyAddress(row)));
 
         // spento e col MAC: si puo' provare ad accenderlo da qui (Wake-on-LAN)
         if (!row.IsUp && DuckNote.Scan.WakeOnLan.ParseMac(row.Mac) is not null)
         {
-            menu.Items.Add(MenuEntry("Accendi (Wake-on-LAN)", "power", "Green", !_ws.IsLocked, () => _ws.Wake(row.Mac, Target(row), row.Label)));
+            menu.Items.Add(MenuEntry(L.T("Accendi (Wake-on-LAN)"), "power", "Green", !_ws.IsLocked, () => _ws.Wake(row.Mac, Target(row), row.Label)));
         }
 
         if (_ws.MapHostOf(row) is { } onMap)
         {
-            menu.Items.Add(MenuEntry("Mostra sulla mappa", "map", "Teal", true, () =>
+            menu.Items.Add(MenuEntry(L.T("Mostra sulla mappa"), "map", "Teal", true, () =>
             {
                 MapWanted?.Invoke(onMap);
                 return Task.CompletedTask;
@@ -1189,7 +1319,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         menu.Items.Add(GroupsMenu(row));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MenuEntry($"Metti da parte {row.Shown}", "hide", "Red", true, () =>
+        menu.Items.Add(MenuEntry(L.F($"Metti da parte {row.Shown}"), "hide", "Red", true, () =>
         {
             _ws.Hide(Target(row));
             return Task.CompletedTask;
@@ -1201,12 +1331,12 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     private void OnExportMenu()
     {
         ContextMenu menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, PlacementTarget = _export };
-        menu.Items.Add(MenuEntry("Tabella nella nota", "table", "Accent", !_ws.IsLocked, () =>
+        menu.Items.Add(MenuEntry(L.T("Tabella nella nota"), "table", "Accent", !_ws.IsLocked, () =>
         {
             OnToNote();
             return Task.CompletedTask;
         }));
-        menu.Items.Add(MenuEntry("File CSV…", "export", null, true, OnExport));
+        menu.Items.Add(MenuEntry(L.T("File CSV…"), "export", null, true, OnExport));
         menu.Open(_export);
     }
 
@@ -1248,7 +1378,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         if (DuckNote.Notes.Calendar.Agenda.Day(row.TlsExpiry) is { } expires && expires >= DateOnly.FromDateTime(DateTime.Now))
         {
             seed["kind"] = "deadline";
-            seed["title"] = $"Rinnovare il certificato di {row.Shown}";
+            seed["title"] = L.F($"Rinnovare il certificato di {row.Shown}");
             DateOnly before = expires.AddDays(-7);
             seed["date"] = DuckNote.Notes.Calendar.Agenda.Iso(before >= DateOnly.FromDateTime(DateTime.Now) ? before : expires);
         }
@@ -1268,24 +1398,23 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     /// </summary>
     private void Dock(double width)
     {
-        Fit fit = width >= 250 + 14 + 560 + 14 + 340 ? Fit.Wide : width >= 250 + 14 + 520 ? Fit.Medium : Fit.Narrow;
+        WorkspaceLayout.NetworkFit fit = WorkspaceLayout.Network(width);
+        Words(!WorkspaceLayout.NetworkIcons(width));
 
-        bool twoRows = DuckNote.Notes.Status.WorkspaceLayout.SplitNetworkCommands(width);
-        if (fit == _fit && _splitCommands == twoRows)
+        if (fit == _fit)
         {
             return;
         }
 
         _fit = fit;
-        _splitCommands = twoRows;
-        bool docked = fit == Fit.Wide;
-        bool groups = fit != Fit.Narrow;
+        bool docked = fit == WorkspaceLayout.NetworkFit.Wide;
+        bool groups = fit != WorkspaceLayout.NetworkFit.Narrow;
         _docked = docked;
 
-        _pageGrid.ColumnDefinitions[0].Width = new GridLength(groups ? 250 : 0);
-        _pageGrid.ColumnDefinitions[1].Width = new GridLength(groups ? 14 : 0);
-        _pageGrid.ColumnDefinitions[3].Width = new GridLength(docked ? 14 : 0);
-        _pageGrid.ColumnDefinitions[4].Width = new GridLength(docked ? 340 : 0);
+        _pageGrid.ColumnDefinitions[0].Width = new GridLength(groups ? WorkspaceLayout.NetworkGroups : 0);
+        _pageGrid.ColumnDefinitions[1].Width = new GridLength(groups ? WorkspaceLayout.NetworkGap : 0);
+        _pageGrid.ColumnDefinitions[3].Width = new GridLength(docked ? WorkspaceLayout.NetworkGap : 0);
+        _pageGrid.ColumnDefinitions[4].Width = new GridLength(docked ? WorkspaceLayout.NetworkCard : 0);
 
         // i gruppi: nella colonna, o nel menu «Gruppi»
         if (groups && _groupsPanel.Parent is not Grid)
@@ -1308,24 +1437,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _hostCard.BoxShadow = default;
         _back.IsVisible = !docked;
 
-        // l'intervallo su una riga sua quando la pagina e' stretta: si vede sempre per intero
-        _exportTools.HorizontalAlignment = HorizontalAlignment.Right;
-        Grid.SetRow(_range, twoRows ? 1 : 0);
-        Grid.SetColumn(_range, twoRows ? 0 : 2);
-        Grid.SetColumnSpan(_range, twoRows ? 3 : 1);
-        _range.MaxWidth = twoRows ? double.PositiveInfinity : 340;
-        _range.Margin = twoRows ? new Thickness(0, 12, 0, 0) : default;
-        Grid.SetRow(_rangeTools, twoRows ? 1 : 0);
-        _rangeTools.Margin = twoRows ? new Thickness(10, 12, 0, 0) : new Thickness(10, 0, 0, 0);
-        _rangeTools.HorizontalAlignment = HorizontalAlignment.Right;
-        Grid.SetColumnSpan(_rangeTools, twoRows ? 2 : 1);
-        // A finestra stretta separa gli stati dalla ricerca invece di sovrapporli.
-        Grid.SetRow(_states, groups ? 0 : 1);
-        Grid.SetColumn(_states, groups ? 1 : 0);
-        Grid.SetColumnSpan(_states, groups ? 1 : 4);
-        _states.Margin = groups ? default : new Thickness(0, 8, 0, 0);
-        Grid.SetColumn(_filter, groups ? 2 : 1);
-        Grid.SetColumnSpan(_filter, groups ? 1 : 2);
+        PlaceBar(fit);
+        ShowScanWord();
         Place();
     }
 
@@ -1433,12 +1546,12 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         bool map = _group == GroupViews.Mapped;
         _noteIcon.Kind = map ? "map" : group is null ? "check" : "group";
-        _noteText.Text = map ? "Controlla la mappa" : group is null ? "Controlla la nota" : $"Controlla «{Short(group.Name, 22)}»";
+        Motion.Reword(_noteText, map ? L.T("Controlla la mappa") : group is null ? L.T("Controlla la nota") : L.F($"Controlla «{Short(group.Name, 22)}»"));
         ToolTip.SetTip(_note, map
-            ? "Solo gli indirizzi degli apparati sulle mappe della nota"
+            ? L.T("Solo gli indirizzi degli apparati sulle mappe della nota")
             : group is null
-            ? "Solo gli indirizzi scritti nelle pagine della nota"
-            : group.Targets.Count == 0 ? "Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica" : $"Analizza {Short(string.Join(", ", group.Targets), 120)}");
+            ? L.T("Solo gli indirizzi scritti nelle pagine della nota")
+            : group.Targets.Count == 0 ? L.T("Il gruppo è vuoto: aggiungi reti o indirizzi con Modifica") : L.F($"Analizza {Short(string.Join(", ", group.Targets), 120)}"));
     }
 
     /// <summary>Cosa analizza il secondo comando: la mappa, il gruppo scelto o la nota.</summary>
@@ -1471,7 +1584,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             all.RemoveAll(other => other.Id == choice.Group.Id);
             _group = AllGroups;
             _ws.SaveGroups(all);
-            _ws.Say($"Gruppo «{choice.Group.Name}» eliminato: gli host trovati restano in tabella.");
+            _ws.Say(L.F($"Gruppo «{choice.Group.Name}» eliminato: gli host trovati restano in tabella."));
             return;
         }
 
@@ -1498,8 +1611,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         }
 
         _ws.Say(at >= 0
-            ? scan ? $"Gruppo «{choice.Group.Name}» aggiornato: lo analizzo adesso." : $"Gruppo «{choice.Group.Name}» aggiornato."
-            : scan ? $"Gruppo «{choice.Group.Name}» creato: la prima analisi parte adesso." : $"Gruppo «{choice.Group.Name}» creato: Analizza lo controlla tutto.");
+            ? scan ? L.F($"Gruppo «{choice.Group.Name}» aggiornato: lo analizzo adesso.") : L.F($"Gruppo «{choice.Group.Name}» aggiornato.")
+            : scan ? L.F($"Gruppo «{choice.Group.Name}» creato: la prima analisi parte adesso.") : L.F($"Gruppo «{choice.Group.Name}» creato: Analizza lo controlla tutto."));
     }
 
     private static string Short(string text, int most) => text.Length <= most ? text : text[..(most - 1)] + "…";
@@ -1509,7 +1622,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         .. _table.ItemsSource is null ? [] : SortedRows().Select(row => (IReadOnlyList<string>)
         [
             row.IP, row.Status, row.Hostname, row.NetBiosName, row.MdnsName, row.Mac, row.Vendor, row.RoundTrip,
-            row.Ttl, row.Os, row.DeviceType, row.OpenPorts, row.Services, row.HttpTitle, row.LastSeen
+            row.Ttl, row.Os, row.Kind, row.OpenPorts, row.Services, row.HttpTitle, row.LastSeen
         ])
     ];
 
@@ -1523,7 +1636,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         if (rows.Count == 0)
         {
-            _ws.Say("Niente da esportare: la tabella è vuota.");
+            _ws.Say(L.T("Niente da esportare: la tabella è vuota."));
             return;
         }
 
@@ -1539,10 +1652,10 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = DuckNote.Notes.Settings.ExportNotice.Title("Esporta gli host", DuckNote.App.Vault.VaultSession.Exists),
+            Title = DuckNote.Notes.Settings.ExportNotice.Title(L.T("Esporta gli host"), DuckNote.App.Vault.VaultSession.Exists),
             SuggestedFileName = $"ducknote-host-{DateTime.Now:yyyyMMdd-HHmm}.csv",
             DefaultExtension = "csv",
-            FileTypeChoices = [new FilePickerFileType("CSV (separato da punto e virgola)") { Patterns = ["*.csv"], AppleUniformTypeIdentifiers = ["public.comma-separated-values-text"] }]
+            FileTypeChoices = [new FilePickerFileType(L.T("CSV (separato da punto e virgola)")) { Patterns = ["*.csv"], AppleUniformTypeIdentifiers = ["public.comma-separated-values-text"] }]
         });
 
         if (file is null)
@@ -1558,28 +1671,28 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 await stream.WriteAsync(bytes);
             }
 
-            Notices.Current?.Success("Esportazione fatta", $"{rows.Count} host in " + DuckNote.Notes.Settings.ExportNotice.Done(file.Name, DuckNote.App.Vault.VaultSession.Exists));
+            Notices.Current?.Success(L.T("Esportazione fatta"), L.F($"{rows.Count} host in ") + DuckNote.Notes.Settings.ExportNotice.Done(file.Name, DuckNote.App.Vault.VaultSession.Exists));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            Notices.Current?.Error("Esportazione non riuscita", problem.Message);
+            Notices.Current?.Error(L.T("Esportazione non riuscita"), problem.Message);
         }
     }
 
-    private void OnToNote()
+    private void OnToNote() => ToNote(SortedRows());
+
+    /// <summary>Una tabella con questi host nel foglio aperto, dove sta il cursore.</summary>
+    private void ToNote(IEnumerable<HostRow> hosts)
     {
-        List<IReadOnlyList<string>> rows =
-        [
-            .. SortedRows().Select(row => (IReadOnlyList<string>)[row.IP.Length > 0 ? row.IP : row.NoteKey, row.Name, row.Status, row.Os, row.OpenPorts])
-        ];
+        (IReadOnlyList<string> header, IReadOnlyList<IReadOnlyList<string>> rows) = HostRow.ForNote(hosts);
 
         if (rows.Count == 0)
         {
-            _ws.Say("Niente da portare nella nota: la tabella è vuota.");
+            _ws.Say(L.T("Niente da portare nella nota: la tabella è vuota."));
             return;
         }
 
-        _ws.SendTable(["Indirizzo", "Nome", "Stato", "Sistema", "Porte aperte"], rows);
+        _ws.SendTable(header, rows);
     }
 
     // ------------------------------------------------------------------ la tabella
@@ -1589,7 +1702,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         DataGrid grid = new()
         {
             IsReadOnly = true,
-            SelectionMode = DataGridSelectionMode.Single,
+            // Maiusc e ⌘ (Ctrl) scelgono piu' righe: si aggiungono insieme alla nota
+            SelectionMode = DataGridSelectionMode.Extended,
             CanUserReorderColumns = false,
             CanUserResizeColumns = true,
             CanUserSortColumns = true,
@@ -1604,7 +1718,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
 
         DataGridTemplateColumn address = new()
         {
-            Header = "Indirizzo",
+            Header = L.T("Indirizzo"),
             Width = new DataGridLength(1.5, DataGridLengthUnitType.Star),
             // ci stanno lo stato, l'indirizzo piu' lungo e le due icone (nella nota, sulla mappa)
             MinWidth = 180,
@@ -1617,6 +1731,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 dot.Bind(Glyph.KindProperty, new Binding(nameof(HostRow.Mark)));
                 dot.Bind(Glyph.ForegroundProperty, new Binding(nameof(HostRow.Tone)) { Converter = TokenBrush.Instance });
                 dot.Bind(ToolTip.TipProperty, new Binding(nameof(HostRow.ToneText)));
+                // lo stato della volta scorsa, finche' non lo si ricontrolla, si vede a meta'
+                dot.Bind(OpacityProperty, new Binding(nameof(HostRow.Presence)));
                 dot.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(HostRow.ToneText)));
 
                 TextBlock text = new() { FontFamily = Mono, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -1626,22 +1742,26 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
                 note.Bind(Glyph.ForegroundProperty, note.GetResourceObservable("AccentRing"));
                 // la matita: scritto in un foglio della nota (gli apparati delle mappe stanno nel gruppo Mappa)
                 note.Bind(IsVisibleProperty, new Binding(nameof(HostRow.InSheets)));
-                ToolTip.SetTip(note, "Scritto nella nota");
+                ToolTip.SetTip(note, L.T("Scritto nella nota"));
 
                 // il segno della mappa: un apparato disegnato su una mappa della nota
                 Glyph map = new() { Kind = "map", Width = 11, Height = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 map.Bind(Glyph.ForegroundProperty, map.GetResourceObservable("Teal"));
                 map.Bind(IsVisibleProperty, new Binding(nameof(HostRow.OnMap)));
-                ToolTip.SetTip(map, "Su una mappa della nota");
+                ToolTip.SetTip(map, L.T("Su una mappa della nota"));
 
                 return new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { dot, text, note, map } };
             }, supportsRecycling: true)
         };
         grid.Columns.Add(address);
-        grid.Columns.Add(TextColumn("Nome", nameof(HostRow.Label), 1.4, 80));
-        grid.Columns.Add(TextColumn("Risposta", nameof(HostRow.RoundTripShort), 0.8, 103, nameof(HostRow.AverageMs)));
-        grid.Columns.Add(TextColumn("Sistema", nameof(HostRow.Os), 1.3, 70));
-        grid.Columns.Add(TextColumn("Porte", nameof(HostRow.OpenPorts), 1.2, 70, nameof(HostRow.PortCount)));
+        grid.Columns.Add(TextColumn(L.T("Nome"), nameof(HostRow.Label), 1.4, 80));
+        grid.Columns.Add(TextColumn(L.T("Tipo"), nameof(HostRow.Kind), 0.9, 84));
+        grid.Columns.Add(TextColumn(L.T("Risposta"), nameof(HostRow.Answer), 0.9, 108, nameof(HostRow.AverageMs)));
+        // a tabella stretta il posto serve ai nomi: il sistema resta nella scheda
+        DataGridTextColumn system = TextColumn(L.T("Sistema"), nameof(HostRow.Os), 1.3, 70);
+        grid.Columns.Add(system);
+        grid.SizeChanged += (_, e) => system.IsVisible = e.NewSize.Width >= WorkspaceLayout.TableWithSystem;
+        grid.Columns.Add(TextColumn(L.T("Porte"), nameof(HostRow.OpenPorts), 1.2, 70, nameof(HostRow.PortCount)));
         return grid;
     }
 
@@ -1685,8 +1805,9 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         {
             Theme = Themes.Of(theme),
             Height = 34,
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { icon, text } }
+            Content = new DockPanel { HorizontalSpacing = 7, HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, text } }
         };
+        text.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTip.SetTip(button, tip);
         return button;
     }
@@ -1698,36 +1819,27 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         return button;
     }
 
-    private static Rectangle Separator()
-    {
-        Rectangle line = new() { Width = 1, Height = 20, Margin = new Thickness(4, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        line.Bind(Shape.FillProperty, line.GetResourceObservable("Separator"));
-        return line;
-    }
-
-    private static TextBlock Counted(string label, Run count)
-    {
-        TextBlock text = new();
-        text.Inlines!.Add(new Run(label));
-        text.Inlines.Add(count);
-        return text;
-    }
-
     /// <summary>
     /// Un pulsante dei filtri di stato. Il filtro scelto lo tiene <see cref="_state"/>: quando un
     /// pulsante si accende, quello di prima e' ancora acceso (Avalonia spegne gli altri del gruppo
     /// dopo aver avvisato), e chiedere ai pulsanti quale e' acceso dava il filtro vecchio.
     /// </summary>
-    private RadioButton StateSegment(HostState state, object content, bool chosen = false)
+    private RadioButton StateSegment(HostState state, Tally content, bool chosen = false)
     {
         RadioButton button = new() { Theme = Themes.Of("Segment"), GroupName = "state", Content = content, IsChecked = chosen };
+        content.Owner = button;
+        content.Lit = chosen;
 
         button.IsCheckedChanged += (_, _) =>
         {
+            content.Lit = button.IsChecked == true;
+
             if (button.IsChecked == true && _state != state)
             {
+                int before = (int)_state;
                 _state = state;
-                ShowSession();
+                // le righe entrano dal lato verso cui ci si e' spostati
+                Turn((int)state > before ? 1 : -1, across: true);
             }
         };
 

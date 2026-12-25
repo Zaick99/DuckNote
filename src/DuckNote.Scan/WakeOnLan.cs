@@ -39,7 +39,7 @@ public static class WakeOnLan
     {
         if (mac.Length != 6)
         {
-            throw new ArgumentException("Un MAC ha sei byte.", nameof(mac));
+            throw new ArgumentException(L.T("Un MAC ha sei byte."), nameof(mac));
         }
 
         byte[] packet = new byte[6 + 16 * 6];

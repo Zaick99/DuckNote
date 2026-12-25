@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace DuckNote.Notes.Notebook;
@@ -34,13 +35,19 @@ public sealed class NoteArchive
     public const string VolumesEntry = "libri.txt";
 
     /// <summary>Il nome del libro in cui vanno le pagine di una nota di prima dei libri.</summary>
-    public const string FirstVolumeName = "Note";
+    public static string FirstVolumeName => L.T("Note");
+
+    /// <summary>Il nome che DuckNote da' da solo al primo libro, in una qualsiasi delle lingue.</summary>
+    public static bool IsFirstVolumeName(string title) => L.Same(title, "Note");
 
     public const string MapEntry = "mappa.json";
 
     public const string GroupsEntry = "gruppi.json";
 
     public const string CalendarEntry = "calendario.json";
+
+    /// <summary>Il segno di DuckNote nella copia intera (vedi <see cref="DuckNote.Notes.Library.CopyMark"/>).</summary>
+    public const string MarkEntry = "storia.json";
 
     /// <summary>Il cestino: i fogli e i libri tolti, per riprenderli (vedi <see cref="NoteTrash"/>).</summary>
     public const string TrashEntry = "cestino.json";
@@ -69,6 +76,44 @@ public sealed class NoteArchive
 
     /// <summary>Il cestino (vedi <see cref="NoteTrash"/>); null se e' vuoto.</summary>
     public byte[]? Trash { get => Data(TrashEntry); set => Data(TrashEntry, value); }
+
+    /// <summary>Il segno della copia intera; non e' contenuto della nota, e nella cartella dei libri sta nel manifesto.</summary>
+    public byte[]? Mark { get; set; }
+
+    /// <summary>L'impronta del contenuto: la stessa per la stessa nota, comunque sia compressa.</summary>
+    public string Digest()
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        void Text(string text) => Bytes(Encoding.UTF8.GetBytes(text));
+
+        void Bytes(byte[] bytes)
+        {
+            hash.AppendData(BitConverter.GetBytes(bytes.Length));
+            hash.AppendData(bytes);
+        }
+
+        foreach (ArchivedVolume volume in Volumes)
+        {
+            Text("libro/" + volume.Id);
+            Text(PageIds.Clean(volume.Name));
+
+            foreach (ArchivedPage page in Pages.Where(page => page.VolumeId == volume.Id))
+            {
+                Text("pagina/" + page.Id);
+                Text(PageIds.Clean(page.Name));
+                Bytes(page.Xaml);
+            }
+        }
+
+        foreach ((string entry, byte[] bytes) in Insets.Concat(_data).Concat(Extras).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            Text(entry);
+            Bytes(bytes);
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
 
     /// <summary>Le voci sconosciute, per nome: tornano nel file tali e quali.</summary>
     public Dictionary<string, byte[]> Extras { get; } = new(StringComparer.Ordinal);
@@ -101,15 +146,15 @@ public sealed class NoteArchive
     {
         List<(string What, long Size)> entries =
         [
-            .. Pages.Select(page => ($"il foglio «{(page.Name.Length > 0 ? page.Name : "senza titolo")}»", (long)page.Xaml.Length)),
-            .. Insets.Select(pair => ("un riquadro (immagine, disegno o grafico)", (long)pair.Value.Length)),
-            .. _data.Where(pair => pair.Value.Length > 0).Select(pair => ($"«{pair.Key}»", (long)pair.Value.Length)),
-            .. Extras.Where(pair => !IsKnown(pair.Key)).Select(pair => ($"«{pair.Key}»", (long)pair.Value.Length))
+            .. Pages.Select(page => (L.F($"la pagina «{(page.Name.Length > 0 ? page.Name : L.T("senza titolo"))}»"), (long)page.Xaml.Length)),
+            .. Insets.Select(pair => (L.T("un riquadro (immagine, disegno o grafico)"), (long)pair.Value.Length)),
+            .. _data.Where(pair => pair.Value.Length > 0).Select(pair => (L.Quote(pair.Key), (long)pair.Value.Length)),
+            .. Extras.Where(pair => !IsKnown(pair.Key)).Select(pair => (L.Quote(pair.Key), (long)pair.Value.Length))
         ];
 
         if (entries.Count + 2 > MaxEntries)
         {
-            throw new NoteTooLargeException($"La nota ha {entries.Count} parti, oltre le {MaxEntries} che DuckNote rilegge: non si salva per non scriverla illeggibile. Togli qualche riquadro e riprova.");
+            throw new NoteTooLargeException(L.F($"La nota ha {entries.Count} parti, oltre le {MaxEntries} che DuckNote rilegge: non si salva per non scriverla illeggibile. Togli qualche riquadro e riprova."));
         }
 
         long total = 0;
@@ -118,7 +163,7 @@ public sealed class NoteArchive
         {
             if (size > MaxEntryBytes - SealRoom)
             {
-                throw new NoteTooLargeException($"{char.ToUpperInvariant(what[0])}{what[1..]} pesa {Megabytes(size)}, oltre i {Megabytes(MaxEntryBytes)} che DuckNote rilegge: la nota non si salva per non scriverla illeggibile. Riducilo (un'immagine più piccola) e riprova.");
+                throw new NoteTooLargeException(L.F($"{char.ToUpperInvariant(what[0])}{what[1..]} pesa {Megabytes(size)}, oltre i {Megabytes(MaxEntryBytes)} che DuckNote rilegge: la nota non si salva per non scriverla illeggibile. Riducilo (un'immagine più piccola) e riprova."));
             }
 
             total += size;
@@ -126,7 +171,7 @@ public sealed class NoteArchive
 
         if (total > MaxTotalBytes - (SealRoom * entries.Count))
         {
-            throw new NoteTooLargeException($"La nota pesa {Megabytes(total)}, oltre i {Megabytes(MaxTotalBytes)} che DuckNote rilegge: non si salva per non scriverla illeggibile. Togli o riduci qualche immagine e riprova.");
+            throw new NoteTooLargeException(L.F($"La nota pesa {Megabytes(total)}, oltre i {Megabytes(MaxTotalBytes)} che DuckNote rilegge: non si salva per non scriverla illeggibile. Togli o riduci qualche immagine e riprova."));
         }
     }
 
@@ -169,6 +214,11 @@ public sealed class NoteArchive
             }
 
             Write(zip, IndexEntry, Encoding.UTF8.GetBytes(index.ToString()));
+
+            if (Mark is { Length: > 0 } mark)
+            {
+                Write(zip, MarkEntry, mark);
+            }
 
             if (Volumes.Count > 0)
             {
@@ -226,10 +276,12 @@ public sealed class NoteArchive
 
             foreach (string entry in DataEntries)
             {
-                archive.Data(entry, Read(zip, entry, budget));
+                // una versione di prima si e' portata dietro la storia che sta in testa ai file della cartella
+                archive.Data(entry, Read(zip, entry, budget) is { } data ? DuckNote.Notes.Library.DataStory.Split(data).Data : null);
             }
 
             archive.ReadVolumes(Read(zip, VolumesEntry, budget));
+            archive.Mark = Read(zip, MarkEntry, budget);
 
             foreach (ZipArchiveEntry entry in zip.Entries)
             {
@@ -264,6 +316,7 @@ public sealed class NoteArchive
     private static bool IsKnown(string entry) =>
         entry == IndexEntry
         || entry == VolumesEntry
+        || entry == MarkEntry
         || DataEntries.Contains(entry)
         || entry.StartsWith("riquadri/", StringComparison.Ordinal)
         || (!entry.Contains('/') && entry.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase));
@@ -338,7 +391,7 @@ public sealed class NoteArchive
     {
         if (!DataEntries.Contains(entry))
         {
-            throw new ArgumentException($"{entry}: non e' una voce di dati della nota.", nameof(entry));
+            throw new ArgumentException(L.F($"{entry}: non e' una voce di dati della nota."), nameof(entry));
         }
 
         Data(entry, bytes);
@@ -427,7 +480,7 @@ public sealed class NoteArchive
 
         if (entry.Length > MaxEntryBytes)
         {
-            throw new InvalidDataException($"{name}: voce troppo grande.");
+            throw new InvalidDataException(L.F($"{name}: voce troppo grande."));
         }
 
         using Stream content = entry.Open();
@@ -441,7 +494,7 @@ public sealed class NoteArchive
 
             if (raw.Length + read > MaxEntryBytes || budget.Used > MaxTotalBytes)
             {
-                throw new InvalidDataException($"{name}: oltre i limiti di lettura della nota.");
+                throw new InvalidDataException(L.F($"{name}: oltre i limiti di lettura della nota."));
             }
 
             raw.Write(chunk, 0, read);

@@ -44,9 +44,9 @@ public sealed record InsetAddress(string Id, InsetKind Kind, double Height, doub
 
     public string Title => Kind switch
     {
-        InsetKind.Drawing => "Disegno",
-        InsetKind.Picture => "Immagine",
-        _ => "Grafico"
+        InsetKind.Drawing => L.T("Disegno"),
+        InsetKind.Picture => L.T("Immagine"),
+        _ => L.T("Grafico")
     };
 
     public Uri ToUri() => new(string.Create(CultureInfo.InvariantCulture,

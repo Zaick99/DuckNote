@@ -15,8 +15,11 @@ public static class ChartPalette
     /// <summary>Le tinte, nell'ordine delle fette.</summary>
     public static readonly string[] Hues = ["Blue", "Orange", "Pink", "Yellow", "Purple", "Green"];
 
-    /// <summary>I nomi delle tinte nel wizard e nel testo ("colore: viola").</summary>
-    public static readonly string[] Names = ["Blu", "Arancio", "Rosa", "Giallo", "Viola", "Verde"];
+    /// <summary>I nomi delle tinte nel testo del grafico ("colore: viola"): sempre questi, qualunque lingua.</summary>
+    private static readonly string[] Words = ["blu", "arancio", "rosa", "giallo", "viola", "verde"];
+
+    /// <summary>I nomi delle tinte nel wizard, nella lingua dell'interfaccia.</summary>
+    public static string[] Names => [L.T("Blu"), L.T("Arancio"), L.T("Rosa"), L.T("Giallo"), L.T("Viola"), L.T("Verde")];
 
     public static readonly string[] Light = ["#2E6BE6", "#DE7900", "#D6337A", "#C28B02", "#6D5FD6", "#1F9D45"];
 
@@ -37,7 +40,7 @@ public static class ChartPalette
 
         for (int i = 0; i < Hues.Length; i++)
         {
-            if (Hues[i].Equals(wanted, StringComparison.OrdinalIgnoreCase) || Names[i].Equals(wanted, StringComparison.OrdinalIgnoreCase))
+            if (Hues[i].Equals(wanted, StringComparison.OrdinalIgnoreCase) || Words[i].Equals(wanted, StringComparison.OrdinalIgnoreCase))
             {
                 return Hues[i];
             }
@@ -45,6 +48,9 @@ public static class ChartPalette
 
         return null;
     }
+
+    /// <summary>La parola di una tinta nel testo del grafico.</summary>
+    public static string WordOf(string hue) => Words[Math.Max(0, Array.IndexOf(Hues, hue))];
 
     public static string NameOf(string hue) => Names[Math.Max(0, Array.IndexOf(Hues, hue))];
 

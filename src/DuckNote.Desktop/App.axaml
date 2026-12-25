@@ -21,6 +21,16 @@
     </FluentTheme>
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
 
+    <!-- chi si muove con la tastiera vede il contorno arancione di DuckNote, non il riquadro nero di
+         Avalonia; i comandi che il contorno lo disegnano da soli (Duck.axaml) non ne vogliono un altro -->
+    <Style Selector="AdornerLayer">
+      <Setter Property="DefaultFocusAdorner">
+        <FocusAdornerTemplate>
+          <Border CornerRadius="8" BorderThickness="1.5" BorderBrush="{DynamicResource AccentRing}"/>
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+
     <!-- le tabelle scelgono righe intere: un clic evidenzia la riga e basta, niente riquadro sulla
          cella. Il bordo della cella torna solo per chi arriva nella tabella con la tastiera (Tab) -->
     <Style Selector="DataGridCell:focus /template/ :is(Control)#FocusVisual"><Setter Property="IsVisible" Value="False"/></Style>
@@ -125,6 +135,15 @@
     <Style Selector="MenuItem">
       <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="CornerRadius" Value="6"/>
     </Style>
+    <!-- la freccia dei sottomenu grande come quelle di Windows, non quanto la riga -->
+    <Style Selector="MenuItem /template/ Path#PART_ChevronPath">
+      <Setter Property="Width" Value="5"/>
+      <Setter Property="Height" Value="9"/>
+      <Setter Property="StrokeThickness" Value="1"/>
+    </Style>
+    <Style Selector="MenuItem:open /template/ Popup > Border"><Setter Property="CornerRadius" Value="10"/></Style>
+    <Style Selector="ContextMenu Separator, MenuItem Separator, MenuFlyoutPresenter Separator"><Setter Property="Background" Value="{DynamicResource Separator}"/></Style>
   </Application.Styles>
 </Application>

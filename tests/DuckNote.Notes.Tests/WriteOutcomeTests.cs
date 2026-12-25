@@ -7,6 +7,7 @@ namespace DuckNote.Notes.Tests;
 /// L'esito delle scritture arriva a chi le chiede (la coda delle scritture), e le impostazioni
 /// riservate non finiscono in settings.json quando c'e' la cassaforte.
 /// </summary>
+[Collection("SecretSeal")]
 public class WriteOutcomeTests
 {
     /// <summary>Il disco rifiuta: IOException o UnauthorizedAccessException, secondo il sistema e il caso.</summary>

@@ -289,15 +289,15 @@ public partial class NotesPage
         bar.Copied();
         string label = CodeBlocks.Label(CodeBlocks.HeadOf(block), CodeBlocks.FactsOf(block).Guessed);
         int count = text.Split('\n').Length;
-        string lines = text.Length == 0 ? "vuoto" : CodeBlocks.Lines(count);
-        _ws.Say(label == "Codice" ? $"Codice copiato ({lines})." : $"Codice copiato: {label} ({lines}).");
+        string lines = text.Length == 0 ? L.T("vuoto") : CodeBlocks.Lines(count);
+        _ws.Say(label == L.T("Codice") ? L.F($"Codice copiato ({lines}).") : L.F($"Codice copiato: {label} ({lines})."));
     }
 
     private void OnDropCode(CodeBar bar)
     {
         if (Changeable(bar.Block))
         {
-            DropBlock(bar.Block, "Il blocco di codice è stato eliminato. Ctrl+Z lo rimette.");
+            DropBlock(bar.Block, L.T("Il blocco di codice è stato eliminato. Ctrl+Z lo rimette."));
             Editor.Focus();
         }
     }

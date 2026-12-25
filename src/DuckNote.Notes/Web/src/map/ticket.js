@@ -9,6 +9,7 @@
 
 import { KIND, CABLE } from './model.js';
 import { vpnOf } from './vpn.js';
+import { L } from '../common/words.js';
 
 /** Un traduttore di indirizzi: IPv4 nella rete 10.99.x.y (una x per sottorete /24), IPv6 e nomi di documentazione. */
 function addresses(all) {
@@ -58,7 +59,7 @@ export function ticketMap(map, { text = false } = {}) {
   const counts = new Map();
   const names = new Map();
   for (const node of [...map.nodes].sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : byId(a, b)))) {
-    const label = KIND[node.kind]?.label ?? 'Apparato';
+    const label = KIND[node.kind]?.label ?? L.T('Apparato');
     counts.set(label, (counts.get(label) ?? 0) + 1);
     names.set(node.id, `${label} ${counts.get(label)}`);
   }
@@ -98,7 +99,7 @@ export function ticketMap(map, { text = false } = {}) {
     if (link.ssid && !ssids.has(link.ssid)) ssids.set(link.ssid, ssids.size + 1);
     return {
       ...pick(link, LINK_KEEP),
-      ssid: link.ssid ? `Wi-Fi ${ssids.get(link.ssid)}` : '',
+      ssid: link.ssid ? L.T`Wi-Fi ${ssids.get(link.ssid)}` : '',
       vlan: text ? link.vlan : vlanNumbers(link.vlan),
       notes: text ? link.notes : '',
     };
@@ -107,7 +108,7 @@ export function ticketMap(map, { text = false } = {}) {
     if (zone.notes && !text) dropped.notes++;
     return {
       ...pick(zone, ZONE_KEEP),
-      name: text ? zone.name : `Zona ${i + 1}`,
+      name: text ? zone.name : L.T`Zona ${i + 1}`,
       cidr: net.alias(zone.cidr),
       vlan: text ? zone.vlan : vlanNumbers(zone.vlan),
       notes: text ? zone.notes : '',
@@ -115,7 +116,7 @@ export function ticketMap(map, { text = false } = {}) {
   });
   const vlans = (map.vlans ?? []).map((vlan) => ({ ...pick(vlan, VLAN_KEEP), name: text ? vlan.name : '', cidr: net.alias(vlan.cidr) }));
 
-  const out = { ...pick(map, ['id', 'view', 'orient']), name: text ? map.name : 'Mappa per ticket', nodes, links, zones, vlans, people: [] };
+  const out = { ...pick(map, ['id', 'view', 'orient']), name: text ? map.name : L.T('Mappa per ticket'), nodes, links, zones, vlans, people: [] };
   return {
     map: out,
     report: {
@@ -146,15 +147,15 @@ export function ticketStore(store, original) {
 
 /** Il testo da incollare in un ticket: gli apparati e i cavi, uno per riga. */
 export function ticketText(map, stateOf) {
-  const STATE = { up: 'attivo', down: 'spento', wait: 'da verificare' };
+  const STATE = { up: L.T('attivo'), down: L.T('spento'), wait: L.T('da verificare') };
   const nodes = new Map(map.nodes.map((node) => [node.id, node]));
-  const lines = [`${map.name}: ${map.nodes.length} apparati, ${map.links.length} collegamenti`, '', 'Apparati'];
+  const lines = [L.T`${map.name}: ${map.nodes.length} apparati, ${map.links.length} collegamenti`, '', L.T('Apparati')];
   for (const node of [...map.nodes].sort((a, b) => a.name.localeCompare(b.name, 'it', { numeric: true }))) {
     const bits = [KIND[node.kind]?.label ?? '', node.host, node.model, node.firmware, STATE[stateOf(node)] ?? ''].filter(Boolean);
     lines.push(`- ${node.name}${bits.length ? ` (${bits.join(' · ')})` : ''}`);
   }
   if (map.links.length) {
-    lines.push('', 'Collegamenti');
+    lines.push('', L.T('Collegamenti'));
     for (const link of map.links) {
       const a = nodes.get(link.a)?.name ?? '?';
       const b = nodes.get(link.b)?.name ?? '?';

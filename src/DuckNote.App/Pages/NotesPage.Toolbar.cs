@@ -90,82 +90,82 @@ public partial class NotesPage
     private IReadOnlyList<Tool> Tools() =>
     [
         // con la barra laterale aperta, Nuovo foglio e la ricerca nei fogli stanno gia' li' (+ e lente)
-        new("foglio", "Nuovo foglio", () => Glyph("\uE710"), () => OnAddPage(this, new RoutedEventArgs()))
+        new("pagina", L.T("Nuova pagina"), () => Glyph("\uE710"), () => OnAddPage(this, new RoutedEventArgs()))
         {
             Keys = new(Key.N, Ctrl), Shown = () => !SidebarShown, CanRun = () => !_ws.IsLocked && !_ws.IsDamaged,
-            Hint = "Un foglio vuoto in fondo alla nota."
+            Hint = L.T("Una pagina vuota in fondo alla nota.")
         },
-        new("foglio", "Cerca nel foglio", () => Glyph("\uE721"), () => OnFindToggle(this, new RoutedEventArgs()))
+        new("pagina", L.T("Cerca nella pagina"), () => Glyph("\uE721"), () => OnFindToggle(this, new RoutedEventArgs()))
         {
-            Keys = new(Key.F, Ctrl), IsOn = () => FindBar.Visibility == Visibility.Visible, Always = true,
-            Hint = "Cerca e sostituisci nel foglio aperto. F3 va alla successiva."
+            Keys = new(Key.F, Ctrl), IsOn = () => _finding, Always = true,
+            Hint = L.T("Cerca e sostituisci nella pagina aperta. F3 va alla successiva.")
         },
-        new("foglio", "Cerca in tutti i fogli", () => Drawn("M5.5,1.5 A4,4 0 1 1 5.49,1.5 Z M8.5,8.5 L11,11 M10,13.5 H15 M12,10.5 H15", 1.4), () => ShowFilter(true))
+        new("pagina", L.T("Cerca in tutte le pagine"), () => Drawn("M5.5,1.5 A4,4 0 1 1 5.49,1.5 Z M8.5,8.5 L11,11 M10,13.5 H15 M12,10.5 H15", 1.4), () => ShowFilter(true))
         {
             Keys = new(Key.F, Ctrl | Shift), Shown = () => !SidebarShown, Always = true,
-            Hint = "Mostra nella barra laterale solo i fogli che contengono le parole cercate."
+            Hint = L.T("Mostra nella barra laterale solo le pagine che contengono le parole cercate.")
         },
 
-        new("storia", "Annulla", () => Glyph("\uE7A7"), Do(UndoStep)) { Keys = new(Key.Z, Ctrl), CanRun = () => SketchPad.Active is { } pad ? pad.CanUndo : Editor.CanUndo },
-        new("storia", "Ripeti", () => Glyph("\uE7A6"), Do(RedoStep)) { Keys = new(Key.Y, Ctrl), CanRun = () => SketchPad.Active is { } pad ? pad.CanRedo : Editor.CanRedo },
+        new("storia", L.In("undo", "Annulla"), () => Glyph("\uE7A7"), Do(UndoStep)) { Keys = new(Key.Z, Ctrl), CanRun = () => SketchPad.Active is { } pad ? pad.CanUndo : Editor.CanUndo },
+        new("storia", L.T("Ripeti"), () => Glyph("\uE7A6"), Do(RedoStep)) { Keys = new(Key.Y, Ctrl), CanRun = () => SketchPad.Active is { } pad ? pad.CanRedo : Editor.CanRedo },
 
-        LookTool("Testo normale", () => Letters("T", 13), Look.Text, new(Key.D0, Ctrl | Alt), "Toglie titolo, citazione o codice dalla riga.", plain: true),
-        LookTool("Titolo 1", () => Letters("H1", 13.5), Look.Heading1, new(Key.D1, Ctrl | Alt), "Oppure scrivi # e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        LookTool("Titolo 2", () => Letters("H2", 12), Look.Heading2, new(Key.D2, Ctrl | Alt), "Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice dei fogli."),
-        LookTool("Titolo 3", () => Letters("H3", 10.5), Look.Heading3, new(Key.D3, Ctrl | Alt), "Oppure scrivi ### e uno spazio a inizio riga."),
-        LookTool("Citazione", () => Drawn("M2,1 V13 M6,3 H14 M6,7 H14 M6,11 H11"), Look.Quote, new(Key.Q, Ctrl | Shift),
-            "Oppure scrivi > e uno spazio a inizio riga."),
-        new("stile", "Blocco di codice", () => Glyph("\uE943"), Do(() => _commands.ToggleCode()))
+        LookTool(L.T("Testo normale"), () => Letters("T", 13), Look.Text, new(Key.D0, Ctrl | Alt), L.T("Toglie titolo, citazione o codice dalla riga."), plain: true),
+        LookTool(L.T("Titolo 1"), () => Letters("H1", 13.5), Look.Heading1, new(Key.D1, Ctrl | Alt), L.T("Oppure scrivi # e uno spazio a inizio riga. Va nell'indice delle pagine.")),
+        LookTool(L.T("Titolo 2"), () => Letters("H2", 12), Look.Heading2, new(Key.D2, Ctrl | Alt), L.T("Oppure scrivi ## e uno spazio a inizio riga. Va nell'indice delle pagine.")),
+        LookTool(L.T("Titolo 3"), () => Letters("H3", 10.5), Look.Heading3, new(Key.D3, Ctrl | Alt), L.T("Oppure scrivi ### e uno spazio a inizio riga.")),
+        LookTool(L.T("Citazione"), () => Drawn("M2,1 V13 M6,3 H14 M6,7 H14 M6,11 H11"), Look.Quote, new(Key.Q, Ctrl | Shift),
+            L.T("Oppure scrivi > e uno spazio a inizio riga.")),
+        new("stile", L.T("Blocco di codice"), () => Glyph("\uE943"), Do(() => _commands.ToggleCode()))
         {
-            Under = "Stile", Shown = () => !InTable(), Keys = new(Key.C, Ctrl | Alt), IsOn = () => _commands.CurrentLook() == Look.Code,
-            Hint = "Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio (```powershell e uno spazio sceglie anche la lingua dei colori)."
+            Under = L.T("Stile"), Shown = () => !InTable(), Keys = new(Key.C, Ctrl | Alt), IsOn = () => _commands.CurrentLook() == Look.Code,
+            Hint = L.T("Maiusc+Invio aggiunge una riga al blocco, Invio torna al testo normale. Oppure scrivi ``` e uno spazio (```powershell e uno spazio sceglie anche la lingua dei colori).")
         },
-        new("stile", "Togli la formattazione", () => Drawn("M3,13 H13 M4,9 L10,2 L14,6 L9,12 M4,9 L7,12 L9,12"), Do(_commands.ClearFormatting))
+        new("stile", L.T("Togli la formattazione"), () => Drawn("M3,13 H13 M4,9 L10,2 L14,6 L9,12 M4,9 L7,12 L9,12"), Do(_commands.ClearFormatting))
         {
-            Under = "Stile", Shown = () => !InTable(), Keys = new(Key.Space, Ctrl), Hint = "Toglie segni e tipo di riga dalla selezione."
+            Under = L.T("Stile"), Shown = () => !InTable(), Keys = new(Key.Space, Ctrl), Hint = L.T("Toglie segni e tipo di riga dalla selezione.")
         },
         // nelle celle ci sono solo righe di testo: li' al posto di «Stile» c'e' «Tabella»
-        TableTool("Aggiungi riga sopra", _tables.AddRowAbove, outsideHeader: true),
-        TableTool("Aggiungi riga sotto", _tables.AddRow),
-        TableTool("Aggiungi colonna a sinistra", _tables.AddColumnLeft),
-        TableTool("Aggiungi colonna a destra", _tables.AddColumn),
-        TableTool("Togli riga", _tables.RemoveRow, outsideHeader: true),
-        TableTool("Togli colonna", _tables.RemoveColumn),
+        TableTool(L.T("Aggiungi riga sopra"), _tables.AddRowAbove, outsideHeader: true),
+        TableTool(L.T("Aggiungi riga sotto"), _tables.AddRow),
+        TableTool(L.T("Aggiungi colonna a sinistra"), _tables.AddColumnLeft),
+        TableTool(L.T("Aggiungi colonna a destra"), _tables.AddColumn),
+        TableTool(L.T("Togli riga"), _tables.RemoveRow, outsideHeader: true),
+        TableTool(L.T("Togli colonna"), _tables.RemoveColumn),
 
-        MarkTool("Grassetto", () => Glyph("\uE8DD"), Mark.Bold, new(Key.B, Ctrl)),
-        MarkTool("Corsivo", () => Glyph("\uE8DB"), Mark.Italic, new(Key.I, Ctrl)),
-        MarkTool("Sottolineato", () => Glyph("\uE8DC"), Mark.Underline, new(Key.U, Ctrl)),
-        MarkTool("Barrato", () => Struck(), Mark.Strike, new(Key.X, Ctrl | Shift)),
-        MarkTool("Evidenziato", () => Marker(), Mark.Highlight, new(Key.H, Ctrl | Alt)),
-        new("segni", "Colore del testo", () => Coloured(), () => { })
+        MarkTool(L.T("Grassetto"), () => Glyph("\uE8DD"), Mark.Bold, new(Key.B, Ctrl)),
+        MarkTool(L.T("Corsivo"), () => Glyph("\uE8DB"), Mark.Italic, new(Key.I, Ctrl)),
+        MarkTool(L.T("Sottolineato"), () => Glyph("\uE8DC"), Mark.Underline, new(Key.U, Ctrl)),
+        MarkTool(L.T("Barrato"), () => Struck(), Mark.Strike, new(Key.X, Ctrl | Shift)),
+        MarkTool(L.T("Evidenziato"), () => Marker(), Mark.Highlight, new(Key.H, Ctrl | Alt)),
+        new("segni", L.T("Colore del testo"), () => Coloured(), () => { })
         {
-            Hint = "Sulla selezione, sulla parola sotto il cursore o su quel che scrivi dopo. Segue il tema chiaro o scuro.",
+            Hint = L.T("Sulla selezione, sulla parola sotto il cursore o su quel che scrivi dopo. Segue il tema chiaro o scuro."),
             Menu = [.. Palette.TextColours.Select(colour =>
                 (colour.Name, Do(() => _commands.Colour(colour.Token)), (Func<bool>)(() => true), (Func<FrameworkElement>?)(() => Swatch(colour.Token))))]
         },
-        MarkTool("Codice nel testo", () => Letters("</>", 10.5, mono: true), Mark.Code, new(Key.E, Ctrl)),
+        MarkTool(L.T("Codice nel testo"), () => Letters("</>", 10.5, mono: true), Mark.Code, new(Key.E, Ctrl)),
 
-        LookTool("Elenco puntato", () => Glyph("\uE8FD"), Look.Bullet, new(Key.D8, Ctrl | Shift), "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi - e uno spazio a inizio riga."),
-        LookTool("Elenco numerato", () => Drawn("M1,1 H2 V5 M1,5 H3 M1,8 H3 L1,11 H3 M6,2.5 H14 M6,6.5 H14 M6,10.5 H14"), Look.Number,
-            new(Key.D7, Ctrl | Shift), "Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi 1. e uno spazio."),
-        LookTool("Spunte", () => Glyph("\uE73A"), Look.Todo, new(Key.D9, Ctrl | Shift),
-            "Clic sul quadratino per segnarla fatta. Maiusc+Invio aggiunge una spunta. Oppure scrivi [] e uno spazio."),
+        LookTool(L.T("Elenco puntato"), () => Glyph("\uE8FD"), Look.Bullet, new(Key.D8, Ctrl | Shift), L.T("Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi - e uno spazio a inizio riga.")),
+        LookTool(L.T("Elenco numerato"), () => Drawn("M1,1 H2 V5 M1,5 H3 M1,8 H3 L1,11 H3 M6,2.5 H14 M6,6.5 H14 M6,10.5 H14"), Look.Number,
+            new(Key.D7, Ctrl | Shift), L.T("Maiusc+Invio aggiunge una voce, Invio torna al testo normale. Oppure scrivi 1. e uno spazio.")),
+        LookTool(L.T("Spunte"), () => Glyph("\uE73A"), Look.Todo, new(Key.D9, Ctrl | Shift),
+            L.T("Clic sul quadratino per segnarla fatta. Maiusc+Invio aggiunge una spunta. Oppure scrivi [] e uno spazio.")),
 
-        new("inserisci", "Tabella", () => Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13"), Do(_tables.Insert))
+        new("inserisci", L.T("Tabella"), () => Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13"), Do(_tables.Insert))
         {
-            Under = "Inserisci", CanRun = () => !InTable()
+            Under = L.T("Inserisci"), CanRun = () => !InTable()
         },
-        new("inserisci", "Immagine", () => Glyph("\uE91B"), Do(() => OnPicture(this, new RoutedEventArgs()))) { Under = "Inserisci", Hint = "Anche incollando con Ctrl+V." },
-        new("inserisci", "Disegno a mano libera", () => Drawn("M1,12 C4,4 6,14 9,7 C11,3 13,6 15,3"), Do(() => OnDrawing(this, new RoutedEventArgs()))) { Under = "Inserisci" },
-        new("inserisci", "Grafico", () => Drawn("M1,14 H15 M3,14 V9 M7,14 V4 M11,14 V7 M15,14 V2", 2), Do(() => OnChart(this, new RoutedEventArgs())))
+        new("inserisci", L.T("Immagine"), () => Glyph("\uE91B"), Do(() => OnPicture(this, new RoutedEventArgs()))) { Under = L.T("Inserisci"), Hint = L.T("Anche incollando con Ctrl+V.") },
+        new("inserisci", L.T("Disegno a mano libera"), () => Drawn("M1,12 C4,4 6,14 9,7 C11,3 13,6 15,3"), Do(() => OnDrawing(this, new RoutedEventArgs()))) { Under = L.T("Inserisci") },
+        new("inserisci", L.T("Grafico"), () => Drawn("M1,14 H15 M3,14 V9 M7,14 V4 M11,14 V7 M15,14 V2", 2), Do(() => OnChart(this, new RoutedEventArgs())))
         {
-            Under = "Inserisci", Hint = "Una procedura guidata: tipo, dati, aspetto."
+            Under = L.T("Inserisci"), Hint = L.T("Una procedura guidata: tipo, dati, aspetto.")
         },
-        new("inserisci", "Separazione", () => Drawn("M1,7 H15", 1.8), Do(_commands.InsertRule)) { Under = "Inserisci", Keys = new(Key.OemMinus, Ctrl | Shift) },
-        new("inserisci", "Collegamento", () => Glyph("\uE71B"), Do(_commands.Link))
+        new("inserisci", L.T("Separazione"), () => Drawn("M1,7 H15", 1.8), Do(_commands.InsertRule)) { Under = L.T("Inserisci"), Keys = new(Key.OemMinus, Ctrl | Shift) },
+        new("inserisci", L.T("Collegamento"), () => Glyph("\uE71B"), Do(_commands.Link))
         {
             Keys = new(Key.K, Ctrl), IsOn = () => TextCommands.LinkAt(Editor.Selection.Start) is not null,
-            Hint = "Sul testo selezionato, o sul collegamento dove sta il cursore per cambiarlo."
+            Hint = L.T("Sul testo selezionato, o sul collegamento dove sta il cursore per cambiarlo.")
         }
     ];
 
@@ -176,25 +176,25 @@ public partial class NotesPage
     private Tool TableTool(string name, Action work, bool outsideHeader = false) =>
         new("stile", name, () => Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13"), Do(work))
         {
-            Under = "Tabella", Shown = InTable, CanRun = () => InTable() && !(outsideHeader && _tables.InHeader())
+            Under = L.T("Tabella"), Shown = InTable, CanRun = () => InTable() && !(outsideHeader && _tables.InHeader())
         };
 
     /// <summary>Il nome breve dello stile della riga, sul pulsante «Stile».</summary>
     private string StyleName() => _commands.CurrentLook() switch
     {
-        Look.Heading1 => "Titolo 1",
-        Look.Heading2 => "Titolo 2",
-        Look.Heading3 => "Titolo 3",
-        Look.Quote => "Citazione",
-        Look.Code => "Codice",
-        _ => "Testo"
+        Look.Heading1 => L.T("Titolo 1"),
+        Look.Heading2 => L.T("Titolo 2"),
+        Look.Heading3 => L.T("Titolo 3"),
+        Look.Quote => L.T("Citazione"),
+        Look.Code => L.T("Codice"),
+        _ => L.T("Testo")
     };
 
     private Tool LookTool(string name, Func<FrameworkElement> face, Look look, KeyGesture keys, string? hint = null, bool plain = false) =>
         new(Group(look), name, face, Do(plain ? _commands.Plain : () => _commands.SetLook(look)))
         {
             Keys = keys, Hint = hint, IsOn = () => _commands.CurrentLook() == look,
-            Under = Group(look) == "stile" ? "Stile" : null,
+            Under = Group(look) == "stile" ? L.T("Stile") : null,
             Shown = Group(look) == "stile" ? () => !InTable() : null
         };
 
@@ -202,7 +202,7 @@ public partial class NotesPage
         new("segni", name, face, Do(() => _commands.Toggle(mark)))
         {
             Keys = keys, IsOn = () => _commands.Has(mark),
-            Hint = "Senza selezione vale per la parola sotto il cursore, o per quel che scrivi dopo."
+            Hint = L.T("Senza selezione vale per la parola sotto il cursore, o per quel che scrivi dopo.")
         };
 
     private static string Group(Look look) => look switch
@@ -293,12 +293,12 @@ public partial class NotesPage
     /// <summary>Un menu a tendina: etichetta (lo stile della riga, o il nome) e la freccetta.</summary>
     private Folder MakeFolder(string name, Tool first)
     {
-        TextBlock label = new() { Text = name == "Stile" ? "Testo" : name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock label = new() { Text = name == L.T("Stile") ? L.T("Testo") : name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         StackPanel face = new() { Orientation = Orientation.Horizontal };
 
-        if (name != "Stile")
+        if (name != L.T("Stile"))
         {
-            FrameworkElement icon = name == "Tabella" ? Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13") : Glyph("\uE710");
+            FrameworkElement icon = name == L.T("Tabella") ? Drawn("M1,1 H15 V13 H1 Z M1,5 H15 M1,9 H15 M6,1 V13 M11,1 V13") : Glyph("\uE710");
             icon.Margin = new Thickness(0, 0, 6, 0);
             face.Children.Add(icon);
         }
@@ -311,7 +311,7 @@ public partial class NotesPage
         {
             Style = (Style)FindResource("Toolbtn"),
             Content = face,
-            MinWidth = name is "Stile" or "Tabella" ? 88 : 0,
+            MinWidth = name == L.T("Stile") || name == L.T("Tabella") ? 88 : 0,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             FocusVisualStyle = (Style)FindResource("FmtFocus")
         };
@@ -320,9 +320,9 @@ public partial class NotesPage
 
         string tip = name switch
         {
-            "Stile" => "Stile della riga: testo, titoli, citazione, codice",
-            "Inserisci" => "Inserisci tabella, immagine, disegno, grafico o separazione",
-            _ => "Tabella: aggiungi o togli righe e colonne"
+            _ when name == L.T("Stile") => L.T("Stile della riga: testo, titoli, citazione, codice"),
+            _ when name == L.T("Inserisci") => L.T("Inserisci tabella, immagine, disegno, grafico o separazione"),
+            _ => L.T("Tabella: aggiungi o togli righe e colonne")
         };
         button.ToolTip = tip;
         System.Windows.Automation.AutomationProperties.SetName(button, name);
@@ -353,7 +353,7 @@ public partial class NotesPage
             menu.Items.Add(item);
 
             // nel menu «Stile» il togliere la formattazione sta da solo, in fondo
-            if (folder.Name == "Stile" && tool.Name == "Blocco di codice")
+            if (folder.Name == L.T("Stile") && tool.Name == L.T("Blocco di codice"))
             {
                 menu.Items.Add(new Separator());
             }
@@ -421,13 +421,13 @@ public partial class NotesPage
 
         if (keys.Modifiers.HasFlag(Shift))
         {
-            parts.Add("Maiusc");
+            parts.Add(L.T("Maiusc"));
         }
 
         parts.Add(keys.Key switch
         {
             >= Key.D0 and <= Key.D9 => ((int)(keys.Key - Key.D0)).ToString(CultureInfo.InvariantCulture),
-            Key.Space => "Spazio",
+            Key.Space => L.T("Spazio"),
             Key.OemMinus => "-",
             _ => keys.Key.ToString()
         });
@@ -477,10 +477,10 @@ public partial class NotesPage
         {
             folder.Button.IsEnabled = writable;
 
-            if (folder.Name == "Stile")
+            if (folder.Name == L.T("Stile"))
             {
                 folder.Label.Text = StyleName();
-                System.Windows.Automation.AutomationProperties.SetName(folder.Button, $"Stile: {folder.Label.Text}");
+                System.Windows.Automation.AutomationProperties.SetName(folder.Button, L.F($"Stile: {folder.Label.Text}"));
             }
 
             // «Tabella» c'e' solo col cursore in una tabella, e li' «Stile» no

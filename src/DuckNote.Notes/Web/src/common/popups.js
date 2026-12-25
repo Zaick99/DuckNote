@@ -5,6 +5,7 @@
 import { h, icon, focusByKey } from './dom.js';
 import { ui as uiIcons } from './icons.js';
 import { show, hide, shake } from './motion.js';
+import { L } from './words.js';
 
 /** Un solo messaggio breve per volta; resta leggibile mentre si raggiungono i comandi. */
 export function showToast(layer, text, { className, tone = 'info', undo, duration = 6000 }) {
@@ -17,8 +18,8 @@ export function showToast(layer, text, { className, tone = 'info', undo, duratio
   const el = h('div', { class: `dm-toast ${className} ${tone}` },
     icon(tone === 'crit' ? uiIcons.warn : tone === 'ok' ? uiIcons.check : uiIcons.info),
     h('span', { class: `${className}-text` }, text),
-    undo ? h('button', { class: 'dm-link-button', type: 'button', onclick: () => { close(); undo(); } }, 'Annulla') : null,
-    h('button', { class: 'dm-notice-close', type: 'button', title: 'Chiudi avviso', 'aria-label': 'Chiudi avviso', onclick: close }, icon(uiIcons.close, 14)));
+    undo ? h('button', { class: 'dm-link-button', type: 'button', onclick: () => { close(); undo(); } }, L.In('undo', 'Annulla')) : null,
+    h('button', { class: 'dm-notice-close', type: 'button', title: L.T('Chiudi avviso'), 'aria-label': L.T('Chiudi avviso'), onclick: close }, icon(uiIcons.close, 14)));
   const resume = () => {
     clearTimeout(timer);
     if (!el.inert && !el.matches(':hover, :focus-within')) timer = setTimeout(close, duration);
@@ -169,7 +170,7 @@ export class Popups {
   }
 
   /** Una domanda con un campo: Invio conferma, Esc lascia stare. */
-  prompt(where, { title, value = '', placeholder = '', ok = 'Va bene', check }) {
+  prompt(where, { title, value = '', placeholder = '', ok = L.T('Va bene'), check }) {
     const input = h('input', { class: 'dm-field', value, placeholder, spellcheck: 'false', maxlength: 60 });
     const error = h('div', { class: 'dm-pop-error', hidden: true });
     const confirm = () => {
@@ -190,7 +191,7 @@ export class Popups {
       input,
       error,
       h('div', { class: 'dm-pop-buttons' },
-        h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => this.close() }, 'Annulla'),
+        h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => this.close() }, L.T('Annulla')),
         h('button', { class: 'dm-button primary dm-press', type: 'button', onclick: confirm }, ok)));
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
@@ -212,14 +213,14 @@ export class Popups {
    * tone: 'danger' | 'primary' | '' }). Si risolve col valore scelto (true per ok); Annulla, Esc
    * o un clic fuori non la risolvono.
    */
-  confirm(where, { title, text, ok = 'Elimina', danger = true, choices = null }) {
+  confirm(where, { title, text, ok = L.T('Elimina'), danger = true, choices = null }) {
     let done = () => {};
     const answers = choices ?? [{ label: ok, value: true, tone: danger ? 'danger' : 'primary' }];
     const el = h('div', { class: 'dm-pop dm-ask' },
       h('div', { class: 'dm-pop-title' }, title),
       text ? h('div', { class: 'dm-pop-text' }, text) : null,
       h('div', { class: 'dm-pop-buttons' },
-        h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => this.close() }, 'Annulla'),
+        h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => this.close() }, L.T('Annulla')),
         answers.map((answer) => h('button', {
           class: `dm-button dm-press${answer.tone ? ` ${answer.tone}` : ''}`,
           type: 'button',

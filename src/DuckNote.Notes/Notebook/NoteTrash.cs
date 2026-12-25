@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -25,19 +26,83 @@ public sealed record TrashedItem(string Id, string Kind, string Name, string Boo
 /// cassaforte quando la nota e' cifrata, e nella copia intera. Si riempie da se': a ogni
 /// salvataggio i fogli che c'erano e non ci sono piu' ci entrano, con i loro riquadri, da
 /// qualunque parte siano stati tolti.
+/// <para>
+/// Le voci pesanti (un libro con tante foto) non stanno nel JSON ma in voci a parte della nota,
+/// <see cref="FilesFolder"/>, e il JSON dice quali: cosi' il cestino non passa mai la misura
+/// massima di una voce, che bloccherebbe ogni salvataggio.
+/// </para>
 /// </summary>
 public sealed partial class NoteTrash
 {
     public static readonly TimeSpan Keep = TimeSpan.FromDays(30);
 
     /// <summary>Il peso massimo dei fogli e dei riquadri tenuti: oltre, se ne vanno i piu' vecchi.</summary>
-    public const long MaxBytes = 48L * 1024 * 1024;
+    public const long MaxBytes = 160L * 1024 * 1024;
+
+    /// <summary>Le voci della nota che tengono i contenuti pesanti del cestino.</summary>
+    public const string FilesFolder = "cestino/";
+
+    /// <summary>Una voce fino a questo peso sta nel JSON (come la leggono le versioni di prima)...</summary>
+    private const long InlineItem = 1024 * 1024;
+
+    /// <summary>...finche' il JSON intero non passa questo.</summary>
+    private const long InlineTotal = 16L * 1024 * 1024;
 
     public List<TrashedItem> Items { get; } = [];
 
     public bool IsEmpty => Items.Count == 0;
 
-    public static NoteTrash Read(byte[]? json)
+    /// <summary>Quello che nell'ultima raccolta non c'e' stato: da solo pesa piu' di tutto il cestino.</summary>
+    public IReadOnlyList<TrashedItem> TooHeavy { get; private set; } = [];
+
+    /// <summary>In <paramref name="after"/> manca qualche foglio che in <paramref name="before"/> c'era.</summary>
+    public static bool Misses(NoteArchive? before, NoteArchive after)
+    {
+        ArgumentNullException.ThrowIfNull(after);
+
+        if (before is null || before.Pages.Count == 0)
+        {
+            return false;
+        }
+
+        HashSet<string> kept = new(after.Pages.Select(page => page.Id), StringComparer.Ordinal);
+        return before.Pages.Any(page => !kept.Contains(page.Id));
+    }
+
+    public static NoteTrash Read(byte[]? json) => Read(json, null);
+
+    /// <summary>Il cestino di una nota: il suo JSON e i contenuti pesanti fra le altre voci.</summary>
+    public static NoteTrash Of(NoteArchive archive)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        return Read(archive.Trash, archive.Extras);
+    }
+
+    /// <summary>
+    /// Una pagina tolta altrove resta nella nota (qui intanto l'avevano cambiata): quella del
+    /// cestino diventa un'altra pagina, col suo testo di allora.
+    /// </summary>
+    public void Release(string page)
+    {
+        for (int i = 0; i < Items.Count; i++)
+        {
+            if (Items[i].Pages.Any(one => one.Id == page))
+            {
+                Items[i] = Items[i] with { Pages = [.. Items[i].Pages.Select(one => one.Id == page ? one with { Id = PageIds.Fresh() } : one)] };
+            }
+        }
+    }
+
+    /// <summary>Rimette il cestino nella nota, JSON e contenuti pesanti.</summary>
+    public void Into(NoteArchive archive)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        archive.Trash = Write(archive.Extras);
+    }
+
+    /// <param name="json">Il cestino scritto nella nota.</param>
+    /// <param name="files">Le altre voci della nota, dove stanno i contenuti pesanti.</param>
+    public static NoteTrash Read(byte[]? json, IReadOnlyDictionary<string, byte[]>? files)
     {
         NoteTrash trash = new();
 
@@ -63,13 +128,13 @@ public sealed partial class NoteTrash
 
                     foreach ((string entry, JsonNode? data) in page["insets"] as JsonObject ?? [])
                     {
-                        if (entry.StartsWith("riquadri/", StringComparison.Ordinal) && Bytes(data) is { } bytes)
+                        if (entry.StartsWith("riquadri/", StringComparison.Ordinal) && Bytes(data, files) is { } bytes)
                         {
                             insets[entry] = bytes;
                         }
                     }
 
-                    if (Text(page["id"]) is { Length: > 0 } pageId && Bytes(page["xaml"]) is { } xaml)
+                    if (Text(page["id"]) is { Length: > 0 } pageId && Bytes(page["xaml"], files) is { } xaml)
                     {
                         pages.Add(new TrashedPage(pageId, Text(page["name"]) ?? string.Empty, xaml, insets));
                     }
@@ -92,19 +157,60 @@ public sealed partial class NoteTrash
         return trash;
     }
 
-    /// <summary>Il cestino in JSON; null se e' vuoto (la nota non ne scrive).</summary>
-    public byte[]? Write()
+    private static long Weight(TrashedItem item) => item.Pages.Sum(page => page.Xaml.Length + page.Insets.Values.Sum(bytes => (long)bytes.Length));
+
+    /// <summary>Il peso di tutto quello che c'e' nel cestino.</summary>
+    public long Bytes() => Items.Sum(Weight);
+
+    /// <summary>
+    /// Il cestino in JSON; null se e' vuoto (la nota non ne scrive). Con <paramref name="files"/> i
+    /// contenuti pesanti vanno li', in voci <see cref="FilesFolder"/>, e quelli che non servono piu'
+    /// se ne vanno; senza, sta tutto nel JSON.
+    /// </summary>
+    public byte[]? Write(IDictionary<string, byte[]>? files = null)
     {
-        if (IsEmpty)
+        Dictionary<string, byte[]> heavy = new(StringComparer.Ordinal);
+        byte[]? json = IsEmpty ? null : Write(files is null ? null : heavy);
+
+        if (files is not null)
         {
-            return null;
+            foreach (string gone in files.Keys.Where(name => name.StartsWith(FilesFolder, StringComparison.Ordinal) && !heavy.ContainsKey(name)).ToList())
+            {
+                files.Remove(gone);
+            }
+
+            foreach ((string name, byte[] bytes) in heavy)
+            {
+                files[name] = bytes;
+            }
         }
 
+        return json;
+    }
+
+    private byte[] Write(Dictionary<string, byte[]>? heavy)
+    {
         JsonArray items = [];
+        long inline = 0;
 
         foreach (TrashedItem item in Items)
         {
             JsonArray pages = [];
+            long weight = Weight(item);
+            bool apart = heavy is not null && (weight > InlineItem || inline + weight > InlineTotal);
+            inline += apart ? 0 : weight;
+
+            JsonNode Put(byte[] bytes)
+            {
+                if (!apart)
+                {
+                    return Convert.ToBase64String(bytes);
+                }
+
+                string name = FilesFolder + Convert.ToHexStringLower(SHA256.HashData(bytes))[..24];
+                heavy![name] = bytes;
+                return new JsonObject { ["voce"] = name };
+            }
 
             foreach (TrashedPage page in item.Pages)
             {
@@ -112,10 +218,10 @@ public sealed partial class NoteTrash
 
                 foreach ((string entry, byte[] bytes) in page.Insets)
                 {
-                    insets[entry] = Convert.ToBase64String(bytes);
+                    insets[entry] = Put(bytes);
                 }
 
-                pages.Add(new JsonObject { ["id"] = page.Id, ["name"] = page.Name, ["xaml"] = Convert.ToBase64String(page.Xaml), ["insets"] = insets });
+                pages.Add(new JsonObject { ["id"] = page.Id, ["name"] = page.Name, ["xaml"] = Put(page.Xaml), ["insets"] = insets });
             }
 
             items.Add(new JsonObject
@@ -156,7 +262,7 @@ public sealed partial class NoteTrash
         }
 
         HashSet<string> books = new(after.Volumes.Select(volume => volume.Id), StringComparer.Ordinal);
-        int added = 0;
+        List<TrashedItem> added = [];
 
         foreach (IGrouping<string, ArchivedPage> group in gone.GroupBy(page => page.VolumeId))
         {
@@ -167,33 +273,56 @@ public sealed partial class NoteTrash
             // il libro intero e' sparito: una voce sola, che si riprende tutta insieme
             if (volume is not null && !books.Contains(volume.Id) && before.Pages.Where(page => page.VolumeId == volume.Id).All(page => !kept.Contains(page.Id)))
             {
-                Items.Insert(0, new TrashedItem(PageIds.Fresh(), TrashedItem.BookKind, bookName, volume.Id, bookName, nowUtc, pages));
-                added++;
+                added.Insert(0, new TrashedItem(PageIds.Fresh(), TrashedItem.BookKind, bookName, volume.Id, bookName, nowUtc, pages));
                 continue;
             }
 
             foreach (TrashedPage page in pages)
             {
-                Items.Insert(0, new TrashedItem(PageIds.Fresh(), TrashedItem.PageKind, page.Name, group.Key, bookName, nowUtc, [page]));
-                added++;
+                added.Insert(0, new TrashedItem(PageIds.Fresh(), TrashedItem.PageKind, page.Name, group.Key, bookName, nowUtc, [page]));
             }
         }
 
-        Trim(nowUtc);
-        return added;
+        Items.InsertRange(0, added);
+        Trim(nowUtc, Room(after));
+        TooHeavy = [.. added.Where(item => !Items.Contains(item))];
+        return added.Count - TooHeavy.Count;
     }
 
-    /// <summary>Via quello che e' nel cestino da piu' di 30 giorni, e i piu' vecchi oltre il peso massimo.</summary>
-    public void Trim(DateTime nowUtc)
+    /// <summary>
+    /// Quanto puo' pesare il cestino di questa nota: il suo massimo, o quello che resta della misura
+    /// massima della nota. Il cestino fa posto alla nota, mai il contrario.
+    /// </summary>
+    private static long Room(NoteArchive note)
+    {
+        long used = note.Pages.Sum(page => (long)page.Xaml.Length) + note.Insets.Values.Sum(bytes => (long)bytes.Length)
+            + note.Extras.Where(pair => !pair.Key.StartsWith(FilesFolder, StringComparison.Ordinal)).Sum(pair => (long)pair.Value.Length)
+            + NoteArchive.DataEntryNames.Where(name => name != NoteArchive.TrashEntry).Sum(name => (long)(note.DataOf(name)?.Length ?? 0));
+        return Math.Clamp(NoteArchive.MaxTotalBytes - used - (24L * 1024 * 1024), 0, MaxBytes);
+    }
+
+    /// <summary>
+    /// Via quello che e' nel cestino da piu' di 30 giorni, e i piu' vecchi oltre il peso massimo.
+    /// Una voce che da sola non ci sta (piu' di <paramref name="room"/>) lascia posto alle altre.
+    /// </summary>
+    public void Trim(DateTime nowUtc, long room = MaxBytes)
     {
         Items.RemoveAll(item => nowUtc - item.Deleted > Keep);
         long total = 0;
 
         for (int i = 0; i < Items.Count; i++)
         {
-            total += Items[i].Pages.Sum(page => page.Xaml.Length + page.Insets.Values.Sum(bytes => (long)bytes.Length));
+            long weight = Weight(Items[i]);
 
-            if (total > MaxBytes && i > 0)
+            if (weight > room)
+            {
+                Items.RemoveAt(i--);
+                continue;
+            }
+
+            total += weight;
+
+            if (total > room)
             {
                 Items.RemoveRange(i, Items.Count - i);
                 break;
@@ -203,7 +332,7 @@ public sealed partial class NoteTrash
 
     public TrashedItem? Find(string id) => Items.FirstOrDefault(item => item.Id == id);
 
-    private static readonly string[] Months = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+    private static string[] Months => [L.T("gen"), L.T("feb"), L.T("mar"), L.T("apr"), L.T("mag"), L.T("giu"), L.T("lug"), L.T("ago"), L.T("set"), L.T("ott"), L.T("nov"), L.T("dic")];
 
     /// <summary>
     /// Una voce del cestino in una riga: «Rete» · Lavoro · 14 apr, oppure Libro «Casa» · 3 fogli · 14 apr
@@ -213,25 +342,25 @@ public sealed partial class NoteTrash
     {
         DateTime when = item.Deleted.ToLocalTime();
         string day = when.Date == nowLocal.Date
-            ? "oggi alle " + when.ToString("HH:mm", CultureInfo.InvariantCulture)
+            ? L.T("oggi alle ") + when.ToString("HH:mm", CultureInfo.InvariantCulture)
             : $"{when.Day} {Months[when.Month - 1]}{(when.Year != nowLocal.Year ? " " + when.Year.ToString(CultureInfo.InvariantCulture) : string.Empty)}";
-        string name = item.Name.Trim().Length > 0 ? item.Name.Trim() : "Senza titolo";
+        string name = item.Name.Trim().Length > 0 ? item.Name.Trim() : L.T("Senza titolo");
 
         if (item.Kind == TrashedItem.BookKind)
         {
-            return $"Libro «{name}» · {(item.Pages.Count == 1 ? "1 foglio" : $"{item.Pages.Count} fogli")} · {day}";
+            return L.F($"Libro «{name}» · {(item.Pages.Count == 1 ? L.T("1 pagina") : L.F($"{item.Pages.Count} pagine"))} · {day}");
         }
 
-        return item.BookName.Trim().Length > 0 ? $"«{name}» · {item.BookName.Trim()} · {day}" : $"«{name}» · {day}";
+        return item.BookName.Trim().Length > 0 ? $"{L.Quote(name)} · {item.BookName.Trim()} · {day}" : $"{L.Quote(name)} · {day}";
     }
 
     /// <summary>Che cosa e' entrato nel cestino, per l'avviso: il foglio, o il libro con quanti fogli.</summary>
     public static string Arrived(TrashedItem item)
     {
-        string name = item.Name.Trim().Length > 0 ? item.Name.Trim() : "Senza titolo";
+        string name = item.Name.Trim().Length > 0 ? item.Name.Trim() : L.T("Senza titolo");
         return item.Kind == TrashedItem.BookKind
-            ? $"Libro «{name}» nel Cestino, con {(item.Pages.Count == 1 ? "il suo foglio" : $"i suoi {item.Pages.Count} fogli")}"
-            : $"«{name}» è nel Cestino";
+            ? L.F($"Libro «{name}» nel Cestino, con {(item.Pages.Count == 1 ? L.T("la sua pagina") : L.F($"le sue {item.Pages.Count} pagine"))}")
+            : L.F($"«{name}» è nel Cestino");
     }
 
     /// <summary>Via per sempre una voce.</summary>
@@ -256,8 +385,8 @@ public sealed partial class NoteTrash
 
         if (bookId.Length == 0)
         {
-            string name = item.BookName.Length > 0 ? item.BookName : "Recuperati";
-            ArchivedVolume fresh = new(PageIds.Fresh(), into.Volumes.Any(volume => volume.Name == name) ? $"{name} (recuperato)" : name);
+            string name = item.BookName.Length > 0 ? item.BookName : L.T("Recuperati");
+            ArchivedVolume fresh = new(PageIds.Fresh(), into.Volumes.Any(volume => volume.Name == name) ? L.F($"{name} (recuperato)") : name);
             into.Volumes.Add(fresh);
             bookId = fresh.Id;
         }
@@ -266,23 +395,12 @@ public sealed partial class NoteTrash
 
         foreach (TrashedPage page in item.Pages)
         {
-            string xaml = Encoding.UTF8.GetString(page.Xaml);
-
-            foreach ((string entry, byte[] bytes) in page.Insets)
-            {
-                // ogni riquadro con un id nuovo, e il foglio che lo indica con lui
-                string old = InsetId(entry);
-                string renamed = PageIds.Fresh();
-                into.Insets["riquadri/" + renamed + entry["riquadri/".Length..][old.Length..]] = bytes;
-                xaml = xaml.Replace("ducknote://riquadro/" + old, "ducknote://riquadro/" + renamed, StringComparison.Ordinal);
-            }
-
             // il foglio torna col suo id, se nessuno l'ha preso: i legami per id (la voce del
             // calendario di un intervento) lo ritrovano; se no uno nuovo
             string pageId = PageIds.IsValid(page.Id) && !into.Pages.Any(other => other.Id == page.Id) && !restored.Contains(page.Id)
                 ? page.Id
                 : PageIds.Fresh();
-            into.Pages.Add(new ArchivedPage(pageId, page.Name, Encoding.UTF8.GetBytes(xaml), bookId));
+            into.Pages.Add(new ArchivedPage(pageId, page.Name, Unpack(page, into), bookId));
             restored.Add(pageId);
         }
 
@@ -290,10 +408,60 @@ public sealed partial class NoteTrash
         return restored;
     }
 
+    /// <summary>
+    /// Mette nella nota i riquadri di un foglio, ognuno con un id nuovo, e torna il foglio che li
+    /// indica: chi cambia un disegno qui non lo cambia nella pagina da cui e' stato copiato.
+    /// </summary>
+    /// <param name="page">Il foglio coi suoi riquadri.</param>
+    /// <param name="into">La nota.</param>
+    /// <param name="only">Solo questi riquadri (null: tutti).</param>
+    public static byte[] Unpack(TrashedPage page, NoteArchive into, Func<string, bool>? only = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(into);
+        string xaml = Encoding.UTF8.GetString(page.Xaml);
+
+        foreach ((string entry, byte[] bytes) in page.Insets.Where(pair => only?.Invoke(pair.Key) != false))
+        {
+            string old = InsetId(entry);
+            string renamed = PageIds.Fresh();
+            into.Insets["riquadri/" + renamed + entry["riquadri/".Length..][old.Length..]] = bytes;
+            xaml = Regex.Replace(xaml, "ducknote://riquadro/" + Regex.Escape(old) + "(?![A-Za-z0-9_-])", "ducknote://riquadro/" + renamed);
+        }
+
+        return Encoding.UTF8.GetBytes(xaml);
+    }
+
+    /// <summary>
+    /// Una pagina torna a una versione di prima, disegni e grafici compresi: al posto di quelli di
+    /// adesso, o con un id nuovo se li mostra anche un'altra pagina, che resta com'e'.
+    /// </summary>
+    public static void PutBack(TrashedPage old, NoteArchive into)
+    {
+        ArgumentNullException.ThrowIfNull(old);
+        ArgumentNullException.ThrowIfNull(into);
+        int at = into.Pages.FindIndex(page => page.Id == old.Id);
+        HashSet<string> elsewhere = [.. into.Pages.Where(page => page.Id != old.Id).SelectMany(page => InsetsOf(into, page.Xaml).Keys)];
+        byte[] xaml = Unpack(old, into, entry => elsewhere.Contains(entry) && !into.Insets[entry].AsSpan().SequenceEqual(old.Insets[entry]));
+
+        foreach ((string entry, byte[] bytes) in old.Insets.Where(pair => !elsewhere.Contains(pair.Key)))
+        {
+            into.Insets[entry] = bytes;
+        }
+
+        into.Pages[at] = into.Pages[at] with { Name = old.Name, Xaml = xaml };
+    }
+
     /// <summary>I riquadri che un foglio mostra, presi dall'archivio di prima.</summary>
-    private static Dictionary<string, byte[]> InsetsOf(NoteArchive archive, byte[] xaml)
+    public static Dictionary<string, byte[]> InsetsOf(NoteArchive archive, byte[] xaml)
     {
         Dictionary<string, byte[]> found = new(StringComparer.Ordinal);
+
+        if (archive.Insets.Count == 0 || xaml.AsSpan().IndexOf("ducknote://riquadro/"u8) < 0)
+        {
+            return found;
+        }
+
         string text = Encoding.UTF8.GetString(xaml);
 
         foreach (Match match in InsetLink().Matches(text))
@@ -325,8 +493,13 @@ public sealed partial class NoteTrash
 
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
-    private static byte[]? Bytes(JsonNode? node)
+    private static byte[]? Bytes(JsonNode? node, IReadOnlyDictionary<string, byte[]>? files)
     {
+        if (node is JsonObject apart)
+        {
+            return Text(apart["voce"]) is { } name ? files?.GetValueOrDefault(name) : null;
+        }
+
         try
         {
             return Text(node) is { } text ? Convert.FromBase64String(text) : null;

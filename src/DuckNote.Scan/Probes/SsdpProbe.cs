@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace DuckNote.Scan.Probes;
@@ -11,6 +12,9 @@ public sealed record SsdpFindings(string Server, string Location, string Device,
 public static partial class SsdpProbe
 {
     private const int Port = 1900;
+
+    /// <summary>Una scheda vera sta in pochi KB: il nome e il modello sono all'inizio.</summary>
+    private const int MostDescription = 128 * 1024;
 
     public static async Task<SsdpFindings> AskAsync(
         string address, TimeSpan timeout, CancellationToken cancellationToken = default)
@@ -28,14 +32,29 @@ public static partial class SsdpProbe
         }
 
         SsdpFindings found = ReadReply(Encoding.ASCII.GetString(reply));
-        if (!found.Location.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            && !found.Location.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+
+        if (DescriptionOf(found.Location, address) is not { } page)
         {
             return found;
         }
 
-        string device = await ReadDescriptionAsync(found.Location, cancellationToken).ConfigureAwait(false);
+        string device = await ReadDescriptionAsync(page, cancellationToken).ConfigureAwait(false);
         return found with { Device = device };
+    }
+
+    /// <summary>
+    /// La scheda del dispositivo si legge solo da lui: la risposta la scrive chi risponde, e un
+    /// indirizzo di un altro (il router, un servizio di questo computer) farebbe partire da qui
+    /// una richiesta che nessuno ha chiesto. Null se non e' una pagina http di quell'host.
+    /// </summary>
+    public static Uri? DescriptionOf(string location, string address)
+    {
+        if (!Uri.TryCreate(location, UriKind.Absolute, out Uri? page) || page.Scheme is not ("http" or "https") || page.UserInfo.Length > 0)
+        {
+            return null;
+        }
+
+        return IPAddress.TryParse(page.Host.Trim('[', ']'), out IPAddress? there) && IPAddress.TryParse(address, out IPAddress? asked) && there.Equals(asked) ? page : null;
     }
 
     public static SsdpFindings ReadReply(string reply) => new(
@@ -56,20 +75,31 @@ public static partial class SsdpProbe
         return string.Join(" / ", parts.Where(part => part.Length > 0));
     }
 
-    private static async Task<string> ReadDescriptionAsync(string location, CancellationToken cancellationToken)
+    internal static async Task<string> ReadDescriptionAsync(Uri page, CancellationToken cancellationToken)
     {
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMilliseconds(1500));
 
         try
         {
-            using HttpClient client = new();
+            // niente rimandi altrove, niente proxy, niente credenziali di questo computer
+            using SocketsHttpHandler direct = new() { AllowAutoRedirect = false, UseProxy = false, UseCookies = false, ConnectTimeout = TimeSpan.FromMilliseconds(1000) };
+            using HttpClient client = new(direct);
             client.DefaultRequestHeaders.Add("User-Agent", "DuckNote/2.0");
-            string xml = await client.GetStringAsync(location, deadline.Token).ConfigureAwait(false);
-            return ReadDescription(xml);
+            using HttpResponseMessage reply = await client.GetAsync(page, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+
+            if (!reply.IsSuccessStatusCode)
+            {
+                return string.Empty;
+            }
+
+            await using Stream body = await reply.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            byte[] first = new byte[MostDescription];
+            int read = await body.ReadAtLeastAsync(first, first.Length, throwOnEndOfStream: false, deadline.Token).ConfigureAwait(false);
+            return ReadDescription(Encoding.UTF8.GetString(first, 0, read));
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
-                                      or InvalidOperationException or UriFormatException)
+                                      or InvalidOperationException or IOException or UriFormatException)
         {
             return string.Empty;
         }

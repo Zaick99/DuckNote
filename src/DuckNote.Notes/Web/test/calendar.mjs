@@ -3,7 +3,7 @@
 // 2027. Uso: node test/calendar.mjs  (screenshot dei fallimenti in test/out/)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
-import { calendarHtml } from './page.mjs';
+import { calendarHtml, leftItalian } from './page.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -36,7 +36,7 @@ const messages = () => page.evaluate(() => dc.outbox());
 const ops = async () => (await messages()).filter((m) => m.t === 'op').map((m) => m.op);
 const doc = async () => JSON.parse(await page.evaluate(() => dc.doc));
 const load = async (data = null, options = {}) => {
-  await page.evaluate(([d, o]) => dc.load(d, o), [data, { today: TODAY, ...options }]);
+  await page.evaluate(([d, o]) => dc.load(d, o), [data, { today: TODAY, view: 'month', holidays: '', ...options }]);
   await messages();
   await page.mouse.move(5, 5);
 };
@@ -99,6 +99,133 @@ await check('tipo da tastiera: una sola tappa di Tab, frecce e Fine aggiornano l
   assert((await ops()).length === 0, 'la bozza non va salvata');
 });
 
+await check('ferie di due settimane: una barra per settimana, continua, e ogni giorno sa di farne parte', async () => {
+  await load();
+  await page.dblclick(cell('2027-04-26'));
+  await page.click('.dc-kind:has-text("Ferie")');
+  assert(await page.isChecked('.dc-editor .dc-switch'), 'tutto il giorno');
+  await page.click('.dc-dates .dm-choice:has-text("2 settimane")');
+  assert((await page.textContent('.dc-dates')).includes('da lun 26 aprile a dom 9 maggio 2027 · 14 giorni'), await page.textContent('.dc-dates'));
+  await page.fill('.dc-editor .dm-field.big', 'Mare');
+  await page.keyboard.press('Enter');
+  const [op] = await ops();
+  assert(op.item.kind === 'leave' && op.item.date === '2027-04-26' && op.item.end === '2027-05-09' && !op.item.time && !op.item.remind, JSON.stringify(op.item));
+
+  // una barra per settimana: larga sette giorni, tonda dove comincia e dove finisce
+  const bars = await page.$$eval('.dc-pill.bar', (els) => els.map((el) => {
+    const r = el.getBoundingClientRect();
+    const day = el.closest('.dc-cell');
+    const last = document.querySelectorAll('.dc-cell')[[...document.querySelectorAll('.dc-cell')].indexOf(day) + 6].getBoundingClientRect();
+    return { from: day.dataset.day, left: r.left - day.getBoundingClientRect().left, right: last.right - r.right, cls: el.className };
+  }));
+  assert(bars.map((b) => b.from).join() === '2027-04-26,2027-05-03', JSON.stringify(bars));
+  assert(Math.abs(bars[0].left - 4) < 1 && Math.abs(bars[0].right) < 1 && bars[0].cls.includes('after') && !bars[0].cls.includes('before'), JSON.stringify(bars[0]));
+  assert(Math.abs(bars[1].left) < 1 && Math.abs(bars[1].right - 4) < 1 && bars[1].cls.includes('before') && !bars[1].cls.includes('after'), JSON.stringify(bars[1]));
+
+  // il giorno in mezzo la dice, e non e' una cosa "in arrivo" due volte
+  await page.click(cell('2027-04-30'), { position: { x: 60, y: 80 } });
+  assert((await page.textContent('.dc-view > .dc-list')).includes('26 apr – 9 mag · giorno 5 di 14'), await page.textContent('.dc-view > .dc-list'));
+  assert((await page.getAttribute(cell('2027-04-30'), 'aria-label')).endsWith('1 voce: Mare'), 'nome della cella');
+  // un clic sulla barra la apre senza andare al suo primo giorno
+  const box = await page.locator('.dc-pill.bar >> nth=0').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.5, box.y + 8);
+  assert((await page.textContent('.dc-detail .dc-facts')).includes('14 giorni'), 'scheda');
+  assert((await page.$$eval('.dc-cell.selected', (els) => els.map((e) => e.dataset.day))).join() === '2027-04-29', 'il giorno scelto e\' quello del clic');
+});
+
+await check('trascinare una barra sposta tutti i suoi giorni di quanto si e\' mossa la mano', async () => {
+  const trip = item({ kind: 'leave', title: 'Viaggio', date: '2027-04-13', end: '2027-04-16' });
+  await load({ items: [trip] });
+  const from = await page.locator(cell('2027-04-15')).boundingBox();
+  const to = await page.locator(cell('2027-04-21')).boundingBox();
+  const bar = await page.locator('.dc-pill.bar').boundingBox();
+  await page.mouse.move(from.x + 40, bar.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 40, to.y + 60, { steps: 10 });
+  await page.mouse.up();
+  const [op] = await ops();
+  assert(op.item.date === '2027-04-19' && op.item.end === '2027-04-22', JSON.stringify(op.item));
+});
+
+await check('dal vuoto di un giorno a un altro nasce una voce che li copre tutti', async () => {
+  await load();
+  const from = await page.locator(cell('2027-04-22')).boundingBox();
+  const to = await page.locator(cell('2027-04-20')).boundingBox();
+  await page.mouse.move(from.x + 60, from.y + 70);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, to.y + 70, { steps: 8 });
+  assert((await page.$$('.dc-cell.range')).length === 3, 'i giorni coperti si accendono');
+  await page.mouse.up();
+  assert((await page.$$('.dc-cell.range')).length === 0, 'e si spengono');
+  await page.fill('.dc-editor .dm-field.big', 'Fiera');
+  await page.keyboard.press('Enter');
+  const [op] = await ops();
+  assert(op.item.kind === 'event' && op.item.date === '2027-04-20' && op.item.end === '2027-04-22' && !op.item.time, JSON.stringify(op.item));
+});
+
+await check('un compleanno torna ogni anno e dice quanti anni compie', async () => {
+  await load();
+  await page.dblclick(cell('2027-04-20'));
+  await page.click('.dc-kind:has-text("Compleanno")');
+  assert(!(await page.isVisible('.dc-dates .dc-switch')) && await page.isVisible('.dc-born'), 'chiede il giorno e l\'anno di nascita');
+  await page.fill('.dc-editor .dm-field.big', 'Anna');
+  await page.fill('.dc-born', '3000');
+  await page.keyboard.press('Enter');
+  await page.click('.dc-editor .dm-button.primary');
+  assert((await ops()).length === 0 && (await page.textContent('.dc-problem')).includes('2027'), 'un anno impossibile non si salva');
+  await page.fill('.dc-born', '1987');
+  await page.click('.dc-editor .dm-button.primary');
+  const [op] = await ops();
+  assert(op.item.kind === 'birthday' && op.item.repeat === 'year' && op.item.born === 1987 && JSON.stringify(op.item.remind) === '[1440,0]', JSON.stringify(op.item));
+  assert((await page.textContent(`${cell('2027-04-20')} .dc-pill-age`)) === '40', 'eta\' nella griglia');
+  assert((await page.textContent('.dc-view > .dc-list')).includes('compie 40 anni'), 'e nel giorno');
+  await page.evaluate(() => dc.show('2028-04-20'));
+  assert((await page.textContent(`${cell('2028-04-20')} .dc-pill-age`)) === '41', 'l\'anno dopo');
+});
+
+await check('piu\' voci lunghe nella stessa settimana: ognuna la sua riga, e il +N conta quelle che non entrano', async () => {
+  const viewport = page.viewportSize();
+  const long = (title, date, end) => item({ title, date, end });
+  try {
+    await load({ items: [long('A', '2027-04-12', '2027-04-14'), long('B', '2027-04-13', '2027-04-18'), long('C', '2027-04-15', '2027-04-16'), item({ title: 'Uno', date: '2027-04-13' })] });
+    const rows = await page.$$eval('.dc-week:nth-child(3) .dc-pill', (els) => els.map((el) => [el.textContent, Math.round(el.getBoundingClientRect().top)]));
+    const top = Object.fromEntries(rows);
+    // C prende la riga lasciata libera da A; Uno sta sotto le due barre
+    assert(top.A === top.C && top.B > top.A && top.Uno > top.B, JSON.stringify(rows));
+    await page.setViewportSize({ width: 1240, height: 460 });
+    await page.waitForSelector(`${cell('2027-04-13')} .dc-more`);
+    const counts = await page.$$eval('.dc-week:nth-child(3) .dc-cell', (els) => els.map((el) => el.querySelector('.dc-more')?.textContent ?? ''));
+    // una riga sola: la tengono A e C, intere; B e Uno si contano accanto al numero del giorno
+    assert(counts.join() === ',+2,+1,+1,+1,+1,+1', counts.join());
+    assert((await page.$$eval('.dc-week:nth-child(3) .dc-pill', (els) => els.map((el) => el.textContent))).join() === 'A,C', 'le barre che restano');
+    assert(await page.isVisible(`${cell('2027-04-13')} .dc-cell-head .dc-more`) && await page.isVisible(`${cell('2027-04-17')} .dc-items .dc-more`), 'dove sta il +N');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+await check('una cosa da fare di piu\' giorni e\' in ritardo solo quando sono passati tutti', async () => {
+  await load({ items: [item({ kind: 'todo', title: 'Inventario', date: '2027-04-12', end: '2027-04-15' }), item({ kind: 'todo', title: 'Etichette', date: '2027-04-08', end: '2027-04-12' })] });
+  assert((await page.textContent('#dc-overdue')).includes('Etichette') && !(await page.textContent('#dc-overdue')).includes('Inventario'), 'in ritardo');
+  assert((await page.textContent('.dc-view > .dc-list')).includes('Inventario'), 'oggi');
+});
+
+await check('il colore scelto vale al posto di quello del tipo, e la fine non sta prima dell\'inizio', async () => {
+  await load();
+  await page.click('.dc-new');
+  await page.fill('.dc-editor .dm-field.big', 'Riunione');
+  await page.click('.dc-color[title="Viola"]');
+  await page.fill('.dc-when .dc-time >> nth=1', '08:00');
+  await page.click('.dc-editor .dm-button.primary');
+  assert((await page.textContent('.dc-problem')).includes('ora di fine'), 'ora di fine');
+  await page.fill('.dc-when .dc-time >> nth=1', '10:30');
+  await page.click('.dc-editor .dm-button.primary');
+  const [op] = await ops();
+  assert(op.item.color === 'Purple' && op.item.time === '09:00' && op.item.to === '10:30', JSON.stringify(op.item));
+  assert((await page.getAttribute('.dc-pill', 'style')).includes('--c-Purple'), 'colore nella griglia');
+  assert((await page.textContent('.dc-view > .dc-list')).includes('09:00 – 10:30'), 'da quando a quando');
+});
+
 await check('un titolo vuoto non si salva', async () => {
   await load();
   await page.click('.dc-new');
@@ -156,7 +283,7 @@ await check('eliminare una volta sola e poi annullare', async () => {
   assert(!(await pills('2027-04-19')).includes('Stand-up') && (await pills('2027-04-26')).includes('Stand-up'), 'solo quella volta');
   await page.click('.dc-toast .dm-link-button');
   [op] = await ops();
-  assert(op.op === 'put' && (op.item.skip ?? []).length === 0, JSON.stringify(op));
+  assert(op.op === 'back' && (op.items[0].item.skip ?? []).length === 0, JSON.stringify(op));
   assert((await pills('2027-04-19')).includes('Stand-up'), 'tornata');
 });
 
@@ -209,7 +336,7 @@ await check('Elimina nella scheda chiede sempre conferma', async () => {
   assert((await pills(TODAY)).length === 0 && await page.isVisible('.dc-day-head'), 'eliminata');
   await page.click('.dc-toast .dm-link-button');
   [op] = await ops();
-  assert(op?.op === 'put' && op.item.id === call.id, JSON.stringify(op));
+  assert(op?.op === 'back' && op.items[0].item.id === call.id, JSON.stringify(op));
 });
 
 await check('avviso lungo: resta nella finestra e si chiude senza annullare', async () => {
@@ -501,13 +628,15 @@ await check('griglia vera per i lettori di schermo: settimane in righe, voce apr
 
 await check('Esporta: un file .ics, di serie riservato', async () => {
   await load({ items: [item({ title: 'Riunione' })] });
-  await page.click('[aria-label="Esporta il calendario"]');
+  await page.click('[aria-label="Opzioni del calendario"]');
+  await page.click('.dc-options .dm-button:has-text("Esporta")');
   assert(await page.isVisible('.dm-ask'), 'doveva chiedere come esportare');
   assert((await page.evaluate(() => document.activeElement?.textContent)) === 'Riservato', 'di serie il file riservato');
   await page.keyboard.press('Enter');
   const sent = (await messages()).filter((m) => m.t === 'export');
   assert(sent.length === 1 && sent[0].format === 'ics' && sent[0].details === false, JSON.stringify(sent));
-  await page.click('[aria-label="Esporta il calendario"]');
+  await page.click('[aria-label="Opzioni del calendario"]');
+  await page.click('.dc-options .dm-button:has-text("Esporta")');
   await page.click('.dm-ask .dm-button:has-text("Con titoli e appunti")');
   const again = (await messages()).filter((m) => m.t === 'export');
   assert(again.length === 1 && again[0].details === true, JSON.stringify(again));
@@ -544,7 +673,7 @@ await check('un attivita nata da una riga apre il suo foglio sulla riga e resta 
   await load({ items: [task] }, { sheets: { fff000aaa111: 'Stampanti' } });
   await page.click(`${cell(TODAY)} .dc-pill`);
   const facts = await page.textContent('.dc-detail .dc-facts');
-  assert(facts.includes('Dal foglio') && facts.includes('Stampanti') && !facts.includes('Intervento'), facts);
+  assert(facts.includes('Dalla pagina') && facts.includes('Stampanti') && !facts.includes('Intervento'), facts);
   assert(!(await page.isVisible('.dc-detail .dm-button:has-text("Apri intervento")')), 'non e un intervento');
   await page.click('.dc-detail .dc-facts button:has-text("Stampanti")');
   const sent = (await messages()).filter((m) => m.t === 'row');
@@ -839,6 +968,348 @@ await check('il ridimensionamento del mese conserva il fuoco sulla voce o sul su
     assert(await page.isVisible(`${cell(day)}.selected`), 'Invio non apre il giorno');
   } finally {
     await page.setViewportSize(viewport);
+  }
+});
+
+// ------------------------------------------------------------------ la settimana
+
+const weekly = (data, options = {}) => load(data, { view: 'week', clock: 640, ...options });
+const column = (day) => `.dc-wk-col[data-day="${day}"]`;
+const block = (title) => page.locator('.dc-block', { hasText: title }).first();
+/** Il punto di una colonna a un'ora (in minuti), portata in vista se serve. */
+const at = async (day, minutes) => {
+  const box = await page.evaluate(([sel, m]) => {
+    const grid = document.querySelector('.dc-wk');
+    const el = document.querySelector(sel);
+    const top = document.querySelector('.dc-wk-top').offsetHeight;
+    const y = (m / 1440) * el.offsetHeight;
+    if (y < grid.scrollTop + 60 || y > grid.scrollTop + grid.clientHeight - top - 60) grid.scrollTop = y - (grid.clientHeight - top) / 2;
+    const r = el.getBoundingClientRect();
+    return { x: r.left, width: r.width, y: r.top + y };
+  }, [column(day), minutes]);
+  return { x: box.x + box.width / 2, y: box.y };
+};
+
+await check('settimana: sette colonne, numero ISO, giornate intere in cima, ore al loro posto', async () => {
+  await load();
+  await page.click('.dc-toolbar .dm-segment-item:has-text("Settimana")');
+  const sent = (await messages()).filter((m) => m.t === 'prefs');
+  assert(sent.length === 1 && sent[0].view === 'week' && sent[0].holidays === 'none', JSON.stringify(sent));
+  assert((await page.textContent('.dc-title')) === '12 – 18 aprile 2027', await page.textContent('.dc-title'));
+  assert((await page.textContent('.dc-wk-corner')) === 'S15', await page.textContent('.dc-wk-corner'));
+  assert(await page.isHidden('.dc-grid') && (await page.$$('.dc-wk-col')).length === 7, 'colonne');
+  await weekly({ items: [
+    item({ title: 'Riunione', time: '09:30', to: '11:00' }), item({ title: 'Ferie', kind: 'leave', date: '2027-04-15', end: '2027-04-20' }),
+    item({ title: 'Corso', time: '10:00', to: '12:00' }), item({ title: 'Pranzo', time: '13:00' }),
+  ] });
+  assert(await page.isVisible('.dc-wk-top .dc-pill.bar.after:has-text("Ferie")'), 'barra delle ferie');
+  const box = await page.evaluate(() => [...document.querySelectorAll('.dc-block')].map((el) => [el.querySelector('.dc-block-title').textContent, el.offsetTop, el.offsetHeight, el.offsetLeft]));
+  const hour = await page.evaluate(() => document.querySelector('.dc-wk-body').offsetHeight / 24);
+  const [first, second, third] = box;
+  assert(Math.abs(first[1] - 9.5 * hour) <= 2 && Math.abs(first[2] - 1.5 * hour) <= 3, JSON.stringify(box));
+  assert(second[0] === 'Corso' && second[3] > first[3] + 20, `affiancati: ${JSON.stringify(box)}`);
+  assert(third[0] === 'Pranzo' && third[3] === first[3] && Math.abs(third[2] - hour / 2) <= 3, `senza fine: ${JSON.stringify(box)}`);
+  // la riga di adesso (10:40) sta solo nella colonna di oggi
+  assert((await page.$$('.dc-wk-now')).length === 1 && (await page.textContent('.dc-wk-clock')) === '10:40', 'adesso');
+  assert(await page.evaluate((sel) => !!document.querySelector(sel), `${column(TODAY)} .dc-wk-now`), 'colonna di adesso');
+});
+
+await check('settimana: trascinare nel vuoto sceglie le ore, e cambiando tipo restano', async () => {
+  await weekly(null);
+  const a = await at('2027-04-15', 14 * 60 + 5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  const b = await at('2027-04-15', 15 * 60 + 25);
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  assert((await page.textContent('.dc-block.draft .dc-block-time')) === '14:00 – 15:30', await page.textContent('.dc-block.draft .dc-block-time'));
+  await page.mouse.up();
+  await page.click('.dc-kinds .dc-kind:has-text("Da fare")');
+  await page.fill('.dc-editor .dm-field.big', 'Cambiare lo switch');
+  assert((await page.textContent('.dc-block.draft')).startsWith('Cambiare lo switch'), 'la bozza si vede nella settimana');
+  await page.keyboard.press('Enter');
+  const [op] = await ops();
+  assert(op.item.date === '2027-04-15' && op.item.time === '14:00' && op.item.to === '15:30' && op.item.kind === 'todo', JSON.stringify(op.item));
+  assert(!(await page.$('.dc-block.draft')), 'la bozza resta');
+});
+
+await check('settimana: un appuntamento si sposta di ora e giorno, si allunga dal bordo, e si torna indietro', async () => {
+  await weekly({ items: [item({ id: 'eab', title: 'Riunione', time: '09:00', to: '10:00' })] });
+  let from = await at(TODAY, 9 * 60 + 20);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  let to = await at('2027-04-16', 11 * 60 + 52);
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  let [op] = await ops();
+  assert(op.item.date === '2027-04-16' && op.item.time === '11:30' && op.item.to === '12:30', JSON.stringify(op.item));
+  assert((await page.textContent('.dc-toast-text')).includes('16 apr, 11:30'), await page.textContent('.dc-toast-text'));
+
+  from = await at('2027-04-16', 12 * 60 + 28);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  to = await at('2027-04-16', 13 * 60 + 16);
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  [op] = await ops();
+  assert(op.item.time === '11:30' && op.item.to === '13:15', JSON.stringify(op.item));
+  await page.click('.dc-toast .dm-link-button');
+  [op] = await ops();
+  assert(op.items[0].item.to === '12:30', `annulla: ${JSON.stringify(op)}`);
+
+  // Esc mentre si trascina lascia tutto com'e'; un clic apre la voce
+  from = await at('2027-04-16', 11 * 60 + 45);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + 90, { steps: 4 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert((await ops()).length === 0 && !(await page.$('.dc-block.moving')), 'Esc non annulla');
+  await block('Riunione').click();
+  assert(await page.isVisible('.dc-detail') && (await block('Riunione').getAttribute('class')).includes('open'), 'il clic apre la voce');
+});
+
+await check('settimana: quelle che si ripetono non si spostano; niente trascinamenti in sola lettura', async () => {
+  await weekly({ items: [item({ title: 'Copia', time: '09:00', to: '10:00', repeat: 'week' })] });
+  const drag = async () => {
+    const a = await at(TODAY, 9 * 60 + 20);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x, a.y + 80, { steps: 4 });
+    await page.mouse.up();
+  };
+  await drag();
+  assert((await ops()).length === 0, 'spostata');
+  await weekly({ items: [item({ title: 'Riunione', time: '09:00', to: '10:00' })] }, { readonly: true });
+  await drag();
+  const empty = await at(TODAY, 15 * 60);
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.down();
+  await page.mouse.move(empty.x, empty.y + 70, { steps: 4 });
+  await page.mouse.up();
+  assert((await ops()).length === 0 && !(await page.isVisible('.dc-editor')), 'modifiche in sola lettura');
+  await page.evaluate(() => dc.readonly(false));
+});
+
+await check('settimana: tastiera, giornata intera col doppio clic, ferie trascinate, ritorno al mese', async () => {
+  await weekly(null);
+  await page.keyboard.press('PageDown');
+  assert((await page.textContent('.dc-title')) === '19 – 25 aprile 2027', await page.textContent('.dc-title'));
+  await page.keyboard.press('PageDown');
+  assert((await page.textContent('.dc-title')) === '26 apr – 2 mag 2027', await page.textContent('.dc-title'));
+  await page.keyboard.press('t');
+  await page.keyboard.press('ArrowRight');
+  assert((await page.evaluate(() => dc.state.selected)) === '2027-04-15', 'freccia');
+  const before = await page.evaluate(() => document.querySelector('.dc-wk').scrollTop);
+  await page.keyboard.press('ArrowDown');
+  assert((await page.evaluate(() => document.querySelector('.dc-wk').scrollTop)) > before, 'le ore non scorrono');
+  assert((await page.evaluate(() => dc.state.selected)) === '2027-04-15', 'la freccia in giu\' cambia giorno');
+
+  const all = (day) => `.dc-wk-all[data-day="${day}"]`;
+  await page.dblclick(all('2027-04-13'));
+  assert(await page.isChecked('.dc-editor .dc-switch'), 'tutto il giorno');
+  await page.keyboard.press('Escape');
+  await page.dragAndDrop(all('2027-04-12'), all('2027-04-14'));
+  await page.click('.dc-kinds .dc-kind:has-text("Ferie")');
+  await page.fill('.dc-editor .dm-field.big', 'Mare');
+  await page.keyboard.press('Enter');
+  const [op] = await ops();
+  assert(op.item.date === '2027-04-12' && op.item.end === '2027-04-14' && !op.item.time, JSON.stringify(op.item));
+  await page.click('.dc-title');
+  await page.keyboard.press('m');
+  assert(await page.isVisible('.dc-grid') && await page.isHidden('.dc-wk'), 'ritorno al mese');
+  assert((await page.textContent('.dc-title')) === 'Aprile 2027', 'titolo del mese');
+});
+
+await check('settimana: la voce aperta dal pannello si porta in vista; a mezzanotte finisce alle 23:59', async () => {
+  await weekly({ items: [item({ title: 'Aggiornamento notturno', date: TODAY, time: '22:00', to: '23:30' })] });
+  await page.click('.dc-row:has-text("Aggiornamento notturno")');
+  const seen = await page.evaluate(() => {
+    const r = document.querySelector('.dc-block.open').getBoundingClientRect();
+    const g = document.querySelector('.dc-wk').getBoundingClientRect();
+    return r.top >= g.top && r.bottom <= g.bottom;
+  });
+  assert(seen, 'fuori vista');
+  const from = await at(TODAY, 23 * 60 + 28);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + 300, { steps: 5 });
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  const [op] = await ops();
+  assert(op?.item.to === '23:59', JSON.stringify(op));
+});
+
+await check('festivita\': numero rosso e nome, anche nel pannello; si sceglie il paese o nessuna', async () => {
+  await load({ items: [item({ title: 'Ferie al mare', kind: 'leave', date: '2027-08-09', end: '2027-08-22' })] }, { holidays: 'IT' });
+  assert((await page.textContent(`${cell('2027-04-25')} .dc-holiday`)) === 'Festa della Liberazione', 'il 25 aprile');
+  assert((await page.textContent(`${cell('2027-03-29')} .dc-holiday`)) === 'Lunedì dell\'Angelo', 'Pasquetta');
+  assert((await page.getAttribute(cell('2027-04-25'), 'aria-label')).includes('Festa della Liberazione'), 'lettore di schermo');
+  await page.click(cell('2027-04-25'));
+  assert((await page.textContent('.dc-day-holiday')) === 'Festa della Liberazione', 'pannello');
+  await page.evaluate(() => dc.show('2027-08-09', null));
+  await page.click('.dc-row:has-text("Ferie al mare")');
+  // dal 9 al 22 agosto: dieci giorni feriali; Ferragosto cade di domenica
+  assert((await page.textContent('.dc-facts')).includes('14 giorni, 10 lavorativi'), await page.textContent('.dc-facts'));
+  await messages();
+  await page.click('[aria-label="Opzioni del calendario"]');
+  await page.selectOption('.dc-options select', 'US');
+  let [sent] = (await messages()).filter((m) => m.t === 'prefs');
+  assert(sent.holidays === 'US' && sent.view === 'month', JSON.stringify(sent));
+  await page.selectOption('.dc-options select', '');
+  [sent] = (await messages()).filter((m) => m.t === 'prefs');
+  assert(sent.holidays === 'none' && !(await page.$('.dc-holiday')), JSON.stringify(sent));
+  await page.keyboard.press('Escape');
+});
+
+await check('i pulsanti della voce stanno nel pannello anche con le parole più lunghe', async () => {
+  await load({ items: [item({ title: 'Toner', kind: 'task' })] });
+  await page.click('.dc-pill:has-text("Toner")');
+  const spill = () => page.evaluate(() => {
+    const edge = document.querySelector('.dc-detail').getBoundingClientRect().right;
+    return [...document.querySelectorAll('.dc-detail .dc-editor-buttons .dm-button')].filter((one) => one.getBoundingClientRect().right > edge).map((one) => one.textContent);
+  });
+  assert((await spill()).length === 0, `fuori: ${await spill()}`);
+  await page.evaluate(() => { document.querySelector('.dc-intervention span').textContent = 'Open the work order of this item'; });
+  assert((await spill()).length === 0, `fuori: ${await spill()}`);
+  await page.keyboard.press('Escape');
+});
+
+await check('eliminata per sbaglio: Ctrl+Z, il Cestino, e quello che non si riprende più', async () => {
+  const lift = item({ title: 'Tecnico UPS', time: '10:00', notes: 'Portare le batterie' });
+  const other = item({ title: 'Altro', date: '2027-04-15' });
+  await load({ items: [lift, other] });
+  const remove = async (title, key) => {
+    await page.click(`.dc-pill:has-text("${title}")`);
+    if (key) await page.keyboard.press(key);
+    else await page.click('.dc-detail .dc-delete');
+    await page.click('.dm-ask .dm-button.danger');
+  };
+  // Canc sulla voce aperta chiede, come il pulsante
+  await remove('Tecnico UPS', 'Delete');
+  assert((await page.textContent('.dc-toast')).includes('«Tecnico UPS» è nel Cestino'), await page.textContent('.dc-toast'));
+  await messages();
+
+  // Ctrl+Z la rimette com'era, Ctrl+Maiusc+Z la toglie di nuovo (e torna nel cestino)
+  await page.keyboard.press('Control+z');
+  let [op] = await ops();
+  assert(op.op === 'back' && op.items[0].item.notes === 'Portare le batterie', JSON.stringify(op));
+  assert((await pills(TODAY)).includes('Tecnico UPS') && !(await doc()).trash, 'Ctrl+Z non l ha rimessa');
+  await page.keyboard.press('Control+Shift+z');
+  assert(!(await pills(TODAY)).includes('Tecnico UPS') && (await doc()).trash.length === 1, 'Ripeti non l ha tolta');
+  await remove('Altro');
+
+  await page.click('[aria-label="Opzioni del calendario"]');
+  assert((await page.textContent('.dc-options-list .dm-count')) === '2', 'quante nel cestino');
+  await page.click('.dc-options .dm-button:has-text("Cestino")');
+  assert((await page.textContent('.dc-trash')).includes('ancora 30 giorni'), await page.textContent('.dc-trash'));
+  await messages();
+  await page.click('.dc-restore[aria-label="Riprendi «Tecnico UPS»"]');
+  [op] = await ops();
+  assert(op.op === 'restore' && op.id === lift.id && (await pills(TODAY)).includes('Tecnico UPS'), JSON.stringify(op));
+  assert((await doc()).items.find((one) => one.id === lift.id).notes === 'Portare le batterie', 'gli appunti');
+  // Annulla di una ripresa la rimette nel cestino, non la perde
+  await page.keyboard.press('Control+z');
+  assert((await doc()).trash.length === 2, 'Annulla di una ripresa ha perso la voce');
+  await page.click('.dc-trash .dm-button:has-text("Svuota")');
+  await page.click('.dm-ask .dm-button.danger');
+  assert(!(await doc()).trash && await page.isVisible('.dc-trash .dc-empty'), 'non si è svuotato');
+  await page.click('.dc-trash .dm-button:has-text("Chiudi")');
+  assert(await page.isVisible('.dc-day-head'), 'torna al giorno');
+});
+
+await check('Annulla non passa sopra a un cambiamento arrivato da un altro computer', async () => {
+  const one = item({ title: 'Riunione', time: '10:00' });
+  await load({ items: [one] });
+  await page.click('.dc-pill:has-text("Riunione")');
+  await page.click('.dc-detail .dc-edit');
+  await page.fill('.dc-editor .dm-field.big', 'Riunione lunga');
+  await page.keyboard.press('Enter');
+  await page.evaluate((x) => dc.data({ items: [{ ...x, title: 'Scritta altrove' }] }), one);
+  await messages();
+  await page.keyboard.press('Control+z');
+  assert((await ops()).length === 0 && (await pills(TODAY)).includes('Scritta altrove'), 'ha riscritto sopra');
+  assert((await page.textContent('.dc-toast')).includes('Nel frattempo'), await page.textContent('.dc-toast'));
+  // in un campo Ctrl+Z resta del campo
+  await page.focus('.dc-toolbar .dm-search-box input');
+  await page.keyboard.press('Control+z');
+  assert((await ops()).length === 0, 'Ctrl+Z nella ricerca ha toccato il calendario');
+  await page.keyboard.press('Escape');
+});
+
+await check('importa un file .ics: dice cosa entra, chiede, e si annulla in un colpo', async () => {
+  const here = item({ id: 'egia', title: 'C è già' });
+  await load({ items: [here] });
+  await page.click('[aria-label="Opzioni del calendario"]');
+  await page.click('.dc-options .dm-button:has-text("Importa")');
+  assert((await messages()).some((m) => m.t === 'import' && m.format === 'ics'), 'non ha chiesto il file');
+  const items = [here, item({ id: 'ia1', title: 'Manutenzione', date: '2027-04-20' }), item({ id: 'ia2', title: 'Vecchia', date: '2026-01-10' }), item({ id: 'ia3', title: 'Backup', date: '2027-05-02', repeat: 'week' })];
+  await page.evaluate((list) => dc.imported({ file: 'lavoro.ics', items: list, simplified: 1, unread: 2, beyond: 3 }), items);
+  const asked = await page.textContent('.dm-ask');
+  assert(asked.includes('Importare 3 voci da «lavoro.ics»?') && asked.includes('Manutenzione') && !asked.includes('Vecchia') && asked.includes('e un\'altra') && asked.includes('1 voce c\'è già') && asked.includes('3 voci restano fuori'), asked);
+  await page.click('.dm-ask .dm-button.primary');
+  let [op] = await ops();
+  assert(op.op === 'import' && op.items.length === 3 && (await doc()).items.length === 4, JSON.stringify(op));
+  assert((await page.textContent('.dc-day-num')) === '20', 'va al primo giorno importato');
+  await page.click('.dc-toast .dm-link-button');
+  assert((await doc()).items.length === 1 && !(await doc()).trash, 'Annulla non toglie le importate, o riempie il cestino');
+  // lo stesso file un'altra volta
+  await page.evaluate((list) => dc.imported({ file: 'lavoro.ics', items: list }), [here]);
+  assert(!(await page.$('.dm-ask')) && (await page.textContent('.dc-toast')).includes('sono già tutte'), 'non dice che ci sono già');
+});
+
+await check('di notte si legge fino a che ora; di piu giorni da che ora a che ora', async () => {
+  await load({ items: [
+    item({ id: 'notte', title: 'Finestra fibra', date: '2027-04-16', end: '2027-04-17', time: '22:00', to: '01:00' }),
+    item({ id: 'corso', title: 'Corso', date: '2027-04-18', end: '2027-04-20', time: '09:00', to: '17:00' })] });
+  const side = await page.textContent('.dc-panel');
+  assert(side.includes('22:00 – 01:00 del giorno dopo') && side.includes('3 giorni, dalle 09:00 alle 17:00'), side);
+});
+
+await check('Aggiungi resta in vista anche se i campi non ci stanno', async () => {
+  await load();
+  await page.setViewportSize({ width: 1240, height: 480 });
+  await page.click('.dc-new');
+  const button = await page.locator('.dc-editor .dm-button.primary').boundingBox();
+  assert(button.y + button.height <= 480, JSON.stringify(button));
+  await page.setViewportSize({ width: 1240, height: 800 });
+  await page.keyboard.press('Escape');
+});
+
+await check('in inglese: mese, giorno, editor e certificati non hanno parole italiane; martedì è Tue e marzo Mar', async () => {
+  const other = await browser.newPage({ viewport: { width: 1240, height: 800 } });
+  try {
+    await other.emulateMedia({ reducedMotion: 'reduce' });
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.setContent(calendarHtml('light', 'en'));
+    await other.evaluate(([items, today]) => dc.load({ items }, { today, holidays: 'IT' }), [[
+      { id: 'e1', kind: 'leave', title: 'Sicily', date: '2027-04-13', end: '2027-04-16' },
+      { id: 'e2', kind: 'birthday', title: 'Anna', date: '1987-03-30', repeat: 'year' },
+      { id: 'e3', kind: 'todo', title: 'Toner', date: '2027-04-01', done: [] },
+      { id: 'e4', kind: 'deadline', title: 'Domain', date: '2027-04-20', time: '09:00' },
+    ], TODAY]);
+    const clean = async (where) => { await other.waitForTimeout(80); const left = await leftItalian(other); assert(left.length === 0, `${where}: ${left.join(' | ')}`); };
+    await clean('mese');
+    assert((await other.textContent('.dc-title')) === 'April 2027', await other.textContent('.dc-title'));
+    assert((await other.textContent('.dc-day-name')) === 'Wednesday', await other.textContent('.dc-day-name'));
+    assert((await other.textContent('.dc-weekdays')).replace(/\s+/g, '').startsWith('MonTueWed'), await other.textContent('.dc-weekdays'));
+    for (const kind of ['Appointment', 'Holiday', 'Birthday', 'To do', 'Due date', 'Note']) {
+      await other.click('button:has-text("New")');
+      await other.click(`.dc-editor button:has-text("${kind}")`);
+      await clean(kind);
+      if (kind === 'Birthday') assert((await other.textContent('.dc-editor')).includes('Year of birth'), 'anno di nascita');
+      await other.keyboard.press('Escape');
+    }
+    await other.click('button:has-text("Certificates")');
+    await clean('certificati');
+    await other.click('[aria-label="Calendar options"]');
+    await other.selectOption('.dc-options select', 'IT');
+    await clean('opzioni');
+    await other.keyboard.press('Escape');
+    await other.keyboard.press('w');
+    await clean('settimana');
+    assert((await other.textContent('.dc-title')) === '12 – 18 April 2027', await other.textContent('.dc-title'));
+  } finally {
+    await other.close();
   }
 });
 

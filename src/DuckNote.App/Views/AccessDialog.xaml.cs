@@ -25,7 +25,7 @@ public partial class AccessDialog : Window
 {
     /// <summary>Le versioni di SNMP come le scrive l'accesso e come si leggono.</summary>
     internal static readonly (string Value, string Label)[] Versions =
-        [("2c", "2c (e 1, se l'apparato parla solo quello)"), ("1", "Solo 1 (apparati vecchi)"), ("3", "3 (utente)"), ("3+2c", "3, poi 2c")];
+        [("2c", L.T("2c (e 1, se l'apparato parla solo quello)")), ("1", L.T("Solo 1 (apparati vecchi)")), ("3", L.T("3 (utente)")), ("3+2c", L.T("3, poi 2c"))];
 
     internal static readonly SnmpAuth[] Auths = [SnmpAuth.Auto, SnmpAuth.Md5, SnmpAuth.Sha1, SnmpAuth.Sha224, SnmpAuth.Sha256, SnmpAuth.Sha384, SnmpAuth.Sha512];
 
@@ -49,9 +49,9 @@ public partial class AccessDialog : Window
         AccessProfile shown = profile?.Copy() ?? preset?.Copy() ?? new AccessProfile();
         _certificates = new Dictionary<string, string>(shown.Certificates, StringComparer.Ordinal);
         bool editing = profile is not null;
-        Head.Text = editing ? "Modifica l'accesso" : "Nuovo accesso";
+        Head.Text = editing ? L.T("Modifica l'accesso") : L.T("Nuovo accesso");
         BtnRemove.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
-        BtnSave.Content = editing ? "Salva" : "Crea l'accesso";
+        BtnSave.Content = editing ? L.T("Salva") : L.T("Crea l'accesso");
 
         NameBox.Text = shown.Name;
         VersionBox.ItemsSource = Versions.Select(item => item.Label).ToList();
@@ -187,8 +187,8 @@ public partial class AccessDialog : Window
         AccessProfile probe = new() { Hosts = HostsBox.Text };
         int count = probe.HostPatterns().Count;
         HostsText.Text = count == 0
-            ? "Vuoto: l'accesso vale solo per gli apparati a cui lo scegli sulla scheda della mappa."
-            : $"Gli apparati di {(count == 1 ? "questa voce" : $"queste {count} voci")} lo usano da soli. Indirizzi, reti (/24), intervalli (10.0.0.1-50) e nomi con l'asterisco.";
+            ? L.T("Vuoto: l'accesso vale solo per gli apparati a cui lo scegli sulla scheda della mappa.")
+            : L.F($"Gli apparati di {(count == 1 ? L.T("questa voce") : L.F($"queste {count} voci"))} lo usano da soli. Indirizzi, reti (/24), intervalli (10.0.0.1-50) e nomi con l'asterisco.");
     }
 
     /// <summary>I certificati ricordati: per quali indirizzi, e l'inizio dell'impronta.</summary>
@@ -196,14 +196,14 @@ public partial class AccessDialog : Window
     {
         if (_certificates.Count == 0)
         {
-            CertificateText.Text = note ?? "Nessuno ancora. Il primo certificato fatto da sé che una console o un router presenta si ricorda, per il suo indirizzo; da lì vale solo quello, come con SSH.";
+            CertificateText.Text = note ?? L.T("Nessuno ancora. Il primo certificato fatto da sé che una console o un router presenta si ricorda, per il suo indirizzo; da lì vale solo quello, come con SSH.");
             Fx.Appear(BtnForget, false);
             return;
         }
 
         IEnumerable<string> shown = _certificates.Take(3).Select(pair => $"{pair.Key} ({Short(pair.Value)})");
-        string more = _certificates.Count > 3 ? $" e altri {_certificates.Count - 3}" : string.Empty;
-        CertificateText.Text = (note is null ? string.Empty : note + " ") + $"Ricordati: {string.Join(", ", shown)}{more}. Se ne rinnovi uno, dimenticalo e si ricorda quello nuovo.";
+        string more = _certificates.Count > 3 ? L.F($" e altri {_certificates.Count - 3}") : string.Empty;
+        CertificateText.Text = (note is null ? string.Empty : note + " ") + L.F($"Ricordati: {string.Join(", ", shown)}{more}. Se ne rinnovi uno, dimenticalo e si ricorda quello nuovo.");
         Fx.Appear(BtnForget);
     }
 
@@ -216,7 +216,7 @@ public partial class AccessDialog : Window
     private void OnForget(object sender, RoutedEventArgs e)
     {
         _certificates.Clear();
-        ShowCertificates("Dimenticati: alla prossima lettura si ricordano quelli che si vedono.");
+        ShowCertificates(L.T("Dimenticati: alla prossima lettura si ricordano quelli che si vedono."));
     }
 
     /// <summary>L'accesso com'e' scritto adesso; forSave: senza le credenziali dell'altro tipo.</summary>
@@ -293,7 +293,7 @@ public partial class AccessDialog : Window
 
         if (host.Length == 0)
         {
-            Complain("Scrivi l'indirizzo di un apparato da provare.", TestBox);
+            Complain(L.T("Scrivi l'indirizzo di un apparato da provare."), TestBox);
             return;
         }
 
@@ -303,7 +303,7 @@ public partial class AccessDialog : Window
         Fx.Appear(Problem, false);
         Fx.Appear(TestText);
         TestText.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
-        TestText.Text = $"Provo {host}…";
+        TestText.Text = L.F($"Provo {host}…");
         BtnTest.IsEnabled = false;
         try
         {
@@ -322,16 +322,16 @@ public partial class AccessDialog : Window
             if (test.Certificate.Length > 0 && !test.CertificateChanged && test.CertificateHost.Length > 0 && !_certificates.ContainsKey(test.CertificateHost))
             {
                 _certificates[test.CertificateHost] = ApiCertificateCheck.Normalize(test.Certificate);
-                ShowCertificates($"Visto adesso quello di {test.CertificateHost}: si ricorda con Salva.");
+                ShowCertificates(L.F($"Visto adesso quello di {test.CertificateHost}: si ricorda con Salva."));
             }
             else if (test.CertificateChanged)
             {
-                ShowCertificates($"{test.CertificateHost} ora presenta {Short(test.Certificate)}, diverso da quello ricordato.");
+                ShowCertificates(L.F($"{test.CertificateHost} ora presenta {Short(test.Certificate)}, diverso da quello ricordato."));
             }
         }
         catch (Exception problem) when (problem is System.Net.Sockets.SocketException or InvalidOperationException or System.IO.IOException or System.Net.Http.HttpRequestException)
         {
-            TestText.Text = "La prova non è riuscita: " + problem.Message;
+            TestText.Text = L.T("La prova non è riuscita: ") + problem.Message;
             TestText.SetResourceReference(TextBlock.ForegroundProperty, "Red");
         }
         catch (OperationCanceledException)
@@ -348,11 +348,14 @@ public partial class AccessDialog : Window
         AccessProfile profile = Collect(forSave: true);
         if (AccessProfiles.Problem(profile, _others) is { } wrong)
         {
-            Complain(wrong, wrong.Contains("nome", StringComparison.OrdinalIgnoreCase) && !wrong.Contains("utente", StringComparison.OrdinalIgnoreCase) ? NameBox
-                : wrong.Contains("Vale per", StringComparison.Ordinal) ? HostsBox
-                : wrong.Contains("chiave", StringComparison.Ordinal) ? KeyPwd
-                : wrong.Contains("indirizzo", StringComparison.Ordinal) ? (Kind == AccessProfile.UniFi ? ConsoleBox : RouterBox)
-                : Kind == AccessProfile.MikroTik ? ApiUserBox : UserBox);
+            Complain(wrong.Text, wrong.Field switch
+            {
+                AccessField.Name => NameBox,
+                AccessField.Hosts => HostsBox,
+                AccessField.Key => KeyPwd,
+                AccessField.Address => Kind == AccessProfile.UniFi ? ConsoleBox : RouterBox,
+                _ => Kind == AccessProfile.MikroTik ? ApiUserBox : UserBox
+            });
             return;
         }
 
@@ -362,8 +365,8 @@ public partial class AccessDialog : Window
 
     private void OnRemove(object sender, RoutedEventArgs e)
     {
-        if (_original is null || !DuckDialog.Confirm(this, $"Eliminare «{_original.Name}»?",
-                "Gli apparati che lo usano tornano all'accesso che vale per il loro indirizzo, o all'SNMP predefinito. Sulla mappa resta il nome finché non ne scegli un altro.", "Elimina", danger: true))
+        if (_original is null || !DuckDialog.Confirm(this, L.F($"Eliminare «{_original.Name}»?"),
+                L.T("Gli apparati che lo usano tornano all'accesso che vale per il loro indirizzo, o all'SNMP predefinito. Sulla mappa resta il nome finché non ne scegli un altro."), L.T("Elimina"), danger: true))
         {
             return;
         }
@@ -386,8 +389,8 @@ public partial class AccessDialog : Window
     /// <summary>"3 accessi" per le Impostazioni.</summary>
     public static string Count(int count) => count switch
     {
-        0 => "Nessun accesso",
-        1 => "1 accesso",
-        _ => string.Create(CultureInfo.CurrentCulture, $"{count} accessi")
+        0 => L.T("Nessun accesso"),
+        1 => L.T("1 accesso"),
+        _ => L.F(CultureInfo.CurrentCulture, $"{count} accessi")
     };
 }

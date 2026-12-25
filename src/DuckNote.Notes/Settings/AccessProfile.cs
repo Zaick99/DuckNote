@@ -124,12 +124,12 @@ public sealed class AccessProfile
 
         if (Kind == MikroTik)
         {
-            return Address.Trim().Length > 0 ? $"API MikroTik · {Address.Trim()}" : "API MikroTik (REST)";
+            return Address.Trim().Length > 0 ? $"API MikroTik · {Address.Trim()}" : L.T("API MikroTik (REST)");
         }
 
         SnmpCredentials credentials = ToSnmpCredentials();
         return credentials.IsV3
-            ? $"SNMPv3 · {SnmpCredentials.Label(credentials.EffectiveAuth)}/{SnmpCredentials.Label(credentials.EffectivePriv)}{(credentials.Fallback ? ", poi v2c" : string.Empty)}"
+            ? $"SNMPv3 · {SnmpCredentials.Label(credentials.EffectiveAuth)}/{SnmpCredentials.Label(credentials.EffectivePriv)}{(credentials.Fallback ? L.T(", poi v2c") : string.Empty)}"
             : credentials.Version == 1 ? "SNMP v1" : "SNMP v2c";
     }
 
@@ -290,6 +290,12 @@ public sealed class AccessProfile
     }
 }
 
+/// <summary>Il campo di un accesso che non va.</summary>
+public enum AccessField { Name, User, Key, Address, Hosts }
+
+/// <summary>Perche' un accesso non si puo' salvare, e quale campo guardare.</summary>
+public sealed record AccessProblem(AccessField Field, string Text);
+
 /// <summary>
 /// Gli accessi delle Impostazioni: quale vale per un apparato (quello scelto sulla scheda, poi il
 /// primo che lo copre con "Vale per", poi l'SNMP predefinito), cosa non va in uno scritto a mano, e
@@ -416,50 +422,50 @@ public static class AccessProfiles
     }
 
     /// <summary>Cosa non va in un accesso (null: niente). others: gli altri accessi, per il nome ripetuto.</summary>
-    public static string? Problem(AccessProfile profile, IEnumerable<AccessProfile> others)
+    public static AccessProblem? Problem(AccessProfile profile, IEnumerable<AccessProfile> others)
     {
         ArgumentNullException.ThrowIfNull(profile);
         string name = (profile.Name ?? string.Empty).Trim();
         if (name.Length == 0)
         {
-            return "Scrivi un nome per l'accesso: è quello che si sceglie sulla mappa.";
+            return new AccessProblem(AccessField.Name, L.T("Scrivi un nome per l'accesso: è quello che si sceglie sulla mappa."));
         }
 
         if (name[0] == Reserved)
         {
-            return "Un nome che comincia con @ è degli accessi già pronti della scheda: scegline un altro.";
+            return new AccessProblem(AccessField.Name, L.T("Un nome che comincia con @ è degli accessi già pronti della scheda: scegline un altro."));
         }
 
         if (others.Any(one => !ReferenceEquals(one, profile) && string.Equals(one.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)))
         {
-            return $"C'è già un accesso che si chiama «{name}».";
+            return new AccessProblem(AccessField.Name, L.F($"C'è già un accesso che si chiama «{name}»."));
         }
 
         if (profile.Kind == AccessProfile.Snmp && profile.SnmpVersion is "3" or "3+2c" && string.IsNullOrWhiteSpace(profile.User))
         {
-            return "SNMPv3 vuole il nome dell'utente.";
+            return new AccessProblem(AccessField.User, L.T("SNMPv3 vuole il nome dell'utente."));
         }
 
         if (profile.Kind == AccessProfile.UniFi && string.IsNullOrWhiteSpace(profile.ApiKey))
         {
-            return "L'API UniFi vuole la chiave: la crei in UniFi Network, Impostazioni › Control Plane › Integrations.";
+            return new AccessProblem(AccessField.Key, L.T("L'API UniFi vuole la chiave: la crei in UniFi Network, Impostazioni › Control Plane › Integrations."));
         }
 
         if (profile.Kind == AccessProfile.MikroTik && string.IsNullOrWhiteSpace(profile.ApiUser))
         {
-            return "L'API MikroTik vuole l'utente (e la sua password).";
+            return new AccessProblem(AccessField.User, L.T("L'API MikroTik vuole l'utente (e la sua password)."));
         }
 
         if (profile.IsApi && profile.Address.Trim().Length > 0 && ApiHttp.Base(profile.Address, string.Empty) is null)
         {
-            return $"«{profile.Address.Trim()}» non è un indirizzo: scrivi l'IP o il nome, con la porta se non è la 443.";
+            return new AccessProblem(AccessField.Address, L.F($"«{profile.Address.Trim()}» non è un indirizzo: scrivi l'IP o il nome, con la porta se non è la 443."));
         }
 
         foreach (string pattern in profile.HostPatterns())
         {
             if (!LooksLikeHost(pattern))
             {
-                return $"«{pattern}» in «Vale per» non è un indirizzo, una rete, un intervallo o un nome.";
+                return new AccessProblem(AccessField.Hosts, L.F($"«{pattern}» in «Vale per» non è un indirizzo, una rete, un intervallo o un nome."));
             }
         }
 
@@ -522,8 +528,8 @@ public static class AccessProfiles
         }.Sane();
         string basis = preset.Name.Length > 0 ? preset.Name : preset.Kind switch
         {
-            AccessProfile.UniFi => "Console UniFi",
-            AccessProfile.MikroTik => "Router MikroTik",
+            AccessProfile.UniFi => L.T("Console UniFi"),
+            AccessProfile.MikroTik => L.T("Router MikroTik"),
             _ => preset.SnmpVersion is "3" or "3+2c" ? "SNMPv3" : preset.SnmpVersion == "1" ? "SNMP v1" : "SNMP v2c"
         };
 

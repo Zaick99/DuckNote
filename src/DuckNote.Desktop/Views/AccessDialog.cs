@@ -24,7 +24,7 @@ public sealed record AccessChoice(AccessProfile Profile, bool Removed);
 public static class AccessDialog
 {
     internal static readonly (string Value, string Label)[] Versions =
-        [("2c", "2c (e 1, se l'apparato parla solo quello)"), ("1", "Solo 1 (apparati vecchi)"), ("3", "3 (utente)"), ("3+2c", "3, poi 2c")];
+        [("2c", L.T("2c (e 1, se l'apparato parla solo quello)")), ("1", L.T("Solo 1 (apparati vecchi)")), ("3", L.T("3 (utente)")), ("3+2c", L.T("3, poi 2c"))];
 
     internal static readonly SnmpAuth[] Auths = [SnmpAuth.Auto, SnmpAuth.Md5, SnmpAuth.Sha1, SnmpAuth.Sha224, SnmpAuth.Sha256, SnmpAuth.Sha384, SnmpAuth.Sha512];
 
@@ -33,9 +33,9 @@ public static class AccessDialog
     /// <summary>"3 accessi" per le Impostazioni.</summary>
     public static string Count(int count) => count switch
     {
-        0 => "Nessun accesso",
-        1 => "1 accesso",
-        _ => string.Create(CultureInfo.CurrentCulture, $"{count} accessi")
+        0 => L.T("Nessun accesso"),
+        1 => L.T("1 accesso"),
+        _ => L.F(CultureInfo.CurrentCulture, $"{count} accessi")
     };
 
     /// <summary>
@@ -55,7 +55,7 @@ public static class AccessDialog
         AccessProfile shown = profile?.Copy() ?? preset?.Copy() ?? new AccessProfile();
         Dictionary<string, string> certificates = new(shown.Certificates, StringComparer.Ordinal);
         CancellationTokenSource? testing = null;
-        Window window = Dialog.Make(editing ? "Modifica l'accesso" : "Nuovo accesso", 620);
+        Window window = Dialog.Make(editing ? L.T("Modifica l'accesso") : L.T("Nuovo accesso"), 620);
         FontFamily mono = Application.Current?.TryFindResource("Mono", out object? found) == true && found is FontFamily family ? family : FontFamily.Default;
 
         TextBox Field(string text, string hint, int most, bool code = true, bool secret = false)
@@ -94,8 +94,8 @@ public static class AccessDialog
             return grid;
         }
 
-        TextBox name = Field(shown.Name, "Switch del piano terra, Console UniFi…", 60, code: false);
-        Avalonia.Automation.AutomationProperties.SetName(name, "Nome dell'accesso");
+        TextBox name = Field(shown.Name, L.T("Switch del piano terra, Console UniFi…"), 60, code: false);
+        Avalonia.Automation.AutomationProperties.SetName(name, L.T("Nome dell'accesso"));
 
         RadioButton kindSnmp = new() { Theme = Themes.Of("Segment"), GroupName = "accesskind", Content = "SNMP", Height = 28, Padding = new Thickness(12, 0) };
         RadioButton kindUniFi = new() { Theme = Themes.Of("Segment"), GroupName = "accesskind", Content = "API UniFi", Height = 28, Padding = new Thickness(12, 0) };
@@ -104,68 +104,68 @@ public static class AccessDialog
         kinds.HorizontalAlignment = HorizontalAlignment.Left;
 
         // SNMP
-        ComboBox version = Pick("Versione SNMP", Versions.Select(item => item.Label), Array.FindIndex(Versions, item => item.Value == shown.SnmpVersion));
+        ComboBox version = Pick(L.T("Versione SNMP"), Versions.Select(item => item.Label), Array.FindIndex(Versions, item => item.Value == shown.SnmpVersion));
         TextBox community = Field(shown.Community, "public", 128);
-        TextBox user = Field(shown.User, "utente", 128);
-        TextBox context = Field(shown.Context, "quasi sempre vuoto", 64);
-        ComboBox auth = Pick("Autenticazione SNMPv3", Auths.Select(SnmpCredentials.Label), Array.IndexOf(Auths, SnmpCredentials.ParseAuth(shown.AuthProtocol)));
+        TextBox user = Field(shown.User, L.T("utente"), 128);
+        TextBox context = Field(shown.Context, L.T("quasi sempre vuoto"), 64);
+        ComboBox auth = Pick(L.T("Autenticazione SNMPv3"), Auths.Select(SnmpCredentials.Label), Array.IndexOf(Auths, SnmpCredentials.ParseAuth(shown.AuthProtocol)));
         TextBox authPwd = Field(shown.AuthPassword, string.Empty, 256, code: false, secret: true);
-        ComboBox priv = Pick("Cifratura SNMPv3", Privs.Select(SnmpCredentials.Label), Array.IndexOf(Privs, SnmpCredentials.ParsePriv(shown.PrivProtocol)));
-        TextBox privPwd = Field(shown.PrivPassword, "la stessa dell'autenticazione", 256, code: false, secret: true);
-        Avalonia.Automation.AutomationProperties.SetName(authPwd, "Password di autenticazione SNMPv3");
-        Avalonia.Automation.AutomationProperties.SetName(privPwd, "Password di cifratura SNMPv3");
+        ComboBox priv = Pick(L.T("Cifratura SNMPv3"), Privs.Select(SnmpCredentials.Label), Array.IndexOf(Privs, SnmpCredentials.ParsePriv(shown.PrivProtocol)));
+        TextBox privPwd = Field(shown.PrivPassword, L.T("la stessa dell'autenticazione"), 256, code: false, secret: true);
+        Avalonia.Automation.AutomationProperties.SetName(authPwd, L.T("Password di autenticazione SNMPv3"));
+        Avalonia.Automation.AutomationProperties.SetName(privPwd, L.T("Password di cifratura SNMPv3"));
         StackPanel communityRow = new() { Children = { Dialog.Label("COMMUNITY"), community } };
         Grid versionRow = new() { ColumnDefinitions = new ColumnDefinitions("*,14,*") };
-        versionRow.Children.Add(new StackPanel { Children = { Dialog.Label("VERSIONE"), version } });
+        versionRow.Children.Add(new StackPanel { Children = { Dialog.Label(L.T("VERSIONE")), version } });
         Grid.SetColumn(communityRow, 2);
         versionRow.Children.Add(communityRow);
         StackPanel v3 = new()
         {
             Children =
             {
-                Pair("UTENTE", user, "CONTESTO", context),
-                Pair("AUTENTICAZIONE", auth, "PASSWORD", authPwd),
-                Pair("CIFRATURA", priv, "PASSWORD DI CIFRATURA", privPwd),
-                Dialog.Caption("Automatica: DuckNote prova i tipi più comuni. Password di cifratura vuota: la stessa dell'autenticazione. Sugli apparati UniFi: SHA e AES-128.")
+                Pair(L.T("UTENTE"), user, L.T("CONTESTO"), context),
+                Pair(L.T("AUTENTICAZIONE"), auth, "PASSWORD", authPwd),
+                Pair(L.T("CIFRATURA"), priv, L.T("PASSWORD DI CIFRATURA"), privPwd),
+                Dialog.Caption(L.T("Automatica: DuckNote prova i tipi più comuni. Password di cifratura vuota: la stessa dell'autenticazione. Sugli apparati UniFi: SHA e AES-128."))
             }
         };
         StackPanel snmpPanel = new() { Children = { versionRow, v3 } };
 
         // API UniFi
-        TextBox console = Field(shown.Kind == AccessProfile.UniFi ? shown.Address : string.Empty, "192.168.1.1 (vuoto: l'apparato stesso)", 260);
+        TextBox console = Field(shown.Kind == AccessProfile.UniFi ? shown.Address : string.Empty, L.T("192.168.1.1 (vuoto: l'apparato stesso)"), 260);
         TextBox site = Field(shown.Site, "default", 128);
         TextBox key = Field(shown.ApiKey, string.Empty, 512, secret: true);
-        Avalonia.Automation.AutomationProperties.SetName(key, "Chiave dell'API UniFi");
+        Avalonia.Automation.AutomationProperties.SetName(key, L.T("Chiave dell'API UniFi"));
         StackPanel unifiPanel = new()
         {
             Children =
             {
-                Pair("CONSOLE", console, "SITO", site, "2*,14,*"),
-                Dialog.Label("CHIAVE API"), key,
-                Dialog.Caption("La chiave si crea in UniFi Network, Impostazioni › Control Plane › Integrations (UniFi Network 9 o successivo). Una console vale per tutti i suoi apparati: switch, access point, gateway.")
+                Pair("CONSOLE", console, L.T("SITO"), site, "2*,14,*"),
+                Dialog.Label(L.T("CHIAVE API")), key,
+                Dialog.Caption(L.T("La chiave si crea in UniFi Network, Impostazioni › Control Plane › Integrations (UniFi Network 9 o successivo). Una console vale per tutti i suoi apparati: switch, access point, gateway."))
             }
         };
 
         // API MikroTik
-        TextBox router = Field(shown.Kind == AccessProfile.MikroTik ? shown.Address : string.Empty, "vuoto: l'apparato stesso", 260);
+        TextBox router = Field(shown.Kind == AccessProfile.MikroTik ? shown.Address : string.Empty, L.T("vuoto: l'apparato stesso"), 260);
         TextBox apiUser = Field(shown.ApiUser, "ducknote", 128);
         TextBox apiPwd = Field(shown.ApiPassword, string.Empty, 256, code: false, secret: true);
-        Avalonia.Automation.AutomationProperties.SetName(apiPwd, "Password MikroTik");
+        Avalonia.Automation.AutomationProperties.SetName(apiPwd, L.T("Password MikroTik"));
         StackPanel mikrotikPanel = new()
         {
             Children =
             {
                 Dialog.Label("ROUTER"), router,
-                Pair("UTENTE", apiUser, "PASSWORD", apiPwd),
-                Dialog.Caption("RouterOS 7 con il servizio www-ssl acceso (IP › Services). Basta un utente del gruppo read.")
+                Pair(L.T("UTENTE"), apiUser, "PASSWORD", apiPwd),
+                Dialog.Caption(L.T("RouterOS 7 con il servizio www-ssl acceso (IP › Services). Basta un utente del gruppo read."))
             }
         };
 
         // il certificato: ricordato la prima volta, per indirizzo; da li' vale solo quello
         TextBlock certificateText = Dialog.Caption(string.Empty);
-        Button forget = Dialog.Button("Dimentica i certificati", "Quiet", () => { });
+        Button forget = Dialog.Button(L.T("Dimentica i certificati"), "Quiet", () => { });
         Grid certificateInside = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        certificateInside.Children.Add(new StackPanel { Children = { Dialog.Tinted(new TextBlock { Text = "Certificati", FontWeight = FontWeight.SemiBold }, "Label"), certificateText } });
+        certificateInside.Children.Add(new StackPanel { Children = { Dialog.Tinted(new TextBlock { Text = L.T("Certificati"), FontWeight = FontWeight.SemiBold }, "Label"), certificateText } });
         forget.Margin = new Thickness(12, 0, 0, 0);
         forget.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(forget, 1);
@@ -186,13 +186,13 @@ public static class AccessDialog
             PlaceholderText = "192.168.10.0/24\n10.0.0.1-50\nsw-*.example.local",
             FontFamily = mono
         };
-        Avalonia.Automation.AutomationProperties.SetName(hosts, "Apparati a cui vale");
+        Avalonia.Automation.AutomationProperties.SetName(hosts, L.T("Apparati a cui vale"));
         TextBlock hostsText = Dialog.Caption(string.Empty);
 
         // la prova
-        TextBox testHost = Field(suggestedHost.Trim().Length > 0 ? suggestedHost.Trim() : FirstAddress(shown), "l'indirizzo di un apparato", 253);
-        Avalonia.Automation.AutomationProperties.SetName(testHost, "Indirizzo da provare");
-        Button test = Dialog.Button("Prova", "Soft", () => { });
+        TextBox testHost = Field(suggestedHost.Trim().Length > 0 ? suggestedHost.Trim() : FirstAddress(shown), L.T("l'indirizzo di un apparato"), 253);
+        Avalonia.Automation.AutomationProperties.SetName(testHost, L.T("Indirizzo da provare"));
+        Button test = Dialog.Button(L.T("Prova"), "Soft", () => { });
         test.Height = 34;
         test.Margin = new Thickness(10, 0, 0, 0);
         Grid testRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -225,29 +225,29 @@ public static class AccessDialog
         {
             int count = new AccessProfile { Hosts = hosts.Text ?? string.Empty }.HostPatterns().Count;
             hostsText.Text = count == 0
-                ? "Vuoto: l'accesso vale solo per gli apparati a cui lo scegli sulla scheda della mappa."
-                : $"Gli apparati di {(count == 1 ? "questa voce" : $"queste {count} voci")} lo usano da soli. Indirizzi, reti (/24), intervalli (10.0.0.1-50) e nomi con l'asterisco.";
+                ? L.T("Vuoto: l'accesso vale solo per gli apparati a cui lo scegli sulla scheda della mappa.")
+                : L.F($"Gli apparati di {(count == 1 ? L.T("questa voce") : L.F($"queste {count} voci"))} lo usano da soli. Indirizzi, reti (/24), intervalli (10.0.0.1-50) e nomi con l'asterisco.");
         }
 
         void ShowCertificates(string? note = null)
         {
             if (certificates.Count == 0)
             {
-                certificateText.Text = note ?? "Nessuno ancora. Il primo certificato fatto da sé che una console o un router presenta si ricorda, per il suo indirizzo; da lì vale solo quello, come con SSH.";
+                certificateText.Text = note ?? L.T("Nessuno ancora. Il primo certificato fatto da sé che una console o un router presenta si ricorda, per il suo indirizzo; da lì vale solo quello, come con SSH.");
                 Motion.Appear(forget, false);
                 return;
             }
 
             IEnumerable<string> list = certificates.Take(3).Select(pair => $"{pair.Key} ({Short(pair.Value)})");
-            string more = certificates.Count > 3 ? $" e altri {certificates.Count - 3}" : string.Empty;
-            certificateText.Text = (note is null ? string.Empty : note + " ") + $"Ricordati: {string.Join(", ", list)}{more}. Se ne rinnovi uno, dimenticalo e si ricorda quello nuovo.";
+            string more = certificates.Count > 3 ? L.F($" e altri {certificates.Count - 3}") : string.Empty;
+            certificateText.Text = (note is null ? string.Empty : note + " ") + L.F($"Ricordati: {string.Join(", ", list)}{more}. Se ne rinnovi uno, dimenticalo e si ricorda quello nuovo.");
             Motion.Appear(forget);
         }
 
         forget.Click += (_, _) =>
         {
             certificates.Clear();
-            ShowCertificates("Dimenticati: alla prossima lettura si ricordano quelli che si vedono.");
+            ShowCertificates(L.T("Dimenticati: alla prossima lettura si ricordano quelli che si vedono."));
         };
 
         AccessProfile Collect(bool forSave)
@@ -321,7 +321,7 @@ public static class AccessDialog
 
             if (host.Length == 0)
             {
-                Refuse("Scrivi l'indirizzo di un apparato da provare.", testHost);
+                Refuse(L.T("Scrivi l'indirizzo di un apparato da provare."), testHost);
                 return;
             }
 
@@ -331,7 +331,7 @@ public static class AccessDialog
             Motion.Appear(problem, false);
             Motion.Appear(testText);
             testText.Bind(TextBlock.ForegroundProperty, testText.GetResourceObservable("LabelSecondary"));
-            testText.Text = $"Provo {host}…";
+            testText.Text = L.F($"Provo {host}…");
             test.IsEnabled = false;
             try
             {
@@ -349,16 +349,16 @@ public static class AccessDialog
                 if (result.Certificate.Length > 0 && !result.CertificateChanged && result.CertificateHost.Length > 0 && !certificates.ContainsKey(result.CertificateHost))
                 {
                     certificates[result.CertificateHost] = ApiCertificateCheck.Normalize(result.Certificate);
-                    ShowCertificates($"Visto adesso quello di {result.CertificateHost}: si ricorda con Salva.");
+                    ShowCertificates(L.F($"Visto adesso quello di {result.CertificateHost}: si ricorda con Salva."));
                 }
                 else if (result.CertificateChanged)
                 {
-                    ShowCertificates($"{result.CertificateHost} ora presenta {Short(result.Certificate)}, diverso da quello ricordato.");
+                    ShowCertificates(L.F($"{result.CertificateHost} ora presenta {Short(result.Certificate)}, diverso da quello ricordato."));
                 }
             }
             catch (Exception failure) when (failure is System.Net.Sockets.SocketException or InvalidOperationException or IOException or System.Net.Http.HttpRequestException)
             {
-                testText.Text = "La prova non è riuscita: " + failure.Message;
+                testText.Text = L.T("La prova non è riuscita: ") + failure.Message;
                 testText.Bind(TextBlock.ForegroundProperty, testText.GetResourceObservable("Red"));
             }
             catch (OperationCanceledException)
@@ -386,11 +386,14 @@ public static class AccessDialog
             if (AccessProfiles.Problem(result, others) is { } wrong)
             {
                 string kind = Kind();
-                Refuse(wrong, wrong.Contains("Vale per", StringComparison.Ordinal) ? hosts
-                    : wrong.Contains("chiave", StringComparison.Ordinal) ? key
-                    : wrong.Contains("indirizzo", StringComparison.Ordinal) ? (kind == AccessProfile.UniFi ? console : router)
-                    : wrong.Contains("utente", StringComparison.OrdinalIgnoreCase) ? (kind == AccessProfile.MikroTik ? apiUser : user)
-                    : name);
+                Refuse(wrong.Text, wrong.Field switch
+                {
+                    AccessField.Name => name,
+                    AccessField.Hosts => hosts,
+                    AccessField.Key => key,
+                    AccessField.Address => kind == AccessProfile.UniFi ? console : router,
+                    _ => kind == AccessProfile.MikroTik ? apiUser : user
+                });
                 return;
             }
 
@@ -430,10 +433,10 @@ public static class AccessDialog
         Button? remove = null;
         if (profile is not null)
         {
-            remove = Dialog.Button("Elimina l'accesso", "Danger", async () =>
+            remove = Dialog.Button(L.T("Elimina l'accesso"), "Danger", async () =>
             {
-                if (await Message.Ask(window, $"Eliminare «{profile.Name}»?",
-                        "Gli apparati che lo usano tornano all'accesso che vale per il loro indirizzo, o all'SNMP predefinito. Sulla mappa resta il nome finché non ne scegli un altro.", "Elimina", danger: true))
+                if (await Message.Ask(window, L.F($"Eliminare «{profile.Name}»?"),
+                        L.T("Gli apparati che lo usano tornano all'accesso che vale per il loro indirizzo, o all'SNMP predefinito. Sulla mappa resta il nome finché non ne scegli un altro."), L.T("Elimina"), danger: true))
                 {
                     choice = new AccessChoice(profile, Removed: true);
                     window.Close();
@@ -441,12 +444,12 @@ public static class AccessDialog
             });
         }
 
-        buttons.Add(Dialog.Button("Annulla", "Quiet", window.Close));
-        buttons.Add(Dialog.Button(editing ? "Salva" : "Crea l'accesso", "Primary", Save));
+        buttons.Add(Dialog.Button(L.T("Annulla"), "Quiet", window.Close));
+        buttons.Add(Dialog.Button(editing ? L.T("Salva") : L.T("Crea l'accesso"), "Primary", Save));
 
         Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,14,Auto") };
-        head.Children.Add(new StackPanel { Children = { Dialog.Label("NOME"), name } });
-        StackPanel kindBlock = new() { Children = { Dialog.Label("TIPO"), kinds } };
+        head.Children.Add(new StackPanel { Children = { Dialog.Label(L.T("NOME")), name } });
+        StackPanel kindBlock = new() { Children = { Dialog.Label(L.T("TIPO")), kinds } };
         Grid.SetColumn(kindBlock, 2);
         head.Children.Add(kindBlock);
 
@@ -455,15 +458,15 @@ public static class AccessDialog
             Margin = new Thickness(0, 0, 6, 0),
             Children =
             {
-                Dialog.Caption("Come DuckNote legge un apparato: SNMP o l'API della marca. Sulla mappa resta solo il nome dell'accesso; le credenziali stanno qui, cifrate con la cassaforte quando c'è."),
+                Dialog.Caption(L.T("Come DuckNote legge un apparato: SNMP o l'API della marca. Sulla mappa resta solo il nome dell'accesso; le credenziali stanno qui, cifrate con la cassaforte quando c'è.")),
                 head,
                 snmpPanel,
                 unifiPanel,
                 mikrotikPanel,
                 certificateRow,
-                Dialog.Label("VALE PER, UNO PER RIGA"), hosts,
+                Dialog.Label(L.T("VALE PER, UNO PER RIGA")), hosts,
                 hostsText,
-                Dialog.Label("PROVA"), testRow,
+                Dialog.Label(L.T("PROVA")), testRow,
                 testText,
                 problem
             }

@@ -12,6 +12,7 @@
     <!-- una voce del menu delle sezioni: l'icona e, sotto, il suo nome. Il fondo della voce
          scelta e' la pillola che scorre dietro (NavPill, la muove MainWindow.Nav.cs) -->
     <ControlTheme x:Key="NavItem" TargetType="RadioButton">
+      <Setter Property="FocusAdorner" Value="{x:Null}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
       <Setter Property="Background" Value="Transparent"/>
@@ -58,20 +59,8 @@
                   Margin="12,4,12,0" Padding="8,0" Height="28" HorizontalAlignment="Left" Focusable="True" Click="OnSpaceChip">
             <TextBlock x:Name="SpaceChipText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}" TextTrimming="CharacterEllipsis"/>
           </Button>
-          <!-- in fondo: il monitoraggio, con il pulsante che controlla gli host dei fogli -->
-          <Border x:Name="StatusCard" DockPanel.Dock="Bottom" Classes="well" Margin="12,6,12,12" Padding="11,8">
-            <StackPanel>
-              <Grid ColumnDefinitions="*,Auto,Auto">
-              <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
-                  <Ellipse x:Name="CardDot" Width="8" Height="8" Fill="{DynamicResource Green}" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="CardTitle" Grid.Column="1" Margin="7,0,0,0" TextTrimming="CharacterEllipsis" Text="Monitoraggio" FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Label}"/>
-              </Grid>
-                <TextBlock x:Name="CardRight" Grid.Column="1" Classes="caption" VerticalAlignment="Center" Margin="6,0,4,0"/>
-                <ContentControl x:Name="CommandsHost" Grid.Column="2" VerticalAlignment="Center"/>
-              </Grid>
-              <TextBlock x:Name="CardText" Classes="caption" TextWrapping="Wrap" Margin="0,3,0,0"/>
-            </StackPanel>
-          </Border>
+          <!-- in fondo: il monitoraggio (Ui/MonitorCard.cs) -->
+          <ui:MonitorCard x:Name="StatusCard" DockPanel.Dock="Bottom" Margin="12,6,12,12"/>
 
           <!-- al centro: i fogli con i loro titoli H1/H2 -->
           <ContentControl x:Name="NavigatorHost"/>
@@ -90,16 +79,16 @@
               </StackPanel>
             </Button>
             <TextBlock x:Name="Version" Classes="caption" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <Button x:Name="BtnPalette" Theme="{StaticResource Tool}" Width="30" Focusable="True" AutomationProperties.Name="Vai a" Click="OnPalette">
+            <Button x:Name="BtnPalette" Theme="{StaticResource Tool}" Width="30" Focusable="True" AutomationProperties.Name="{ui:T 'Vai a'}" Click="OnPalette">
               <ui:Glyph Kind="search"/>
             </Button>
-            <Button x:Name="BtnLock" Focusable="True" AutomationProperties.Name="Cassaforte e uscita" Theme="{StaticResource Tool}" Width="30" Click="OnLockButton">
+            <Button x:Name="BtnLock" Focusable="True" AutomationProperties.Name="{ui:T 'Cassaforte e uscita'}" Theme="{StaticResource Tool}" Width="30" Click="OnLockButton">
               <ui:Glyph x:Name="LockGlyph" Kind="unlock"/>
             </Button>
-            <Button x:Name="BtnSettings" Focusable="True" AutomationProperties.Name="Impostazioni" Theme="{StaticResource Tool}" Width="30" Click="OnSettings" ToolTip.Tip="Impostazioni (premuto di nuovo torna alla pagina di prima)">
+            <Button x:Name="BtnSettings" Focusable="True" AutomationProperties.Name="{ui:T 'Impostazioni'}" Theme="{StaticResource Tool}" Width="30" Click="OnSettings" ToolTip.Tip="{ui:T 'Impostazioni (premuto di nuovo torna alla pagina di prima)'}">
               <ui:Glyph x:Name="SettingsGlyph" Kind="settings"/>
             </Button>
-            <Button x:Name="BtnTheme" Focusable="True" AutomationProperties.Name="Cambia tema" Theme="{StaticResource Tool}" Width="30" Click="OnTheme" ToolTip.Tip="Aspetto chiaro / scuro">
+            <Button x:Name="BtnTheme" Focusable="True" AutomationProperties.Name="{ui:T 'Cambia tema'}" Theme="{StaticResource Tool}" Width="30" Click="OnTheme" ToolTip.Tip="{ui:T 'Aspetto chiaro / scuro'}">
               <ui:Glyph x:Name="ThemeGlyph" Kind="moon"/>
             </Button>
           </StackPanel>
@@ -113,11 +102,11 @@
     <!-- in alto a sinistra, sopra a tutto: i semafori (dove non li disegna il sistema) e la sidebar -->
     <StackPanel x:Name="TitleLeft" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Height="46" Margin="16,0,0,0" Spacing="8">
       <StackPanel x:Name="Lights" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Button Classes="light" Background="#FF5F57" Click="OnClose" ToolTip.Tip="Chiudi"/>
-        <Button Classes="light" Background="#FEBC2E" Click="OnMinimize" ToolTip.Tip="Riduci a icona"/>
-        <Button Classes="light" Background="#28C840" Click="OnMaximize" ToolTip.Tip="Ingrandisci"/>
+        <Button Classes="light" Background="#FF5F57" Click="OnClose" ToolTip.Tip="{ui:T 'Chiudi'}"/>
+        <Button Classes="light" Background="#FEBC2E" Click="OnMinimize" ToolTip.Tip="{ui:T 'Riduci a icona'}"/>
+        <Button Classes="light" Background="#28C840" Click="OnMaximize" ToolTip.Tip="{ui:T 'Ingrandisci'}"/>
       </StackPanel>
-      <Button x:Name="BtnSidebar" Focusable="True" AutomationProperties.Name="Barra laterale" Theme="{StaticResource Tool}" Width="30" VerticalAlignment="Center" Margin="4,0,0,0" Click="OnSidebarToggle">
+      <Button x:Name="BtnSidebar" Focusable="True" AutomationProperties.Name="{ui:T 'Barra laterale'}" Theme="{StaticResource Tool}" Width="30" VerticalAlignment="Center" Margin="4,0,0,0" Click="OnSidebarToggle">
         <ui:Glyph Kind="sidebar"/>
       </Button>
       <!-- il marchio: la papera e il nome, sempre in vista; da qui la finestra si trascina -->
@@ -134,22 +123,22 @@
       <Panel>
         <Border x:Name="NavPill" CornerRadius="8" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0"
                 Background="{DynamicResource AccentFill}" BoxShadow="0 1 5 0 #26000000"/>
-        <UniformGrid x:Name="MainTabs" Rows="1" Columns="4" AutomationProperties.Name="Sezioni di DuckNote">
+        <UniformGrid x:Name="MainTabs" Rows="1" Columns="4" AutomationProperties.Name="{ui:T 'Sezioni di DuckNote'}">
           <RadioButton x:Name="NavNotes" GroupName="workspace" Tag="notes" Theme="{StaticResource NavItem}"
-                       AutomationProperties.Name="Fogli" ToolTip.Tip="Scrivi e modifica gli appunti" Click="OnTab">
+                       AutomationProperties.Name="{ui:T 'Pagine'}" ToolTip.Tip="{ui:T 'Scrivi e modifica gli appunti'}" Click="OnTab">
             <Panel>
               <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <ui:Glyph Classes="navglyph" Kind="note" Width="17" Height="17" HorizontalAlignment="Center"/>
-                <TextBlock Classes="navlabel" Text="Fogli"/>
+                <TextBlock Classes="navlabel" Text="{ui:T 'Pagine'}"/>
               </StackPanel>
             </Panel>
           </RadioButton>
           <RadioButton x:Name="NavNetwork" GroupName="workspace" Tag="network" Theme="{StaticResource NavItem}"
-                       AutomationProperties.Name="Rete" ToolTip.Tip="Dispositivi e controlli di rete" Click="OnTab">
+                       AutomationProperties.Name="{ui:T 'Rete'}" ToolTip.Tip="{ui:T 'Dispositivi e controlli di rete'}" Click="OnTab">
             <Panel>
               <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <ui:Glyph Classes="navglyph" Kind="network" Width="17" Height="17" HorizontalAlignment="Center"/>
-                <TextBlock Classes="navlabel" Text="Rete"/>
+                <TextBlock Classes="navlabel" Text="{ui:T 'Rete'}"/>
               </StackPanel>
               <Border x:Name="BadgeDown" Classes="navbadge" Background="{DynamicResource Red}" IsVisible="False">
                 <TextBlock x:Name="BadgeDownText" Foreground="{DynamicResource LabelOnAccent}"/>
@@ -162,20 +151,20 @@
             </Panel>
           </RadioButton>
           <RadioButton x:Name="NavMap" GroupName="workspace" Tag="map" Theme="{StaticResource NavItem}"
-                       AutomationProperties.Name="Mappa" ToolTip.Tip="Apri la mappa di rete" Click="OnTab">
+                       AutomationProperties.Name="{ui:T 'Mappa'}" ToolTip.Tip="{ui:T 'Apri la mappa di rete'}" Click="OnTab">
             <Panel>
               <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <ui:Glyph Classes="navglyph" Kind="map" Width="17" Height="17" HorizontalAlignment="Center"/>
-                <TextBlock Classes="navlabel" Text="Mappa"/>
+                <TextBlock Classes="navlabel" Text="{ui:T 'Mappa'}"/>
               </StackPanel>
             </Panel>
           </RadioButton>
           <RadioButton x:Name="NavCalendar" GroupName="workspace" Tag="calendar" Theme="{StaticResource NavItem}"
-                       AutomationProperties.Name="Calendario" ToolTip.Tip="Agenda e scadenze" Click="OnTab">
+                       AutomationProperties.Name="{ui:T 'Calendario'}" ToolTip.Tip="{ui:T 'Agenda e scadenze'}" Click="OnTab">
             <Panel>
               <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                 <ui:Glyph Classes="navglyph" Kind="calendar" Width="17" Height="17" HorizontalAlignment="Center"/>
-                <TextBlock Classes="navlabel" Text="Calendario"/>
+                <TextBlock Classes="navlabel" Text="{ui:T 'Calendario'}"/>
               </StackPanel>
               <Border x:Name="BadgeCalendar" Classes="navbadge" Background="{DynamicResource Orange}" IsVisible="False">
                 <TextBlock x:Name="BadgeCalendarText" Foreground="{DynamicResource LabelOnAccent}"/>

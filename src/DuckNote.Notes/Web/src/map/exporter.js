@@ -13,6 +13,7 @@ import { badgeMarkup, vpnOf } from './vpn.js';
 import { vendorOf } from './vendors.js';
 import { warningsOf, markOf } from './warnings.js';
 import { liveJacks } from './snmp.js';
+import { L } from '../common/words.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -49,7 +50,7 @@ export function mapSvg(map, store, { title = true } = {}) {
   out.push(DEFS);
   out.push(`<rect x="${x0}" y="${y0}" width="${width}" height="${height}" fill="var(--vt-canvas)"/>`);
   if (title) {
-    const date = new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+    const date = new Date().toLocaleDateString(L.locale, { day: 'numeric', month: 'long', year: 'numeric' });
     out.push(`<text x="${x0 + pad}" y="${y0 + 34}" font-size="17" font-weight="700" fill="var(--vt-ink)">${esc(map.name)}</text>`);
     out.push(`<text x="${x0 + width - pad}" y="${y0 + 34}" font-size="11" text-anchor="end" fill="var(--vt-muted)">DuckNote · ${esc(date)}</text>`);
   }
@@ -118,11 +119,11 @@ export async function mapPng(map, store) {
   return canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
 }
 
-const STATE_TEXT = { up: 'attivo', down: 'spento', wait: 'da verificare', unknown: 'mai controllato', none: '' };
+const STATE_TEXT = { up: L.T('attivo'), down: L.T('spento'), wait: L.T('da verificare'), unknown: L.T('mai controllato'), none: '' };
 
 /** L'inventario degli apparati, una riga per apparato. */
 export function devicesTable(map, store) {
-  const header = ['Nome', 'Tipo', 'Indirizzo', 'Stato', 'MAC', 'Marca e modello', 'Seriale', 'Firmware', 'Posizione', 'Zona', 'Di chi', 'Porte', 'Cavi', 'Avvisi', 'Note'];
+  const header = [L.T('Nome'), L.T('Tipo'), L.T('Indirizzo'), L.T('Stato'), 'MAC', L.T('Marca e modello'), L.T('Seriale'), L.T('Firmware'), L.T('Posizione'), L.T('Zona'), L.T('Di chi'), L.T('Porte'), L.T('Cavi'), L.T('Avvisi'), L.T('Note')];
   const owners = new Map((map.people ?? []).map((person) => [person.id, person.name]));
   const warned = mapWarnings(map, store);
   const links = new Map(map.nodes.map((n) => [n.id, 0]));
@@ -159,7 +160,7 @@ function mapWarnings(map, store) {
 
 /** L'elenco dei cavi: da dove a dove, su che porte, che tipo, che velocita', che VLAN. */
 export function linksTable(map) {
-  const header = ['Da', 'Porta', 'A', 'Porta', 'Tipo', 'Velocità', 'VLAN', 'Note'];
+  const header = [L.T('Da'), L.T('Porta'), 'A', L.T('Porta'), L.T('Tipo'), L.T('Velocità'), 'VLAN', L.T('Note')];
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const rows = map.links
     .map((link) => [nodes.get(link.a)?.name ?? '', link.pa, nodes.get(link.b)?.name ?? '', link.pb, [CABLE[link.kind]?.label ?? '', vpnOf(link)?.label].filter(Boolean).join(' · '), link.speed, link.vlan, link.notes])
@@ -216,7 +217,7 @@ export function mapDrawio(map, store, { hidden = null } = {}) {
   }
   for (const node of shown.nodes) {
     const size = sizeOf(node);
-    const label = [node.name || KIND[node.kind]?.label || 'Apparato', node.host].filter(Boolean).join('\n');
+    const label = [node.name || KIND[node.kind]?.label || L.T('Apparato'), node.host].filter(Boolean).join('\n');
     const tone = hexOf(colorOf(node));
     const down = stateOf(node) === 'down';
     const style = node.kind === 'internet'
@@ -242,6 +243,6 @@ export function mapJson(map) {
 
 /** Un nome di file dal nome della mappa. */
 export function fileName(map, suffix, extension) {
-  const base = (map.name || 'Mappa').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Mappa';
+  const base = (map.name || L.T('Mappa')).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim() || L.T('Mappa');
   return `${base}${suffix ? ` - ${suffix}` : ''}.${extension}`;
 }

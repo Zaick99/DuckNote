@@ -22,13 +22,16 @@ public enum PaletteKind
 /// </summary>
 public sealed record PaletteEntry(PaletteKind Kind, string Title, string Detail, string Body, string Target, string Extra = "");
 
-/// <summary>Una voce trovata: con il pezzo di testo attorno alla parola, se l'ha trovata nel corpo.</summary>
-public sealed record PaletteHit(PaletteEntry Entry, string Snippet, int Score);
+/// <summary>
+/// Una voce trovata: con il pezzo di testo attorno alla parola, se l'ha trovata nel corpo.
+/// <see cref="Near"/>: niente era uguale a quello che si e' scritto, questa ci somiglia.
+/// </summary>
+public sealed record PaletteHit(PaletteEntry Entry, string Snippet, int Score, bool Near = false);
 
 /// <summary>
 /// La palette dei comandi (Ctrl/⌘+P): un indice in memoria di fogli, apparati, mappe, voci del
 /// calendario, host e comandi, fatto quando la palette si apre e buttato quando si chiude o la
-/// nota si blocca. Niente su disco. Si cerca senza maiuscole e accenti, tutte le parole.
+/// nota si blocca. Niente su disco. Si cerca come nella barra laterale (<see cref="WordSearch"/>).
 /// </summary>
 public sealed class PaletteIndex
 {
@@ -38,12 +41,12 @@ public sealed class PaletteIndex
 
     public static string GroupName(PaletteKind kind) => kind switch
     {
-        PaletteKind.Command => "Comandi",
-        PaletteKind.Sheet => "Fogli",
-        PaletteKind.Device => "Apparati",
-        PaletteKind.Map => "Mappe",
-        PaletteKind.Item => "Calendario",
-        _ => "Host"
+        PaletteKind.Command => L.T("Comandi"),
+        PaletteKind.Sheet => L.T("Pagine"),
+        PaletteKind.Device => L.T("Apparati"),
+        PaletteKind.Map => L.T("Mappe"),
+        PaletteKind.Item => L.T("Calendario"),
+        _ => L.In("gruppo", "Host")
     };
 
     public void Add(PaletteEntry entry) =>
@@ -54,11 +57,17 @@ public sealed class PaletteIndex
     /// <summary>
     /// Le voci con tutte le parole (nel titolo, nel dettaglio o nel corpo), per gruppo, le
     /// migliori prima: il titolo che comincia con la parola, poi il titolo che la contiene, poi il
-    /// dettaglio, poi il corpo. Senza parole: solo i comandi.
+    /// dettaglio, poi il corpo. Senza parole: solo i comandi. Se non c'e' niente, quello che somiglia.
     /// </summary>
     public IReadOnlyList<PaletteHit> Find(string query, int perGroup = 6)
     {
-        string[] words = Fold(query).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] words = WordSearch.Words(query);
+        List<PaletteHit> found = Find(words, perGroup, near: false);
+        return found.Count > 0 || words.Length == 0 ? found : Find(words, perGroup, near: true);
+    }
+
+    private List<PaletteHit> Find(string[] words, int perGroup, bool near)
+    {
         List<PaletteHit> hits = [];
 
         foreach ((PaletteEntry entry, string title, string detail, string body) in _entries)
@@ -75,26 +84,26 @@ public sealed class PaletteIndex
 
             int score = 0;
             bool all = true;
-            int inBody = -1;
+            (int At, int Length) inBody = (-1, 0);
 
             foreach (string word in words)
             {
-                if (title.StartsWith(word, StringComparison.Ordinal))
+                if (WordSearch.Place(title, word, near) is { At: 0 })
                 {
                     score += 100;
                 }
-                else if (title.Contains(word, StringComparison.Ordinal))
+                else if (WordSearch.Place(title, word, near).At > 0)
                 {
                     score += 70;
                 }
-                else if (detail.Contains(word, StringComparison.Ordinal))
+                else if (WordSearch.Place(detail, word, near).At >= 0)
                 {
                     score += 40;
                 }
-                else if (body.IndexOf(word, StringComparison.Ordinal) is var at and >= 0)
+                else if (WordSearch.Place(body, word, near) is { At: >= 0 } spot)
                 {
                     score += 15;
-                    inBody = inBody < 0 ? at : inBody;
+                    inBody = inBody.At < 0 ? spot : inBody;
                 }
                 else
                 {
@@ -105,7 +114,7 @@ public sealed class PaletteIndex
 
             if (all)
             {
-                hits.Add(new PaletteHit(entry, inBody >= 0 ? Snippet(entry.Body, inBody, words.Length > 0 ? words[0].Length : 0) : string.Empty, score));
+                hits.Add(new PaletteHit(entry, inBody.At >= 0 ? Snippet(entry.Body, inBody.At, inBody.Length) : string.Empty, score, near));
             }
         }
 

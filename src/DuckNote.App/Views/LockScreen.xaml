@@ -19,9 +19,9 @@
 
       <Image Source="/Assets/duck.png" Width="96" Height="96" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
 
-      <TextBlock Text="La nota è bloccata" Style="{StaticResource PageTitle}" FontSize="22" HorizontalAlignment="Center" Margin="0,20,0,0"/>
+      <TextBlock Text="{ui:T 'La nota è bloccata'}" Style="{StaticResource PageTitle}" FontSize="22" HorizontalAlignment="Center" Margin="0,20,0,0"/>
       <TextBlock x:Name="Sub" Style="{StaticResource PageSub}" HorizontalAlignment="Center" TextAlignment="Center"
-                 Text="È cifrata sul disco: serve la password per aprirla."/>
+                 Text="{ui:T 'È cifrata sul disco: serve la password per aprirla.'}"/>
       <!-- perche' e' bloccata e che cosa aspetta (una modifica in una copia di recupero) -->
       <TextBlock x:Name="Notice" Style="{StaticResource TxtCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                  Margin="0,8,0,0" Visibility="Collapsed"/>
@@ -37,9 +37,16 @@
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <PasswordBox x:Name="Pwd" Style="{StaticResource PwdField}" Height="40" FontSize="15" KeyDown="OnKey"
-                         AutomationProperties.Name="Password della cassaforte"/>
+                         Padding="10,0,34,0" PasswordChanged="OnTyped" AutomationProperties.Name="{ui:T 'Password della cassaforte'}"/>
+            <!-- la password in chiaro, quando la si vuole rileggere: sta al posto dei puntini -->
+            <TextBox x:Name="Plain" Style="{StaticResource HintField}" Height="40" FontSize="15" Padding="10,0,34,0" KeyDown="OnKey" TextChanged="OnTypedPlain"
+                     IsUndoEnabled="False" Visibility="Collapsed" AutomationProperties.Name="{ui:T 'Password della cassaforte'}"/>
+            <Button x:Name="Eye" Style="{StaticResource Toolbtn}" Width="30" Height="30" Margin="0,0,5,0" HorizontalAlignment="Right" Click="OnEye"
+                    ToolTip="{ui:T 'Mostra la password'}" AutomationProperties.Name="{ui:T 'Mostra la password'}">
+              <TextBlock x:Name="EyeIcon" Text="&#xE7B3;" Style="{StaticResource Icon}" FontSize="14" Foreground="{DynamicResource LabelSecondary}"/>
+            </Button>
             <Button x:Name="BtnOpen" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Height="40" Width="56" Margin="8,0,0,0"
-                    Click="OnOpen" ToolTip="Apri (Invio)" AutomationProperties.Name="Apri la nota">
+                    Click="OnOpen" ToolTip="{ui:T 'Apri (Invio)'}" AutomationProperties.Name="{ui:T 'Apri la nota'}">
               <TextBlock Text="&#xE72A;" Style="{StaticResource Icon}" FontSize="14"/>
             </Button>
           </Grid>

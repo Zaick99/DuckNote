@@ -5,6 +5,7 @@
 import { NodeSelection } from 'prosemirror-state';
 import { chartSvg } from './chart.js';
 import { icons } from './icons.js';
+import { L } from './words.js';
 
 const data = new Map();
 const views = new Set();
@@ -33,7 +34,7 @@ export function forgetInsets() {
   data.clear();
 }
 
-const titles = { picture: 'Immagine', chart: 'Grafico', drawing: 'Disegno' };
+const titles = { picture: L.T('Immagine'), chart: L.T('Grafico'), drawing: L.T('Disegno') };
 const least = { width: 120, height: 90 };
 const most = { width: 1600, height: 1200 };
 // il margine a destra di un riquadro col testo accanto (editor.css) e la striscia sotto cui il
@@ -49,9 +50,19 @@ const chrome = 29;
 // il disegno di DuckNote multipiattaforma: tratti in JSON. Quello della versione WPF (ISF) qui
 // non si sa leggere: resta nella nota, intatto, e si vede nella versione Windows.
 export function readDrawing(text) {
+  // quello che arriva dal file finisce nell'SVG: solo numeri, e un colore fra quelli del tema
+  const number = (value, most) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(-most, Math.min(most, value)) : 0);
+  const cleanStroke = (s) => {
+    if (!s || !Array.isArray(s.p)) return null;
+    const clean = { ...s, p: s.p.map((value) => number(value, 20000)) };
+    if (clean.p.length % 2) clean.p.pop();
+    if (s.c !== undefined) clean.c = /^[A-Za-z]{1,24}$/.test(s.c) ? s.c : 'Label';
+    if (s.w !== undefined) clean.w = Math.max(0.2, Math.abs(number(s.w, 80))) || 2.2;
+    return clean;
+  };
   try {
     const parsed = JSON.parse(text);
-    if (parsed && Array.isArray(parsed.strokes)) return parsed;
+    if (parsed && Array.isArray(parsed.strokes)) return { ...parsed, strokes: parsed.strokes.map(cleanStroke).filter(Boolean) };
   } catch { /* non e' un disegno di questa versione */ }
   return null;
 }
@@ -77,7 +88,8 @@ export function strokePath(points) {
 
 // gli spessori delle penne (fine, media, grossa) e l'evidenziatore, come su Windows
 const nibs = [1.6, 3.2, 7];
-const nibNames = ['fine', 'media', 'grossa'];
+const nibNames = [L.In('penna', 'fine'), L.In('penna', 'media'), L.In('penna', 'grossa')];
+const inkNames = { Label: L.T('nera'), Red: L.T('rossa'), Blue: L.T('blu'), Green: L.T('verde'), Orange: L.T('arancio') };
 const markerWidth = 12;
 
 function strokeSvg(s, index) {
@@ -108,9 +120,9 @@ export class InsetView {
         <span class="dn-inset-tools"></span>
       </span>
       <span class="dn-inset-body"></span>
-      <span class="dn-inset-grip dn-grip-e" data-grip="e" title="Trascina per allargare"></span>
-      <span class="dn-inset-grip dn-grip-s" data-grip="s" title="Trascina per allungare"></span>
-      <span class="dn-inset-grip dn-grip-se" data-grip="se" title="Trascina per cambiare la misura"></span>`;
+      <span class="dn-inset-grip dn-grip-e" data-grip="e" title="${L.T('Trascina per allargare')}"></span>
+      <span class="dn-inset-grip dn-grip-s" data-grip="s" title="${L.T('Trascina per allungare')}"></span>
+      <span class="dn-inset-grip dn-grip-se" data-grip="se" title="${L.T('Trascina per cambiare la misura')}"></span>`;
     this.body = this.dom.querySelector('.dn-inset-body');
     this.tools = this.dom.querySelector('.dn-inset-tools');
     this.dom.addEventListener('pointerdown', (e) => this.pointerDown(e));
@@ -129,7 +141,7 @@ export class InsetView {
     this.dom.style.width = full ? '' : `${this.node.attrs.width}px`;
     this.dom.style.height = `${this.node.attrs.height}px`;
     this.dom.dataset.kind = this.node.attrs.kind;
-    this.dom.querySelector('.dn-inset-title').textContent = titles[this.node.attrs.kind] ?? 'Riquadro';
+    this.dom.querySelector('.dn-inset-title').textContent = titles[this.node.attrs.kind] ?? L.T('Riquadro');
     this.watch(full);
   }
 
@@ -165,39 +177,39 @@ export class InsetView {
     const kind = this.node.attrs.kind;
     const value = data.get(this.node.attrs.id);
     const buttons = [];
-    if (kind === 'chart') buttons.push(`<button data-act="edit" class="dn-tool" title="Modifica i numeri del grafico" aria-label="Modifica il grafico">${icons.edit}</button>`);
+    if (kind === 'chart') buttons.push(`<button data-act="edit" class="dn-tool" title="${L.T('Modifica i numeri del grafico')}" aria-label="${L.T('Modifica il grafico')}">${icons.edit}</button>`);
     if (kind === 'drawing' && (!value || readDrawing(value.text ?? '') || !value.text)) {
-      const drawTip = this.drawing ? 'Fatto: il disegno torna fermo' : 'Disegna a mano libera';
-      buttons.push(`<button data-act="draw" class="dn-tool ${this.drawing ? 'dn-on' : ''}" title="${drawTip}" aria-label="${this.drawing ? 'Fatto' : 'Disegna'}" aria-pressed="${this.drawing}">${this.drawing ? icons.done : icons.draw}</button>`);
+      const drawTip = this.drawing ? L.T('Fatto: il disegno torna fermo') : L.T('Disegna a mano libera');
+      buttons.push(`<button data-act="draw" class="dn-tool ${this.drawing ? 'dn-on' : ''}" title="${drawTip}" aria-label="${this.drawing ? L.T('Fatto') : L.T('Disegna')}" aria-pressed="${this.drawing}">${this.drawing ? icons.done : icons.draw}</button>`);
       if (this.drawing) {
         const pen = this.tool === 'pen';
         for (const ink of ['Label', 'Red', 'Blue', 'Green', 'Orange']) {
-          buttons.push(`<button data-act="ink" data-ink="${ink}" class="dn-ink ${pen && this.pen === ink ? 'dn-on' : ''}" style="--ink: var(--c-${ink})" title="Penna" aria-label="Penna ${ink}"></button>`);
+          buttons.push(`<button data-act="ink" data-ink="${ink}" class="dn-ink ${pen && this.pen === ink ? 'dn-on' : ''}" style="--ink: var(--c-${ink})" title="${L.T('Penna')}" aria-label="${L.T`Penna ${inkNames[ink]}`}"></button>`);
         }
-        buttons.push(`<button data-act="nib" class="dn-nib" title="Spessore: ${nibNames[this.nib]}" aria-label="Spessore della penna: ${nibNames[this.nib]}"><span style="--nib:${Math.max(2, nibs[this.nib])}px"></span></button>`);
-        buttons.push(`<button data-act="marker" class="dn-tool ${this.tool === 'marker' ? 'dn-on' : ''}" title="Evidenziatore (di nuovo: torna la penna)" aria-label="Evidenziatore" aria-pressed="${this.tool === 'marker'}">${icons.marker}</button>`);
-        buttons.push(`<button data-act="eraser" class="dn-tool ${this.tool === 'eraser' ? 'dn-on' : ''}" title="Gomma: tocca un tratto per toglierlo (di nuovo: torna la penna)" aria-label="Gomma" aria-pressed="${this.tool === 'eraser'}">${icons.eraser}</button>`);
+        buttons.push(`<button data-act="nib" class="dn-nib" title="${L.T`Spessore: ${nibNames[this.nib]}`}" aria-label="${L.T`Spessore della penna: ${nibNames[this.nib]}`}"><span style="--nib:${Math.max(2, nibs[this.nib])}px"></span></button>`);
+        buttons.push(`<button data-act="marker" class="dn-tool ${this.tool === 'marker' ? 'dn-on' : ''}" title="${L.T('Evidenziatore (di nuovo: torna la penna)')}" aria-label="${L.T('Evidenziatore')}" aria-pressed="${this.tool === 'marker'}">${icons.marker}</button>`);
+        buttons.push(`<button data-act="eraser" class="dn-tool ${this.tool === 'eraser' ? 'dn-on' : ''}" title="${L.T('Gomma: tocca un tratto per toglierlo (di nuovo: torna la penna)')}" aria-label="${L.T('Gomma')}" aria-pressed="${this.tool === 'eraser'}">${icons.eraser}</button>`);
         buttons.push('<span class="dn-tool-gap" aria-hidden="true"></span>');
-        buttons.push(`<button data-act="undo" class="dn-tool" title="Annulla (${undoKeys})" aria-label="Annulla l'ultimo tratto" ${this.history.length ? '' : 'disabled'}>${icons.undo}</button>`);
-        buttons.push(`<button data-act="redo" class="dn-tool" title="Ripeti (${redoKeys})" aria-label="Ripeti il tratto annullato" ${this.future.length ? '' : 'disabled'}>${icons.redo}</button>`);
-        buttons.push(`<button data-act="wipe" class="dn-tool" title="Svuota il disegno (si può annullare)" aria-label="Svuota il disegno" ${(this.strokes ?? []).length ? '' : 'disabled'}>${icons.wipe}</button>`);
+        buttons.push(`<button data-act="undo" class="dn-tool" title="${L.In('undo', 'Annulla')} (${undoKeys})" aria-label="${L.T('Annulla l\'ultimo tratto')}" ${this.history.length ? '' : 'disabled'}>${icons.undo}</button>`);
+        buttons.push(`<button data-act="redo" class="dn-tool" title="${L.T('Ripeti')} (${redoKeys})" aria-label="${L.T('Ripeti il tratto annullato')}" ${this.future.length ? '' : 'disabled'}>${icons.redo}</button>`);
+        buttons.push(`<button data-act="wipe" class="dn-tool" title="${L.T('Svuota il disegno (si può annullare)')}" aria-label="${L.T('Svuota il disegno')}" ${(this.strokes ?? []).length ? '' : 'disabled'}>${icons.wipe}</button>`);
       }
     }
-    buttons.push(`<button data-act="drop" class="dn-tool dn-inset-drop" title="Togli dalla nota (${undoKeys} lo rimette)" aria-label="Togli dalla nota">${icons.drop}</button>`);
+    buttons.push(`<button data-act="drop" class="dn-tool dn-inset-drop" title="${L.T`Togli dalla nota (${undoKeys} lo rimette)`}" aria-label="${L.T('Togli dalla nota')}">${icons.drop}</button>`);
     this.tools.innerHTML = buttons.join('');
 
     if (!value) {
-      this.body.innerHTML = `<span class="dn-inset-note">${kind === 'drawing' ? 'Disegno vuoto: premi Disegna' : 'Caricamento…'}</span>`;
+      this.body.innerHTML = `<span class="dn-inset-note">${kind === 'drawing' ? L.T('Disegno vuoto: premi Disegna') : L.T('Caricamento…')}</span>`;
       return;
     }
     if (kind === 'picture') {
-      this.body.innerHTML = `<img alt="Immagine" draggable="false" src="${value.src}">`;
+      this.body.innerHTML = `<img alt="${L.T('Immagine')}" draggable="false" src="${/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]*$/i.test(value.src) ? value.src : ''}">`;
     } else if (kind === 'chart') {
       this.body.innerHTML = chartSvg(value.text, this.span(), this.node.attrs.height - 26);
     } else {
       const drawing = value.text ? readDrawing(value.text) : { strokes: [] };
       if (!drawing) {
-        this.body.innerHTML = '<span class="dn-inset-note">Disegno fatto con la versione per Windows: si vede e si modifica lì. Qui resta com\'è, intatto.</span>';
+        this.body.innerHTML = `<span class="dn-inset-note">${L.T('Disegno fatto con la versione per Windows: si vede e si modifica lì. Qui resta com\'è, intatto.')}</span>`;
         return;
       }
       this.strokes = drawing.strokes;
@@ -214,7 +226,7 @@ export class InsetView {
     // gli evidenziatori sotto, le penne sopra
     const all = (this.strokes ?? []).map((s, i) => [s, i]);
     const paths = [...all.filter(([s]) => s.h), ...all.filter(([s]) => !s.h)].map(([s, i]) => strokeSvg(s, i));
-    this.body.innerHTML = `<svg class="dn-drawing ${this.drawing ? 'dn-drawing-live' : ''} ${this.tool === 'eraser' ? 'dn-erasing' : ''}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Disegno, ${(this.strokes ?? []).length} tratti">${paths.join('')}</svg>`;
+    this.body.innerHTML = `<svg class="dn-drawing ${this.drawing ? 'dn-drawing-live' : ''} ${this.tool === 'eraser' ? 'dn-erasing' : ''}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${L.T`Disegno, ${(this.strokes ?? []).length} tratti`}">${paths.join('')}</svg>`;
   }
 
   /** Prima di cambiare i tratti: la fotografia per «Annulla»; quel che era annullato non torna piu'. */

@@ -37,7 +37,7 @@ public sealed class StrengthBar : StackPanel
         _fill.SetResourceReference(Border.BackgroundProperty, advice.Token);
         double full = Math.Max(60, _track.ActualWidth);
         _fill.BeginAnimation(WidthProperty, Motion.Slide(_fill.ActualWidth, full * Math.Min(1, advice.Bits / 90.0), 260, Motion.Ease()));
-        _words.Text = advice.Bits == 0 ? advice.Hint : $"{char.ToUpperInvariant(advice.Word[0])}{advice.Word[1..]} (circa {advice.Bits} bit). {advice.Hint}";
-        System.Windows.Automation.AutomationProperties.SetName(this, $"Robustezza della password: {advice.Word}");
+        _words.Text = advice.Bits == 0 ? advice.Hint : L.F($"{char.ToUpperInvariant(advice.Word[0])}{advice.Word[1..]} (circa {advice.Bits} bit). {advice.Hint}");
+        System.Windows.Automation.AutomationProperties.SetName(this, L.F($"Robustezza della password: {advice.Word}"));
     }
 }

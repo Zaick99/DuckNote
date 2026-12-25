@@ -135,8 +135,49 @@ public sealed class NoteTrashTests
 
         Assert.Equal("«Rete» · Lavoro · 14 apr", NoteTrash.Label(sheet, new DateTime(2027, 4, 20, 10, 0, 0, DateTimeKind.Local)));
         Assert.Equal("«Rete» · Lavoro · oggi alle 09:30", NoteTrash.Label(sheet, new DateTime(2027, 4, 14, 18, 0, 0, DateTimeKind.Local)));
-        Assert.Equal("Libro «Casa» · 3 fogli · 14 apr 2027", NoteTrash.Label(book, new DateTime(2028, 1, 2, 9, 0, 0, DateTimeKind.Local)));
+        Assert.Equal("Libro «Casa» · 3 pagine · 14 apr 2027", NoteTrash.Label(book, new DateTime(2028, 1, 2, 9, 0, 0, DateTimeKind.Local)));
         Assert.Equal("«Rete» è nel Cestino", NoteTrash.Arrived(sheet));
-        Assert.Equal("Libro «Casa» nel Cestino, con i suoi 3 fogli", NoteTrash.Arrived(book));
+        Assert.Equal("Libro «Casa» nel Cestino, con le sue 3 pagine", NoteTrash.Arrived(book));
+    }
+
+    private const string Drawing = "riquadri/ins001.disegno";
+
+    [Fact]
+    public void Going_back_to_a_version_brings_back_its_drawing_too()
+    {
+        NoteArchive now = Sample();
+        now.Insets[Drawing] = [9, 9];
+        TrashedPage old = new("pag001", "Rete di prima", Xaml("com'era", "ins001"), new Dictionary<string, byte[]> { [Drawing] = [1, 2, 3] });
+
+        NoteTrash.PutBack(old, now);
+
+        Assert.Equal("Rete di prima", now.Pages[0].Name);
+        Assert.Equal(Xaml("com'era", "ins001"), now.Pages[0].Xaml);
+        Assert.Equal([1, 2, 3], now.Insets[Drawing]);
+    }
+
+    [Fact]
+    public void Another_page_with_the_same_drawing_keeps_the_one_it_shows()
+    {
+        NoteArchive now = Sample();
+        now.Insets[Drawing] = [9, 9];
+        now.Pages[1] = now.Pages[1] with { Xaml = Xaml("anche qui", "ins001") };
+
+        NoteTrash.PutBack(new TrashedPage("pag001", "Rete", Xaml("com'era", "ins001"), new Dictionary<string, byte[]> { [Drawing] = [1, 2, 3] }), now);
+
+        Assert.Equal([9, 9], Assert.Single(NoteTrash.InsetsOf(now, now.Pages[1].Xaml)).Value);
+        Assert.Equal([1, 2, 3], Assert.Single(NoteTrash.InsetsOf(now, now.Pages[0].Xaml)).Value);
+    }
+
+    [Fact]
+    public void A_version_opened_as_a_new_page_has_its_own_drawing()
+    {
+        NoteArchive now = Sample();
+        byte[] xaml = NoteTrash.Unpack(new TrashedPage("pag001", "Rete", now.Pages[0].Xaml, NoteTrash.InsetsOf(now, now.Pages[0].Xaml)), now);
+
+        KeyValuePair<string, byte[]> own = Assert.Single(NoteTrash.InsetsOf(now, xaml));
+        Assert.NotEqual(Drawing, own.Key);
+        Assert.Equal([1, 2, 3], own.Value);
+        Assert.Equal(2, now.Insets.Count);
     }
 }

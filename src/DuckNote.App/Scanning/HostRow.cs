@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using DuckNote.App.Ui;
+using DuckNote.Notes.Scanning;
 using DuckNote.Scan;
 
 namespace DuckNote.App.Scanning;
@@ -20,7 +21,7 @@ public sealed partial class HostRow : Observable
     public string NoteKey { get; private set; } = string.Empty;
 
     public long SortKey { get; private set; } = long.MaxValue;
-    public string Status { get; private set; } = "mai controllato";
+    public string Status { get; private set; } = L.T("mai controllato");
     public int Rank { get; private set; } = NeverChecked;
     public string Hostname { get; private set; } = string.Empty;
     public string NetBiosName { get; private set; } = string.Empty;
@@ -34,7 +35,11 @@ public sealed partial class HostRow : Observable
     public string Loss { get; private set; } = string.Empty;
     public string Ttl { get; private set; } = string.Empty;
     public string Os { get; private set; } = string.Empty;
+    /// <summary>Il tipo di apparato, con la parola con cui e' scritto nelle scansioni (DeviceIdentity).</summary>
     public string DeviceType { get; private set; } = string.Empty;
+
+    /// <summary>Il tipo di apparato come si legge, nella lingua scelta.</summary>
+    public string Kind => L.T(DeviceType);
     /// <summary>Il modello, quando l'apparato lo dice (mDNS, WMI, la stampante).</summary>
     public string Model { get; private set; } = string.Empty;
     /// <summary>Da che cosa si e' riconosciuto sistema e tipo ("TTL 64 · porta 62078 · MAC Apple").</summary>
@@ -71,6 +76,18 @@ public sealed partial class HostRow : Observable
     public string WmiDisks { get; private set; } = string.Empty;
     public string Findings { get; private set; } = string.Empty;
     public string LastSeen { get; private set; } = string.Empty;
+
+    /// <summary>I cambi di stato, della scheda di rete e dell'indirizzo (vedi HostStory).</summary>
+    public string History { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Lo stato e' quello dell'ultima volta che DuckNote era aperto, non di adesso: finche' non lo
+    /// si ricontrolla la tabella lo mostra spento di colore, con l'ora in cui si e' visto.
+    /// </summary>
+    public bool IsStale { get; private set; }
+
+    /// <summary>Quanto si vede il pallino: a meta' finche' lo stato e' quello di ieri.</summary>
+    public double Presence => IsStale ? 0.4 : 1;
     public int ScanMs { get; private set; }
 
     /// <summary>Come la tabella lo chiama: com'e' scritto nella nota, se viene da li', altrimenti l'indirizzo.</summary>
@@ -135,6 +152,31 @@ public sealed partial class HostRow : Observable
     /// <summary>La risposta in tabella: solo la media ("0.5 ms"); minimo e massimo stanno nella scheda.</summary>
     public string RoundTripShort => RoundTrip.Split('(')[0].Trim();
 
+    /// <summary>
+    /// La colonna Risposta: i millisecondi; per chi e' spento da quanto lo e'; per uno stato di una
+    /// volta prima, quando si e' visto.
+    /// </summary>
+    public string Answer
+    {
+        get
+        {
+            DateTime now = DateTime.Now;
+
+            if (IsStale)
+            {
+                return LastSeenAt is { } seen ? L.F($"visto {HostStory.Day(seen, now)}") : string.Empty;
+            }
+
+            return IsDown && HostStory.Since(History, up: false) is { } since ? L.F($"spento da {HostStory.Span(now - since)}") : RoundTripShort;
+        }
+    }
+
+    private DateTime? LastSeenAt =>
+        DateTime.TryParseExact(LastSeen, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime when) ? when : null;
+
+    /// <summary>L'ultima volta attivo, come si legge.</summary>
+    public string LastSeenText => LastSeenAt is { } when ? HostStory.Moment(when, DateTime.Now) : LastSeen;
+
     /// <summary>La colonna Indirizzo: sempre l'IP; finche' non si conosce, com'e' scritto nella nota.</summary>
     public string Address => IP.Length > 0 ? IP : NoteKey;
 
@@ -197,12 +239,15 @@ public sealed partial class HostRow : Observable
     };
 
     /// <summary>Il pallino in parole, per il tooltip.</summary>
-    public string ToneText => Rank switch
+    public string ToneText => (Rank switch
     {
         0 or 1 => "Online",
         2 => "Offline",
-        _ => "Da verificare"
-    };
+        _ => L.T("Da verificare")
+    }) + (IsStale ? " · " + L.T("all'ultimo controllo, prima di questa apertura") : string.Empty);
+
+    /// <summary>Lo stato per la scheda: di un host non ancora ricontrollato dice che e' quello dell'altra volta.</summary>
+    public string StatusShown => IsStale ? $"{Status} · {L.T("all'ultimo controllo")}" : Status;
 
     /// <summary>Lega una riga trovata per intervallo all'indirizzo scritto nella nota.</summary>
     public void Bind(string written)
@@ -234,6 +279,10 @@ public sealed partial class HostRow : Observable
     /// </summary>
     public void Apply(HostScanResult result)
     {
+        IsStale = false;
+        // l'indirizzo conta solo per chi e' scritto per nome: gli altri sono il loro indirizzo
+        bool named = NoteKey.Length > 0 && !System.Net.IPAddress.TryParse(NoteKey, out _);
+        History = HostStory.Add(History, DateTime.Now, StateOf(result), result.Mac, named ? result.Address : string.Empty);
         IP = result.Address;
         SortKey = Sortable(result.Address);
         Status = result.StatusText;
@@ -299,6 +348,8 @@ public sealed partial class HostRow : Observable
     /// </summary>
     public void Refresh(HostScanResult result)
     {
+        IsStale = false;
+        History = HostStory.Add(History, DateTime.Now, StateOf(result));
         Status = result.StatusText;
         Rank = (int)result.Status;
         Loss = result.Loss;
@@ -320,6 +371,10 @@ public sealed partial class HostRow : Observable
         RaiseAll();
     }
 
+    /// <summary>Acceso, spento, o non si sa (il controllo non e' partito).</summary>
+    private static bool? StateOf(HostScanResult result) =>
+        result.IsAlive ? true : result.Status == HostStatus.Unreachable ? false : null;
+
     /// <summary>Tutti i nomi con cui la nota o la tabella possono chiamare questo host.</summary>
     public IEnumerable<string> Names() =>
         ((string[])[IP, NoteKey, Hostname]).Where(name => name.Length > 0);
@@ -332,13 +387,35 @@ public sealed partial class HostRow : Observable
         ["mac"] = Mac,
         ["porte"] = OpenPorts,
         ["os"] = string.Join(' ', Os, WmiOs),
-        ["tipo"] = string.Join(' ', DeviceType, Model),
+        ["tipo"] = string.Join(' ', DeviceType, L.Code == L.Italian ? string.Empty : Kind, Model),
         ["produttore"] = Vendor,
         ["gruppo"] = string.Join(' ', Workgroup, Domain),
         ["web"] = string.Join(' ', HttpTitle, HttpServer, TlsSubject),
         ["nota"] = Findings,
-        ["stato"] = Status
+        ["stato"] = string.Join(' ', Status, ToneText, IsUp ? "up" : IsDown ? "down" : string.Empty)
     };
+
+    // ----------------------------------------------------------- nella nota
+
+    /// <summary>
+    /// Questi host come tabella per la nota: l'indirizzo e quello che se ne sa. Una colonna vuota
+    /// per tutti (il nome, quasi sempre, in una rete senza DNS) non si scrive.
+    /// </summary>
+    public static (IReadOnlyList<string> Header, IReadOnlyList<IReadOnlyList<string>> Rows) ForNote(IEnumerable<HostRow> hosts)
+    {
+        List<HostRow> chosen = [.. hosts];
+        (string Title, Func<HostRow, string> Value)[] columns =
+        [
+            (L.T("Indirizzo"), row => row.IP.Length > 0 ? row.IP : row.NoteKey),
+            (L.T("Nome"), row => row.Name),
+            (L.T("Tipo"), row => row.Kind),
+            (L.T("Stato"), row => row.Status),
+            (L.T("Sistema"), row => row.Os),
+            (L.T("Porte aperte"), row => row.OpenPorts)
+        ];
+        (string Title, Func<HostRow, string> Value)[] written = [.. columns.Where((column, place) => place == 0 || chosen.Any(row => column.Value(row).Length > 0))];
+        return ([.. written.Select(column => column.Title)], [.. chosen.Select(row => (IReadOnlyList<string>)[.. written.Select(column => column.Value(row))])]);
+    }
 
     // ----------------------------------------------------------- ultima scansione
 
@@ -352,7 +429,8 @@ public sealed partial class HostRow : Observable
         nameof(SshBanner), nameof(FtpBanner), nameof(SmtpBanner), nameof(RdpInfo), nameof(SnmpName),
         nameof(SnmpDescr), nameof(SnmpLocation), nameof(SnmpContact), nameof(SnmpUptime), nameof(UpnpDevice),
         nameof(UpnpServer), nameof(Shares), nameof(LoggedUser), nameof(WmiOs), nameof(WmiModel), nameof(WmiSerial),
-        nameof(WmiUptime), nameof(WmiCpu), nameof(WmiRam), nameof(WmiDisks), nameof(Findings), nameof(LastSeen)
+        nameof(WmiUptime), nameof(WmiCpu), nameof(WmiRam), nameof(WmiDisks), nameof(Findings), nameof(LastSeen),
+        nameof(History)
     ];
 
     public IReadOnlyDictionary<string, string> ToRecord()
@@ -385,6 +463,9 @@ public sealed partial class HostRow : Observable
                 : value);
         }
 
+        // lo stato si riscrive dal suo numero: la scansione puo' essere di quando la lingua era un'altra
+        row.Status = row.Rank == NeverChecked ? L.T("mai controllato") : HostStatusText.Describe((HostStatus)row.Rank);
+        row.IsStale = row.Rank != NeverChecked;
         row.SortKey = Sortable(row.IP);
         row.PortCount = row.OpenPorts.Split(',', StringSplitOptions.RemoveEmptyEntries).Length;
         row.AverageMs = double.TryParse(new string([.. row.RoundTrip.TakeWhile(c => char.IsDigit(c) || c == '.')]),

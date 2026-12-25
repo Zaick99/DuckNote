@@ -2,7 +2,7 @@
 // documento che ne esce. Uso: npm test  (screenshot in test/out/)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
-import { pageHtml } from './page.mjs';
+import { pageHtml, leftItalian } from './page.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -16,8 +16,11 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.setContent(pageHtml());
 
+// PROVE=parola: solo le prove col nome che la contiene
+const only = process.env.PROVE ?? '';
 let failed = 0;
 async function check(name, fn) {
+  if (!name.includes(only)) return;
   try {
     await fn();
     console.log(`ok   ${name}`);
@@ -332,6 +335,20 @@ await check('tabella dalla Rete: va al cursore, piena, e Ctrl+Z la toglie', asyn
   assert(JSON.stringify(await texts()) === JSON.stringify(['prima riga', 'seconda riga', 'terza riga']), JSON.stringify(await texts()));
 });
 
+await check('tabella dalla Rete in una pagina appena aperta: in fondo, non sopra a tutto', async () => {
+  // aperta e basta, senza il clic di reset
+  await page.evaluate((d) => { dn.load(d); dn.blur(); dn.insertRows(['Host'], [['10.0.0.1']]); }, lines3);
+  const where = async () => (await doc()).content.findIndex((b) => b.type === 'table');
+  assert(await where() >= 3, JSON.stringify(await texts()));
+  // chi ci ha messo il cursore, anche in cima, la trova li'
+  await reset(lines3);
+  await page.waitForTimeout(260); // per 200 ms dal fuoco ProseMirror non lascia che il cursore salti in cima
+  await page.keyboard.press('Control+Home');
+  await page.waitForFunction(() => dn.view.state.selection.from <= 1, null, { timeout: 3000 });
+  await page.evaluate(() => { dn.blur(); dn.insertRows(['Host'], [['10.0.0.1']]); });
+  assert([0, 1].includes(await where()), `${await where()}`);
+});
+
 await check('Ctrl+Z annulla tabella e grassetto, uno alla volta', async () => {
   await reset();
   await page.keyboard.type('parola');
@@ -469,6 +486,45 @@ await check('cerca: Ctrl+F apre, conta e segna la corrente', async () => {
   assert(current === 1, `correnti: ${current}`);
   await page.keyboard.press('Escape');
   assert(await page.$eval('.dn-findbar', (e) => e.hidden || e.classList.contains('dn-leaving')), 'la barra non si chiude');
+});
+
+await check('F2 nel testo porta al nome della pagina, scelto tutto', async () => {
+  await reset();
+  await page.evaluate(() => dn.title('Rete'));
+  await page.click('.ProseMirror');
+  await page.keyboard.press('F2');
+  const [active, chosen] = await page.evaluate(() => {
+    const box = document.querySelector('.dn-title');
+    return [document.activeElement === box, box.value.slice(box.selectionStart, box.selectionEnd)];
+  });
+  assert(active && chosen === 'Rete', `${active} «${chosen}»`);
+});
+
+await check('Canc su una pagina appena scelta a sinistra e\' per la pagina, non per la prima lettera', async () => {
+  await reset();
+  await page.click('.ProseMirror');
+  await page.keyboard.type('Router');
+  const said = async () => (await page.evaluate(() => dn.outbox())).filter((m) => m.t === 'key').map((m) => m.key).join();
+  const text = () => page.evaluate(() => document.querySelector('.ProseMirror').textContent);
+  const home = async (picked) => {
+    await page.keyboard.press(`${mod}+Home`);
+    await page.waitForTimeout(60);
+    await page.evaluate((row) => { dn.outbox(); dn.focus(row); }, picked);
+  };
+
+  await home(true);
+  await page.keyboard.press('Delete');
+  assert((await said()) === 'dropSheet' && (await text()).startsWith('Router'), `scelta: «${await text()}»`);
+
+  // una freccia, una lettera o un clic: si sta scrivendo, e Canc cancella il testo
+  await home(true);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Delete');
+  assert((await said()) === '' && (await text()).startsWith('Ruter'), `dopo una freccia: «${await text()}»`);
+
+  await home(false);
+  await page.keyboard.press('Delete');
+  assert((await said()) === '' && (await text()).startsWith('uter'), `senza scegliere: «${await text()}»`);
 });
 
 await check('i tasti della finestra arrivano alla finestra', async () => {
@@ -961,6 +1017,184 @@ await check('la ricerca riaperta e Sostituisci restano interamente visibili nei 
     }
   } finally {
     await page.setViewportSize(viewport);
+  }
+});
+
+// ------------------------------------------------------------------ niente testo perso
+
+const gridDoc = (rows) => ({ type: 'doc', content: [{ type: 'table', content: rows.map((cells) => ({ type: 'table_row', content: cells.map((text) => ({ type: 'table_cell', content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }] })) })) }, { type: 'paragraph' }] });
+const grid = async () => (await doc()).content.find((b) => b.type === 'table').content.map((r) => r.content.map((cell) => (cell.content[0].content ?? []).map((i) => i.text ?? '').join('')));
+
+await check('Tab nella tabella: la cella dopo, e nell ultima una riga nuova; Maiusc+Tab torna indietro', async () => {
+  await reset(gridDoc([['nas', '10.0.0.5'], ['', '']]));
+  await page.click('td >> nth=2');
+  for (const word of ['router', '10.0.0.1', 'stampante', '10.0.0.9']) {
+    await page.keyboard.type(word);
+    if (word !== '10.0.0.9') await page.keyboard.press('Tab');
+  }
+  assert(JSON.stringify(await grid()) === JSON.stringify([['nas', '10.0.0.5'], ['router', '10.0.0.1'], ['stampante', '10.0.0.9']]), JSON.stringify(await grid()));
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' HP');
+  assert((await grid())[2][0].includes(' HP') || (await grid())[2][0] === ' HP', JSON.stringify(await grid()));
+  assert(await page.evaluate(() => document.activeElement?.closest('.ProseMirror') !== null), 'la tastiera e uscita dal foglio');
+});
+
+await check('Tab nel testo mette un rientro e non porta la tastiera fuori dal foglio', async () => {
+  await reset();
+  await page.keyboard.type('uno');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('due');
+  assert((await texts())[0] === 'uno\tdue', JSON.stringify(await texts()));
+});
+
+await check('cambiando pagina le ultime parole vanno alla pagina giusta, col suo titolo', async () => {
+  const blank = { type: 'doc', content: [{ type: 'paragraph' }] };
+  await page.evaluate((d) => { dn.load(d, { id: 'pag001', turn: 7, title: 'Rete' }); dn.outbox(); }, blank);
+  await page.click('.ProseMirror');
+  await page.keyboard.type('scritto un attimo prima');
+  await page.evaluate((d) => { document.querySelector('.dn-title').value = 'Rete di casa'; document.querySelector('.dn-title').dispatchEvent(new Event('input')); dn.load(d, { id: 'pag002', turn: 8, title: 'Server' }); }, blank);
+  await page.keyboard.type('seconda');
+  await page.waitForTimeout(500);
+  const said = await page.evaluate(() => dn.outbox());
+  const first = said.filter((m) => m.t === 'changed' && m.page === 'pag001').pop();
+  assert(first?.turn === 7 && first.doc.content[0].content[0].text === 'scritto un attimo prima', JSON.stringify(first));
+  assert(said.some((m) => m.t === 'title' && m.page === 'pag001' && m.text === 'Rete di casa'), 'il titolo e andato perso');
+  assert(!said.some((m) => m.t === 'title' && m.page === 'pag002'), 'il titolo e andato alla pagina dopo');
+  const second = said.filter((m) => m.t === 'changed' && m.page === 'pag002').pop();
+  assert(second?.turn === 8 && second.doc.content[0].content[0].text === 'seconda', JSON.stringify(second));
+});
+
+await check('tornando su una pagina Annulla e il cursore sono dove erano; se il testo e cambiato si riparte', async () => {
+  const blank = { type: 'doc', content: [{ type: 'paragraph' }] };
+  await page.evaluate((d) => dn.load(d, { id: 'pagA' }), blank);
+  await page.click('.ProseMirror');
+  await page.keyboard.type('prima parola');
+  await page.waitForTimeout(700);
+  await page.keyboard.type(' seconda');
+  const kept = await doc();
+  await page.evaluate((d) => dn.load(d, { id: 'pagB' }), blank);
+  await page.evaluate((d) => dn.load(d, { id: 'pagA' }), kept);
+  await page.waitForTimeout(700);
+  await page.keyboard.type('!');
+  assert((await texts())[0] === 'prima parola seconda!', JSON.stringify(await texts()));
+  await page.evaluate(() => { dn.cmd('undo'); dn.cmd('undo'); });
+  assert((await texts())[0] === 'prima parola', JSON.stringify(await texts()));
+  // un altro computer ha cambiato la pagina: la cronologia di prima non c'entra piu'
+  await page.evaluate((d) => dn.load(d, { id: 'pagB' }), blank);
+  await page.evaluate((d) => dn.load(d, { id: 'pagA' }), { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'da un altro computer' }] }] });
+  await page.evaluate(() => dn.cmd('undo'));
+  assert((await texts())[0] === 'da un altro computer', JSON.stringify(await texts()));
+  // chiusa a chiave: niente resta in memoria
+  await page.evaluate(() => dn.clear());
+  await page.evaluate((d) => dn.load(d, { id: 'pagA' }), kept);
+  await page.evaluate(() => dn.cmd('undo'));
+  assert((await texts())[0] === 'prima parola seconda', JSON.stringify(await texts()));
+});
+
+await check('Invio come negli altri editor, se lo si chiede: elenco e codice continuano, e da vuoti si esce', async () => {
+  try {
+    await page.evaluate(() => dn.enter(true));
+    await reset({ type: 'doc', content: [{ type: 'bullet', content: [{ type: 'text', text: 'uno' }] }] });
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('due');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('fuori');
+    let t = await types();
+    assert(t[0] === 'bullet' && t[1] === 'bullet' && t[2] === 'paragraph', JSON.stringify(t));
+
+    await reset({ type: 'doc', content: [{ type: 'todo', attrs: { done: true }, content: [{ type: 'text', text: 'fatto' }] }] });
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('da fare');
+    t = await types();
+    assert(t[0] === 'todo+' && t[1] === 'todo', JSON.stringify(t));
+
+    await reset();
+    await page.evaluate(() => dn.cmd('codeBlock'));
+    await rolled();
+    await page.keyboard.type('ip a');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('ip r');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('dopo');
+    const d = await doc();
+    const code = d.content.find((b) => b.type === 'code_block');
+    assert(code.content[0].text === 'ip a\nip r', JSON.stringify(code));
+    assert(d.content.some((b) => b.type === 'paragraph' && b.content?.[0]?.text === 'dopo'), JSON.stringify(d));
+  } finally {
+    await page.evaluate(() => dn.enter(false));
+  }
+
+  // com'e' di serie: Invio chiude l'elenco, e la finestra lo sa (lo spiega una volta)
+  await reset({ type: 'doc', content: [{ type: 'bullet', content: [{ type: 'text', text: 'uno' }] }] });
+  await page.evaluate(() => dn.outbox());
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  const t = await types();
+  assert(t[0] === 'bullet' && t[1] === 'paragraph', JSON.stringify(t));
+  assert((await page.evaluate(() => dn.outbox())).some((m) => m.t === 'enterEnds'), 'la finestra non lo sa');
+});
+
+await check('un disegno, un immagine e un grafico scritti apposta non fanno girare codice', async () => {
+  const other = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  try {
+    await other.setContent(pageHtml());
+    await other.evaluate(() => {
+      window.colpito = [];
+      dn.load({ type: 'doc', content: [{ type: 'paragraph' }] });
+      const bad = '"/><img src=x onerror="colpito.push(1)"><path d="';
+      dn.insertInset({ id: 'd1', kind: 'drawing', width: 320, height: 200 });
+      dn.insetData('d1', { text: JSON.stringify({ v: 1, strokes: [{ c: bad, w: bad, p: [bad, 1, 2, 3, 1e99, null] }, { h: 1, w: '9" onload="colpito.push(2)', p: [1, 2, 3, 4] }, null, 'x'] }) });
+      dn.insertInset({ id: 'p1', kind: 'picture', width: 320, height: 200 });
+      dn.insetData('p1', { src: 'x" onerror="colpito.push(3)' });
+      dn.insertInset({ id: 'c1', kind: 'chart', width: 320, height: 200 });
+      dn.insetData('c1', { text: 'type: bars\ntitle: <img src=x onerror=colpito.push(4)>\n\n<svg onload=colpito.push(5)> 12\n"><script>colpito.push(6)</script> 4' });
+    });
+    await other.waitForTimeout(300);
+    const found = await other.evaluate(() => ({ hit: colpito, strange: document.querySelectorAll('.dn-inset [onerror], .dn-inset [onload], .dn-inset script').length, strokes: document.querySelectorAll('.dn-inset svg.dn-drawing path').length }));
+    assert(found.hit.length === 0 && found.strange === 0 && found.strokes === 2, JSON.stringify(found));
+    // la seconda difesa: anche se qualcosa passasse, la pagina non esegue codice che non e' suo
+    await other.evaluate(() => { const box = document.createElement('div'); box.innerHTML = '<img src=x onerror="colpito.push(7)">'; document.body.append(box); const s = document.createElement('script'); s.textContent = 'colpito.push(8)'; document.body.append(s); });
+    await other.waitForTimeout(300);
+    assert((await other.evaluate(() => colpito.length)) === 0, 'la pagina ha eseguito codice di altri');
+  } finally {
+    await other.close();
+  }
+});
+
+await check('la pagina bianca dice la verita sui controlli', async () => {
+  await reset();
+  const auto = await page.textContent('.dn-empty-text');
+  await page.evaluate(() => dn.checks(false));
+  const manual = await page.textContent('.dn-empty-text');
+  await page.evaluate(() => dn.checks(true));
+  assert(auto.includes('da soli') && manual.includes('quando lo chiedi tu'), `${auto} / ${manual}`);
+});
+
+await check('in inglese: pagina, ricerca, codice, disegno e grafico non hanno parole italiane, e i numeri hanno il punto', async () => {
+  const other = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  try {
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.setContent(pageHtml('light', 'en'));
+    const clean = async (where) => { const left = await leftItalian(other); if (left.length) throw new Error(`${where}: ${left.join(' | ')}`); };
+    await other.evaluate(() => dn.load({ type: 'doc', content: [{ type: 'paragraph' }] }));
+    await clean('pagina bianca');
+    await other.click('.ProseMirror');
+    await other.evaluate(() => { dn.insertInset({ id: 'draw1', kind: 'drawing', width: 320, height: 200 }); dn.insetData('draw1', { text: '' }); });
+    await other.click('.dn-inset button[data-act="draw"]');
+    await clean('disegno');
+    await other.evaluate(() => { dn.insertInset({ id: 'chart1', kind: 'chart', width: 420, height: 260 }); dn.insetData('chart1', { text: 'type: bars\ntitle: Ping\nunit: ms\n\nnas 1234.5\ngateway 12' }); });
+    await clean('grafico');
+    const chart = await other.textContent('.dn-inset[data-kind="chart"]');
+    if (!chart.includes('1,234.5 ms')) throw new Error(chart);
+    await other.keyboard.press(`${mod}+f`);
+    await clean('ricerca');
+  } finally {
+    await other.close();
   }
 });
 

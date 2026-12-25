@@ -400,7 +400,7 @@ public static partial class SnmpTopology
             string name = names.TryGetValue(Key(Cell(EntPhysical, EntPhysicalNameColumn, index)), out SnmpValue n) ? n.AsText() : string.Empty;
             if (!OpticSensor().IsMatch(name))
             {
-                kept.Add((index, kind, unit, name.Length > 0 ? name : string.Create(CultureInfo.InvariantCulture, $"Sensore {index}")));
+                kept.Add((index, kind, unit, name.Length > 0 ? name : L.F(CultureInfo.InvariantCulture, $"Sensore {index}")));
             }
         }
 
@@ -497,26 +497,26 @@ public static partial class SnmpTopology
         if (scalar(SynologyTemperature) is { } celsius && celsius.AsLong() > 0)
         {
             string state = scalar(SynologySystemStatus) is { } system && system.AsLong() == 2 ? "failed" : string.Empty;
-            sensors.Add(new SnmpSensor("temperature", "Sistema", celsius.AsLong(), "°C", state));
+            sensors.Add(new SnmpSensor("temperature", L.T("Sistema"), celsius.AsLong(), "°C", state));
         }
         else if (scalar(SynologySystemStatus) is { } system)
         {
-            sensors.Add(new SnmpSensor("system", "Sistema", null, string.Empty, State(system)));
+            sensors.Add(new SnmpSensor("system", L.T("Sistema"), null, string.Empty, State(system)));
         }
 
         if (scalar(SynologyPowerStatus) is { } power)
         {
-            sensors.Add(new SnmpSensor("power", "Alimentazione", null, string.Empty, State(power)));
+            sensors.Add(new SnmpSensor("power", L.T("Alimentazione"), null, string.Empty, State(power)));
         }
 
         if (scalar(SynologySystemFan) is { } systemFan)
         {
-            sensors.Add(new SnmpSensor("fan", "Ventola di sistema", null, string.Empty, State(systemFan)));
+            sensors.Add(new SnmpSensor("fan", L.T("Ventola di sistema"), null, string.Empty, State(systemFan)));
         }
 
         if (scalar(SynologyCpuFan) is { } cpuFan)
         {
-            sensors.Add(new SnmpSensor("fan", "Ventola della CPU", null, string.Empty, State(cpuFan)));
+            sensors.Add(new SnmpSensor("fan", L.T("Ventola della CPU"), null, string.Empty, State(cpuFan)));
         }
 
         return sensors;
@@ -536,7 +536,7 @@ public static partial class SnmpTopology
         }
 
         Add(QnapCpuTemperatureEx, QnapCpuTemperature, "CPU");
-        Add(QnapSystemTemperatureEx, QnapSystemTemperature, "Sistema");
+        Add(QnapSystemTemperatureEx, QnapSystemTemperature, L.T("Sistema"));
         Dictionary<int, SnmpValue> fans = await ColumnAsync(session, QnapFanNameEx, 16, cancellationToken).ConfigureAwait(false);
         if (fans.Count > 0)
         {

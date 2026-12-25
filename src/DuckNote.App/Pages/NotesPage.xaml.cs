@@ -53,20 +53,26 @@ public partial class NotesPage : UserControl, IDuckPage
         OutlineTree.Restore(ws.Settings.ClosedOutline, _openBranches);
         ws.Caret = () => _watcher.CaretRow is { } row ? (row, Doc.OffsetOf(row, Editor.CaretPosition)) : (null, -1);
         ws.NoteReplaced += OnNoteReplaced;
-        ws.WorkModeChanged += RefreshOutline;
+        ws.WorkModeChanged += () =>
+        {
+            SayChecks();
+            RefreshOutline();
+        };
         // un preferito in piu' o in meno: cambiano le sezioni in cima e la stella sulla riga
         ws.ShelfChanged += () => Dispatcher.BeginInvoke(RefreshOutline);
+        WireFill();
         WirePlate();
         // la voce del foglio d'intervento fatta, spostata o tolta (anche dal calendario): la fascia lo dice
         ws.CalendarChanged += () => Dispatcher.BeginInvoke(ShowIntervention);
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
-        ws.TrashRestored += id =>
+        ws.SheetsArrived += id =>
         {
             if (_ws.Book.ById(id) is { } back)
             {
                 Wanted?.Invoke();
                 Show(back);
                 RefreshOutline();
+                Arrive(id);
             }
         };
         ws.HostsChanged += OnHostsChanged;
@@ -117,9 +123,6 @@ public partial class NotesPage : UserControl, IDuckPage
     /// <summary>L'indice dei fogli con i loro titoli, da mettere al centro della sidebar.</summary>
     public FrameworkElement Navigator => NavigatorPanel;
 
-    /// <summary>Il pulsante che controlla gli host dei fogli: sta nella scheda del monitoraggio.</summary>
-    public FrameworkElement Commands => CommandsPanel;
-
     /// <summary>La barra di formattazione: sta nella fascia del titolo della finestra, sopra al foglio.</summary>
     public FrameworkElement Toolbar => ToolHost;
 
@@ -146,36 +149,43 @@ public partial class NotesPage : UserControl, IDuckPage
     public void OnShown()
     {
         _front = true;
+        _settle.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_ws.Settings.HostDebounceMs, 500, 30000));
+        SayChecks();
         RefreshOutline();
         ShowCounts();
         Dispatcher.BeginInvoke(() => Editor.Focus(), DispatcherPriority.Input);
     }
 
+    /// <summary>Quello che la pagina bianca dice degli indirizzi: la verita', secondo le Impostazioni.</summary>
+    private void SayChecks() =>
+        EmptyText.Text = _ws.ChecksByItself
+            ? L.T("Scrivi qui. Titoli, elenchi, spunte e tabelle sono nella barra; gli indirizzi che scrivi vengono controllati da soli.")
+            : L.T("Scrivi qui. Titoli, elenchi, spunte e tabelle sono nella barra; gli indirizzi che scrivi si controllano quando lo chiedi tu.");
+
     // ------------------------------------------------------------------ pagine e documento
 
     private void OnNoteReplaced()
     {
-        _swapping = true;
-
-        try
-        {
-            foreach (Sheet sheet in _ws.Book.Sheets)
-            {
-                Adopt(sheet.Document);
-                _watcher.PaintAll(sheet.Document);
-            }
-        }
-        finally
-        {
-            _swapping = false;
-        }
-
         _hiddenSeen = string.Join('\n', _ws.Session.Hidden);
         OutlineTree.Restore(_ws.Settings.ClosedOutline, _openBranches);
-        Show(_ws.Book.Sheets.FirstOrDefault());
+        // la pagina che si guardava resta quella (la nota puo' essersi riaperta con quello che ha
+        // scritto un altro computer), col cursore dov'era
+        int caret = _sheet is null ? 0 : Editor.Document.ContentStart.GetOffsetToPosition(Editor.CaretPosition);
+        Sheet? same = _ws.IsLocked ? null : _ws.Book.ById(_sheet?.Id ?? string.Empty);
+        Show(same ?? _ws.LastSheet);
+
+        if (same is not null && Editor.Document.ContentStart.GetPositionAtOffset(caret) is { } kept)
+        {
+            Editor.CaretPosition = kept;
+            _placed = caret > 2;
+        }
+
         Editor.IsReadOnly = _ws.IsDamaged || _ws.IsLocked;
         RefreshTools();
     }
+
+    /// <summary>Il cursore l'ha messo chi scrive (un clic, un tasto), non l'apertura della pagina.</summary>
+    private bool _placed;
 
     private void Show(Sheet? sheet)
     {
@@ -186,7 +196,8 @@ public partial class NotesPage : UserControl, IDuckPage
             return;
         }
 
-        // un nome di script scritto da meno di un attimo va nel foglio che si lascia
+        // le ultime lettere e un nome di script scritti da meno di un attimo vanno nel foglio che si lascia
+        Typing.Flush(Editor);
         CommitBars();
 
         _sheet = sheet;
@@ -197,19 +208,43 @@ public partial class NotesPage : UserControl, IDuckPage
 
         try
         {
-            Editor.Document = sheet.Document;
+            Dress(sheet);
+
+            // la cronologia di Annulla e' della pagina: resta con quella che si lascia, e quella di
+            // questa torna (se e' gia' nell'editor non e' mai andata via)
+            if (!ReferenceEquals(Editor.Document, sheet.Document))
+            {
+                PageHistory.Leave(Editor, _undoPaint, _redoPaint);
+                Editor.Document = sheet.Document;
+                _undoPaint.Clear();
+                _redoPaint.Clear();
+
+                if (PageHistory.Return(Editor) is { } history)
+                {
+                    _undoPaint.AddRange(history.Undo);
+                    _redoPaint.AddRange(history.Redo);
+                }
+            }
+
             Editor.CaretPosition = sheet.Document.ContentStart;
+            _placed = false;
             _caretRow = _watcher.CaretRow;
-            _undoPaint.Clear();
-            _redoPaint.Clear();
         }
         finally
         {
             _swapping = false;
         }
 
+        // la barra «Cerca nella pagina» era per il foglio che si lascia
         _finder.Look(string.Empty, false);
         Unmark();
+
+        if (_finding)
+        {
+            _finding = false;
+            Fx.SlideVisible(FindBar, false, -14);
+        }
+
         _anchor = null;
         ShowIntervention();
         PlacePage();
@@ -221,6 +256,22 @@ public partial class NotesPage : UserControl, IDuckPage
         }
         RefreshOutline();
         ShowCounts();
+    }
+
+    /// <summary>
+    /// La prima volta che un foglio si guarda: i suoi riquadri si collegano alla pagina, gli
+    /// indirizzi e il codice prendono i colori.
+    /// </summary>
+    private void Dress(Sheet sheet)
+    {
+        if (sheet.IsDressed)
+        {
+            return;
+        }
+
+        sheet.IsDressed = true;
+        Adopt(sheet.Document);
+        _watcher.PaintAll(sheet.Document);
     }
 
     private string _hiddenSeen = string.Empty;
@@ -251,7 +302,8 @@ public partial class NotesPage : UserControl, IDuckPage
 
         try
         {
-            foreach (Sheet sheet in _ws.Book.Sheets)
+            // un foglio mai aperto si dipinge aprendolo
+            foreach (Sheet sheet in _ws.Book.Sheets.Where(sheet => sheet.IsDressed))
             {
                 _watcher.PaintAll(sheet.Document);
             }
@@ -268,7 +320,7 @@ public partial class NotesPage : UserControl, IDuckPage
 
         try
         {
-            foreach (Sheet sheet in _ws.Book.Sheets)
+            foreach (Sheet sheet in _ws.Book.Sheets.Where(sheet => sheet.IsOpen))
             {
                 // i colori riallacciati al tema non sono un passo da annullare
                 Unrecorded.Run(sheet.Document, () => Palette.Retint(sheet.Document));
@@ -304,13 +356,13 @@ public partial class NotesPage : UserControl, IDuckPage
         }
 
         string text = _sheet.Text;
-        int words = text.Split((char[])[' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Length;
+        int words = DuckNote.Notes.Sheets.SheetDoc.Words(text);
         int place = _ws.Book.Sheets.ToList().IndexOf(_sheet) + 1;
 
         List<string> meta =
         [
-            words == 1 ? "1 parola" : string.Create(CultureInfo.CurrentCulture, $"{words} parole"),
-            string.Create(CultureInfo.CurrentCulture, $"pagina {place} di {_ws.Book.Sheets.Count}")
+            words == 1 ? L.T("1 parola") : L.F(CultureInfo.CurrentCulture, $"{words} parole"),
+            L.F(CultureInfo.CurrentCulture, $"pagina {place} di {_ws.Book.Sheets.Count}")
         ];
 
         // salvataggio e cassaforte hanno i loro indicatori (in alto e nella barra laterale): qui
@@ -325,17 +377,6 @@ public partial class NotesPage : UserControl, IDuckPage
         bool blank = text.Trim().Length == 0 && !Doc.Deep(_sheet.Document.Blocks).Any(block => block is Table)
             && InsetRafts.Frames(_sheet.Document).Length == 0;
         Fx.Appear(EmptyHint, blank, 0, 240);
-
-        IReadOnlyList<string> hosts = _ws.NoteHosts(settled: true);
-        int up = hosts.Count(host => _ws.StateOf(host) == true);
-        int down = hosts.Count(host => _ws.StateOf(host) == false);
-
-        HostsChip.Style = (Style)FindResource(hosts.Count == 0 ? "Chip" : down > 0 ? "ChipOrange" : up == hosts.Count ? "ChipGreen" : "ChipBlue");
-        HostsChipText.Text = string.Create(CultureInfo.CurrentCulture, $"{up}/{hosts.Count}");
-        CommandsPanel.ToolTip = hosts.Count == 0
-            ? "Nessun indirizzo scritto nei fogli"
-            : string.Create(CultureInfo.CurrentCulture, $"{up} attivi su {hosts.Count} scritti nei fogli: clic per controllarli adesso");
-        CommandsPanel.IsEnabled = hosts.Count > 0;
     }
 
     /// <summary>Il titolo si scrive sul foglio: Invio o un clic altrove lo salva, Esc lo lascia com'era.</summary>
@@ -369,24 +410,10 @@ public partial class NotesPage : UserControl, IDuckPage
         }
 
         _sheet.Name = wanted;
-        _ws.Touch();
+        _ws.TouchBook();
         _ws.SaveNote();
         RefreshOutline();
         ShowCounts();
-    }
-
-    private async void OnScanNote(object sender, RoutedEventArgs e)
-    {
-        CommandsPanel.IsEnabled = false;
-
-        try
-        {
-            await _ws.ScanNote();
-        }
-        finally
-        {
-            CommandsPanel.IsEnabled = _ws.NoteHosts(settled: true).Count > 0;
-        }
     }
 
     /// <summary>Una tabella di risultati portata nella pagina aperta, sotto la riga del cursore.</summary>
@@ -397,7 +424,9 @@ public partial class NotesPage : UserControl, IDuckPage
             return;
         }
 
-        Paragraph here = Editor.CaretPosition?.Paragraph ?? Doc.Rows(Editor.Document).LastOrDefault() ?? Doc.Row();
+        // nessuno ha messo il cursore in questa pagina: sta in cima perche' si e' appena aperta, e la
+        // tabella finirebbe sopra a tutto. Va in fondo, dove si aggiunge
+        Paragraph here = (_placed ? Editor.CaretPosition?.Paragraph : null) ?? Doc.Rows(Editor.Document).LastOrDefault() ?? Doc.Row();
         Table table = _tables.Build(header, rows);
 
         _commands.Change(() =>
@@ -414,9 +443,10 @@ public partial class NotesPage : UserControl, IDuckPage
             }
         });
 
+        table.BringIntoView();
         _watcher.PaintAll();
         _ws.Touch();
-        _ws.Say(string.Create(CultureInfo.CurrentCulture, $"Tabella di {rows.Count} host aggiunta alla pagina \"{_sheet.Title}\"."));
+        _ws.Say(L.F(CultureInfo.CurrentCulture, $"Tabella di {rows.Count} host aggiunta alla pagina «{_sheet.Title}»."));
     }
 
 
