@@ -18,12 +18,12 @@ public static class Argon2idRfc9106
 
         if (salt.Length < 8)
         {
-            throw new ArgumentException("Serve un salt di almeno 8 byte.", nameof(salt));
+            throw new ArgumentException(L.T("Serve un salt di almeno 8 byte."), nameof(salt));
         }
 
         if (lanes is < 1 or > 0xFFFFFF || iterations < 1 || outputLength < 4 || memoryKib < 8 * lanes)
         {
-            throw new ArgumentOutOfRangeException(nameof(memoryKib), "Parametri di Argon2id non validi.");
+            throw new ArgumentOutOfRangeException(nameof(memoryKib), L.T("Parametri di Argon2id non validi."));
         }
 
         Argon2BytesGenerator generator = new();

@@ -1,4 +1,4 @@
-﻿namespace DuckNote.Scan;
+namespace DuckNote.Scan;
 
 public enum HostStatus
 {
@@ -15,9 +15,9 @@ public static class HostStatusText
     public static string Describe(HostStatus status) => status switch
     {
         HostStatus.Online => "Online",
-        HostStatus.IcmpFiltered => "Online (ICMP filtrato)",
-        HostStatus.Unreachable => "Non raggiungibile",
-        HostStatus.Error => "Errore",
+        HostStatus.IcmpFiltered => L.T("Online (ICMP filtrato)"),
+        HostStatus.Unreachable => L.T("Non raggiungibile"),
+        HostStatus.Error => L.T("Errore"),
         _ => string.Empty
     };
 }

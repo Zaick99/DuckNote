@@ -274,14 +274,17 @@ public sealed class VaultStoreTests : IDisposable
     }
 
     [Fact]
-    public void File_timestamps_do_not_say_when_it_was_written()
+    public void The_file_date_changes_at_every_write_so_backups_notice_it()
     {
         string path = Scratch("orologio.bin");
 
         using VaultStore created = VaultStore.Create(path, Kek(), Parameters);
         created.Save();
 
-        Assert.Equal(new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), File.GetLastWriteTimeUtc(path));
+        File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        created.Save();
+
+        Assert.True(File.GetLastWriteTimeUtc(path) > DateTime.UtcNow.AddMinutes(-5));
     }
 
     [Theory]

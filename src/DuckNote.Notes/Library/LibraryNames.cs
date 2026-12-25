@@ -18,7 +18,7 @@ public static class LibraryNames
 
     public const string PageSuffix = ".xaml";
 
-    public const string UntitledVolume = "Libro";
+    public static string UntitledVolume => L.T("Libro");
 
     private static readonly HashSet<string> Reserved = new(
         ["CON", "PRN", "AUX", "NUL", .. Enumerable.Range(1, 9).Select(n => $"COM{n}"), .. Enumerable.Range(1, 9).Select(n => $"LPT{n}")],

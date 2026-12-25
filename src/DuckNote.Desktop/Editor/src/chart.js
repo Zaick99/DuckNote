@@ -4,6 +4,8 @@
 // colori dei grafici (--chart-s1..s6, --chart-other in editor.css, chiaro e scuro), i testi
 // quelli del testo; col mouse sopra una barra, un punto o una fetta compare il suo valore.
 
+import { L } from './words.js';
+
 const PAD = 12;
 const MOST_COLUMN = 24;
 const MOST_BAR = 20;
@@ -15,11 +17,11 @@ const NAMES = ['blu', 'arancio', 'rosa', 'giallo', 'viola', 'verde'];
 
 function shapeOf(word) {
   switch (word.trim().toLowerCase()) {
-    case 'linea': case 'linee': return 'line';
-    case 'torta': return 'pie';
-    case 'barre orizzontali': case 'orizzontali': case 'barre orizzontale': return 'hbars';
+    case 'linea': case 'linee': case 'line': case 'lines': return 'line';
+    case 'torta': case 'pie': return 'pie';
+    case 'barre orizzontali': case 'orizzontali': case 'barre orizzontale': case 'horizontal bars': return 'hbars';
     case 'area': case 'aree': return 'area';
-    case 'ciambella': case 'anello': return 'donut';
+    case 'ciambella': case 'anello': case 'donut': case 'doughnut': return 'donut';
     default: return 'bars';
   }
 }
@@ -38,11 +40,11 @@ export function readChart(text) {
     const colon = line.indexOf(':');
     const field = colon > 0 ? line.slice(0, colon).trim().toLowerCase() : '';
     const rest = colon > 0 ? line.slice(colon + 1).trim() : '';
-    if (field === 'tipo') { spec.shape = shapeOf(rest); continue; }
-    if (field === 'titolo') { spec.title = rest; continue; }
-    if (field === 'unita' || field === 'unità') { spec.unit = rest.slice(0, 16); continue; }
-    if (field === 'colore') { spec.color = hueOf(rest) ?? spec.color; continue; }
-    if (field === 'valori') { spec.values = !rest.toLowerCase().startsWith('n'); continue; }
+    if (field === 'tipo' || field === 'type') { spec.shape = shapeOf(rest); continue; }
+    if (field === 'titolo' || field === 'title') { spec.title = rest; continue; }
+    if (['unita', 'unità', 'unit'].includes(field)) { spec.unit = rest.slice(0, 16); continue; }
+    if (field === 'colore' || field === 'color' || field === 'colour') { spec.color = hueOf(rest) ?? spec.color; continue; }
+    if (field === 'valori' || field === 'values') { spec.values = !rest.toLowerCase().startsWith('n'); continue; }
     const gap = line.lastIndexOf(' ');
     const value = gap > 0 ? Number(line.slice(gap + 1).replace(',', '.')) : NaN;
     if (gap > 0 && Number.isFinite(value)) spec.points.push({ label: line.slice(0, gap).trim(), value });
@@ -52,7 +54,7 @@ export function readChart(text) {
 
 // ------------------------------------------------------------------ numeri
 
-/** All'italiana: virgola per i decimali (al massimo due), punto per le migliaia, poi l'unita'. */
+/** Come si usa nella lingua scelta (1.234,5 o 1,234.5), al massimo due decimali, poi l'unita'. */
 export function format(value, unit, compact = false) {
   let shown = value;
   let suffix = '';
@@ -63,8 +65,8 @@ export function format(value, unit, compact = false) {
   const digits = Math.abs(rounded).toFixed(2).replace(/\.?0+$/, '');
   const [whole0, fraction = ''] = digits.split('.');
   let whole = whole0;
-  for (let i = whole.length - 3; i > 0; i -= 3) whole = `${whole.slice(0, i)}.${whole.slice(i)}`;
-  const number = `${rounded < 0 ? '-' : ''}${whole}${fraction ? `,${fraction}` : ''}${suffix}`;
+  for (let i = whole.length - 3; i > 0; i -= 3) whole = `${whole.slice(0, i)}${L.thousands}${whole.slice(i)}`;
+  const number = `${rounded < 0 ? '-' : ''}${whole}${fraction ? `${L.comma}${fraction}` : ''}${suffix}`;
   const measure = String(unit ?? '').trim();
   return !measure ? number : measure === '%' ? `${number}%` : `${number} ${measure}`;
 }
@@ -142,7 +144,7 @@ export function layoutChart(spec, width, height) {
   }
   const room = { left: PAD, top, right: w - PAD, bottom: h - PAD };
   if (spec.points.length === 0) {
-    marks.push({ t: 'text', x: w / 2, y: (room.top + room.bottom) / 2, text: 'Nessun valore: aggiungi i dati', ink: 'tertiary', size: 12, bold: false, anchor: 'middle', room: w - 2 * PAD });
+    marks.push({ t: 'text', x: w / 2, y: (room.top + room.bottom) / 2, text: L.T('Nessun valore: aggiungi i dati'), ink: 'tertiary', size: 12, bold: false, anchor: 'middle', room: w - 2 * PAD });
     return { width: w, height: h, marks };
   }
   if (spec.shape === 'hbars') bars(marks, spec, room);
@@ -248,14 +250,14 @@ export function parts(points) {
   if (positive.length <= MOST_SLICES) return positive.map((p, i) => ({ label: p.label, value: p.value, ink: `s${i + 1}` }));
   const biggest = [...positive].sort((a, b) => b.value - a.value).slice(0, MOST_SLICES - 1);
   const rest = positive.filter((p) => !biggest.includes(p)).reduce((sum, p) => sum + p.value, 0);
-  return [...biggest.map((p, i) => ({ label: p.label, value: p.value, ink: `s${i + 1}` })), { label: 'Altro', value: rest, ink: 'other' }];
+  return [...biggest.map((p, i) => ({ label: p.label, value: p.value, ink: `s${i + 1}` })), { label: L.T('Altro'), value: rest, ink: 'other' }];
 }
 
 function slices(marks, spec, room) {
   const list = parts(spec.points);
   const total = list.reduce((sum, p) => sum + p.value, 0);
   if (total <= 0) {
-    marks.push({ t: 'text', x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2, text: 'Valori a zero: niente da dividere', ink: 'tertiary', size: 12, bold: false, anchor: 'middle', room: room.right - room.left });
+    marks.push({ t: 'text', x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2, text: L.T('Valori a zero: niente da dividere'), ink: 'tertiary', size: 12, bold: false, anchor: 'middle', room: room.right - room.left });
     return;
   }
   const donut = spec.shape === 'donut';
@@ -292,7 +294,7 @@ function slices(marks, spec, room) {
   if (donut && hole >= 22) {
     const size = Math.min(Math.max(hole / 2.6, 12), 20);
     marks.push({ t: 'text', x: cx, y: cy - 6, text: format(total, spec.unit), ink: 'label', size, bold: true, anchor: 'middle', room: hole * 2 - 10 });
-    marks.push({ t: 'text', x: cx, y: cy + size / 2 + 5, text: 'Totale', ink: 'tertiary', size: 10.5, bold: false, anchor: 'middle', room: hole * 2 - 10 });
+    marks.push({ t: 'text', x: cx, y: cy + size / 2 + 5, text: L.T('Totale'), ink: 'tertiary', size: 10.5, bold: false, anchor: 'middle', room: hole * 2 - 10 });
   }
   const right = x0 + legend;
   list.forEach((p, i) => {

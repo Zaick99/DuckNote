@@ -1,6 +1,10 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using DuckNote.App.Theme;
+using DuckNote.Notes.Sheets;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -24,9 +28,46 @@ public sealed class SafeWebView : WebView2CompositionControl
     /// <summary>Perche' non e' partito; null finche' va tutto bene.</summary>
     public Exception? Problem { get; private set; }
 
+    private readonly DispatcherTimer _late = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private bool _seen;
+
     public SafeWebView()
     {
         EngineFailed += Fail;
+        // la prima volta non si vede finche' la pagina non e' disegnata: sotto c'e' lo sfondo del tema
+        ((UIElement)this).Opacity = 0;
+        _late.Tick += (_, _) => Unveil();
+        ThemeManager.Changed += _ => Tint();
+        Tint();
+    }
+
+    /// <summary>Lo sfondo del motore prima della pagina (di serie bianco): quello del tema.</summary>
+    private void Tint()
+    {
+        string argb = ThemeColours.All(ThemeManager.Effective)["BgContent"].TrimStart('#');
+        DefaultBackgroundColor = System.Drawing.Color.FromArgb(unchecked((int)Convert.ToUInt32(argb.Length == 6 ? "FF" + argb : argb, 16)));
+    }
+
+    /// <summary>Alla pagina si e' chiesto di mostrarsi: se non risponde, si scopre lo stesso.</summary>
+    public void Expect()
+    {
+        if (!_seen)
+        {
+            _late.Stop();
+            _late.Start();
+        }
+    }
+
+    /// <summary>La pagina ha disegnato («painted»): da qui in poi si vede sempre.</summary>
+    public void Unveil()
+    {
+        _late.Stop();
+
+        if (!_seen)
+        {
+            _seen = true;
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { SpeedRatio = Motion.Still ? 1000 : 1 });
+        }
     }
 
     public override void OnApplyTemplate()

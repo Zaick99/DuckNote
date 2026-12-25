@@ -144,12 +144,9 @@ public static class NetworkMap
         return maps <= 1 && empty;
     }
 
-    /// <summary>Il nome che la pagina da' alla prima mappa.</summary>
-    private const string DefaultName = "Rete";
-
     private static bool Renamed(JsonElement map) =>
         map.TryGetProperty("name", out JsonElement name) && name.ValueKind == JsonValueKind.String
-        && name.GetString() is { Length: > 0 } text && !string.Equals(text.Trim(), DefaultName, StringComparison.Ordinal);
+        && name.GetString() is { Length: > 0 } text && !L.Same(text.Trim(), "Rete"); // il nome che la pagina da' alla prima mappa
 
     /// <summary>
     /// Gli indirizzi degli apparati di tutte le mappe, uno per tipo, nell'ordine in cui stanno:
@@ -224,6 +221,23 @@ public static class NetworkMap
         });
 
         return devices;
+    }
+
+    /// <summary>Le reti scritte sulle zone di tutte le mappe ("192.168.1.0/24").</summary>
+    public static IReadOnlyList<string> Networks(byte[]? json)
+    {
+        List<string> networks = [];
+
+        Visit(json, map =>
+        {
+            if (map.TryGetProperty("zones", out JsonElement zones) && zones.ValueKind == JsonValueKind.Array)
+            {
+                networks.AddRange(zones.EnumerateArray().Where(zone => zone.ValueKind == JsonValueKind.Object)
+                    .Select(zone => Text(zone, "cidr")).Where(cidr => cidr.Contains('/')));
+            }
+        });
+
+        return networks;
     }
 
     private static string Text(JsonElement element, string name) =>

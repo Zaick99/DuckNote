@@ -20,7 +20,7 @@ namespace DuckNote.App.Pages;
 
 public partial class NotesPage
 {
-    private const string PictureFilter = "Immagini|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp|Tutti i file|*.*";
+    private static readonly string PictureFilter = L.T("Immagini|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp|Tutti i file|*.*");
 
     private double _veil = 0.4;
     private string? _hostInSight;
@@ -36,6 +36,9 @@ public partial class NotesPage
 
         Editor.TextChanged += OnTextChanged;
         Editor.PreviewKeyDown += OnEditorKey;
+        Editor.PreviewKeyDown += (_, _) => _placed = true;
+        Editor.PreviewMouseDown += (_, _) => { _placed = true; _picked = false; };
+        Editor.PreviewTextInput += (_, _) => _picked = false;
         Editor.PreviewMouseLeftButtonDown += OnEditorClick;
         Editor.PreviewMouseWheel += OnEditorWheel;
         Editor.PreviewTextInput += (_, _) => SketchPad.Leave();
@@ -49,6 +52,19 @@ public partial class NotesPage
         DataObject.AddPastingHandler(Editor, OnPaste);
 
         _settle.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_ws.Settings.HostDebounceMs, 500, 30000));
+    }
+
+    /// <summary>La prima volta che Invio chiude un elenco o un blocco di codice: come si continua, e dove si cambia.</summary>
+    private void ExplainEnter()
+    {
+        if (_ws.Settings.EnterExplained || _ws.Settings.EnterContinues)
+        {
+            return;
+        }
+
+        _ws.Settings.EnterExplained = true;
+        _ws.Settings.Save();
+        _ws.Say(L.F($"Invio finisce l'elenco o il codice, {L.T("Maiusc+Invio")} lo continua. Si sceglie in Impostazioni › Scrittura."));
     }
 
     // ------------------------------------------------------------------ cronologia di Annulla
@@ -259,6 +275,25 @@ public partial class NotesPage
         _format.Start();
     }
 
+    /// <summary>La pagina scelta nella barra laterale, finche' nessuno tocca il testo.</summary>
+    private bool _picked;
+
+    /// <summary>
+    /// La pagina e' stata appena scelta nella barra laterale e nessuno ha ancora toccato il testo:
+    /// Canc elimina lei (chiedendo), non la prima lettera, che sparirebbe senza che si noti.
+    /// </summary>
+    private bool DropsPicked(Key key, ModifierKeys mods)
+    {
+        if (key is Key.F2 or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.CapsLock)
+        {
+            return false;
+        }
+
+        bool picked = _picked && !Editor.IsReadOnly;
+        _picked = false;
+        return picked && key == Key.Delete && mods == ModifierKeys.None;
+    }
+
     private void OnEditorKey(object sender, KeyEventArgs e)
     {
         ModifierKeys mods = Keyboard.Modifiers;
@@ -277,6 +312,23 @@ public partial class NotesPage
             || mods.HasFlag(ModifierKeys.Control) || mods.HasFlag(ModifierKeys.Alt))
         {
             Typing.Flush(Editor);
+        }
+
+        // la pagina e' appena stata scelta a sinistra: Canc e' per lei, non per la sua prima lettera
+        if (DropsPicked(pressed, mods))
+        {
+            e.Handled = true;
+            OnDropPage(sender, e);
+            return;
+        }
+
+        // F2: il nome della pagina, scelto tutto, pronto da riscrivere
+        if (e.Key == Key.F2 && mods == ModifierKeys.None && !TitleBox.IsReadOnly)
+        {
+            TitleBox.Focus();
+            TitleBox.SelectAll();
+            e.Handled = true;
+            return;
         }
 
         if (RunShortcut(e) || AutoFormat(e) || Foreign(e.Key, mods))
@@ -318,7 +370,27 @@ public partial class NotesPage
         // Invio: riga nuova senza alcuna formattazione. Maiusc+Invio: riga nuova che la mantiene.
         if (e.Key == Key.Return && mods == ModifierKeys.None)
         {
-            e.Handled = _commands.RuleFromDashes() || _commands.PlainEnter();
+            if (_commands.RuleFromDashes() || (_ws.Settings.EnterContinues && _commands.CarryOn()))
+            {
+                e.Handled = true;
+                return;
+            }
+
+            bool ends = _commands.EndsByEnter();
+            e.Handled = _commands.PlainEnter();
+
+            if (ends && e.Handled)
+            {
+                ExplainEnter();
+            }
+
+            return;
+        }
+
+        // Tab nella tabella passa di cella in cella; fuori mette un rientro (AcceptsTab)
+        if (e.Key == Key.Tab && mods is ModifierKeys.None or ModifierKeys.Shift && !Editor.IsReadOnly && _tables.Hop(forward: mods == ModifierKeys.None))
+        {
+            e.Handled = true;
             return;
         }
 
@@ -566,7 +638,7 @@ public partial class NotesPage
 
         if (!WebAddress.Safe(e.Uri))
         {
-            _ws.Say($"Collegamento non aperto: lo schema {e.Uri.Scheme} non è fra quelli ammessi.");
+            _ws.Say(L.F($"Collegamento non aperto: lo schema {e.Uri.Scheme} non è fra quelli ammessi."));
             return;
         }
 
@@ -576,7 +648,7 @@ public partial class NotesPage
         }
         catch (Exception problem) when (problem is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            _ws.Say("Nessun programma risponde per questo collegamento.");
+            _ws.Say(L.T("Nessun programma risponde per questo collegamento."));
         }
     }
 
@@ -611,7 +683,7 @@ public partial class NotesPage
 
         if (_blockInSight is { } block)
         {
-            MenuDropBlock.Header = $"Elimina {block.What}";
+            MenuDropBlock.Header = L.F($"Elimina {block.What}");
         }
 
         if (_hostInSight is not { } host)
@@ -620,11 +692,11 @@ public partial class NotesPage
         }
 
         bool hidden = _ws.Session.IsHidden(host);
-        MenuAnalyse.Header = $"Analizza adesso {host}";
+        MenuAnalyse.Header = L.F($"Analizza adesso {host}");
         MenuAnalyse.Visibility = MenuDetails.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
-        MenuDetails.Header = $"Mostra la scheda di {host}";
-        MenuHide.Header = hidden ? $"Rimetti in lista {host}" : $"Non analizzare più {host}";
-        MenuCopyHost.Header = $"Copia {host}";
+        MenuDetails.Header = L.F($"Mostra la scheda di {host}");
+        MenuHide.Header = hidden ? L.F($"Rimetti in lista {host}") : L.F($"Non analizzare più {host}");
+        MenuCopyHost.Header = L.F($"Copia {host}");
     }
 
     private void DressHiddenList()
@@ -633,7 +705,7 @@ public partial class NotesPage
 
         foreach (string hidden in _ws.Session.Hidden.Where(other => !string.Equals(other, _hostInSight, StringComparison.OrdinalIgnoreCase)).ToList())
         {
-            MenuItem item = new() { Header = $"Rimetti in lista {hidden}" };
+            MenuItem item = new() { Header = L.F($"Rimetti in lista {hidden}") };
             item.Click += (_, _) =>
             {
                 _ws.Show(hidden);
@@ -732,15 +804,15 @@ public partial class NotesPage
         {
             if (up is Table table)
             {
-                return new BlockInSight(table, "la tabella", "La tabella è stata eliminata. Ctrl+Z la rimette.");
+                return new BlockInSight(table, L.T("la tabella"), L.T("La tabella è stata eliminata. Ctrl+Z la rimette."));
             }
         }
 
         return Looks.Of(row) switch
         {
-            Look.Rule => new BlockInSight(row, "la separazione", "La separazione è stata eliminata. Ctrl+Z la rimette."),
-            Look.Code => new BlockInSight(row, "il blocco di codice", "Il blocco di codice è stato eliminato. Ctrl+Z lo rimette."),
-            Look.Quote => new BlockInSight(row, "la citazione", "La citazione è stata eliminata. Ctrl+Z la rimette."),
+            Look.Rule => new BlockInSight(row, L.T("la separazione"), L.T("La separazione è stata eliminata. Ctrl+Z la rimette.")),
+            Look.Code => new BlockInSight(row, L.T("il blocco di codice"), L.T("Il blocco di codice è stato eliminato. Ctrl+Z lo rimette.")),
+            Look.Quote => new BlockInSight(row, L.T("la citazione"), L.T("La citazione è stata eliminata. Ctrl+Z la rimette.")),
             _ => null
         };
     }
@@ -795,7 +867,7 @@ public partial class NotesPage
 
         if (_ws.Session.IsHidden(host))
         {
-            _ws.Say($"{host} è fra gli host messi da parte: riprendilo per vederne la scheda.");
+            _ws.Say(L.F($"{host} è fra gli host messi da parte: riprendilo per vederne la scheda."));
             return;
         }
 
@@ -826,7 +898,7 @@ public partial class NotesPage
     {
         if (_hostInSight is { } host && Copy(host))
         {
-            _ws.Say($"{host} copiato.");
+            _ws.Say(L.F($"{host} copiato."));
         }
     }
 
@@ -851,7 +923,7 @@ public partial class NotesPage
         }
         catch (ExternalException)
         {
-            _ws.Say("Gli appunti sono occupati da un altro programma: riprova.");
+            _ws.Say(L.T("Gli appunti sono occupati da un altro programma: riprova."));
         }
     }
 
@@ -864,7 +936,7 @@ public partial class NotesPage
         }
         catch (ExternalException)
         {
-            _ws.Say("Gli appunti sono occupati da un altro programma: riprova.");
+            _ws.Say(L.T("Gli appunti sono occupati da un altro programma: riprova."));
             return false;
         }
     }
@@ -898,7 +970,7 @@ public partial class NotesPage
 
     private void OnPicture(object sender, RoutedEventArgs e)
     {
-        OpenFileDialog pick = new() { Title = "Scegli un'immagine", Filter = PictureFilter, CheckFileExists = true };
+        OpenFileDialog pick = new() { Title = L.T("Scegli un'immagine"), Filter = PictureFilter, CheckFileExists = true };
 
         if (pick.ShowDialog(Window.GetWindow(this)) != true)
         {
@@ -911,7 +983,7 @@ public partial class NotesPage
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            _ws.Say("Immagine non letta: il file non è accessibile.");
+            _ws.Say(L.T("Immagine non letta: il file non è accessibile."));
         }
     }
 
@@ -925,7 +997,7 @@ public partial class NotesPage
     {
         if (Editor.IsReadOnly || Editor.CaretPosition?.Paragraph is not { } caret)
         {
-            _ws.Say("Metti prima il cursore nel testo.");
+            _ws.Say(L.T("Metti prima il cursore nel testo."));
             return;
         }
 
@@ -962,7 +1034,7 @@ public partial class NotesPage
 
         Editor.CaretPosition = here.ContentEnd;
         _ws.Touch();
-        _ws.Say($"{inset.Title} aggiunto: scrivi di fianco, e trascina i bordi per la misura.");
+        _ws.Say(L.F($"{inset.Title} aggiunto: scrivi di fianco, e trascina i bordi per la misura."));
     }
 
     private void Discard(InsetFrame frame)
@@ -979,7 +1051,7 @@ public partial class NotesPage
         });
 
         _ws.Touch();
-        _ws.Say($"{frame.Inset.Title} tolto dalla nota.");
+        _ws.Say(L.F($"{frame.Inset.Title} tolto dalla nota."));
     }
 
     /// <summary>

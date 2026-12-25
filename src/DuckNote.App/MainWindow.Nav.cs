@@ -137,13 +137,13 @@ public partial class MainWindow
     /// <summary>Attivi, spenti e analisi in corso, nel suggerimento della voce Rete.</summary>
     private void ShowNetworkTip()
     {
-        int down = _ws.Session.DownCount, up = _ws.Session.UpCount;
+        (_, int up, int down, _) = Scanning.GroupViews.Followed(_ws.Session.Rows, _ws.Groups);
 
         NavTip(NavNetwork, _scan is { } progress
-            ? string.Create(CultureInfo.CurrentCulture, $"Analisi in corso, {progress:P0}. {_ws.Session.Message}")
+            ? L.F(CultureInfo.CurrentCulture, $"Analisi in corso, {progress:P0}. {_ws.Session.Message}")
             : up + down == 0
-                ? "Dispositivi e controlli di rete"
-                : $"{(up == 1 ? "1 host attivo" : $"{up} host attivi")}, {(down == 1 ? "1 spento" : $"{down} spenti")}");
+                ? L.T("Dispositivi e controlli di rete")
+                : $"{(up == 1 ? L.T("1 host attivo") : L.F($"{up} host attivi"))}, {(down == 1 ? L.T("1 spento") : L.F($"{down} spenti"))}");
     }
 
     /// <summary>L'avanzamento dell'analisi (0..1) sulla voce Rete; null quando e' finita.</summary>

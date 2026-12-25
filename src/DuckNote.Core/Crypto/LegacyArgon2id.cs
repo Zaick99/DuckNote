@@ -37,23 +37,23 @@ public static class LegacyArgon2id
 
         if (salt is null || salt.Length < 8)
         {
-            throw new ArgumentException("Serve un salt di almeno 8 byte.", nameof(salt));
+            throw new ArgumentException(L.T("Serve un salt di almeno 8 byte."), nameof(salt));
         }
         if (lanes is < 1 or > 0xFFFFFF)
         {
-            throw new ArgumentOutOfRangeException(nameof(lanes), "Le lane vanno da 1 a 16777215.");
+            throw new ArgumentOutOfRangeException(nameof(lanes), L.T("Le lane vanno da 1 a 16777215."));
         }
         if (iterations < 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(iterations), "Serve almeno una iterazione.");
+            throw new ArgumentOutOfRangeException(nameof(iterations), L.T("Serve almeno una iterazione."));
         }
         if (outputLength < 4)
         {
-            throw new ArgumentOutOfRangeException(nameof(outputLength), "Il tag deve essere di almeno 4 byte.");
+            throw new ArgumentOutOfRangeException(nameof(outputLength), L.T("Il tag deve essere di almeno 4 byte."));
         }
         if (memoryKib < 8 * lanes)
         {
-            throw new ArgumentOutOfRangeException(nameof(memoryKib), "Servono almeno 8 blocchi per lane.");
+            throw new ArgumentOutOfRangeException(nameof(memoryKib), L.T("Servono almeno 8 blocchi per lane."));
         }
 
         int blocks = memoryKib / (SyncPoints * lanes) * SyncPoints * lanes;

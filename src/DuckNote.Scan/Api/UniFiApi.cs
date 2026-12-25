@@ -353,7 +353,7 @@ public static class UniFiApi
             {
                 double ghz = one.Real("frequencyGHz");
                 string band = ghz > 0 ? $"{ghz.ToString("0.#", CultureInfo.InvariantCulture)} GHz" : string.Empty;
-                string channel = one.Number("channel") is > 0 and var number ? $"canale {number.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
+                string channel = one.Number("channel") is > 0 and var number ? L.F($"canale {number.ToString(CultureInfo.InvariantCulture)}") : string.Empty;
                 string width = one.Number("channelWidthMHz") is > 0 and var mhz ? $"{mhz.ToString(CultureInfo.InvariantCulture)} MHz" : string.Empty;
                 string text = string.Join(", ", new[] { one.Text("wlanStandard"), channel, width }.Where(part => part.Length > 0));
                 device.Radios.Add((RadioBase + ++radio, band.Length > 0 ? $"Wi-Fi {band}" : $"Wi-Fi {radio}", ghz, text));
@@ -986,7 +986,7 @@ public static class UniFiApi
 
         if (sensors.Count == 0 && classic is { } general && general.Real("general_temperature") > 0)
         {
-            sensors.Add(new SnmpSensor("temperature", "Apparato", Math.Round(general.Real("general_temperature"), 1), "°C", string.Empty));
+            sensors.Add(new SnmpSensor("temperature", L.T("Apparato"), Math.Round(general.Real("general_temperature"), 1), "°C", string.Empty));
         }
 
         if (classic is { } hot && hot.Flag("overheating"))
@@ -995,7 +995,7 @@ public static class UniFiApi
             int hottest = sensors.Count == 0 ? -1 : sensors.IndexOf(sensors.MaxBy(one => one.Value ?? 0)!);
             if (hottest < 0)
             {
-                sensors.Add(new SnmpSensor("temperature", "Apparato", null, "°C", "critical"));
+                sensors.Add(new SnmpSensor("temperature", L.T("Apparato"), null, "°C", "critical"));
             }
             else
             {

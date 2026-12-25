@@ -14,7 +14,7 @@ namespace DuckNote.Notes.Settings;
 public static class AppFacts
 {
     /// <summary>La virgola dei decimali, anche dove il sistema non ha le culture (globalizzazione invariante).</summary>
-    private static readonly NumberFormatInfo Italian = new() { NumberGroupSeparator = ".", NumberDecimalSeparator = "," };
+    private static NumberFormatInfo Numbers => new() { NumberGroupSeparator = L.Thousands.ToString(), NumberDecimalSeparator = L.Comma.ToString() };
 
     /// <summary>Il sistema operativo col suo nome di tutti i giorni: «Windows 11 (build 22631) · x64», «macOS 14.5 · Apple Silicon».</summary>
     public static string System()
@@ -59,10 +59,10 @@ public static class AppFacts
     /// <summary>Una misura in byte come la si legge: «512 byte», «12,4 KB», «3,1 MB», «1,25 GB».</summary>
     public static string Size(long bytes) => bytes switch
     {
-        < 1024 => $"{Math.Max(0, bytes)} byte",
-        < 1024 * 1024 => $"{(bytes / 1024.0).ToString("0.#", Italian)} KB",
-        < 1024L * 1024 * 1024 => $"{(bytes / 1048576.0).ToString("0.#", Italian)} MB",
-        _ => $"{(bytes / 1073741824.0).ToString("0.##", Italian)} GB",
+        < 1024 => L.F($"{Math.Max(0, bytes)} byte"),
+        < 1024 * 1024 => $"{(bytes / 1024.0).ToString("0.#", Numbers)} KB",
+        < 1024L * 1024 * 1024 => $"{(bytes / 1048576.0).ToString("0.#", Numbers)} MB",
+        _ => $"{(bytes / 1073741824.0).ToString("0.##", Numbers)} GB",
     };
 
     /// <summary>
@@ -104,7 +104,7 @@ public static class AppFacts
 
     /// <summary>Quanto occupa la cartella dei dati, detto per intero: «Occupa 2,4 MB in 9 file.», «È ancora vuota.»</summary>
     public static string FolderText((long Bytes, int Files) folder) =>
-        folder.Files == 0 ? "È ancora vuota." : $"Occupa {Size(folder.Bytes)} in {folder.Files} file.";
+        folder.Files == 0 ? L.T("È ancora vuota.") : L.F($"Occupa {Size(folder.Bytes)} in {folder.Files} file.");
 
     /// <summary>Cosa c'e' nella nota: fogli, mappe con apparati e cavi, voci del calendario, gruppi di scansione.</summary>
     public static NoteFacts Note(int sheets, byte[]? map, byte[]? calendar, byte[]? groups)
@@ -121,15 +121,15 @@ public static class AppFacts
 public sealed record NoteFacts(int Sheets, int Maps, int Devices, int Cables, int Events, int Groups)
 {
     /// <summary>I fogli: «3 fogli».</summary>
-    public string SheetsText => AppFacts.Count(Sheets, "foglio", "fogli");
+    public string SheetsText => AppFacts.Count(Sheets, L.T("pagina"), L.T("pagine"));
 
     /// <summary>Le mappe: «2 mappe, 14 apparati e 12 cavi», o «nessuna mappa».</summary>
     public string MapsText => Maps == 0 || Devices == 0 && Cables == 0
-        ? "nessuna mappa"
-        : $"{AppFacts.Count(Maps, "mappa", "mappe")}, {AppFacts.Count(Devices, "apparato", "apparati")} e {AppFacts.Count(Cables, "cavo", "cavi")}";
+        ? L.T("nessuna mappa")
+        : L.F($"{AppFacts.Count(Maps, L.T("mappa"), L.T("mappe"))}, {AppFacts.Count(Devices, L.T("apparato"), L.T("apparati"))} e {AppFacts.Count(Cables, L.T("cavo"), L.T("cavi"))}");
 
     /// <summary>Il calendario e i gruppi: «5 voci nel calendario · 2 gruppi di scansione».</summary>
-    public string MoreText => $"{AppFacts.Count(Events, "voce", "voci")} nel calendario · {AppFacts.Count(Groups, "gruppo", "gruppi")} di scansione";
+    public string MoreText => L.F($"{AppFacts.Count(Events, L.T("voce"), L.T("voci"))} nel calendario · {AppFacts.Count(Groups, L.T("gruppo"), L.T("gruppi"))} di scansione");
 
     /// <summary>Tutto, su due righe: fogli e mappe, poi calendario e gruppi.</summary>
     public string Text => $"{SheetsText} · {MapsText}{Environment.NewLine}{MoreText}";

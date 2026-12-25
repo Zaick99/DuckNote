@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using DuckNote.Notes.Code;
+using DuckNote.Notes.Hosts;
 using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Outline;
 
@@ -100,7 +102,7 @@ public sealed record SheetTable(IReadOnlyList<IReadOnlyList<IReadOnlyList<SheetL
 /// Un foglio della nota fuori da qualunque editor: si legge dal file (<see cref="SheetXaml"/>),
 /// si manda all'editor (<see cref="SheetJson"/>) e torna indietro, si scrive di nuovo nel file.
 /// </summary>
-public sealed class SheetDoc
+public sealed partial class SheetDoc
 {
     public List<SheetBlock> Blocks { get; } = [];
 
@@ -152,6 +154,14 @@ public sealed class SheetDoc
         return found;
     }
 
+    /// <summary>Gli indirizzi scritti nel foglio (non quelli dentro il codice), nell'ordine in cui stanno.</summary>
+    public IEnumerable<HostToken> Hosts() =>
+        Lines().Where(line => line.Kind != LineKind.Code).SelectMany(line => HostTokens.Find(line.Text));
+
+    /// <summary>Gli indirizzi dei collegamenti, ognuno una volta.</summary>
+    public IEnumerable<string> Links() =>
+        Lines().SelectMany(line => line.Pieces).OfType<TextPiece>().Select(piece => piece.Link).OfType<string>().Distinct(StringComparer.Ordinal);
+
     public IEnumerable<InsetAddress> Insets() =>
         Lines().SelectMany(line => line.Pieces).OfType<InsetPiece>().Select(piece => piece.Address);
 
@@ -159,5 +169,17 @@ public sealed class SheetDoc
     public bool IsBlank =>
         !Blocks.OfType<SheetTable>().Any() && !Insets().Any() && Lines().All(line => line.Text.Trim().Length == 0 && line.Kind != LineKind.Rule);
 
-    public int Words() => PlainText().Split((char[])[' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Length;
+    public int Words() => Words(PlainText());
+
+    /// <summary>
+    /// Le parole di un testo, uguali su Windows e sul Mac: quello che ha almeno una lettera o una
+    /// cifra. Il segno in testa a una voce (il punto, la casella, «3.»), che nel testo di Windows
+    /// c'e' e in quello del Mac no, e i trattini da soli non sono parole.
+    /// </summary>
+    public static int Words(string text) =>
+        text.Split('\n').Sum(line => ListMark().Replace(line, string.Empty)
+            .Split((char[])[' ', '\t', '\r', '\u00A0'], StringSplitOptions.RemoveEmptyEntries).Count(word => word.Any(char.IsLetterOrDigit)));
+
+    [GeneratedRegex(@"^\s*(?:[●☐☑]|\d{1,3}\.)\s")]
+    private static partial Regex ListMark();
 }

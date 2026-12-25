@@ -31,6 +31,7 @@ public static class Toast
     public static void Clear()
     {
         _pending = null;
+        _queue.Clear();
         foreach (var notice in _active.ToArray()) notice.Dismiss();
     }
 
@@ -43,14 +44,14 @@ public static class Toast
     /// <summary>Il tipo di avviso, dall'icona (o dal tono).</summary>
     public static string Kind(string glyph, string fg) => glyph switch
     {
-        "" => "Promemoria",
-        "" => "Calendario",
+        "" => L.T("Promemoria"),
+        "" => L.T("Calendario"),
         _ => fg switch
         {
-            "Green" => "Fatto",
-            "Orange" => "Attenzione",
-            "Red" => "Errore",
-            _ => "Avviso"
+            "Green" => L.T("Fatto"),
+            "Orange" => L.T("Attenzione"),
+            "Red" => L.T("Errore"),
+            _ => L.T("Avviso")
         }
     };
 
@@ -62,10 +63,29 @@ public static class Toast
     private static readonly List<Notice> _active = [];
     private static (string? Key, Action Show)? _pending;
 
+    /// <summary>Quante schede insieme; di quelle che restano una in meno, cosi' c'e' sempre posto per un esito di passaggio.</summary>
+    private const int Most = 4;
+
+    /// <summary>Gli avvisi che restano e non hanno ancora posto: entrano, in ordine, quando se ne chiude uno.</summary>
+    private static readonly List<(string? Key, Action Show)> _queue = [];
+
     // Aspetta la fine del cambio di fuoco o di menu. Un ritiro nel frattempo annulla la richiesta.
     private static void RetryPending()
     {
         if (_pending is not null) _host?.Dispatcher.InvokeAsync(() => _pending?.Show());
+
+        if (_queue.Count > 0)
+        {
+            _host?.Dispatcher.InvokeAsync(() =>
+            {
+                if (_queue.Count > 0 && _active.Count(n => n.Sticky && !n.Fading()) < Most - 1)
+                {
+                    (_, Action show) = _queue[0];
+                    _queue.RemoveAt(0);
+                    show();
+                }
+            });
+        }
     }
 
     /// <summary>
@@ -75,6 +95,7 @@ public static class Toast
     public static void Withdraw(Func<string, bool> settled)
     {
         if (_pending?.Key is { } waiting && settled(waiting)) _pending = null;
+        _queue.RemoveAll(late => late.Key is { } key && settled(key));
         foreach (var notice in _active.ToArray())
         {
             if (notice.Key is { } key && settled(key))
@@ -84,7 +105,7 @@ public static class Toast
         }
     }
 
-    public static void Show(string chip, string fg, string glyph, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<ToastAction>? more = null, string? key = null)
+    public static void Show(string chip, string fg, string glyph, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<ToastAction>? more = null, string? key = null, Action? closed = null, bool choices = false, int seconds = 0)
     {
         if (_host is not { } host) return;
 
@@ -92,16 +113,24 @@ public static class Toast
         var previous = key is null ? null : _active.Find(n => n.Key == key);
         if (previous is not null && !previous.Fading() && previous.InUse) return;
 
-        _pending = null;
-        if (previous is null && _active.Count >= 4)
+        _queue.RemoveAll(late => key is not null && late.Key == key);
+
+        // un avviso che resta non ne caccia un altro che resta: aspetta che se ne chiuda uno
+        if (sticky && previous is null && _active.Count(n => n.Sticky && !n.Fading()) >= Most - 1)
+        {
+            _queue.Add((key, () => Show(chip, fg, glyph, title, text, open, sticky, tab, more, key, closed, choices, seconds)));
+            return;
+        }
+
+        if (!sticky) _pending = null;
+        if (previous is null && _active.Count >= Most)
         {
             previous = _active.FindLast(n => n.Fading())
-                ?? _active.FindLast(n => !n.Sticky && !n.InUse)
-                ?? _active.FindLast(n => !n.InUse);
+                ?? _active.FindLast(n => !n.Sticky && !n.InUse);
             if (previous is null)
             {
                 // Tutte occupate: conserva solo l'ultima richiesta, senza creare scheda o timer.
-                _pending = (key, () => Show(chip, fg, glyph, title, text, open, sticky, tab, more, key));
+                _pending = (key, () => Show(chip, fg, glyph, title, text, open, sticky, tab, more, key, closed, choices, seconds));
                 return;
             }
         }
@@ -129,8 +158,8 @@ public static class Toast
         };
         time.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
         Button close = new() { Style = (Style)app.FindResource("Toolbtn"), Focusable = true, Content = new TextBlock { Text = "\uE711", Style = (Style)app.FindResource("Icon"), FontSize = 11 } };
-        AutomationProperties.SetName(close, "Chiudi avviso");
-        close.ToolTip = "Chiudi";
+        AutomationProperties.SetName(close, L.T("Chiudi avviso"));
+        close.ToolTip = L.T("Chiudi");
         Grid header = new() { Margin = new Thickness(4, 0, 0, 0) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
@@ -154,7 +183,7 @@ public static class Toast
         {
             Text = text, FontSize = 12.5, Margin = new Thickness(0, 2, 0, 0),
             Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible,
-            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 68
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = sticky || seconds > 0 ? 170 : 68
         };
         words.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
         StackPanel body = new() { Margin = new Thickness(4, 2, 4, 4), Children = { head, words } };
@@ -168,7 +197,7 @@ public static class Toast
         card.SetResourceReference(Border.BackgroundProperty, "BgElevated");
         card.SetResourceReference(Border.BorderBrushProperty, "Separator");
 
-        DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(open is null ? 5 : 8) };
+        DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(seconds > 0 ? seconds : open is null ? 5 : 8) };
         bool gone = false;
         Notice notice = new(key, sticky, card, () => gone, Remove);
         void UpdateTimer()
@@ -213,17 +242,18 @@ public static class Toast
                 card.BeginAnimation(UIElement.OpacityProperty, fade);
             }
             run?.Invoke();
+            closed?.Invoke();
         }
 
         // Tre bersagli distinti: nessun clic sul menu o sulla X può aprire l'evento.
-        if (more is { Count: > 0 })
+        if (more is { Count: > 0 } && !choices)
         {
             Button actions = new()
             {
-                Style = (Style)app.FindResource("Toolbtn"), Focusable = true, Content = "Azioni ▾", FontSize = 12,
+                Style = (Style)app.FindResource("Toolbtn"), Focusable = true, Content = L.T("Azioni ▾"), FontSize = 12,
                 FontWeight = FontWeights.SemiBold, Padding = new Thickness(7, 0, 7, 0)
             };
-            AutomationProperties.SetName(actions, "Azioni");
+            AutomationProperties.SetName(actions, L.T("Azioni"));
             Grid.SetColumn(actions, 3);
             header.Children.Add(actions);
             ContextMenu menu = new() { Placement = PlacementMode.Top, PlacementTarget = actions };
@@ -252,10 +282,27 @@ public static class Toast
                 Style = (Style)app.FindResource("Toolbtn"), Focusable = true, Content = body, Height = double.NaN, Padding = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
-            AutomationProperties.SetName(link, $"Apri: {title}");
+            AutomationProperties.SetName(link, L.F($"Apri: {title}"));
             AutomationProperties.SetHelpText(link, text);
             link.Click += (_, _) => Finish(open);
             content.Children.Add(link);
+        }
+
+        // una domanda: le risposte in vista, una per pulsante
+        if (choices && more is { Count: > 0 })
+        {
+            WrapPanel answers = new() { Margin = new Thickness(4, 4, 0, 4) };
+            foreach (ToastAction choice in more)
+            {
+                Button answer = new()
+                {
+                    Style = (Style)app.FindResource("SoftBtn"), Focusable = true, Content = choice.Label, FontSize = 12, Height = 28,
+                    Padding = new Thickness(11, 0, 11, 0), Margin = new Thickness(0, 0, 6, 4)
+                };
+                answer.Click += (_, _) => Finish(choice.Run);
+                answers.Children.Add(answer);
+            }
+            content.Children.Add(answers);
         }
 
         _active.Insert(0, notice);

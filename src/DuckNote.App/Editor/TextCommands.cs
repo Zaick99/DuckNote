@@ -597,9 +597,44 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
     }
 
     /// <summary>
-    /// Invio nel codice: si esce dal blocco, senza spezzarlo, e si scrive testo normale sulla riga
-    /// sotto (quella vuota che c'e' gia', o una nuova). Come sul Mac.
+    /// Invio quando nelle Impostazioni si e' scelto che continua: la voce dopo dell'elenco, la riga
+    /// dopo del codice; da una voce vuota, o dall'ultima riga vuota del codice, si esce. False
+    /// altrove: li' Invio resta <see cref="PlainEnter"/>.
     /// </summary>
+    public bool CarryOn()
+    {
+        if (editor.IsReadOnly || watcher.CaretRow is not { } row)
+        {
+            return false;
+        }
+
+        if (!CodeBlocks.IsCode(row))
+        {
+            return Looks.IsListed(Looks.Of(row)) && KeepEnter();
+        }
+
+        // in fondo, su una riga gia' vuota: quella riga se ne va, e si scrive sotto il blocco
+        if (editor.Selection.IsEmpty && row.Inlines.LastInline is { } end
+            && new TextRange(editor.CaretPosition, row.ContentEnd).Text.Length == 0
+            && new TextRange(row.ContentStart, row.ContentEnd).Text.EndsWith('\n'))
+        {
+            LineBreak? turn = end as LineBreak ?? end.PreviousInline as LineBreak;
+
+            if (turn is not null)
+            {
+                Change(() => row.Inlines.Remove(turn));
+                return LeaveCode(row);
+            }
+        }
+
+        return CodeEnter();
+    }
+
+    /// <summary>Invio qui chiude un elenco o un blocco di codice (invece di continuarlo).</summary>
+    public bool EndsByEnter() =>
+        watcher.CaretRow is { } row
+        && (CodeBlocks.IsCode(row) || (Looks.IsListed(Looks.Of(row)) && Doc.LineOf(row).Length > Looks.MarkLength(row)));
+
     /// <summary>
     /// Testo incollato (o trascinato) dentro un blocco di codice: le sue righe diventano righe del
     /// blocco, a capo nella stessa casella. Incollato come al solito ogni riga sarebbe un paragrafo,
@@ -635,6 +670,10 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
         static string Lines(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
     }
 
+    /// <summary>
+    /// Invio nel codice: si esce dal blocco, senza spezzarlo, e si scrive testo normale sulla riga
+    /// sotto (quella vuota che c'e' gia', o una nuova). Come sul Mac.
+    /// </summary>
     public bool LeaveCode(Paragraph block)
     {
         if (editor.IsReadOnly || Doc.Siblings(block) is not { } where)
@@ -865,7 +904,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
 
         if (here is null && editor.Selection.Start.Paragraph != editor.Selection.End.Paragraph)
         {
-            Refused?.Invoke("Un collegamento sta su una riga sola: restringi la selezione.");
+            Refused?.Invoke(L.T("Un collegamento sta su una riga sola: restringi la selezione."));
             return;
         }
 
@@ -882,7 +921,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
         }
         catch (Exception problem) when (problem is ArgumentException or InvalidOperationException)
         {
-            Refused?.Invoke("Il collegamento non si è potuto applicare a questa selezione.");
+            Refused?.Invoke(L.T("Il collegamento non si è potuto applicare a questa selezione."));
         }
     }
 
@@ -935,7 +974,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
     private void Dress(Hyperlink link, LinkChoice choice)
     {
         link.NavigateUri = new Uri(choice.Address);
-        link.ToolTip = choice.Address + "  (Ctrl+clic per aprire)";
+        link.ToolTip = choice.Address + L.T("  (Ctrl+clic per aprire)");
         link.Foreground = Palette.Link;
         editor.Selection.Select(link.ContentStart, link.ContentEnd);
     }
@@ -1036,7 +1075,7 @@ public sealed class TextCommands(RichTextBox editor, RowWatcher watcher)
         }
         catch (InvalidOperationException)
         {
-            Refused?.Invoke("Questa parte del documento non si lascia cambiare così.");
+            Refused?.Invoke(L.T("Questa parte del documento non si lascia cambiare così."));
         }
         finally
         {

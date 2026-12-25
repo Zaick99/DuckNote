@@ -30,7 +30,7 @@ public sealed record CodeHead(string Language = "", string Name = "", bool Folde
     public CodeLanguage? Chosen => CodeLanguages.FromId(Language);
 
     /// <summary>Il nome dello script, o della lingua, o "Codice": la riga che vede chi non conosce la testa.</summary>
-    public string Label => Name.Length > 0 ? Name : Chosen is { } language ? CodeLanguages.Label(language) : "Codice";
+    public string Label => Name.Length > 0 ? Name : Chosen is { } language ? CodeLanguages.Label(language) : L.T("Codice");
 
     /// <summary>La lingua col suo nome ufficiale ("ps1" diventa "powershell", una sconosciuta "Automatica") e il nome in ordine.</summary>
     public CodeHead Tidy() => new(Chosen is { } language ? CodeLanguages.Id(language) : "", TidyName(Name), Folded);

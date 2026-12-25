@@ -127,7 +127,7 @@ public sealed partial class ChartDraft
     }
 
     /// <summary>
-    /// Un numero come lo scrive una persona: "12", "12,5", "12.5", "1.200" (migliaia), "1.200,5",
+    /// Un numero come lo scrive una persona: "12", "12,5", "12.5", "1.200,5",
     /// "45%", "12 ms". Null se non e' un numero.
     /// </summary>
     public static double? ParseNumber(string? text)
@@ -149,16 +149,14 @@ public sealed partial class ChartDraft
                 ? number.Replace(".", string.Empty).Replace(',', '.')
                 : number.Replace(",", string.Empty);
         }
-        else if (number.Contains(','))
+        else if (number.Contains(',') || number.Contains('.'))
         {
-            number = Thousands().IsMatch(number.TrimStart('-', '+')) && number.Count(c => c == ',') > 1
-                ? number.Replace(",", string.Empty)
-                : number.Replace(',', '.');
-        }
-        else if (Thousands().IsMatch(number.TrimStart('-', '+').Replace('.', ',')) && number.Contains('.'))
-        {
-            // 1.200 e 12.000 sono migliaia; 1.5 e 12.25 decimali
-            number = number.Replace(".", string.Empty);
+            // un segno solo: 1.200 e' milleduecento in italiano e uno virgola due in inglese (e
+            // 1,200 il contrario); ripetuto (1.200.000) separa le migliaia in tutte e due
+            char mark = number.Contains(',') ? ',' : '.';
+            bool thousands = Thousands().IsMatch(number.TrimStart('-', '+').Replace('.', ','))
+                && (mark == L.Thousands || number.Count(c => c == mark) > 1);
+            number = thousands ? number.Replace(mark.ToString(), string.Empty) : number.Replace(',', '.');
         }
 
         return double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed)
@@ -166,8 +164,8 @@ public sealed partial class ChartDraft
             : null;
     }
 
-    /// <summary>Un numero come lo mostra il wizard: virgola per i decimali, niente migliaia.</summary>
-    public static string Show(double value) => value.ToString("0.##########", CultureInfo.InvariantCulture).Replace('.', ',');
+    /// <summary>Un numero come lo mostra il wizard: il segno dei decimali della lingua scelta, niente migliaia.</summary>
+    public static string Show(double value) => value.ToString("0.##########", CultureInfo.InvariantCulture).Replace('.', L.Comma);
 
     private static (string Label, string Value)? Split(string line)
     {

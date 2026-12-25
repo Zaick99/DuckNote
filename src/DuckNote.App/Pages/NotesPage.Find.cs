@@ -25,7 +25,7 @@ public partial class NotesPage
             return true;
         }
 
-        if (FindBar.Visibility != Visibility.Visible)
+        if (!_finding)
         {
             return false;
         }
@@ -45,9 +45,12 @@ public partial class NotesPage
         return false;
     }
 
+    /// <summary>La ricerca nel foglio e' aperta. Mentre esce di scena il riquadro si vede ancora: non basta guardare quello.</summary>
+    private bool _finding;
+
     private void OnFindToggle(object sender, RoutedEventArgs e)
     {
-        if (FindBar.Visibility == Visibility.Visible)
+        if (_finding)
         {
             CloseFind();
         }
@@ -66,6 +69,7 @@ public partial class NotesPage
             FindBox.Text = picked;
         }
 
+        _finding = true;
         Fx.SlideVisible(FindBar, true, -14);
         FindBox.Focus();
         FindBox.SelectAll();
@@ -74,6 +78,7 @@ public partial class NotesPage
 
     private void CloseFind()
     {
+        _finding = false;
         Unmark();
         Fx.SlideVisible(FindBar, false, -14);
         Editor.Focus();
@@ -230,7 +235,7 @@ public partial class NotesPage
 
         if (!_finder.Swap(SwapBox.Text))
         {
-            _ws.Say("Nessuna occorrenza da sostituire.");
+            _ws.Say(L.T("Nessuna occorrenza da sostituire."));
             return;
         }
 
@@ -251,9 +256,9 @@ public partial class NotesPage
 
         _ws.Say(done switch
         {
-            0 => "Nessuna occorrenza da sostituire.",
-            1 => "Una occorrenza sostituita.",
-            _ => $"{done} occorrenze sostituite."
+            0 => L.T("Nessuna occorrenza da sostituire."),
+            1 => L.T("Una occorrenza sostituita."),
+            _ => L.F($"{done} occorrenze sostituite.")
         });
     }
 }

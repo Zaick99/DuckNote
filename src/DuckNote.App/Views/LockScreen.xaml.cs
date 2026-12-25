@@ -16,8 +16,8 @@ namespace DuckNote.App.Views;
 
 /// <summary>
 /// La schermata di sblocco. Mentre la chiave si forgia gira un indicatore di caricamento. Una
-/// password sbagliata si vede, non si legge: la schermata trema, l'etichetta diventa rossa e
-/// quello che si era scritto si cancella da solo.
+/// password sbagliata si vede e si legge: la schermata trema, quello che si era scritto si
+/// cancella da solo e la riga che lo dice resta li'.
 /// </summary>
 public partial class LockScreen : UserControl
 {
@@ -48,14 +48,52 @@ public partial class LockScreen : UserControl
         Loading.Visibility = Visibility.Collapsed;
         PwdLabel.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
         Pwd.Clear();
+        Reveal(false);
         string notice = _ws?.LockNotice ?? string.Empty;
         Notice.Text = notice;
         Notice.Visibility = notice.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Notice.SetResourceReference(TextBlock.ForegroundProperty, notice.Contains("copia di recupero", StringComparison.Ordinal) ? "Orange" : "LabelTertiary");
+        Notice.SetResourceReference(TextBlock.ForegroundProperty, _ws is { LockWarns: true } ? "Orange" : "LabelTertiary");
 
         BeginAnimation(OpacityProperty, Motion.Slide(0, 1, 240, Motion.Ease()));
         Fx.Entrance(Stage);
         Dispatcher.BeginInvoke(() => Pwd.Focus(), DispatcherPriority.Input);
+    }
+
+    private void OnEye(object sender, RoutedEventArgs e) => Reveal(Plain.Visibility != Visibility.Visible, focus: true);
+
+    /// <summary>La password coi puntini, o in chiaro per rileggerla. Bloccando e aprendo torna coi puntini.</summary>
+    private void Reveal(bool on, bool focus = false)
+    {
+        Plain.Text = on ? Pwd.Password : string.Empty;
+        Plain.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Pwd.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        EyeIcon.Text = on ? "\uED1A" : "\uE7B3";
+        string words = on ? L.T("Nascondi la password") : L.T("Mostra la password");
+        Eye.ToolTip = words;
+        System.Windows.Automation.AutomationProperties.SetName(Eye, words);
+
+        if (focus)
+        {
+            Control box = on ? Plain : Pwd;
+            box.Focus();
+            Plain.CaretIndex = Plain.Text.Length;
+        }
+    }
+
+    private void OnTypedPlain(object sender, TextChangedEventArgs e)
+    {
+        if (Plain.Visibility == Visibility.Visible && Pwd.Password != Plain.Text)
+        {
+            Pwd.Password = Plain.Text;
+        }
+    }
+
+    private void OnTyped(object sender, RoutedEventArgs e)
+    {
+        if (Plain.Visibility == Visibility.Visible && Plain.Text != Pwd.Password)
+        {
+            Plain.Text = Pwd.Password;
+        }
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -77,13 +115,13 @@ public partial class LockScreen : UserControl
 
         if (password.Length == 0)
         {
-            Fail("Serve la password.");
+            Fail(L.T("Serve la password."));
             return;
         }
 
         if (VaultSession.Header() is not { } header)
         {
-            Fail("store.bin non è una cassaforte che questa versione sa leggere: potrebbe essere troncato o di una versione più nuova di DuckNote. Non è stato scritto né cancellato niente; accanto c'è la copia store.bin.bak.");
+            Fail(L.T("store.bin non è una cassaforte che questa versione sa leggere: potrebbe essere troncato o di una versione più nuova di DuckNote. Non è stato scritto né cancellato niente; accanto c'è la copia store.bin.bak."));
             return;
         }
 
@@ -93,7 +131,7 @@ public partial class LockScreen : UserControl
         string cost = Passwords.Cost(header.Kdf);
         Stopwatch clock = Stopwatch.StartNew();
         DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(90) };
-        tick.Tick += (_, _) => Work.Text = string.Create(CultureInfo.CurrentCulture,
+        tick.Tick += (_, _) => Work.Text = L.F(CultureInfo.CurrentCulture,
             $"Apertura della cassaforte, {clock.Elapsed.TotalSeconds:N1} s.\n{cost}.");
         tick.Start();
 
@@ -136,13 +174,13 @@ public partial class LockScreen : UserControl
         catch (OutOfMemoryException)
         {
             Spin(false);
-            Fail(string.Create(CultureInfo.CurrentCulture,
+            Fail(L.F(CultureInfo.CurrentCulture,
                 $"Memoria insufficiente: per aprire la cassaforte servono circa {header.Kdf.MemoryKib / 1024} MiB liberi. Chiudi qualche programma e riprova."));
         }
         catch (Exception problem) when (problem is CryptographicException or System.IO.IOException)
         {
             Spin(false);
-            Fail("Apertura non riuscita: " + problem.Message);
+            Fail(L.T("Apertura non riuscita: ") + problem.Message);
         }
         finally
         {
@@ -161,20 +199,20 @@ public partial class LockScreen : UserControl
 
         if (_ws is null || VaultSession.BackupHeader() is not { } header)
         {
-            Fail("La password è giusta, ma il contenuto della cassaforte è danneggiato e non c'è una copia di sicurezza da cui ripristinarlo. Non è stato scritto né cancellato niente: conserva una copia della cartella dei dati.");
+            Fail(L.T("La password è giusta, ma il contenuto della cassaforte è danneggiato e non c'è una copia di sicurezza da cui ripristinarlo. Non è stato scritto né cancellato niente: conserva una copia della cartella dei dati."));
             return;
         }
 
-        if (!Dialogs.DuckDialog.Confirm(Window.GetWindow(this), "Contenuto danneggiato",
-                "La password è giusta, ma il contenuto della cassaforte non supera il controllo di integrità. C'è una copia di sicurezza (store.bin.bak), la versione di prima dell'ultimo salvataggio: vuoi ripristinarla? Il contenitore danneggiato non si cancella, resta accanto come store.bin.danneggiato.",
-                "Ripristina la copia"))
+        if (!Dialogs.DuckDialog.Confirm(Window.GetWindow(this), L.T("Contenuto danneggiato"),
+                L.T("La password è giusta, ma il contenuto della cassaforte non supera il controllo di integrità. C'è una copia di sicurezza (store.bin.bak), la versione di prima dell'ultimo salvataggio: vuoi ripristinarla? Il contenitore danneggiato non si cancella, resta accanto come store.bin.danneggiato."),
+                L.T("Ripristina la copia")))
         {
-            Fail("Non è stato scritto né cancellato niente. Puoi riprovare quando vuoi.");
+            Fail(L.T("Non è stato scritto né cancellato niente. Puoi riprovare quando vuoi."));
             return;
         }
 
         Spin(true);
-        Work.Text = "Apertura della copia di sicurezza...";
+        Work.Text = L.T("Apertura della copia di sicurezza...");
 
         try
         {
@@ -183,7 +221,7 @@ public partial class LockScreen : UserControl
             if (!_ws.RestoreBackup(key))
             {
                 Spin(false);
-                Fail("Anche la copia di sicurezza non si apre (danneggiata, o di un'altra password). Non è stato scritto né cancellato niente.");
+                Fail(L.T("Anche la copia di sicurezza non si apre (danneggiata, o di un'altra password). Non è stato scritto né cancellato niente."));
                 return;
             }
 
@@ -197,12 +235,13 @@ public partial class LockScreen : UserControl
         catch (Exception problem) when (problem is System.IO.IOException or UnauthorizedAccessException or CryptographicException or OutOfMemoryException)
         {
             Spin(false);
-            Fail("Ripristino non riuscito: " + problem.Message + " Il contenitore danneggiato resta com'era.");
+            Fail(L.T("Ripristino non riuscito: ") + problem.Message + L.T(" Il contenitore danneggiato resta com'era."));
         }
     }
 
     private void Spin(bool on)
     {
+        Reveal(false);
         Form.IsEnabled = !on;
         Message.Visibility = Visibility.Collapsed;
         Fx.Appear(Work, on);
@@ -214,6 +253,12 @@ public partial class LockScreen : UserControl
     {
         Fx.Shake(Stage);
         PwdLabel.SetResourceReference(TextBlock.ForegroundProperty, "Red");
+
+        // detto in chiaro, e resta: chi in quel momento guardava altrove lo legge dopo
+        Message.Text = L.T("Password sbagliata: riprova.") + "\n" + (Keyboard.IsKeyToggled(Key.CapsLock)
+            ? L.T("Il Bloc Maiusc è acceso.")
+            : L.T("Se sei sicuro delle parole, guarda il Bloc Maiusc e la lingua della tastiera."));
+        Fx.Appear(Message);
 
         // quel che si era scritto si cancella da se', un carattere alla volta
         DispatcherTimer backspace = new() { Interval = TimeSpan.FromMilliseconds(32) };
@@ -246,6 +291,7 @@ public partial class LockScreen : UserControl
         Message.Text = message;
         Fx.Appear(Message);
         Fx.Shake(Stage);
+        Reveal(false);
         Pwd.Clear();
         Pwd.Focus();
     }
@@ -253,7 +299,7 @@ public partial class LockScreen : UserControl
     /// <summary>Aperta: il caricamento si ferma e la schermata svanisce.</summary>
     private void Welcome()
     {
-        Work.Text = "Apertura della nota...";
+        Work.Text = L.T("Apertura della nota...");
 
         DoubleAnimation fade = Motion.Slide(1, 0, 260, Motion.Ease(mode: EasingMode.EaseIn));
         fade.Completed += (_, _) =>

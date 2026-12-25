@@ -49,12 +49,12 @@ public static class VaultUpgrade
 
         if (store.IsDamaged)
         {
-            return new VaultUpgradeResult(VaultUpgradeOutcome.Damaged, "Il contenuto della cassaforte è danneggiato: prima si recupera dalla copia.");
+            return new VaultUpgradeResult(VaultUpgradeOutcome.Damaged, L.T("Il contenuto della cassaforte è danneggiato: prima si recupera dalla copia."));
         }
 
         if (kdf.Algorithm == KdfAlgorithm.LegacyDuck)
         {
-            throw new ArgumentException("La migrazione porta alla derivazione standard.", nameof(kdf));
+            throw new ArgumentException(L.T("La migrazione porta alla derivazione standard."), nameof(kdf));
         }
 
         byte[] original;
@@ -66,19 +66,19 @@ public static class VaultUpgrade
 
             if (VaultHeader.Parse(original) is not { FormatVersion: 2 })
             {
-                return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, "Il file sul disco non è nel formato 2: niente da migrare adesso.");
+                return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, L.T("Il file sul disco non è nel formato 2: niente da migrare adesso."));
             }
 
             SecureFile.WriteAtomically(store.LegacyCopyPath, original);
 
             if (!File.ReadAllBytes(store.LegacyCopyPath).AsSpan().SequenceEqual(original))
             {
-                return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, "La copia di sicurezza non si è scritta uguale.");
+                return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, L.T("La copia di sicurezza non si è scritta uguale."));
             }
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, "La copia di sicurezza non si è potuta scrivere: " + problem.Message);
+            return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, L.T("La copia di sicurezza non si è potuta scrivere: ") + problem.Message);
         }
 
         // 2. l'involucro nuovo, scritto tutto o niente
@@ -90,7 +90,7 @@ public static class VaultUpgrade
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            return Back(store, before, original, "Il formato nuovo non si è potuto scrivere: " + problem.Message);
+            return Back(store, before, original, L.T("Il formato nuovo non si è potuto scrivere: ") + problem.Message);
         }
 
         // 3. riletto dal disco e riaperto da capo: deve essere tutto uguale
@@ -106,7 +106,7 @@ public static class VaultUpgrade
 
         if (header is not { FormatVersion: 3 } || header.Kdf != kdf || !header.Salt.AsSpan().SequenceEqual(salt))
         {
-            return "Il file riletto non ha l'intestazione scritta.";
+            return L.T("Il file riletto non ha l'intestazione scritta.");
         }
 
         byte[] key = deriveFromDisk(header);
@@ -117,12 +117,12 @@ public static class VaultUpgrade
 
             if (reopened is null)
             {
-                return "Il file riletto non si apre con la chiave ricavata da capo.";
+                return L.T("Il file riletto non si apre con la chiave ricavata da capo.");
             }
 
             if (reopened.IsDamaged || !reopened.SameContent(store))
             {
-                return "Il file riletto non ha lo stesso contenuto.";
+                return L.T("Il file riletto non ha lo stesso contenuto.");
             }
 
             return null;
@@ -144,7 +144,7 @@ public static class VaultUpgrade
         catch (Exception again) when (again is IOException or UnauthorizedAccessException)
         {
             // il file sul disco potrebbe essere rimasto quello nuovo: la copia .v2 c'e' ed e' intera
-            return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, $"{problem} Rimettere il file di prima non è riuscito ({again.Message}): la copia store.bin.v2 è intera.");
+            return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, L.F($"{problem} Rimettere il file di prima non è riuscito ({again.Message}): la copia store.bin.v2 è intera."));
         }
 
         return new VaultUpgradeResult(VaultUpgradeOutcome.RolledBack, problem);

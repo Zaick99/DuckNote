@@ -20,7 +20,7 @@ public partial class LinkDialog : Window
         InitializeComponent();
 
         bool editing = address.Length > 0;
-        Head.Text = editing ? "Modifica il collegamento" : "Aggiungi un collegamento";
+        Head.Text = editing ? L.T("Modifica il collegamento") : L.T("Aggiungi un collegamento");
         BtnRemove.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
 
         // con del testo scelto il collegamento si appoggia a quello: cambiarlo qui sarebbe un'altra cosa
@@ -30,7 +30,7 @@ public partial class LinkDialog : Window
 
         if (!ShownBox.IsReadOnly)
         {
-            Hint.Text = "Niente di selezionato: scrivi il testo da mostrare e il suo indirizzo.";
+            Hint.Text = L.T("Niente di selezionato: scrivi il testo da mostrare e il suo indirizzo.");
         }
 
         Loaded += (_, _) =>
@@ -70,15 +70,15 @@ public partial class LinkDialog : Window
     {
         if (!ShownBox.IsReadOnly && ShownBox.Text.Trim().Length == 0)
         {
-            Complain("Scrivi il testo da mostrare nella nota.", ShownBox);
+            Complain(L.T("Scrivi il testo da mostrare nella nota."), ShownBox);
             return;
         }
 
         if (WebAddress.Parse(AddressBox.Text) is not { } parsed)
         {
             Complain(AddressBox.Text.Trim().Length == 0
-                ? "Scrivi un indirizzo, oppure togli il collegamento."
-                : "Indirizzo non valido: servono http, https oppure mailto.", AddressBox);
+                ? L.T("Scrivi un indirizzo, oppure togli il collegamento.")
+                : L.T("Indirizzo non valido: servono http, https oppure mailto."), AddressBox);
             return;
         }
 

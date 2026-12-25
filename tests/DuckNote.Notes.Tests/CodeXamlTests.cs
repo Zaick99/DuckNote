@@ -54,6 +54,54 @@ public class CodeXamlTests
         Assert.Equal("LineBreak", ((XElement)link.NextNode!).Name.LocalName);
     }
 
+    // un pennello vivo del tema (animato), come lo scrive davvero TextRange.Save
+    private static string Live(string owner, string property, string colour, string opacity = "") =>
+        $"<{owner}.{property}><SolidColorBrush Color=\"{colour}\"{opacity} xmlns=\"{Ns}\" /></{owner}.{property}>";
+
+    [Fact]
+    public void The_live_brushes_of_the_theme_do_not_hide_code_names_and_colours()
+    {
+        byte[] xaml = Saved(
+            Live("Section", "Foreground", "#FF1F2328")
+            + $"<Paragraph FontFamily=\"{Mono}\" Margin=\"0,0,0,0\" Padding=\"12,37,12,9\">{Live("Paragraph", "Foreground", "#FFB4009E")}{Live("Paragraph", "Background", "#FFF1F1F3")}<Run>ssh nas</Run><LineBreak /><Run>uptime</Run></Paragraph>"
+            + $"<Paragraph><Run>{Live("Run", "Background", ThemeColours.Written("Highlight"))}segnato</Run><Run>{Live("Run", "Foreground", ThemeColours.Written("Red"))} rosso</Run><Run> e basta</Run></Paragraph>");
+
+        // un file gia' scritto cosi' si legge: il codice e' codice, l'evidenziato e il rosso restano
+        SheetLine[] read = Lines(xaml);
+        Assert.Equal((LineKind.Code, "ssh nas\nuptime"), (read[0].Kind, read[0].Text));
+        Assert.Equal([new TextPiece("segnato", TextMarks.Highlight), new TextPiece(" rosso", Colour: "Red"), new TextPiece(" e basta")], read[1].Pieces.Cast<TextPiece>());
+        Assert.Equal(1, CodeXaml.Count(xaml));
+
+        // la riga sotto a un collegamento e' il suo aspetto, non una sottolineatura di chi scrive
+        SheetLine linked = Lines(Saved($"<Paragraph><Hyperlink NavigateUri=\"https://example.local/\" TextDecorations=\"Underline\">{Live("Hyperlink", "Foreground", ThemeColours.Written("Blue"))}<Run>sito</Run></Hyperlink><Run TextDecorations=\"Underline\"> sotto</Run></Paragraph>"))[0];
+        Assert.Equal([new TextPiece("sito", Link: "https://example.local/"), new TextPiece(" sotto", TextMarks.Underline)], linked.Pieces.Cast<TextPiece>());
+
+        // e salvando, il nome del blocco arriva nel file e il margine e' quello di sempre
+        byte[] wrapped = CodeXaml.Wrap(xaml, [new CodeHead("bash", "Accesso")]);
+        Assert.Equal(new CodeHead("bash", "Accesso"), Lines(wrapped)[0].Code);
+        Assert.Equal(CodeXaml.Padding, (string?)Paragraphs(wrapped)[0].Attribute("Padding"));
+        Assert.DoesNotContain("SolidColorBrush", Encoding.UTF8.GetString(wrapped), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Colours_go_back_to_attributes_and_nothing_else_moves()
+    {
+        byte[] half = Saved($"<Paragraph>{Live("Paragraph", "Background", "#FF102030", " Opacity=\"0.5\"")}<Run Foreground=\"#FF000001\">{Live("Run", "Foreground", "#FF000002")}a  b</Run></Paragraph>");
+        XElement paragraph = Paragraphs(FlatXaml.Flatten(half))[0];
+        Assert.Equal("#80102030", (string?)paragraph.Attribute("Background"));
+        // un attributo che c'e' gia' vince; gli spazi restano
+        XElement run = Assert.Single(paragraph.Elements());
+        Assert.Equal(("#FF000001", "a  b"), ((string?)run.Attribute("Foreground"), run.Value));
+
+        // senza pennelli, o con uno che non e' un colore solo, il file e' quello di prima
+        byte[] plain = Saved(Text("niente"));
+        Assert.Same(plain, FlatXaml.Flatten(plain));
+        byte[] shaded = Saved("<Paragraph><Paragraph.Background><LinearGradientBrush><GradientStop Color=\"#FF000000\" /></LinearGradientBrush></Paragraph.Background><Run>SolidColorBrush</Run></Paragraph>");
+        Assert.Same(shaded, FlatXaml.Flatten(shaded));
+        byte[] broken = Encoding.UTF8.GetBytes("<Section><SolidColorBrush");
+        Assert.Same(broken, FlatXaml.Flatten(broken));
+    }
+
     private static string SheetText(SheetLine line) => string.Concat(line.Pieces.OfType<TextPiece>().Select(piece => piece.Text));
 
     [Fact]

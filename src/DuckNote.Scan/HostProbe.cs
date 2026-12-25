@@ -83,7 +83,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
         {
             // il ping non e' partito da qui: l'host resta da verificare, non spento
             result.Status = HostStatus.Error;
-            result.Error = "Il ping non è partito da questo computer: riprova fra poco.";
+            result.Error = L.T("Il ping non è partito da questo computer: riprova fra poco.");
         }
 
         // Il MAC e' un dettaglio: se la tabella ARP non si lascia leggere, quel che ha detto il
@@ -166,7 +166,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
         if (ping.Inconclusive)
         {
             result.Status = HostStatus.Error;
-            result.Error = "Il ping non è partito da questo computer: riprova fra poco.";
+            result.Error = L.T("Il ping non è partito da questo computer: riprova fra poco.");
         }
 
         return result;
@@ -200,39 +200,39 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
         string address, HashSet<int> open, HostScanResult result, CancellationToken cancellationToken)
     {
         Task<string> hostname = options.ResolveDns && result.Hostname.Length == 0
-            ? NameProbe.ReverseAsync(address, options.DnsServer, TimeSpan.FromMilliseconds(900), cancellationToken)
+            ? OnItsOwn(NameProbe.ReverseAsync(address, options.DnsServer, TimeSpan.FromMilliseconds(900), cancellationToken), string.Empty)
             : Task.FromResult(string.Empty);
 
         Task<NetBiosMessage.NodeStatus> netBios = options.ProbeNetBios
-            ? NameProbe.NetBiosAsync(address, TimeSpan.FromMilliseconds(700), cancellationToken)
+            ? OnItsOwn(NameProbe.NetBiosAsync(address, TimeSpan.FromMilliseconds(700), cancellationToken), NetBiosMessage.NodeStatus.Empty)
             : Task.FromResult(NetBiosMessage.NodeStatus.Empty);
 
         Task<string> mdns = options.ProbeMdns
-            ? NameProbe.MdnsAsync(address, TimeSpan.FromMilliseconds(600), cancellationToken)
+            ? OnItsOwn(NameProbe.MdnsAsync(address, TimeSpan.FromMilliseconds(600), cancellationToken), string.Empty)
             : Task.FromResult(string.Empty);
 
         Task<MdnsServices> services = options.ProbeMdns
-            ? NameProbe.ServicesAsync(address, TimeSpan.FromMilliseconds(700), cancellationToken)
+            ? OnItsOwn(NameProbe.ServicesAsync(address, TimeSpan.FromMilliseconds(700), cancellationToken), MdnsServices.Empty)
             : Task.FromResult(MdnsServices.Empty);
 
         Task<BannerFindings> banners = options.ProbeBanners
-            ? ReadBannersAsync(address, open, cancellationToken)
+            ? OnItsOwn(ReadBannersAsync(address, open, cancellationToken), BannerFindings.Empty)
             : Task.FromResult(BannerFindings.Empty);
 
         Task<IReadOnlyDictionary<string, string>> snmp = options.ProbeSnmp
-            ? SnmpProbe.AskAsync(address, options.SnmpCommunity, options.SnmpV3, TimeSpan.FromMilliseconds(900), cancellationToken)
+            ? OnItsOwn<IReadOnlyDictionary<string, string>>(SnmpProbe.AskAsync(address, options.SnmpCommunity, options.SnmpV3, TimeSpan.FromMilliseconds(900), cancellationToken), new Dictionary<string, string>())
             : Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
 
         Task<SsdpFindings> ssdp = options.ProbeSsdp
-            ? SsdpProbe.AskAsync(address, TimeSpan.FromMilliseconds(800), cancellationToken)
+            ? OnItsOwn(SsdpProbe.AskAsync(address, TimeSpan.FromMilliseconds(800), cancellationToken), SsdpFindings.Empty)
             : Task.FromResult(SsdpFindings.Empty);
 
         Task<IReadOnlyList<string>> shares = options.ProbeShares && open.Contains(445)
-            ? SharesProbe.ListAsync(address, TimeSpan.FromSeconds(4), cancellationToken)
+            ? OnItsOwn<IReadOnlyList<string>>(SharesProbe.ListAsync(address, TimeSpan.FromSeconds(4), cancellationToken), [])
             : Task.FromResult<IReadOnlyList<string>>([]);
 
         Task<WindowsInventory> inventory = OperatingSystem.IsWindows() && options.ProbeWmi && Array.Exists(WinRmPorts, open.Contains)
-            ? WmiProbe.ReadAsync(address, TimeSpan.FromSeconds(8), cancellationToken)
+            ? OnItsOwn(WmiProbe.ReadAsync(address, TimeSpan.FromSeconds(8), cancellationToken), WindowsInventory.Empty)
             : Task.FromResult(WindowsInventory.Empty);
 
         await Task.WhenAll(hostname, netBios, mdns, services, banners, snmp, ssdp, shares, inventory).ConfigureAwait(false);
@@ -240,6 +240,23 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
         return new DeepFindings(
             hostname.Result, netBios.Result, mdns.Result, services.Result, banners.Result,
             snmp.Result, ssdp.Result, shares.Result, inventory.Result);
+    }
+
+    /// <summary>
+    /// Una domanda andata male (un pacchetto malformato, una libreria che si arrabbia) resta senza
+    /// risposta lei sola: prima si portava via anche il nome, le porte e tutto quello che le altre
+    /// avevano trovato su quell'host.
+    /// </summary>
+    internal static async Task<T> OnItsOwn<T>(Task<T> question, T nothing)
+    {
+        try
+        {
+            return await question.ConfigureAwait(false);
+        }
+        catch (Exception problem) when (problem is not OperationCanceledException)
+        {
+            return nothing;
+        }
     }
 
     private async Task<BannerFindings> ReadBannersAsync(
@@ -256,11 +273,11 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
 
         Task<HttpFindings> plain = plainPort == 0
             ? Task.FromResult(HttpFindings.Empty)
-            : HttpProbe.AskAsync(address, plainPort, useTls: false, TimeSpan.FromMilliseconds(1500), cancellationToken);
+            : OnItsOwn(HttpProbe.AskAsync(address, plainPort, useTls: false, TimeSpan.FromMilliseconds(1500), cancellationToken), HttpFindings.Empty);
 
         Task<HttpFindings> secure = securePort == 0
             ? Task.FromResult(HttpFindings.Empty)
-            : HttpProbe.AskAsync(address, securePort, useTls: true, TimeSpan.FromMilliseconds(2000), cancellationToken);
+            : OnItsOwn(HttpProbe.AskAsync(address, securePort, useTls: true, TimeSpan.FromMilliseconds(2000), cancellationToken), HttpFindings.Empty);
 
         await Task.WhenAll(ssh, ftp, smtp, plain, secure).ConfigureAwait(false);
 
@@ -305,7 +322,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
         result.SshBanner = found.Banners.Ssh;
         result.FtpBanner = found.Banners.Ftp;
         result.SmtpBanner = found.Banners.Smtp;
-        result.RdpInfo = found.Banners.Rdp ? "RDP in ascolto" : string.Empty;
+        result.RdpInfo = found.Banners.Rdp ? L.T("RDP in ascolto") : string.Empty;
         ApplyWeb(found.Banners, result);
 
         result.SnmpDescription = Read(found.Snmp, "Description");
@@ -380,7 +397,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
             string guess = VendorFromText.Identify(haystack);
             if (guess.Length > 0)
             {
-                result.Vendor = guess + " (da banner)";
+                result.Vendor = guess + DeviceIdentity.FromBanner;
             }
         }
 

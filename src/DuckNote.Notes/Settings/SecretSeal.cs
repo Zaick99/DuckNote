@@ -124,15 +124,23 @@ public interface IKeyStore
 /// </summary>
 public sealed class KeyedKeeper(string scheme, IKeyStore store) : ISecretKeeper
 {
+    private readonly Lock _asking = new();
     private byte[]? _key;
 
     public string Scheme { get; } = scheme;
 
-    private byte[]? Key(bool create) => _key ??= store.Key(create);
+    /// <summary>Uno alla volta: due scritture insieme, la prima volta, farebbero due chiavi diverse.</summary>
+    private byte[]? Key(bool create)
+    {
+        lock (_asking)
+        {
+            return _key ??= store.Key(create);
+        }
+    }
 
     public byte[] Protect(byte[] plain)
     {
-        byte[] key = Key(create: true) ?? throw new InvalidOperationException("Nessuna chiave per i segreti.");
+        byte[] key = Key(create: true) ?? throw new InvalidOperationException(L.T("Nessuna chiave per i segreti."));
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
         byte[] cipher = new byte[plain.Length];
         byte[] tag = new byte[16];
@@ -149,10 +157,10 @@ public sealed class KeyedKeeper(string scheme, IKeyStore store) : ISecretKeeper
     {
         if (sealedBytes.Length < 28)
         {
-            throw new CryptographicException("Segreto troppo corto.");
+            throw new CryptographicException(L.T("Segreto troppo corto."));
         }
 
-        byte[] key = Key(create: false) ?? throw new CryptographicException("La chiave dei segreti non c'e' su questo computer.");
+        byte[] key = Key(create: false) ?? throw new CryptographicException(L.T("La chiave dei segreti non c'e' su questo computer."));
         byte[] plain = new byte[sealedBytes.Length - 28];
 
         using AesGcm aes = new(key, 16);
@@ -161,15 +169,35 @@ public sealed class KeyedKeeper(string scheme, IKeyStore store) : ISecretKeeper
     }
 }
 
-/// <summary>La chiave in un file leggibile solo dall'utente (Linux, o un Mac senza il comando security).</summary>
+/// <summary>
+/// La chiave in un file leggibile solo dall'utente (Linux, o un Mac senza il comando security). Chi
+/// la crea tiene il file per se' finche' non e' scritta: due copie dell'app aperte insieme usano la
+/// stessa. Un file che non e' una chiave (un'interruzione, un disco pieno) non riapre niente: si
+/// rifa', o da li' in poi i segreti resterebbero in chiaro senza che nessuno lo dica.
+/// </summary>
 public sealed class FileKeyStore(string path) : IKeyStore
 {
+    private const int Size = 32;
+
     public byte[]? Key(bool create)
     {
-        if (File.Exists(path))
+        if (!create && !File.Exists(path))
         {
-            byte[] key = File.ReadAllBytes(path);
-            return key.Length == 32 ? key : null;
+            return null;
+        }
+
+        try
+        {
+            using FileStream known = Open(new() { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.Read });
+
+            if (Read(known) is { } key)
+            {
+                return key;
+            }
+        }
+        catch (Exception problem) when (problem is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // non c'e' ancora
         }
 
         if (!create)
@@ -178,18 +206,54 @@ public sealed class FileKeyStore(string path) : IKeyStore
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
-        byte[] fresh = RandomNumberGenerator.GetBytes(32);
-        using (FileStream file = new(path, FileMode.CreateNew, FileAccess.Write))
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
+        FileStreamOptions alone = new() { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
 
-            file.Write(fresh);
+        if (!OperatingSystem.IsWindows())
+        {
+            alone.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
+        using FileStream file = Open(alone);
+
+        // nel frattempo l'ha fatta un'altra copia dell'app: vale quella
+        if (Read(file) is { } theirs)
+        {
+            return theirs;
+        }
+
+        byte[] fresh = RandomNumberGenerator.GetBytes(Size);
+        file.SetLength(0);
+        file.Write(fresh);
+        file.Flush(flushToDisk: true);
         return fresh;
+    }
+
+    private static byte[]? Read(FileStream file)
+    {
+        if (file.Length != Size)
+        {
+            return null;
+        }
+
+        byte[] key = new byte[Size];
+        file.ReadExactly(key);
+        return key;
+    }
+
+    /// <summary>Il file, aspettando fino a un secondo chi lo sta scrivendo (sono 32 byte).</summary>
+    private FileStream Open(FileStreamOptions options)
+    {
+        for (int turn = 0; ; turn++)
+        {
+            try
+            {
+                return new FileStream(path, options);
+            }
+            catch (IOException problem) when (turn < 50 && problem is not (FileNotFoundException or DirectoryNotFoundException))
+            {
+                Thread.Sleep(20);
+            }
+        }
     }
 }
 
@@ -216,7 +280,7 @@ public sealed class KeychainKeeper : IKeyStore
 
         byte[] fresh = RandomNumberGenerator.GetBytes(32);
         (int added, _) = Run("add-generic-password", "-U", "-s", Service, "-a", Account, "-l", "DuckNote", "-w", Convert.ToHexString(fresh));
-        return added == 0 ? fresh : throw new InvalidOperationException("Il Portachiavi non ha tenuto la chiave.");
+        return added == 0 ? fresh : throw new InvalidOperationException(L.T("Il Portachiavi non ha tenuto la chiave."));
     }
 
     private static byte[]? Hex(string text)
@@ -240,7 +304,7 @@ public sealed class KeychainKeeper : IKeyStore
             start.ArgumentList.Add(argument);
         }
 
-        using Process process = Process.Start(start) ?? throw new InvalidOperationException("security non parte.");
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException(L.T("security non parte."));
         string output = process.StandardOutput.ReadToEnd();
         process.StandardError.ReadToEnd();
 

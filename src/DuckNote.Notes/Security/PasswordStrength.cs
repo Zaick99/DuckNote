@@ -12,9 +12,9 @@ public sealed record PasswordAdvice(int Bits, string Token, string Word, string 
 /// </summary>
 public static class PasswordStrength
 {
-    public const string FirstHint = "Quattro o più parole a caso, separate da spazi: facili da ricordare, difficili da indovinare.";
+    public static string FirstHint => L.T("Quattro o più parole a caso, separate da spazi: facili da ricordare, difficili da indovinare.");
 
-    private const string KeepIt = "Bene. Conservala in un gestore di password: se la perdi, la nota non si recupera.";
+    private static string KeepIt => L.T("Bene. Conservala in un gestore di password: se la perdi, la nota non si recupera.");
 
     /// <summary>Le parole che chiunque prova per prime, in italiano e in inglese (anche travestite: 4=a, 3=e, 0=o, 1=i, $=s).</summary>
     private static readonly HashSet<string> Common = new(StringComparer.Ordinal)
@@ -63,14 +63,14 @@ public static class PasswordStrength
             }
 
             (int bits, Weakness weakness, string? found) = Estimate(password, plain, folded);
-            string hint = password.Length < 8 ? "Troppo corta: almeno 8 caratteri, meglio più parole."
+            string hint = password.Length < 8 ? L.T("Troppo corta: almeno 8 caratteri, meglio più parole.")
                 : weakness switch
                 {
-                    Weakness.Common => $"«{found}» è tra le prime parole che si provano: scegline altre, a caso.",
-                    Weakness.Year => "Anni e date si indovinano: toglili, o aggiungi altre parole a caso.",
-                    Weakness.Keyboard or Weakness.Sequence => $"Le sequenze come «{found}» non contano quasi niente.",
-                    Weakness.Repeat => "I caratteri ripetuti non aggiungono sicurezza.",
-                    _ when bits < 50 => "Più lunga è meglio: " + char.ToLowerInvariant(FirstHint[0]) + FirstHint[1..],
+                    Weakness.Common => L.F($"«{found}» è tra le prime parole che si provano: scegline altre, a caso."),
+                    Weakness.Year => L.T("Anni e date si indovinano: toglili, o aggiungi altre parole a caso."),
+                    Weakness.Keyboard or Weakness.Sequence => L.F($"Le sequenze come «{found}» non contano quasi niente."),
+                    Weakness.Repeat => L.T("I caratteri ripetuti non aggiungono sicurezza."),
+                    _ when bits < 50 => L.T("Più lunga è meglio: ") + char.ToLowerInvariant(FirstHint[0]) + FirstHint[1..],
                     _ => KeepIt
                 };
             (string token, string word) = Describe(bits);
@@ -87,10 +87,10 @@ public static class PasswordStrength
     public static (string Token, string Word) Describe(int bits) => bits switch
     {
         0 => ("BorderControl", string.Empty),
-        < 40 => ("Red", "debole"),
-        < 50 => ("Yellow", "discreta"),
-        < 64 => ("Green", "buona"),
-        _ => ("Green", "forte")
+        < 40 => ("Red", L.T("debole")),
+        < 50 => ("Yellow", L.T("discreta")),
+        < 64 => ("Green", L.T("buona")),
+        _ => ("Green", L.T("forte"))
     };
 
     /// <summary>La stima vecchia (lunghezza per alfabeto), su UTF-8: resta per chi la usa ancora.</summary>

@@ -55,6 +55,21 @@ public class MapAndSearchGroupTests
         Assert.False(GroupViews.InGroup(GroupViews.Mapped, rows[1], groups));
     }
 
+    /// <summary>La testata, il riquadro del monitoraggio e il filtro Tutti contano gli stessi host.</summary>
+    [Fact]
+    public void Hosts_of_a_switched_off_group_are_counted_apart()
+    {
+        List<HostRow> rows = [Written("10.0.1.1"), Found("10.0.5.9"), Found("10.0.5.10")];
+
+        Assert.Equal(3, GroupViews.Followed(rows, new GroupHosts([Lab])).All);
+        Assert.Equal("3 host, 1 dalla nota · 3 attivi", GroupViews.Summary(rows, new GroupHosts([Lab])));
+
+        GroupHosts paused = new([Lab with { Monitor = false }]);
+        Assert.Equal(1, GroupViews.Followed(rows, paused).All);
+        Assert.Equal("1 host · 1 attivi · 2 in pausa", GroupViews.Summary(rows, paused));
+        Assert.Equal("Nessun host ancora", GroupViews.Summary([], paused));
+    }
+
     [Fact]
     public void The_note_group_holds_only_what_is_written_in_the_sheets()
     {
@@ -224,5 +239,43 @@ public class MapAndSearchGroupTests
         // l'indice dei nomi lo dimentica: non resta un fantasma da trovare
         Assert.Null(session.Find("192.168.1.4"));
         Assert.Null(session.Find("printer.local"));
+    }
+
+    [Fact]
+    public void A_host_that_comes_back_to_the_note_comes_back_with_what_was_known()
+    {
+        ScanSession session = new();
+        session.Restore([new Dictionary<string, string> { ["IP"] = "10.0.0.5", ["NoteKey"] = "10.0.0.5", ["Hostname"] = "nas.example.local", ["Rank"] = "0", ["DeviceType"] = "Stampante", ["OpenPorts"] = "80, 9100" }]);
+
+        // la pagina si svuota: l'indirizzo non e' piu' scritto da nessuna parte
+        session.Prune([]);
+        Assert.Empty(session.Rows);
+
+        // Annulla, o una versione precedente: torna lui, non un host mai controllato
+        Assert.Empty(session.EnsurePending(["10.0.0.5"]));
+        HostRow back = Assert.Single(session.Rows);
+        Assert.True(back.IsChecked);
+        Assert.Equal("80, 9100", back.OpenPorts);
+        Assert.Same(back, session.Find("nas.example.local"));
+
+        // al blocco non ne resta memoria
+        session.Prune([]);
+        session.Clear();
+        Assert.Equal(["10.0.0.5"], session.EnsurePending(["10.0.0.5"]));
+        Assert.False(Assert.Single(session.Rows).IsChecked);
+    }
+
+    [Fact]
+    public void The_table_for_the_note_says_the_kind_and_skips_the_columns_nobody_fills()
+    {
+        HostRow printer = HostRow.FromRecord(new Dictionary<string, string> { ["IP"] = "10.0.0.20", ["Rank"] = "0", ["Status"] = "Online", ["DeviceType"] = "Stampante", ["Os"] = "Linux", ["OpenPorts"] = "9100" });
+        HostRow plain = HostRow.FromRecord(new Dictionary<string, string> { ["IP"] = "10.0.0.21", ["Rank"] = "0", ["Status"] = "Online" });
+
+        (IReadOnlyList<string> header, IReadOnlyList<IReadOnlyList<string>> rows) = HostRow.ForNote([printer, plain]);
+
+        Assert.Equal([L.T("Indirizzo"), L.T("Tipo"), L.T("Stato"), L.T("Sistema"), L.T("Porte aperte")], header);
+        Assert.Equal(["10.0.0.20", printer.Kind, "Online", "Linux", "9100"], rows[0]);
+        Assert.Equal(["10.0.0.21", string.Empty, "Online", string.Empty, string.Empty], rows[1]);
+        Assert.Empty(HostRow.ForNote([]).Rows);
     }
 }

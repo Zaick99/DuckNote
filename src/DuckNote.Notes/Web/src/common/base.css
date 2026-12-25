@@ -7,7 +7,7 @@
 :root {
   --font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "SF Mono", ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
-  --c-Label: #1f2328; --c-LabelSecondary: #666f79; --c-LabelTertiary: #6b7077; --c-LabelQuaternary: #b6bcc2; --c-AccentInk: #9a5400; --c-AccentRing: #d47400;
+  --c-Label: #1f2328; --c-LabelSecondary: #5d6570; --c-LabelTertiary: #626972; --c-LabelQuaternary: #b6bcc2; --c-AccentInk: #9a5400; --c-AccentRing: #d47400;
   --c-Accent: #ff8c00; --c-AccentDark: #e07b00; --c-AccentSoft: #ff8c001f; --c-AccentBorder: #ff8c0059; --c-AccentText: #1a1a1a;
   --c-BgContent: #ffffff; --c-BgSidebar: #f4f4f5; --c-BgToolbar: #ffffff; --c-BgField: #ffffff; --c-BgFieldAlt: #efeff1;
   --c-BgHover: #ececee; --c-BgPressed: #e0e0e3; --c-BgElevated: #ffffff; --c-BgGrouped: #f4f4f5;

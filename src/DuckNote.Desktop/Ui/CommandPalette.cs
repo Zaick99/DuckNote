@@ -16,10 +16,10 @@ namespace DuckNote.Desktop.Ui;
 public sealed class CommandPalette : Window
 {
     private readonly PaletteIndex _index;
-    private readonly TextBox _box = new() { FontSize = 15, PlaceholderText = "Cerca fogli, apparati, mappe, scadenze, host o comandi", BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(8, 6) };
+    private readonly TextBox _box = new() { FontSize = 15, PlaceholderText = L.T("Cerca pagine, apparati, mappe, scadenze, host o comandi"), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(8, 6) };
     private readonly StackPanel _list = new() { Spacing = 1 };
     private readonly ScrollViewer _scroll = new() { MaxHeight = 420, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-    private readonly TextBlock _empty = new() { Text = "Niente con queste parole.", Margin = new Thickness(12, 10), FontSize = 12, IsVisible = false };
+    private readonly TextBlock _empty = new() { Text = L.T("Niente con queste parole."), Margin = new Thickness(12, 10), FontSize = 12, IsVisible = false };
     private readonly List<(Border Row, PaletteHit Hit)> _rows = [];
     private int _chosen = -1;
     private bool _done;
@@ -37,7 +37,7 @@ public sealed class CommandPalette : Window
         ShowInTaskbar = false;
         Width = 600;
         SizeToContent = SizeToContent.Height;
-        Title = "Vai a";
+        Title = L.T("Vai a");
 
         _empty.Bind(TextBlock.ForegroundProperty, _empty.GetResourceObservable("LabelTertiary"));
         _scroll.Content = new StackPanel { Children = { _list, _empty } };
@@ -65,8 +65,10 @@ public sealed class CommandPalette : Window
         Deactivated += (_, _) => Finish();
         Opened += (_, _) =>
         {
-            _box.Focus();
+            Listen();
             Motion.Pop(card, 220);
+            // la pagina web da cui si arriva puo' riprendersi la tastiera un attimo dopo
+            Avalonia.Threading.Dispatcher.UIThread.Post(Listen, Avalonia.Threading.DispatcherPriority.Background);
         };
         Refresh();
     }
@@ -80,6 +82,19 @@ public sealed class CommandPalette : Window
         Position = new PixelPoint(Math.Max(0, x), Math.Max(0, y));
         WindowStartupLocation = WindowStartupLocation.Manual;
         Show(owner);
+    }
+
+    /// <summary>La tastiera e' della palette: anche quando un attimo prima era dentro una pagina web.</summary>
+    private void Listen()
+    {
+        if (_done)
+        {
+            return;
+        }
+
+        Activate();
+        NativeFocus.Take(this);
+        _box.Focus();
     }
 
     private void Finish()
@@ -162,7 +177,16 @@ public sealed class CommandPalette : Window
         _rows.Clear();
         PaletteKind? group = null;
 
-        foreach (PaletteHit hit in _index.Find(_box.Text ?? string.Empty))
+        IReadOnlyList<PaletteHit> hits = _index.Find(_box.Text ?? string.Empty);
+
+        if (hits.Count > 0 && hits[0].Near)
+        {
+            TextBlock near = new() { Text = L.T("Niente di uguale: questi somigliano"), FontSize = 11.5, Margin = new Thickness(10, 4, 0, 2) };
+            near.Bind(TextBlock.ForegroundProperty, near.GetResourceObservable("LabelSecondary"));
+            _list.Children.Add(near);
+        }
+
+        foreach (PaletteHit hit in hits)
         {
             if (hit.Entry.Kind != group)
             {

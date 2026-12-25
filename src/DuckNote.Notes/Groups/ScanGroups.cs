@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DuckNote.Notes.Hosts;
+using DuckNote.Notes.Notebook;
 
 namespace DuckNote.Notes.Groups;
 
@@ -31,7 +32,7 @@ public sealed record ScanGroupFlags(bool NoteMonitor = true, bool FoundMonitor =
 /// <summary>
 /// I gruppi di scansione di una nota, come stanno nel file della nota (gruppi.json, cifrato con
 /// lei): { "v": 1, "groups": [ { "id", "name", "targets": [...], "monitor" } ], "note": {
-/// "monitor" }, "found": { "monitor" } }.
+/// "monitor" }, "found": { "monitor" }, "quiet": [ gli id dei fogli coi controlli sospesi ] }.
 /// </summary>
 public static class ScanGroups
 {
@@ -40,6 +41,7 @@ public static class ScanGroups
 
     private const int MostGroups = 100;
     private const int MostTargets = 1000;
+    private const int MostQuiet = 5000;
 
     public static IReadOnlyList<ScanGroup> Read(byte[]? json)
     {
@@ -78,7 +80,7 @@ public static class ScanGroups
                     ? Normalize(written.Select(Text))
                     : [];
                 bool monitor = group["monitor"] is JsonValue flag && flag.TryGetValue(out bool on) && on;
-                groups.Add(new ScanGroup(id, name.Length > 0 ? name : "Gruppo", targets, monitor));
+                groups.Add(new ScanGroup(id, name.Length > 0 ? name : L.T("Gruppo"), targets, monitor));
             }
 
             return groups;
@@ -117,15 +119,44 @@ public static class ScanGroups
         }
     }
 
+    /// <summary>
+    /// I fogli coi controlli di rete sospesi: i loro indirizzi restano testo, DuckNote non li
+    /// mette in tabella e non li contatta da solo. Sta nella nota, quindi vale su ogni computer.
+    /// </summary>
+    public static IReadOnlySet<string> ReadQuiet(byte[]? json)
+    {
+        HashSet<string> quiet = new(StringComparer.Ordinal);
+
+        if (json is not { Length: > 0 })
+        {
+            return quiet;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(json) is JsonObject root && root["quiet"] is JsonArray ids)
+            {
+                quiet.UnionWith(ids.Select(Text).Where(PageIds.IsValid).Take(MostQuiet));
+            }
+        }
+        catch (JsonException)
+        {
+            // un file rovinato non sospende niente (e non ha nemmeno gruppi)
+        }
+
+        return quiet;
+    }
+
     /// <summary>I gruppi per il file della nota; null se non ce n'e' nessuno (la nota resta com'era).</summary>
     public static byte[]? Write(IEnumerable<ScanGroup> groups) => Write(groups, ScanGroupFlags.Default);
 
     /// <summary>
-    /// I gruppi e il monitoraggio di Nota e Ricerca per il file della nota; null se non c'e'
-    /// nessun gruppo e il monitoraggio e' quello di serie (la nota resta com'era).
+    /// I gruppi, il monitoraggio di Nota e Ricerca e i fogli sospesi per il file della nota; null
+    /// se non c'e' niente da dire (la nota resta com'era).
     /// </summary>
-    public static byte[]? Write(IEnumerable<ScanGroup> groups, ScanGroupFlags flags)
+    public static byte[]? Write(IEnumerable<ScanGroup> groups, ScanGroupFlags flags, IEnumerable<string>? quiet = null)
     {
+        JsonArray silent = [.. (quiet ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MostQuiet).Select(id => (JsonNode)id)];
         JsonArray list = [];
 
         foreach (ScanGroup group in groups.Take(MostGroups))
@@ -139,7 +170,7 @@ public static class ScanGroups
             });
         }
 
-        if (list.Count == 0 && flags == ScanGroupFlags.Default)
+        if (list.Count == 0 && silent.Count == 0 && flags == ScanGroupFlags.Default)
         {
             return null;
         }
@@ -150,6 +181,11 @@ public static class ScanGroups
         {
             root["note"] = new JsonObject { ["monitor"] = flags.NoteMonitor };
             root["found"] = new JsonObject { ["monitor"] = flags.FoundMonitor };
+        }
+
+        if (silent.Count > 0)
+        {
+            root["quiet"] = silent;
         }
 
         return JsonSerializer.SerializeToUtf8Bytes(root);
@@ -173,7 +209,7 @@ public static class ScanGroups
 
         if (text.StartsWith('.'))
         {
-            return $"\"{text}\": scrivi la rete per intero, per esempio 192.168.1.1-254.";
+            return L.F($"«{text}»: scrivi la rete per intero, per esempio 192.168.1.1-254.");
         }
 
         if (text.Contains('/'))
@@ -182,19 +218,19 @@ public static class ScanGroups
             return IPAddress.TryParse(parts[0], out IPAddress? network) && network.AddressFamily == AddressFamily.InterNetwork
                    && int.TryParse(parts[1], out int prefix) && prefix is >= 8 and <= 32
                 ? null
-                : $"\"{text}\" non è una rete IPv4 (da /8 a /32), per esempio 192.168.1.0/24.";
+                : L.F($"«{text}» non è una rete IPv4 (da /8 a /32), per esempio 192.168.1.0/24.");
         }
 
         if (text.Contains('-') && IPAddress.TryParse(text.Split('-', 2)[0], out _))
         {
             return TargetMatcher.Range(text) is { } range && range.To >= range.From
                 ? null
-                : $"\"{text}\" non è un intervallo: si scrive 192.168.1.10-50 oppure 192.168.1.10-192.168.2.20.";
+                : L.F($"«{text}» non è un intervallo: si scrive 192.168.1.10-50 oppure 192.168.1.10-192.168.2.20.");
         }
 
         return IPAddress.TryParse(text, out _) || HostTokens.Only(text) is not null
             ? null
-            : $"\"{text}\" non è un indirizzo, una rete o un nome.";
+            : L.F($"«{text}» non è un indirizzo, una rete o un nome.");
     }
 
     public static string NewId() => "g" + Convert.ToHexString(RandomNumberGenerator.GetBytes(5)).ToLowerInvariant();

@@ -78,7 +78,8 @@ public partial class NotesPage : ISlidingPage
         double top = Header.ActualHeight + Header.Margin.Top + Header.Margin.Bottom;
         Thickness padding = new((PageLeft + extra) / zoom, top / zoom, (PageRight + extra) / zoom, PageBottom / zoom);
 
-        foreach (Sheet sheet in _ws.Book.Sheets)
+        // gli altri li prendono aprendosi (Show richiama questo metodo)
+        foreach (Sheet sheet in _ws.Book.Sheets.Where(sheet => sheet.IsOpen))
         {
             if (sheet.Document.PagePadding != padding)
             {

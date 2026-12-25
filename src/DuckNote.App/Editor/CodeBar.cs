@@ -73,7 +73,7 @@ public sealed class CodeBar : Border
 
         _name = new TextBox { MaxLength = CodeHead.MostName, MinWidth = 60, Margin = new Thickness(2, 0, 6, 0) };
         _name.SetResourceReference(StyleProperty, "CodeBarName");
-        AutomationProperties.SetName(_name, "Nome dello script");
+        AutomationProperties.SetName(_name, L.T("Nome dello script"));
         _name.TextChanged += OnNameTyped;
         _name.PreviewKeyDown += OnNameKey;
         _name.LostKeyboardFocus += (_, _) => CommitName(leaving: true);
@@ -90,9 +90,9 @@ public sealed class CodeBar : Border
         _count.SetResourceReference(TextBlock.FontFamilyProperty, "FText");
 
         _auto = new ComboBoxItem { Content = CodeLanguages.AutoLabel, Tag = string.Empty };
-        _language = new ComboBox { Margin = new Thickness(0, 0, 2, 0), ToolTip = "Lingua dei colori" };
+        _language = new ComboBox { Margin = new Thickness(0, 0, 2, 0), ToolTip = L.T("Lingua dei colori") };
         _language.SetResourceReference(StyleProperty, "CodeBarCombo");
-        AutomationProperties.SetName(_language, "Lingua dei colori");
+        AutomationProperties.SetName(_language, L.T("Lingua dei colori"));
         _language.Items.Add(_auto);
 
         foreach (CodeLanguage language in CodeLanguages.All)
@@ -106,18 +106,18 @@ public sealed class CodeBar : Border
         // icone, come il resto della barra: il nome resta nel suggerimento e per chi non le vede
         _copyGlyph = Glyph(CopyGlyph);
         _copy = Tool(_copyGlyph, "CodeBarBtn");
-        _copy.ToolTip = "Copia tutto il codice";
+        _copy.ToolTip = L.T("Copia tutto il codice");
         _copy.Width = 24;
         _copy.Padding = new Thickness(0);
         _copy.Margin = new Thickness(0, 0, 2, 0);
-        AutomationProperties.SetName(_copy, "Copia");
+        AutomationProperties.SetName(_copy, L.T("Copia"));
         _copy.Click += (_, _) => CopyWanted?.Invoke(this);
 
         _drop = Tool(Glyph(DropGlyph), "CodeBarDrop");
-        _drop.ToolTip = "Elimina il blocco di codice";
+        _drop.ToolTip = L.T("Elimina il blocco di codice");
         _drop.Width = 24;
         _drop.Padding = new Thickness(0);
-        AutomationProperties.SetName(_drop, "Elimina");
+        AutomationProperties.SetName(_drop, L.T("Elimina"));
         _drop.Click += (_, _) => DropWanted?.Invoke(this);
 
         StackPanel tools = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -201,7 +201,7 @@ public sealed class CodeBar : Border
             (folded ? (UIElement)_count : _language).BeginAnimation(OpacityProperty, Motion.Slide(0, 1, 200, Motion.Ease()));
         }
 
-        string fold = folded ? "Mostra il codice" : "Nascondi il codice (resta il nome)";
+        string fold = folded ? L.T("Mostra il codice") : L.T("Nascondi il codice (resta il nome)");
         _fold.ToolTip = fold;
         AutomationProperties.SetName(_fold, fold);
         _fold.IsEnabled = !readOnly;
@@ -246,8 +246,8 @@ public sealed class CodeBar : Border
         }
 
         _name.IsReadOnly = readOnly;
-        _name.Tag = folded ? CodeBlocks.Label(head, facts.Guessed) : "Nome dello script";
-        _name.ToolTip = head.Name.Length > 0 ? $"Nome dello script: {head.Name}" : readOnly ? null : "Scrivi il nome dello script";
+        _name.Tag = folded ? CodeBlocks.Label(head, facts.Guessed) : L.T("Nome dello script");
+        _name.ToolTip = head.Name.Length > 0 ? L.F($"Nome dello script: {head.Name}") : readOnly ? null : L.T("Scrivi il nome dello script");
 
         _count.Text = folded ? CodeBlocks.Lines(facts.Lines) : string.Empty;
         _count.Visibility = folded ? Visibility.Visible : Visibility.Collapsed;
@@ -270,8 +270,8 @@ public sealed class CodeBar : Border
     public void Copied()
     {
         _copyGlyph.Text = CopiedGlyph;
-        _copy.ToolTip = "Copiato negli appunti";
-        AutomationProperties.SetName(_copy, "Copiato");
+        _copy.ToolTip = L.T("Copiato negli appunti");
+        AutomationProperties.SetName(_copy, L.T("Copiato"));
         _copy.SetResourceReference(Control.BackgroundProperty, "AccentSoft");
         _copy.SetResourceReference(Control.ForegroundProperty, "AccentInk");
         _copied.Stop();
@@ -294,8 +294,8 @@ public sealed class CodeBar : Border
     {
         _copied.Stop();
         _copyGlyph.Text = CopyGlyph;
-        _copy.ToolTip = "Copia tutto il codice";
-        AutomationProperties.SetName(_copy, "Copia");
+        _copy.ToolTip = L.T("Copia tutto il codice");
+        AutomationProperties.SetName(_copy, L.T("Copia"));
         _copy.ClearValue(Control.BackgroundProperty);
         _copy.ClearValue(Control.ForegroundProperty);
     }

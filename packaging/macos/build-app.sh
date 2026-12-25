@@ -49,6 +49,10 @@ cp -R "$work/publish/." "$app/Contents/MacOS/"
 sed "s/__VERSION__/$version/g" "$root/packaging/macos/Info.plist" > "$app/Contents/Info.plist"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 cp "$root/packaging/macos/DuckNote.icns" "$app/Contents/Resources/DuckNote.icns"
+# le richieste di permesso di macOS: in inglese da Info.plist, in italiano da it.lproj
+mkdir -p "$app/Contents/Resources/en.lproj"
+printf '/* The English texts are in Info.plist. */\n' > "$app/Contents/Resources/en.lproj/InfoPlist.strings"
+cp -R "$root/packaging/macos/it.lproj" "$app/Contents/Resources/it.lproj"
 chmod 755 "$app/Contents/MacOS/DuckNote"
 
 identity="${DUCKNOTE_SIGN_IDENTITY:-}"
@@ -104,7 +108,7 @@ if command -v codesign >/dev/null && command -v hdiutil >/dev/null; then
     stage="$work/dmg"
     mkdir -p "$stage"
     cp -R "$app" "$stage/"
-    ln -s /Applications "$stage/Applicazioni"
+    ln -s /Applications "$stage/Applications"
     # hdiutil a volte trova il disco "occupato" (succede sulle macchine di CI): si riprova
     for attempt in 1 2 3; do
       if hdiutil create -volname "DuckNote $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$out/$name.dmg" >/dev/null; then

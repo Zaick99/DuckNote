@@ -33,9 +33,9 @@ public partial class GroupDialog : Window
         _others = others;
 
         bool editing = group is not null;
-        Head.Text = editing ? "Modifica il gruppo" : "Nuovo gruppo";
+        Head.Text = editing ? L.T("Modifica il gruppo") : L.T("Nuovo gruppo");
         BtnRemove.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
-        BtnSave.Content = editing ? "Salva" : "Crea il gruppo";
+        BtnSave.Content = editing ? L.T("Salva") : L.T("Crea il gruppo");
         NameBox.Text = group?.Name ?? string.Empty;
         TargetsBox.Text = group is null ? string.Join(Environment.NewLine, ScanGroups.Split(suggested)) : string.Join(Environment.NewLine, group.Targets);
         MonitorBox.IsChecked = group?.Monitor ?? false;
@@ -107,15 +107,15 @@ public partial class GroupDialog : Window
 
         if (title.Length == 0)
         {
-            Complain("Dai un nome al gruppo.", NameBox);
+            Complain(L.T("Dai un nome al gruppo."), NameBox);
             return;
         }
 
-        if (title.Equals("Nota", StringComparison.OrdinalIgnoreCase) || title.Equals("Ricerca", StringComparison.OrdinalIgnoreCase)
-            || title.Equals("Tutti i gruppi", StringComparison.OrdinalIgnoreCase)
+        if (L.Same(title, "Nota") || L.Same(title, "Ricerca")
+            || L.Same(title, "Tutti i gruppi")
             || _others.Any(other => other.Id != _group?.Id && other.Name.Equals(title, StringComparison.OrdinalIgnoreCase)))
         {
-            Complain($"C'è già un gruppo che si chiama «{title}».", NameBox);
+            Complain(L.F($"C'è già un gruppo che si chiama «{title}»."), NameBox);
             return;
         }
 
@@ -131,8 +131,8 @@ public partial class GroupDialog : Window
 
     private void OnRemove(object sender, RoutedEventArgs e)
     {
-        if (_group is null || !DuckDialog.Confirm(this, $"Eliminare «{_group.Name}»?",
-                "Il gruppo sparisce dalla nota e dalla mappa; gli host già trovati restano in tabella.", "Elimina", danger: true))
+        if (_group is null || !DuckDialog.Confirm(this, L.F($"Eliminare «{_group.Name}»?"),
+                L.T("Il gruppo sparisce dalla nota e dalla mappa; gli host già trovati restano in tabella."), L.T("Elimina"), danger: true))
         {
             return;
         }
@@ -156,7 +156,7 @@ public partial class GroupDialog : Window
     {
         if (targets.Count == 0)
         {
-            return "Ancora vuoto: si può creare e riempire dopo.";
+            return L.T("Ancora vuoto: si può creare e riempire dopo.");
         }
 
         CultureInfo culture = CultureInfo.CurrentCulture;
@@ -167,18 +167,18 @@ public partial class GroupDialog : Window
 
         if (ranges > 0)
         {
-            parts.Add(string.Create(culture, $"{ranges} {(ranges == 1 ? "rete o intervallo" : "reti e intervalli")} ({matcher.Addresses:N0} indirizzi)"));
+            parts.Add(L.F(culture, $"{ranges} {(ranges == 1 ? L.T("rete o intervallo") : L.T("reti e intervalli"))} ({matcher.Addresses:N0} indirizzi)"));
         }
 
         if (matcher.Singles.Count > 0)
         {
-            parts.Add(string.Create(culture, $"{matcher.Singles.Count} {(matcher.Singles.Count == 1 ? "indirizzo singolo" : "indirizzi singoli")}"));
+            parts.Add(string.Create(culture, $"{matcher.Singles.Count} {(matcher.Singles.Count == 1 ? L.T("indirizzo singolo") : L.T("indirizzi singoli"))}"));
         }
 
         string text = string.Join(" · ", parts);
 
         return matcher.Addresses + matcher.Singles.Count > MostScanned
-            ? text + string.Create(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti più strette.")
+            ? text + L.F(culture, $". Troppi per un'analisi sola (al massimo {MostScanned:N0}): il gruppo raccoglie gli host trovati, Analizza va su reti più strette.")
             : text + ".";
     }
 }

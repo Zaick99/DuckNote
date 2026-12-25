@@ -38,13 +38,13 @@ public sealed class DigestWindow : Window
         ShowInTaskbar = false;
         Width = 640;
         SizeToContent = SizeToContent.Height;
-        Title = "Riepilogo";
+        Title = L.T("Riepilogo");
 
-        TextBlock title = new() { Text = "Riepilogo", FontSize = 17, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock day = new() { Text = DateTime.Now.ToString("dddd d MMMM", CultureInfo.GetCultureInfo("it-IT")), FontSize = 12, Margin = new Thickness(10, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        TextBlock title = new() { Text = L.T("Riepilogo"), FontSize = 17, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock day = new() { Text = DateTime.Now.ToString("dddd d MMMM", CultureInfo.CurrentCulture), FontSize = 12, Margin = new Thickness(10, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         day.Bind(TextBlock.ForegroundProperty, day.GetResourceObservable("LabelTertiary"));
         Button close = new() { Theme = Themes.Of("Tool"), Width = 28, Height = 28, Content = new Glyph { Kind = "close", Width = 12, Height = 12 } };
-        ToolTip.SetTip(close, "Chiudi (Esc)");
+        ToolTip.SetTip(close, L.T("Chiudi (Esc)"));
         close.Click += (_, _) => Finish();
         DockPanel head = new() { Margin = new Thickness(6, 2, 2, 8) };
         DockPanel.SetDock(close, Dock.Right);
@@ -54,8 +54,8 @@ public sealed class DigestWindow : Window
         TextBlock foot = new()
         {
             Text = network
-                ? "Dal calendario e dagli ultimi controlli: il riepilogo non avvia controlli nuovi."
-                : "Solo appunti: il riepilogo non dice lo stato della rete.",
+                ? L.T("Dal calendario e dagli ultimi controlli: il riepilogo non avvia controlli nuovi.")
+                : L.T("Solo appunti: il riepilogo non dice lo stato della rete."),
             FontSize = 11.5,
             Margin = new Thickness(8, 8, 8, 2),
             TextWrapping = TextWrapping.Wrap
@@ -120,7 +120,7 @@ public sealed class DigestWindow : Window
 
         if (_rows.Count == 0)
         {
-            TextBlock calm = new() { Text = _network ? "Tutto in ordine: niente in ritardo, niente da rinnovare, nessun host spento." : "Tutto in ordine: niente in ritardo e niente da rinnovare.", FontSize = 13, Margin = new Thickness(8, 14), TextWrapping = TextWrapping.Wrap };
+            TextBlock calm = new() { Text = _network ? L.T("Tutto in ordine: niente in ritardo, niente da rinnovare, nessun host spento.") : L.T("Tutto in ordine: niente in ritardo e niente da rinnovare."), FontSize = 13, Margin = new Thickness(8, 14), TextWrapping = TextWrapping.Wrap };
             calm.Bind(TextBlock.ForegroundProperty, calm.GetResourceObservable("LabelSecondary"));
             _list.Children.Add(calm);
             return;
@@ -150,7 +150,7 @@ public sealed class DigestWindow : Window
 
         if (row.Fresh)
         {
-            TextBlock word = new() { Text = "Nuovo", FontSize = 10, FontWeight = FontWeight.SemiBold };
+            TextBlock word = new() { Text = L.T("Nuovo"), FontSize = 10, FontWeight = FontWeight.SemiBold };
             word.Bind(TextBlock.ForegroundProperty, word.GetResourceObservable("AccentInk"));
             Border fresh = new() { CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = word };
             fresh.Bind(Border.BackgroundProperty, fresh.GetResourceObservable("AccentSoft"));
@@ -160,16 +160,16 @@ public sealed class DigestWindow : Window
         StackPanel words = new() { Spacing = 1, Children = { titleLine, detail } };
 
         StackPanel actions = new() { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(Action("Apri", "open", row, "Apri"));
+        actions.Children.Add(Action(L.T("Apri"), "open", row, L.T("Apri")));
 
         if (row.Kind is DigestKind.Late or DigestKind.Today or DigestKind.Renewal or DigestKind.Down or DigestKind.Stale)
         {
-            actions.Children.Add(Action("todo", "intervention", row, "Crea intervento"));
+            actions.Children.Add(Action("todo", "intervention", row, L.T("Crea intervento")));
         }
 
         if (row.Kind != DigestKind.Unknown)
         {
-            actions.Children.Add(Action("clock", "later", row, "Rimanda a domani"));
+            actions.Children.Add(Action("clock", "later", row, L.T("Rimanda a domani")));
         }
 
         DockPanel line = new();
@@ -187,8 +187,8 @@ public sealed class DigestWindow : Window
     private Button Action(string glyphOrLabel, string what, DigestRow row, string tip)
     {
         Button button = new() { Theme = Themes.Of("Tool"), Height = 26, Padding = new Thickness(8, 0) };
-        button.Content = glyphOrLabel == "Apri"
-            ? new TextBlock { Text = "Apri", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }
+        button.Content = glyphOrLabel == L.T("Apri")
+            ? new TextBlock { Text = L.T("Apri"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center }
             : new Glyph { Kind = glyphOrLabel == "clock" ? "undo" : glyphOrLabel, Width = 12, Height = 12 };
         ToolTip.SetTip(button, tip);
         button.Click += (_, _) =>

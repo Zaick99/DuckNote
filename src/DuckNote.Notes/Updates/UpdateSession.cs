@@ -83,7 +83,7 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
         }
 
         IsChecking = true;
-        Say("Controllo degli aggiornamenti...");
+        Say(L.T("Controllo degli aggiornamenti..."));
 
         try
         {
@@ -93,14 +93,14 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
 
             if (latest is null)
             {
-                Say("GitHub non ha risposto: si riprova al prossimo avvio.");
+                Say(L.T("GitHub non ha risposto: si riprova al prossimo avvio."));
                 return;
             }
 
             if (!UpdateFeed.IsNewer(latest, Current))
             {
                 Available = null;
-                Say($"DuckNote {UpdateFeed.Describe(Current)} è l'ultima versione.");
+                Say(L.F($"DuckNote {UpdateFeed.Describe(Current)} è l'ultima versione."));
                 return;
             }
 
@@ -109,7 +109,7 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
 
             if (installer.Target is not { } target)
             {
-                Say($"È uscita DuckNote {version}. {installer.Blocker}");
+                Say(L.F($"È uscita DuckNote {version}. {installer.Blocker}"));
                 return;
             }
 
@@ -122,11 +122,11 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
 
             if (UpdateFeed.AssetFor(latest, target) is not { } asset)
             {
-                Say($"È uscita DuckNote {version}, ma non c'è il file per questo sistema: si scarica dalla pagina della release.");
+                Say(L.F($"È uscita DuckNote {version}, ma non c'è il file per questo sistema: si scarica dalla pagina della release."));
                 return;
             }
 
-            Say($"Download di DuckNote {version}...");
+            Say(L.F($"Download di DuckNote {version}..."));
             string folder = Path.Combine(Path.GetTempPath(), "DuckNote-update", version);
             string file = await updater.DownloadAsync(latest, asset, folder, cancel);
             _downloaded = file;
@@ -136,21 +136,21 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
                 _failed = latest.Version;
                 string why = installer.Failure is { Length: > 0 } reason ? $" ({reason})" : string.Empty;
                 _failure = installer.OpenHint is { } hint
-                    ? $"DuckNote {version} non si è installata da sola{why}: {hint}."
-                    : $"DuckNote {version} non si è potuta preparare{why}: si scarica dalla pagina della release.";
+                    ? L.F($"DuckNote {version} non si è installata da sola{why}: {hint}.")
+                    : L.F($"DuckNote {version} non si è potuta preparare{why}: si scarica dalla pagina della release.");
                 Say(_failure);
                 return;
             }
 
             IsReady = true;
-            Say($"DuckNote {version} è pronta: si installa quando chiudi DuckNote.");
+            Say(L.F($"DuckNote {version} è pronta: si installa quando chiudi DuckNote."));
         }
         catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or IOException
                                             or UnauthorizedAccessException or InvalidDataException)
         {
             Say(problem is InvalidDataException
-                ? $"Aggiornamento scartato: {problem.Message}."
-                : "Aggiornamento non riuscito: si riprova al prossimo avvio.");
+                ? L.F($"Aggiornamento scartato: {problem.Message}.")
+                : L.T("Aggiornamento non riuscito: si riprova al prossimo avvio."));
         }
         finally
         {
@@ -187,7 +187,7 @@ public sealed class UpdateSession(IUpdateInstaller installer, Version current, F
 
         if (!_installed)
         {
-            Say("L'installazione non è partita: si scarica dalla pagina della release.");
+            Say(L.T("L'installazione non è partita: si scarica dalla pagina della release."));
         }
     }
 

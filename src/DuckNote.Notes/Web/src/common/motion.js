@@ -69,6 +69,17 @@ export function pageArrive(root, fade = true) {
   });
 }
 
+/** La pagina, nascosta, si disegna una volta per intero: quando la si apre e' gia' pronta. */
+export function pageWarm(root, done) {
+  const away = root.classList.contains('dm-away');
+  root.classList.remove('dm-away');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    // aperta nel frattempo: la classe la governa gia' lei
+    if (away && pages.has(root) && !root.classList.contains('dm-arrive')) root.classList.add('dm-away');
+    done();
+  }));
+}
+
 const rises = new WeakMap();
 
 /**

@@ -1,4 +1,4 @@
-﻿namespace DuckNote.Scan;
+namespace DuckNote.Scan;
 
 public static class TtlFingerprint
 {
@@ -10,7 +10,7 @@ public static class TtlFingerprint
         <= 32 => "Embedded / legacy",
         <= 64 => "Linux / Unix / macOS",
         <= 128 => "Windows",
-        <= 255 => "Apparato di rete (Cisco/Solaris)",
+        <= 255 => L.T("Apparato di rete (Cisco/Solaris)"),
         _ => string.Empty
     };
 

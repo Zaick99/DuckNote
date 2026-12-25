@@ -97,7 +97,55 @@ public static class Doc
     }
 
     /// <summary>Il testo di una riga senza gli a capo che TextRange aggiunge in fondo.</summary>
-    public static string LineOf(Paragraph row) => TextOf(row).TrimEnd('\r', '\n');
+    public static string LineOf(Paragraph row)
+    {
+        // quasi tutte le righe sono solo testo: leggerlo dai pezzi costa molto meno di un TextRange
+        System.Text.StringBuilder text = new();
+        return (Gather(row.Inlines, text) ? text.ToString() : TextOf(row)).TrimEnd('\r', '\n');
+    }
+
+    /// <summary>Il testo di pezzi fatti solo di testo e a capo; falso se c'e' altro (un riquadro).</summary>
+    private static bool Gather(InlineCollection inlines, System.Text.StringBuilder into)
+    {
+        for (Inline? inline = inlines.FirstInline; inline is not null; inline = inline.NextInline)
+        {
+            switch (inline)
+            {
+                case Run run:
+                    into.Append(run.Text);
+                    break;
+                case LineBreak:
+                    into.Append(Environment.NewLine);
+                    break;
+                case Span span when Gather(span.Inlines, into):
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Gli indirizzi dei collegamenti di una riga, anche dentro un grassetto o un colore.</summary>
+    public static IEnumerable<string> LinksIn(InlineCollection inlines)
+    {
+        foreach (Inline inline in inlines)
+        {
+            if (inline is Hyperlink { NavigateUri: { } uri })
+            {
+                yield return uri.OriginalString;
+            }
+
+            if (inline is Span span)
+            {
+                foreach (string inner in LinksIn(span.Inlines))
+                {
+                    yield return inner;
+                }
+            }
+        }
+    }
 
     public static string PlainText(FlowDocument document) =>
         string.Join('\n', Rows(document).Select(row => LineOf(row)));
@@ -163,11 +211,18 @@ public static class Doc
         using MemoryStream stream = new();
         range.Save(stream, DataFormats.Xaml);
 
-        return stream.ToArray();
+        // i pennelli del tema sono vivi, e WPF li scrive in una forma che gli altri lettori non cercano
+        // (e i codici di controllo incollati da un terminale in una che nessuno rilegge)
+        return DuckNote.Notes.Sheets.FlatXaml.Flatten(DuckNote.Notes.Sheets.XmlText.Repair(stream.ToArray()));
     }
 
     public static FlowDocument? FromXaml(byte[] bytes)
     {
+        if (!DuckNote.Notes.Sheets.XmlText.Fits(bytes))
+        {
+            return null;
+        }
+
         try
         {
             FlowDocument document = Empty();

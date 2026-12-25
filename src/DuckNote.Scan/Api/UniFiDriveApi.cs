@@ -197,7 +197,7 @@ public static partial class UniFiDriveApi
         string state = raw.Length == 0 && model.Length == 0 ? "empty" : DiskState(raw);
         if (state == "empty")
         {
-            return new SnmpDisk(slot, $"Disco {slot.ToString(CultureInfo.InvariantCulture)}", string.Empty, "empty", string.Empty, 0, 0) { Detail = Said(raw), Role = cache ? "cache" : string.Empty };
+            return new SnmpDisk(slot, L.F($"Disco {slot.ToString(CultureInfo.InvariantCulture)}"), string.Empty, "empty", string.Empty, 0, 0) { Detail = Said(raw), Role = cache ? "cache" : string.Empty };
         }
 
         string type = one.Text("type").ToLowerInvariant();
@@ -217,7 +217,7 @@ public static partial class UniFiDriveApi
 
         return new SnmpDisk(
             slot,
-            $"Disco {slot.ToString(CultureInfo.InvariantCulture)}",
+            L.F($"Disco {slot.ToString(CultureInfo.InvariantCulture)}"),
             model,
             state,
             kind,
@@ -286,7 +286,7 @@ public static partial class UniFiDriveApi
 
         long capacity = Math.Max(0, pool.Number("capacity"));
         long usage = Math.Clamp(pool.Number("usage"), 0, capacity);
-        return new SnmpVolume(name, level, state, capacity, capacity - usage) { Detail = preparing ? "In preparazione" : exposed ? "Protezione ridotta: manca un disco" : Said(raw) };
+        return new SnmpVolume(name, level, state, capacity, capacity - usage) { Detail = preparing ? L.T("In preparazione") : exposed ? L.T("Protezione ridotta: manca un disco") : Said(raw) };
     }
 
     /// <summary>Lo stato di un pool ("fullyOperational", "healthy", "degraded", "rebuilding", "failed"): "ok", "warning", "busy", "failed".</summary>
@@ -305,7 +305,7 @@ public static partial class UniFiDriveApi
         string level = text.Trim();
         Match raid = RaidLevel().Match(level);
         return raid.Success ? $"RAID {raid.Groups[1].Value}"
-            : level.Equals("basic", StringComparison.OrdinalIgnoreCase) || level.Equals("single", StringComparison.OrdinalIgnoreCase) ? "Disco singolo"
+            : level.Equals("basic", StringComparison.OrdinalIgnoreCase) || level.Equals("single", StringComparison.OrdinalIgnoreCase) ? L.T("Disco singolo")
             : level.Equals("jbod", StringComparison.OrdinalIgnoreCase) ? "JBOD"
             : level;
     }
@@ -330,7 +330,7 @@ public static partial class UniFiDriveApi
             double celsius = processor.Real("temperature");
             if (celsius is > 0 and < 150)
             {
-                sensors.Add(new SnmpSensor("temperature", "Processore", Math.Round(celsius, 1), "°C", string.Empty));
+                sensors.Add(new SnmpSensor("temperature", L.T("Processore"), Math.Round(celsius, 1), "°C", string.Empty));
             }
         }
 
@@ -393,17 +393,17 @@ public static partial class UniFiDriveApi
         return text switch
         {
             "" or "ok" or "optimal" or "healthy" or "normal" or "good" or "fullyoperational" or "operational" or "online" or "empty" or "nodisk" => string.Empty,
-            _ when Has(text, "rebuild") => "In ricostruzione",
-            _ when Has(text, "resync", "sync") => "In sincronizzazione",
-            _ when Has(text, "initializ") => "In preparazione",
-            _ when Has(text, "expand") => "In espansione",
-            _ when Has(text, "migrat") => "In migrazione",
-            _ when Has(text, "scrub") => "Verifica dei dati in corso",
-            _ when Has(text, "repair") => "In riparazione",
-            _ when Has(text, "degrad") => "Degradato",
-            _ when Has(text, "fail", "fault", "crash", "broken", "dead") => "Guasto",
-            _ when Has(text, "offline", "missing", "inaccessible") => "Non raggiungibile",
-            _ when Has(text, "warn", "risk", "abnormal", "unhealthy", "caution") => "Da controllare",
+            _ when Has(text, "rebuild") => L.T("In ricostruzione"),
+            _ when Has(text, "resync", "sync") => L.T("In sincronizzazione"),
+            _ when Has(text, "initializ") => L.T("In preparazione"),
+            _ when Has(text, "expand") => L.T("In espansione"),
+            _ when Has(text, "migrat") => L.T("In migrazione"),
+            _ when Has(text, "scrub") => L.T("Verifica dei dati in corso"),
+            _ when Has(text, "repair") => L.T("In riparazione"),
+            _ when Has(text, "degrad") => L.T("Degradato"),
+            _ when Has(text, "fail", "fault", "crash", "broken", "dead") => L.T("Guasto"),
+            _ when Has(text, "offline", "missing", "inaccessible") => L.T("Non raggiungibile"),
+            _ when Has(text, "warn", "risk", "abnormal", "unhealthy", "caution") => L.T("Da controllare"),
             _ => Pretty(raw)
         };
     }

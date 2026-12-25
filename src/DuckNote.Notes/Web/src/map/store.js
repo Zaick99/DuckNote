@@ -5,10 +5,12 @@
 import {
   NODE_W, NODE_H, GRID, KIND, SPEEDS, blankDoc, blankMap, normalizeDoc, normalizeMap, normalizeNode, normalizeLink, normalizeZone,
   normalizeVlan, normalizeVlans, replaceVlan, normalizePeople,
-  uid, centerOf, membersOf, boundsOf, hostKey, kindFromScan, nameFromScan, inCidr, isIpv4,
+  uid, centerOf, membersOf, boundsOf, hostKey, kindFromScan, nameFromScan, inCidr, isIpv4, zeroBased,
 } from './model.js';
 
 import { SNMP_TRAIL } from './snmp.js';
+import { openSides } from './geometry.js';
+import { L } from '../common/words.js';
 
 const HISTORY = 100;
 const MERGE_MS = 1200;
@@ -160,7 +162,7 @@ export class Store {
 
   addMap(name) {
     if (this.readonly) return null;
-    const map = blankMap(name || this.freeName('Mappa'));
+    const map = blankMap(name || this.freeName(L.T('Mappa')));
     this.doc.maps.push(map);
     this.doc.current = map.id;
     this.sel.clear();
@@ -171,7 +173,7 @@ export class Store {
 
   duplicateMap() {
     if (this.readonly) return null;
-    const copy = normalizeMap({ ...JSON.parse(JSON.stringify(this.map)), id: uid('m'), name: this.freeName(`${this.map.name} (copia)`) });
+    const copy = normalizeMap({ ...JSON.parse(JSON.stringify(this.map)), id: uid('m'), name: this.freeName(L.T`${this.map.name} (copia)`) });
     this.doc.maps.push(copy);
     this.doc.current = copy.id;
     this.sel.clear();
@@ -398,7 +400,7 @@ export class Store {
   /** Un apparato nuovo, col suo angolo in alto a sinistra a (x, y). */
   addNode(kind, x, y, extra = {}) {
     if (!this.begin()) return null;
-    const node = normalizeNode({ kind, name: extra.name ?? this.freeNodeName(KIND[kind]?.label ?? 'Apparato'), ...extra, id: uid('n'), x: snap(x), y: snap(y) });
+    const node = normalizeNode({ kind, name: extra.name ?? this.freeNodeName(KIND[kind]?.label ?? L.T('Apparato')), ...extra, id: uid('n'), x: snap(x), y: snap(y) });
     this.map.nodes.push(node);
     this.fresh.push(node.id);
     this.emit('map');
@@ -474,7 +476,7 @@ export class Store {
     const resolve = (ref) => (ids.has(ref) ? ids.get(ref) : this.node(ref) ? ref : null);
     const added = [];
     for (const one of going) {
-      const base = String(one.data.name ?? '').trim() || KIND[one.data.kind]?.label || 'Apparato';
+      const base = String(one.data.name ?? '').trim() || KIND[one.data.kind]?.label || L.T('Apparato');
       const node = normalizeNode({ ...one.data, name: this.freeNodeName(base), id: uid('n'), x: 0, y: 0 });
       this.map.nodes.push(node);
       ids.set(one.ref, node.id);
@@ -636,7 +638,7 @@ export class Store {
     if (!this.begin()) return null;
     const used = new Set(this.map.zones.map((z) => z.tone));
     const tone = ['Blue', 'Teal', 'Purple', 'Green', 'Yellow', 'Pink', 'Gray', 'Red'].find((t) => !used.has(t)) ?? 'Blue';
-    const zone = normalizeZone({ name: `Zona ${this.map.zones.length + 1}`, tone, ...extra, id: uid('z'), x: snap(rect.x), y: snap(rect.y), w: snap(rect.w), h: snap(rect.h) });
+    const zone = normalizeZone({ name: L.T`Zona ${this.map.zones.length + 1}`, tone, ...extra, id: uid('z'), x: snap(rect.x), y: snap(rect.y), w: snap(rect.w), h: snap(rect.h) });
     // le zone stanno sotto: le piu' grandi in fondo, cosi' una zona dentro l'altra resta cliccabile
     this.map.zones.push(zone);
     this.map.zones.sort((p, q) => q.w * q.h - p.w * p.h);
@@ -684,7 +686,35 @@ export class Store {
   }
 
   /** Sposta apparati e zone (in coordinate del mondo), gia' fotografati da chi trascina. */
-  moveTo(positions) {
+  /**
+   * I cavi fissati a mano (un lato, o il percorso) che toccano gli apparati in partenza, con i
+   * lati che si guardano adesso: serve a letGo per capire quando la mano non vale piu'.
+   */
+  held(moving) {
+    const zero = zeroBased(this.map);
+    return this.map.links
+      .filter((link) => (link.sa || link.sb || link.points?.length) && (moving.has(link.a) || moving.has(link.b)))
+      .map((link) => ({ id: link.id, was: openSides(this.map, link, zero), sa: link.sa, sb: link.sb, points: link.points, gone: false }));
+  }
+
+  /**
+   * Un apparato portato dall'altra parte (a destra invece che a sinistra, sopra invece che
+   * sotto): i cavi fissati a mano per com'era prima tornano liberi e passano sul lato giusto.
+   * Riportandolo dov'era, nello stesso gesto, riprendono il lato e il percorso di prima.
+   */
+  letGo(held) {
+    const zero = held.length ? zeroBased(this.map) : null;
+    for (const one of held) {
+      const link = this.find(one.id);
+      if (!link) continue;
+      const turned = openSides(this.map, link, zero) !== one.was;
+      if (turned) Object.assign(link, { sa: '', sb: '', points: [] });
+      else if (one.gone) Object.assign(link, { sa: one.sa, sb: one.sb, points: one.points });
+      one.gone = turned;
+    }
+  }
+
+  moveTo(positions, held = this.held(positions)) {
     for (const [id, { x, y }] of positions) {
       const item = this.find(id);
       if (item) {
@@ -692,6 +722,7 @@ export class Store {
         item.y = Math.round(y);
       }
     }
+    this.letGo(held);
     this.emit('map');
   }
 
@@ -700,6 +731,7 @@ export class Store {
     if (ids.length === 0 || !this.begin('nudge')) return;
     const moving = new Set(ids);
     for (const zone of this.selected('zone')) for (const node of membersOf(this.map, zone)) moving.add(node.id);
+    const held = this.held(moving);
     for (const id of moving) {
       const item = this.find(id);
       item.x += dx;
@@ -709,6 +741,7 @@ export class Store {
     for (const link of this.map.links) {
       if (link.points?.length && moving.has(link.a) && moving.has(link.b)) link.points = link.points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
     }
+    this.letGo(held);
     this.emit('map');
   }
 
@@ -791,7 +824,7 @@ export class Store {
     this.hosts = Array.isArray(list) ? list.filter((h) => h && typeof h === 'object' && (h.key || h.ip)) : [];
     if (Array.isArray(groups)) {
       this.groups = groups.filter((g) => g && typeof g.id === 'string' && g.id && g.id !== 'nota')
-        .map((g) => ({ id: g.id, name: String(g.name ?? '') || 'Gruppo', monitor: !!g.monitor }));
+        .map((g) => ({ id: g.id, name: String(g.name ?? '') || L.T('Gruppo'), monitor: !!g.monitor }));
     }
     this.states.clear();
     for (const host of this.hosts) {
@@ -833,7 +866,7 @@ export class Store {
   /** Un apparato dalla scansione: tipo, nome, indirizzo, MAC e marca sono gia' quelli trovati. */
   nodeFromHost(host, x, y) {
     return this.addNode(kindFromScan(host), x, y, {
-      name: this.freeNodeName(nameFromScan(host) || 'Host'),
+      name: this.freeNodeName(nameFromScan(host) || L.T('Host')),
       host: host.key || host.ip,
       mac: host.mac ?? '',
       model: host.vendor ?? '',
@@ -874,7 +907,7 @@ export class Store {
       }
       const node = normalizeNode({
         kind: kindFromScan(host),
-        name: nameFromScan(host) || 'Host',
+        name: nameFromScan(host) || L.T('Host'),
         host: host.key || host.ip,
         mac: host.mac ?? '',
         model: host.vendor ?? '',

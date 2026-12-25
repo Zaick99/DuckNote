@@ -1,9 +1,11 @@
 // Dove passano i cavi: ad angolo retto, da lato a lato delle schede. Come i collegamenti di
 // draw.io, un capo e' libero (esce dal lato rivolto verso l'altro apparato, e cambia lato se
-// gli apparati si spostano) o fissato a un lato scelto a mano, dove resta. Su uno switch
+// gli apparati si spostano) o fissato a un lato scelto a mano, dove resta finche' i due apparati
+// stanno cosi' (openSides: girato attorno, il capo torna libero). Su uno switch
 // (router, firewall) con le porte il cavo esce dalla colonna della sua porta; sugli altri
-// apparati i cavi dello stesso lato si dividono il lato in ordine, perche' non si incrocino
-// appena usciti. Il gomito gira a meta' strada, o dove non attraversa altre schede e non corre
+// apparati i cavi dello stesso lato si dividono il lato in ordine di dove vanno, perche' non si
+// incrocino, e si sporgono verso l'altro capo per uscire dritti: l'uno e l'altro si rifanno a
+// ogni spostamento. Il gomito gira a meta' strada, o dove non attraversa altre schede e non corre
 // sopra a un altro cavo; due lati che non si guardano si raggiungono girando attorno.
 
 import { rectOf, bodyOf, portCell, portOf, zeroBased, physical, SIDES } from './model.js';
@@ -214,6 +216,198 @@ function onSide(body, side, at) {
   }
 }
 
+/** La coordinata lungo un lato: la x sopra e sotto, la y sui fianchi. */
+const along = (side, point) => (vertical(side) ? point.x : point.y);
+
+/** Quanto stanno larghi fra loro i capi di un lato, se c'e' posto. */
+const GAP = 14;
+/** Oltre quanti pixel fuori dal lato un capo smette di sporgersi verso l'altro apparato e torna al suo posto. */
+const LEAN = 120;
+
+/** La strada piu' semplice fra due capi, col gomito a meta': per capire se due cavi si incrociano. */
+function plain(pa, sideA, pb, sideB, ra, rb) {
+  if (!facing(pa, sideA, pb, sideB)) return detour(pa, sideA, pb, sideB, ra, rb);
+  if (vertical(sideA)) {
+    const at = (pa.y + pb.y) / 2;
+    return [pa, { x: pa.x, y: at }, { x: pb.x, y: at }, pb];
+  }
+  const at = (pa.x + pb.x) / 2;
+  return [pa, { x: at, y: pa.y }, { x: at, y: pb.y }, pb];
+}
+
+/** Quante volte due spezzate ad angolo retto si incrociano (toccarsi non conta). */
+function tangles(one, two) {
+  let count = 0;
+  for (let i = 1; i < one.length; i++) {
+    for (let j = 1; j < two.length; j++) {
+      const flat = Math.abs(one[i].y - one[i - 1].y) < 0.5;
+      if (flat === Math.abs(two[j].y - two[j - 1].y) < 0.5) continue;
+      const [h0, h1, v0, v1] = flat ? [one[i - 1], one[i], two[j - 1], two[j]] : [two[j - 1], two[j], one[i - 1], one[i]];
+      if (v0.x > Math.min(h0.x, h1.x) + 0.5 && v0.x < Math.max(h0.x, h1.x) - 0.5
+        && h0.y > Math.min(v0.y, v1.y) + 0.5 && h0.y < Math.max(v0.y, v1.y) - 0.5) count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * I capi senza porta si dividono il lato della loro scheda. L'ordine viene da dove arrivano
+ * davvero i cavi (la presa dell'altro apparato, non il suo centro): spostando un riquadro i cavi
+ * si scambiano di posto e non si incrociano. Il punto si sporge verso l'altro capo, finche' il
+ * lato basta: il cavo esce dritto, e scorre lungo la scheda mentre la si trascina.
+ */
+function shareSides(buckets, nodes, bodies, tabEnd) {
+  const sides = [];
+  for (const [key, list] of buckets) {
+    const node = nodes.get(key.slice(0, key.lastIndexOf(':')));
+    const side = key.slice(key.lastIndexOf(':') + 1);
+    const body = bodies.get(node.id);
+    let from;
+    let to;
+    if (vertical(side)) {
+      from = body.x + EDGE_PAD;
+      to = body.x + body.w - EDGE_PAD;
+      // dall'alto si entra a destra della linguetta, se c'e' posto
+      const tab = side === 'top' ? node.x + tabEnd(node) + 10 : from;
+      if (to - tab >= 24) from = Math.max(from, tab);
+    } else {
+      from = body.y + 12;
+      to = body.y + body.h - 12;
+    }
+    const middle = Math.min(to, Math.max(from, vertical(side) ? body.x + body.w / 2 : body.y + body.h / 2));
+    const slot = (index) => (list.length === 1 ? middle : from + ((index + 1) * (to - from)) / (list.length + 1));
+    list.sort((p, q) => p.toward - q.toward);
+    const share = { list, side, body, from, to, slot };
+    list.forEach((item, index) => {
+      item.share = share;
+      item.info.free = item;
+      item.info.point = onSide(body, side, slot(index));
+    });
+    sides.push(share);
+  }
+
+  // l'ordine: per dove arriva l'altro capo. Chi deve girare un angolo (i lati non si guardano)
+  // si scambia col vicino se cosi' si incrociano meno
+  const turns = (item) => {
+    const other = item.entry.ends[item.far];
+    return !facing(item.info.point, item.info.side, other.point, other.side);
+  };
+  const path = (item, point) => {
+    const other = item.entry.ends[item.far];
+    return plain(point, item.info.side, other.point, other.side, bodies.get(item.info.node.id), bodies.get(other.node.id));
+  };
+  for (let round = 0; round < 2; round++) {
+    for (const { list, side, body, slot } of sides) {
+      if (list.length < 2) continue;
+      const goal = (item) => along(side, item.entry.ends[item.far].point);
+      list.sort((p, q) => (Math.abs(goal(p) - goal(q)) < 0.5 ? p.toward - q.toward : goal(p) - goal(q)));
+      let budget = 240;
+      for (let again = true; again && budget > 0;) {
+        again = false;
+        for (let i = 1; i < list.length && budget > 0; i++, budget--) {
+          const [p, q] = [list[i - 1], list[i]];
+          if (!turns(p) && !turns(q)) continue;
+          const here = onSide(body, side, slot(i - 1));
+          const there = onSide(body, side, slot(i));
+          if (tangles(path(p, there), path(q, here)) < tangles(path(p, here), path(q, there))) {
+            [list[i - 1], list[i]] = [q, p];
+            again = true;
+          }
+        }
+      }
+      list.forEach((item, index) => {
+        item.info.rank = `${index}/${list.length}`;
+        item.info.point = onSide(body, side, slot(index));
+      });
+    }
+  }
+
+  // il punto sul lato: di fronte all'altro capo se ci si arriva, se no verso di lui, sempre meno
+  // man mano che si allontana (di lato a una scheda lontana si sta al proprio posto)
+  const wish = (item, base) => {
+    const { from, to, side } = item.share;
+    const other = item.entry.ends[item.far];
+    if (OPPOSITE[side] !== other.side || !facing(item.info.point, side, other.point, other.side)) return base;
+    let goal = along(side, other.point);
+    let lo = from;
+    let hi = to;
+    if (other.free) {
+      // liberi tutti e due: ci si viene incontro a meta', dove i due lati si guardano
+      goal = (base + goal) / 2;
+      lo = Math.max(from, other.free.share.from);
+      hi = Math.min(to, other.free.share.to);
+      if (lo > hi) [lo, hi] = lo > to ? [to, to] : [from, from];
+      const apart = Math.max(0, Math.max(from, other.free.share.from) - Math.min(to, other.free.share.to));
+      const near = Math.min(hi, Math.max(lo, goal));
+      return near + (base - near) * Math.min(1, apart / LEAN);
+    }
+    const near = Math.min(hi, Math.max(lo, goal));
+    return near + (base - near) * Math.min(1, Math.abs(goal - near) / LEAN);
+  };
+  const wishes = sides.map(({ list, slot }) => list.map((item, index) => wish(item, slot(index))));
+  sides.forEach(({ list, side, body, from, to }, at) => {
+    const spots = wishes[at];
+    const gap = Math.min(GAP, (to - from) / (list.length + 1));
+    for (let i = 1; i < spots.length; i++) spots[i] = Math.max(spots[i], spots[i - 1] + gap);
+    if (spots.length) spots[spots.length - 1] = Math.min(spots[spots.length - 1], to);
+    for (let i = spots.length - 2; i >= 0; i--) spots[i] = Math.min(spots[i], spots[i + 1] - gap);
+    list.forEach((item, index) => { item.info.point = onSide(body, side, spots[index]); });
+  });
+
+  // un gomito di pochi pixel non si vede bene: chi puo' si mette di fronte all'altro
+  for (const { list, side, body, from, to } of sides) {
+    list.forEach((item, index) => {
+      const other = item.entry.ends[item.far];
+      const at = along(side, item.info.point);
+      const goal = along(side, other.point);
+      if (OPPOSITE[side] !== other.side || Math.abs(at - goal) < 0.01 || Math.abs(at - goal) > GAP) return;
+      const before = index > 0 ? along(side, list[index - 1].info.point) + 6 : from;
+      const after = index < list.length - 1 ? along(side, list[index + 1].info.point) - 6 : to;
+      if (goal >= before && goal <= after) item.info.point = onSide(body, side, goal);
+    });
+  }
+}
+
+/**
+ * I lati di un cavo se i suoi capi fossero liberi: quelli rivolti l'uno verso l'altro. Quando
+ * cambiano, l'apparato e' andato da un'altra parte, e un lato fissato a mano (o un percorso
+ * disegnato) per com'era prima non vale piu'.
+ */
+export function openSides(map, link, zero = zeroBased(map)) {
+  const a = map.nodes.find((node) => node.id === link.a);
+  const b = map.nodes.find((node) => node.id === link.b);
+  if (!a || !b) return '';
+  const port = (node, label) => {
+    const named = physical(link) ? portOf(node, label, zero.get(node.id)) : null;
+    return !!(named && portCell(node, named.n, named.kind));
+  };
+  return `${nearestSide(bodyOf(a), bodyOf(b), port(a, link.pa))}>${nearestSide(bodyOf(b), bodyOf(a), port(b, link.pb))}`;
+}
+
+/** Una spezzata a meta' strada fra due: tutte e due si leggono agli stessi punti, gomiti compresi. */
+export function blend(from, to, t) {
+  const marks = (points) => {
+    const at = [0];
+    for (let i = 1; i < points.length; i++) at.push(at[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+    const total = at[at.length - 1] || 1;
+    return at.map((one) => one / total);
+  };
+  const read = (points, at, u) => {
+    let i = 1;
+    while (i < points.length - 1 && at[i] < u) i++;
+    const span = at[i] - at[i - 1] || 1;
+    const k = Math.min(1, Math.max(0, (u - at[i - 1]) / span));
+    return { x: points[i - 1].x + (points[i].x - points[i - 1].x) * k, y: points[i - 1].y + (points[i].y - points[i - 1].y) * k };
+  };
+  const one = marks(from);
+  const two = marks(to);
+  return [...new Set([...one, ...two])].sort((p, q) => p - q).map((u) => {
+    const p = read(from, one, u);
+    const q = read(to, two, u);
+    return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+  });
+}
+
 /** Le caselle della mappa con le schede: per sapere in fretta cosa c'e' vicino a un segmento. */
 class Boxes {
   constructor(rects) {
@@ -252,6 +446,9 @@ class Boxes {
   }
 }
 
+/** Quanto e' larga una fascia di tratti (vedi Lanes). */
+const BAND = 160;
+
 /**
  * I tratti gia' tracciati: per non mettere due gomiti uno sopra l'altro e per contare quanti
  * cavi incrocia una strada nuova. Con piu' cavi che escono dallo stesso lato (uno switch e i
@@ -261,7 +458,10 @@ class Lanes {
   constructor() {
     this.across = [];
     this.along = [];
-    this.segments = [];
+    // i tratti, orizzontali e verticali, per fasce della loro quota: chi cerca gli incroci
+    // guarda solo quelle che attraversa (con centinaia di cavi conta)
+    this.flat = new Map();
+    this.upright = new Map();
   }
 
   /** Quanti tratti gia' tracciati incrocia la spezzata (non contano i capi che si toccano). */
@@ -271,14 +471,14 @@ class Lanes {
       const p = points[i - 1];
       const q = points[i];
       const horizontal = Math.abs(p.y - q.y) < 0.5;
-      for (const seg of this.segments) {
-        if (seg.horizontal === horizontal) continue;
-        const [h, v] = horizontal ? [{ p, q }, seg] : [seg, { p, q }];
-        const y = h.p.y;
-        const x = v.p.x;
-        const inH = x > Math.min(h.p.x, h.q.x) + 0.5 && x < Math.max(h.p.x, h.q.x) - 0.5;
-        const inV = y > Math.min(v.p.y, v.q.y) + 0.5 && y < Math.max(v.p.y, v.q.y) - 0.5;
-        if (inH && inV) count++;
+      const at = horizontal ? p.y : p.x;
+      const lo = (horizontal ? Math.min(p.x, q.x) : Math.min(p.y, q.y)) + 0.5;
+      const hi = (horizontal ? Math.max(p.x, q.x) : Math.max(p.y, q.y)) - 0.5;
+      const others = horizontal ? this.upright : this.flat;
+      for (let band = Math.floor(lo / BAND); band <= Math.floor(hi / BAND); band++) {
+        for (const seg of others.get(band) ?? []) {
+          if (seg.at > lo && seg.at < hi && at > seg.lo && at < seg.hi) count++;
+        }
       }
     }
     return count;
@@ -288,7 +488,16 @@ class Lanes {
     for (let i = 1; i < points.length; i++) {
       const p = points[i - 1];
       const q = points[i];
-      this.segments.push({ p, q, horizontal: Math.abs(p.y - q.y) < 0.5 });
+      const horizontal = Math.abs(p.y - q.y) < 0.5;
+      const at = horizontal ? p.y : p.x;
+      const bands = horizontal ? this.flat : this.upright;
+      const band = Math.floor(at / BAND);
+      if (!bands.has(band)) bands.set(band, []);
+      bands.get(band).push({
+        at,
+        lo: (horizontal ? Math.min(p.x, q.x) : Math.min(p.y, q.y)) + 0.5,
+        hi: (horizontal ? Math.max(p.x, q.x) : Math.max(p.y, q.y)) - 0.5,
+      });
     }
   }
 
@@ -363,37 +572,12 @@ export function cableRoutes(map, { tabEnd = () => 0, quick = false } = {}) {
       const key = `${node.id}:${info.side}`;
       if (!buckets.has(key)) buckets.set(key, []);
       const o = rectOf(other);
-      buckets.get(key).push({ info, toward: vertical(info.side) ? o.x + o.w / 2 : o.y + o.h / 2 });
+      buckets.get(key).push({ info, entry, end, far: end === 'a' ? 'b' : 'a', toward: vertical(info.side) ? o.x + o.w / 2 : o.y + o.h / 2 });
     }
     pending.push(entry);
   }
 
-  // i capi senza porta si dividono il loro lato, in ordine di dove va l'altro capo
-  for (const [key, list] of buckets) {
-    const node = nodes.get(key.slice(0, key.lastIndexOf(':')));
-    const side = key.slice(key.lastIndexOf(':') + 1);
-    const body = bodies.get(node.id);
-    list.sort((p, q) => p.toward - q.toward);
-    let from;
-    let to;
-    if (vertical(side)) {
-      from = body.x + EDGE_PAD;
-      to = body.x + body.w - EDGE_PAD;
-      // dall'alto si entra a destra della linguetta, se c'e' posto
-      const tab = side === 'top' ? node.x + tabEnd(node) + 10 : from;
-      if (to - tab >= 24) from = Math.max(from, tab);
-    } else {
-      from = body.y + 12;
-      to = body.y + body.h - 12;
-    }
-    const middle = vertical(side) ? body.x + body.w / 2 : body.y + body.h / 2;
-    list.forEach((item, index) => {
-      const at = list.length === 1
-        ? Math.min(to, Math.max(from, middle))
-        : from + ((index + 1) * (to - from)) / (list.length + 1);
-      item.info.point = onSide(body, side, at);
-    });
-  }
+  shareSides(buckets, nodes, bodies, tabEnd);
 
   // le strade: dritte se i capi sono allineati, altrimenti con un gomito dove c'e' posto
   const boxes = quick ? null : new Boxes(map.nodes.map((node) => ({ ...rectOf(node), id: node.id })));
@@ -432,13 +616,17 @@ export function cableRoutes(map, { tabEnd = () => 0, quick = false } = {}) {
       for (const at of tries) {
         if (tries.length > 1 && (at < lo || at > hi)) continue;
         const candidate = bend(at);
-        let cost = 0;
-        if (boxes) {
-          for (let i = 1; i < candidate.length; i++) cost += boxes.crossings(candidate[i - 1], candidate[i], skip) * COST_BOX;
-          cost += lanes.crossings(candidate) * COST_CROSS;
+        // il costo cresce e basta: chi supera gia' la strada migliore non si finisce di contare
+        const far = Math.abs(at - middle) / 200;
+        const worse = () => best && met + far >= best.cost;
+        let met = 0;
+        if (worse()) break;
+        if (lanes.busy(down, at, down ? pa.x : pa.y, down ? pb.x : pb.y)) met += COST_BUSY;
+        for (let i = 1; boxes && i < candidate.length && !worse(); i++) {
+          met += boxes.crossings(candidate[i - 1], candidate[i], skip) * COST_BOX;
         }
-        if (lanes.busy(down, at, down ? pa.x : pa.y, down ? pb.x : pb.y)) cost += COST_BUSY;
-        cost += Math.abs(at - middle) / 200;
+        if (boxes && !worse()) met += lanes.crossings(candidate) * COST_CROSS;
+        const cost = met + far;
         if (!best || cost < best.cost) best = { at, points: candidate, cost };
         if (cost < 0.05) break;
       }

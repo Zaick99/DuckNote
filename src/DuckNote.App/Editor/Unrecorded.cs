@@ -51,7 +51,15 @@ public static class Unrecorded
                 Enabled!.SetValue(manager, false);
             }
 
-            change();
+            // di una pagina che non e' nell'editor si tiene la cronologia per quando ci torna
+            if (manager is null && document is not null)
+            {
+                PageHistory.Through(document, change);
+            }
+            else
+            {
+                change();
+            }
         }
         finally
         {
@@ -75,7 +83,8 @@ public static class Unrecorded
         return result;
     }
 
-    private static object? ManagerOf(RichTextBox editor)
+    /// <summary>La cronologia dell'editor (un oggetto interno di WPF); null se non si trova.</summary>
+    internal static object? ManagerOf(RichTextBox editor)
     {
         if (Find is null || Enabled is null)
         {

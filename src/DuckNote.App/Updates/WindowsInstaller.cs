@@ -24,7 +24,7 @@ internal sealed class WindowsInstaller : IUpdateInstaller
 
         if (_exe is null || !_exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
         {
-            Blocker = "DuckNote non gira dal suo eseguibile: la nuova versione si scarica dalla pagina della release.";
+            Blocker = L.T("DuckNote non gira dal suo eseguibile: la nuova versione si scarica dalla pagina della release.");
             return;
         }
 
@@ -33,7 +33,7 @@ internal sealed class WindowsInstaller : IUpdateInstaller
 
         if (!installed && !Writable(folder))
         {
-            Blocker = "La cartella di DuckNote non si può scrivere: la nuova versione si scarica dalla pagina della release.";
+            Blocker = L.T("La cartella di DuckNote non si può scrivere: la nuova versione si scarica dalla pagina della release.");
             return;
         }
 
@@ -49,8 +49,8 @@ internal sealed class WindowsInstaller : IUpdateInstaller
     /// <summary>Se non si installa da sola: l'installer si apre (guidato), il nuovo eseguibile si mostra in Esplora file.</summary>
     public string? OpenHint => Target switch
     {
-        UpdateTarget.WindowsInstaller => "apri l'aggiornamento: l'installazione è guidata (DuckNote si chiude da solo, salvando)",
-        UpdateTarget.WindowsPortable => "apri l'aggiornamento: è il nuovo DuckNote.exe, da mettere al posto di quello in uso (DuckNote si chiude da solo, salvando)",
+        UpdateTarget.WindowsInstaller => L.T("apri l'aggiornamento: l'installazione è guidata (DuckNote si chiude da solo, salvando)"),
+        UpdateTarget.WindowsPortable => L.T("apri l'aggiornamento: è il nuovo DuckNote.exe, da mettere al posto di quello in uso (DuckNote si chiude da solo, salvando)"),
         _ => null
     };
 
@@ -73,7 +73,7 @@ internal sealed class WindowsInstaller : IUpdateInstaller
     public Task<bool> PrepareAsync(string downloaded, ReleaseInfo release, CancellationToken cancel)
     {
         _downloaded = downloaded;
-        Failure = File.Exists(downloaded) ? null : "il file scaricato non c'è più";
+        Failure = File.Exists(downloaded) ? null : L.T("il file scaricato non c'è più");
 
         // un DuckNote firmato prende solo una versione firmata dallo stesso editore; uno senza firma
         // (com'e' oggi) si fida dell'impronta pubblicata con la release
@@ -158,27 +158,6 @@ internal sealed class WindowsInstaller : IUpdateInstaller
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
             // ancora aperta (la copia di prima non e' uscita del tutto): al prossimo avvio
-        }
-    }
-
-    /// <summary>"--after 1234": si aspetta che la copia che si e' appena aggiornata sia uscita.</summary>
-    public static void WaitForPrevious(string[] args)
-    {
-        int at = Array.IndexOf(args, "--after");
-
-        if (at < 0 || at + 1 >= args.Length || !int.TryParse(args[at + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pid))
-        {
-            return;
-        }
-
-        try
-        {
-            using Process previous = Process.GetProcessById(pid);
-            previous.WaitForExit(TimeSpan.FromSeconds(30));
-        }
-        catch (Exception problem) when (problem is ArgumentException or InvalidOperationException or Win32Exception)
-        {
-            // gia' uscita
         }
     }
 

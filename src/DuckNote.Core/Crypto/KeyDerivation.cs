@@ -31,7 +31,7 @@ public static class KeyDerivation
                     parameters.MemoryKib, parameters.Passes, parameters.Lanes, outputLength: 64),
                 KdfAlgorithm.Argon2idRfc9106 => Argon2idRfc9106.Hash(
                     password, salt, parameters.MemoryKib, parameters.Passes, parameters.Lanes, outputLength: 64),
-                _ => throw new CryptographicException("Derivazione della chiave sconosciuta.")
+                _ => throw new CryptographicException(L.T("Derivazione della chiave sconosciuta."))
             };
 
             return Rfc2898DeriveBytes.Pbkdf2(
@@ -53,7 +53,7 @@ public static class KeyDerivation
         ArgumentNullException.ThrowIfNull(kek);
         if (kek.Length != KeyEncryptionKeyLength)
         {
-            throw new ArgumentException($"La KEK deve essere di {KeyEncryptionKeyLength} byte.", nameof(kek));
+            throw new ArgumentException(L.F($"La KEK deve essere di {KeyEncryptionKeyLength} byte."), nameof(kek));
         }
 
         return (kek[..32], kek[32..]);

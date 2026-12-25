@@ -69,9 +69,9 @@ public static class Passwords
     }
 
     public static string Cost(KdfParameters kdf) =>
-        (kdf.Algorithm == KdfAlgorithm.LegacyDuck ? "Derivazione storica (formato 2)" : "Argon2id RFC 9106")
-        + $" {kdf.MemoryKib / 1024} MiB, {kdf.Passes} passaggi, {kdf.Lanes} corsie, poi PBKDF2-SHA512 con {kdf.Pbkdf2Iterations.ToString("N0", Italian)} giri";
+        (kdf.Algorithm == KdfAlgorithm.LegacyDuck ? L.T("Derivazione storica (formato 2)") : "Argon2id RFC 9106")
+        + L.F($" {kdf.MemoryKib / 1024} MiB, {kdf.Passes} passaggi, {kdf.Lanes} corsie, poi PBKDF2-SHA512 con {kdf.Pbkdf2Iterations.ToString("N0", Numbers)} giri");
 
-    /// <summary>I numeri all'italiana (600.000) qualunque sia la lingua del sistema: l'interfaccia e' in italiano.</summary>
-    private static readonly System.Globalization.NumberFormatInfo Italian = new() { NumberGroupSeparator = ".", NumberDecimalSeparator = "," };
+    /// <summary>I numeri come li scrive la lingua di DuckNote (600.000 o 600,000), qualunque sia quella del sistema.</summary>
+    private static System.Globalization.NumberFormatInfo Numbers => new() { NumberGroupSeparator = L.Thousands.ToString(), NumberDecimalSeparator = L.Comma.ToString() };
 }

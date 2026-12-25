@@ -28,15 +28,15 @@ public static class SettingsSections
     /// <summary>Le sezioni nell'ordine dell'elenco; <paramref name="system"/> e' il nome del sistema ("macOS", "Windows").</summary>
     public static IReadOnlyList<SettingsSection> All(string system, bool ducks = false) =>
     [
-        new(Look, "DuckNote", "Aspetto", "Indigo", "settings", ducks ? $"Tema chiaro, scuro o come {system}, e le papere sullo sfondo." : $"Tema chiaro, scuro o come {system}.", "tema colori giorno notte chiaro scuro"),
-        new(Note, "DuckNote", "Scrittura", "Orange", "note", "Quando si salva, quando una parola diventa un host, e i tasti rapidi.", "nota salvataggio autosalvataggio tastiera"),
-        new(Monitor, "Rete", "Monitoraggio", "Green", "network", "Quanto fa DuckNote da solo verso la rete, e ogni quanto.", "modo di lavorare solo appunti controlli manuali intervallo"),
-        new(Scan, "Rete", "Scansione", "Blue", "hosts", "Le porte da provare e il ritmo delle analisi.", "analisi rete velocità tcp"),
-        new(Probe, "Rete", "Raccolta", "Teal", "hosts", "Cosa chiedere a ogni host: nomi, servizi, produttori.", "informazioni inventario oui mac vendor"),
-        new(Access, "Rete", "Accessi", "Purple", "password", "Come DuckNote legge router, firewall, switch, access point e NAS: SNMP v1, v2c, v3 o l'API di UniFi e MikroTik.", "credenziali community apparati"),
-        new(Vault, "Dati", "Cassaforte", "Pink", "vault", string.Empty, "password cifratura blocco sicurezza"),
-        new(Updates, "Dati", "Aggiornamenti", "Blue", "done", "La versione in uso, quella nuova quando c'è, e come verificarla.", "versione release github"),
-        new(System, "Dati", "Sistema", "Gray", "system", "Cosa c'è nella nota, dove stanno i dati, e come toglierli.", "informazioni cartella disinstallazione")
+        new(Look, "DuckNote", L.T("Aspetto"), "Indigo", "settings", ducks ? L.F($"La lingua, il tema chiaro, scuro o come {system}, e le papere sullo sfondo.") : L.F($"La lingua, e il tema chiaro, scuro o come {system}."), L.T("lingua inglese italiano tema colori giorno notte chiaro scuro")),
+        new(Note, "DuckNote", L.T("Scrittura"), "Orange", "note", L.T("Quando si salva, quando una parola diventa un host, e i tasti rapidi."), L.T("nota salvataggio autosalvataggio tastiera")),
+        new(Monitor, L.T("Rete"), L.T("Monitoraggio"), "Green", "network", L.T("Quanto fa DuckNote da solo verso la rete, e ogni quanto."), L.T("modo di lavorare solo appunti controlli manuali intervallo")),
+        new(Scan, L.T("Rete"), L.T("Scansione"), "Blue", "hosts", L.T("Le porte da provare e il ritmo delle analisi."), L.T("analisi rete velocità tcp")),
+        new(Probe, L.T("Rete"), L.T("Raccolta"), "Teal", "hosts", L.T("Cosa chiedere a ogni host: nomi, servizi, produttori."), L.T("informazioni inventario oui mac vendor")),
+        new(Access, L.T("Rete"), L.T("Accessi"), "Purple", "password", L.T("Come DuckNote legge router, firewall, switch, access point e NAS: SNMP v1, v2c, v3 o l'API di UniFi e MikroTik."), L.T("credenziali community apparati")),
+        new(Vault, L.T("Dati"), L.T("Cassaforte"), "Pink", "vault", string.Empty, L.T("password cifratura blocco sicurezza")),
+        new(Updates, L.T("Dati"), L.T("Aggiornamenti"), "Blue", "done", L.T("La versione in uso, quella nuova quando c'è, e come verificarla."), L.T("versione release github")),
+        new(System, L.T("Dati"), L.T("Sistema"), "Gray", "system", L.T("Cosa c'è nella nota, dove stanno i dati, e come toglierli."), L.T("informazioni cartella disinstallazione"))
     ];
 
     /// <summary>Quante voci mostra al piu' una ricerca.</summary>

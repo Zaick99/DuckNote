@@ -101,4 +101,23 @@ public sealed class AgendaIcsTests
         string unfolded = ics.Replace("\r\n ", string.Empty, StringComparison.Ordinal);
         Assert.Contains("SUMMARY:" + string.Concat(Enumerable.Repeat("Città più lunga è ", 12)).Trim() + "\r\n", unfolded);
     }
+
+    [Fact]
+    public void HolidaysAndTimesKeepTheirEnd()
+    {
+        Agenda agenda = new();
+        agenda.Items.Add(new AgendaItem { Id = "e1", Kind = AgendaKinds.Leave, Title = "Mare", Date = new DateOnly(2027, 8, 2), End = new DateOnly(2027, 8, 15) });
+        agenda.Items.Add(new AgendaItem { Id = "e2", Title = "Corso", Date = new DateOnly(2027, 9, 6), Time = new TimeOnly(9, 0), End = new DateOnly(2027, 9, 7), Ends = new TimeOnly(18, 0) });
+        agenda.Items.Add(new AgendaItem { Id = "e3", Kind = AgendaKinds.Birthday, Title = "Anna", Date = new DateOnly(2027, 4, 20), Repeat = "year", Born = 1987 });
+        string ics = AgendaIcs.Write(agenda, details: false, new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        // DTEND e' il giorno dopo l'ultimo, come vuole lo standard
+        Assert.Contains("DTSTART;VALUE=DATE:20270802\r\nDTEND;VALUE=DATE:20270816\r\nSUMMARY:Ferie", ics, StringComparison.Ordinal);
+        Assert.Contains("DTSTART:20270906T090000\r\nDTEND:20270907T180000", ics, StringComparison.Ordinal);
+        Assert.Contains("SUMMARY:Compleanno", ics, StringComparison.Ordinal);
+        Assert.Contains("RRULE:FREQ=YEARLY", ics, StringComparison.Ordinal);
+        // riservato: niente nomi ne' anni di nascita
+        Assert.DoesNotContain("Anna", ics, StringComparison.Ordinal);
+        Assert.DoesNotContain("1987", ics, StringComparison.Ordinal);
+        Assert.Contains("Anno di nascita: 1987", AgendaIcs.Write(agenda, details: true, DateTime.UtcNow), StringComparison.Ordinal);
+    }
 }

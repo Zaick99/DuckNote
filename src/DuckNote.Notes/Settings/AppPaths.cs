@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace DuckNote.Notes.Settings;
 
 /// <summary>
@@ -40,6 +43,29 @@ public static class AppPaths
     public static string Oui => Path.Combine(Folder, "oui.txt");
 
     public static string Lock => Path.Combine(Folder, "aperto.lock");
+
+    /// <summary>
+    /// Dove si tiene la nota (in chiaro, senza cassaforte) quando alla chiusura non si riesce a
+    /// scriverla: accanto alla nota, o nella cartella temporanea. L'ultimo e' il nome delle versioni
+    /// fino alla 0.0.48, uguale per tutti gli spazi: lo guarda solo il principale.
+    /// </summary>
+    public static IReadOnlyList<string> RescueNotes => Rescues(Note, Folder, SpaceName.Length == 0, ".dn");
+
+    /// <summary>Lo stesso per la cassaforte: le copie sono cifrate come il contenitore.</summary>
+    public static IReadOnlyList<string> RescueStores => Rescues(Store, Folder, SpaceName.Length == 0, ".bin");
+
+    /// <summary>
+    /// Nella cartella temporanea, che e' di tutti gli spazi, il nome porta l'impronta della cartella
+    /// dei dati: il testo di uno spazio non si propone (e non si toglie) in un altro.
+    /// </summary>
+    public static IReadOnlyList<string> Rescues(string file, string folder, bool main, string extension)
+    {
+        string place = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        string print = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OperatingSystem.IsLinux() ? place : place.ToUpperInvariant())))[..12];
+        string temporary = Path.GetTempPath();
+        string own = Path.Combine(temporary, $"DuckNote-recupero-{print}{extension}");
+        return main ? [file + ".recupero", own, Path.Combine(temporary, "DuckNote-recupero" + extension)] : [file + ".recupero", own];
+    }
 
     /// <summary>
     /// La cartella del motore web della mappa su Windows (WebView2), che ne vuole una sua anche

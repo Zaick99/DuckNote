@@ -21,7 +21,8 @@ public sealed record ChartPoint(string Label, double Value);
 
 /// <summary>
 /// Un grafico scritto come testo: le intestazioni in testa ("tipo:", "titolo:", "unita:",
-/// "colore:", "valori:"), poi una coppia "etichetta numero" per riga. Resta testo anche nel
+/// "colore:", "valori:"), poi una coppia "etichetta numero" per riga. Nel file le parole sono
+/// sempre queste, qualunque sia la lingua dell'interfaccia; a rileggere vanno bene anche in inglese. Resta testo anche nel
 /// file, cosi' si corregge un numero invece di ridisegnare; il wizard lo scrive e lo rilegge.
 /// Il numero si cerca in fondo alla riga, perche' le etichette hanno gli spazi dentro. Le
 /// intestazioni nuove (unita, colore, valori) un DuckNote di prima le salta senza danni.
@@ -35,7 +36,7 @@ public sealed class ChartSpec
 
         gateway 3
         nas 12
-        dns pubblico 27
+        dns 27
         """;
 
     /// <summary>I nomi dei tipi come si scrivono nel testo, nell'ordine del wizard.</summary>
@@ -99,31 +100,31 @@ public sealed class ChartSpec
                 continue;
             }
 
-            if (Field(line, "tipo") is { } kind)
+            if (Field(line, "tipo", "type") is { } kind)
             {
                 shape = ShapeOf(kind);
                 continue;
             }
 
-            if (Field(line, "titolo") is { } name)
+            if (Field(line, "titolo", "title") is { } name)
             {
                 title = name;
                 continue;
             }
 
-            if ((Field(line, "unita") ?? Field(line, "unità")) is { } measure)
+            if (Field(line, "unita", "unità", "unit") is { } measure)
             {
                 unit = Clean(measure, 16);
                 continue;
             }
 
-            if (Field(line, "colore") is { } tint)
+            if (Field(line, "colore", "colour", "color") is { } tint)
             {
                 color = ChartPalette.HueOf(tint) ?? color;
                 continue;
             }
 
-            if (Field(line, "valori") is { } shown)
+            if (Field(line, "valori", "values") is { } shown)
             {
                 values = !shown.Trim().ToLowerInvariant().StartsWith('n');
                 continue;
@@ -162,7 +163,7 @@ public sealed class ChartSpec
 
         if (!IsParts && Color != ChartPalette.Hues[0])
         {
-            text.Append("colore: ").Append(ChartPalette.NameOf(Color).ToLowerInvariant()).Append('\n');
+            text.Append("colore: ").Append(ChartPalette.WordOf(Color)).Append('\n');
         }
 
         if (!ShowValues)
@@ -174,7 +175,7 @@ public sealed class ChartSpec
 
         for (int i = 0; i < Points.Count; i++)
         {
-            string label = Points[i].Label.Length > 0 ? Points[i].Label : $"Valore {i + 1}";
+            string label = Points[i].Label.Length > 0 ? Points[i].Label : L.F($"Valore {i + 1}");
             text.Append(label).Append(' ').Append(Points[i].Value.ToString("0.##########", CultureInfo.InvariantCulture)).Append('\n');
         }
 
@@ -185,20 +186,20 @@ public sealed class ChartSpec
 
     public static ChartShape ShapeOf(string word) => word.Trim().ToLowerInvariant() switch
     {
-        "linea" or "linee" => ChartShape.Line,
-        "torta" => ChartShape.Pie,
-        "barre orizzontali" or "orizzontali" or "barre orizzontale" => ChartShape.HBars,
+        "linea" or "linee" or "line" or "lines" => ChartShape.Line,
+        "torta" or "pie" => ChartShape.Pie,
+        "barre orizzontali" or "orizzontali" or "barre orizzontale" or "horizontal bars" => ChartShape.HBars,
         "area" or "aree" => ChartShape.Area,
-        "ciambella" or "anello" => ChartShape.Donut,
+        "ciambella" or "anello" or "donut" or "doughnut" => ChartShape.Donut,
         _ => ChartShape.Bars
     };
 
     /// <summary>Un'intestazione si riconosce solo per nome intero, prima dei due punti.</summary>
-    private static string? Field(string line, string name)
+    private static string? Field(string line, params string[] names)
     {
         int colon = line.IndexOf(':');
 
-        return colon > 0 && line[..colon].Trim().Equals(name, StringComparison.OrdinalIgnoreCase)
+        return colon > 0 && names.Contains(line[..colon].Trim(), StringComparer.OrdinalIgnoreCase)
             ? line[(colon + 1)..].Trim()
             : null;
     }

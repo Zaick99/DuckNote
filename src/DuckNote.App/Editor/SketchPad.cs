@@ -23,7 +23,7 @@ public sealed class SketchPad : Grid
     private static readonly string[] Inks = ["Label", "Blue", "Green", "Red", "Orange", "Purple"];
 
     private const int Depth = 100;
-    private static readonly string[] NibNames = ["fine", "medio", "grosso"];
+    private static readonly string[] NibNames = [L.T("fine"), L.T("medio"), L.T("grosso")];
 
     private readonly InkCanvas _sheet = new() { EditingMode = InkCanvasEditingMode.Ink };
     private readonly List<StrokeCollection> _undo = [];
@@ -70,12 +70,12 @@ public sealed class SketchPad : Grid
 
             tools.Children.Add(Gap());
             tools.Children.Add(_nibChip = NibChip());
-            tools.Children.Add(_markerChip = Chips.Icon("\uE7E6", "Evidenziatore (di nuovo: torna la penna)", Marker));
-            tools.Children.Add(_eraserChip = Chips.Icon("\uE75C", "Gomma: tocca un tratto per toglierlo (di nuovo: torna la penna)", Erase));
+            tools.Children.Add(_markerChip = Chips.Icon("\uE7E6", L.T("Evidenziatore (di nuovo: torna la penna)"), Marker));
+            tools.Children.Add(_eraserChip = Chips.Icon("\uE75C", L.T("Gomma: tocca un tratto per toglierlo (di nuovo: torna la penna)"), Erase));
             tools.Children.Add(Gap());
-            tools.Children.Add(_undoChip = Chips.Icon("\uE7A7", "Annulla (Ctrl+Z)", Undo));
-            tools.Children.Add(_redoChip = Chips.Icon("\uE7A6", "Ripeti (Ctrl+Y)", Redo));
-            tools.Children.Add(_wipeChip = Chips.Icon("\uE74D", "Svuota il disegno (si può annullare)", Wipe));
+            tools.Children.Add(_undoChip = Chips.Icon("\uE7A7", L.T("Annulla (Ctrl+Z)"), Undo));
+            tools.Children.Add(_redoChip = Chips.Icon("\uE7A6", L.T("Ripeti (Ctrl+Y)"), Redo));
+            tools.Children.Add(_wipeChip = Chips.Icon("\uE74D", L.T("Svuota il disegno (si può annullare)"), Wipe));
             ShowTools();
 
             // un clic nel disegno (o sui suoi tasti) e Ctrl+Z / Ctrl+Y vanno ai suoi tratti
@@ -94,7 +94,7 @@ public sealed class SketchPad : Grid
             _sheet.EditingMode = InkCanvasEditingMode.None;
             _sheet.Children.Add(new TextBlock
             {
-                Text = "Questo disegno non si sa leggere: resta nella nota com'è, intatto.",
+                Text = L.T("Questo disegno non si sa leggere: resta nella nota com'è, intatto."),
                 Margin = new Thickness(10),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = new SolidColorBrush(Fixed("LabelSecondary"))
@@ -104,7 +104,7 @@ public sealed class SketchPad : Grid
         SetRow(_sheet, 1);
         Children.Add(tools);
         Children.Add(_sheet);
-        System.Windows.Automation.AutomationProperties.SetName(_sheet, "Disegno a mano libera");
+        System.Windows.Automation.AutomationProperties.SetName(_sheet, L.T("Disegno a mano libera"));
     }
 
     public event Action? Changed;
@@ -179,6 +179,20 @@ public sealed class SketchPad : Grid
         catch (Exception problem) when (problem is ArgumentException or IOException or InvalidOperationException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Un disegno della versione di prima (inchiostro ISF) nel formato unico; null se non lo e'.</summary>
+    public static byte[]? Unified(byte[] bytes)
+    {
+        try
+        {
+            using MemoryStream stream = new(bytes, writable: false);
+            return Write(new StrokeCollection(stream));
+        }
+        catch (Exception problem) when (problem is ArgumentException or IOException or InvalidOperationException)
+        {
+            return null;
         }
     }
 
@@ -300,7 +314,7 @@ public sealed class SketchPad : Grid
             double size = Math.Max(3, DrawingDoc.Nibs[_nib] + 2);
             _nibDot.Width = size;
             _nibDot.Height = size;
-            _nibChip.ToolTip = $"Spessore della penna: {NibNames[Math.Min(_nib, NibNames.Length - 1)]} (clic: il prossimo)";
+            _nibChip.ToolTip = L.F($"Spessore della penna: {NibNames[Math.Min(_nib, NibNames.Length - 1)]} (clic: il prossimo)");
         }
 
         if (_undoChip is not null)
@@ -353,7 +367,7 @@ public sealed class SketchPad : Grid
     /// <summary>Lo spessore si vede: un punto grande quanto il tratto.</summary>
     private Button NibChip()
     {
-        Button chip = Chips.Icon(string.Empty, "Spessore della penna", Thicker);
+        Button chip = Chips.Icon(string.Empty, L.T("Spessore della penna"), Thicker);
         _nibDot = new Ellipse { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         _nibDot.SetResourceReference(Shape.FillProperty, "Label");
         chip.Content = _nibDot;
@@ -417,7 +431,7 @@ public sealed class SketchPad : Grid
             Margin = new Thickness(0, 0, 5, 0),
             Background = new SolidColorBrush(colour),
             Cursor = Cursors.Hand,
-            ToolTip = "Colore del tratto",
+            ToolTip = L.T("Colore del tratto"),
             VerticalAlignment = VerticalAlignment.Center
         };
 

@@ -79,7 +79,7 @@ public static class NetBiosMessage
         List<string> users = [];
         List<string> services = [];
 
-        for (int entry = 0; entry < count && index + 17 <= data.Length; entry++, index += EntryLength)
+        for (int entry = 0; entry < count && index + EntryLength <= data.Length; entry++, index += EntryLength)
         {
             string entryName = Encoding.ASCII.GetString(data, index, NameLength).Trim();
             byte suffix = data[index + 15];

@@ -118,11 +118,11 @@ public static class CodeLanguages
         CodeLanguage.Dockerfile => "Dockerfile",
         CodeLanguage.Rust => "Rust",
         CodeLanguage.Go => "Go",
-        _ => "Testo"
+        _ => L.T("Testo")
     };
 
     /// <summary>Il nome della lingua "lasciata indovinare".</summary>
-    public const string AutoLabel = "Automatica";
+    public static string AutoLabel => L.T("Automatica");
 
     private static readonly Dictionary<string, CodeLanguage> Aliases = BuildAliases();
 

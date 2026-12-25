@@ -71,11 +71,11 @@ public partial class MainWindow : Window
 
     private void RegisterPages()
     {
-        _pages.Add(new("notes", "Fogli", () => new NotesPage(_ws) { SidebarShown = _side == Side.Docked }));
-        _pages.Add(new("network", "Rete", CreateNetwork));
-        _pages.Add(new("map", "Mappa", CreateMap));
-        _pages.Add(new("calendar", "Calendario", CreateCalendar));
-        _pages.Add(new("settings", "Impostazioni", () => new SettingsPage(_ws)));
+        _pages.Add(new("notes", L.T("Pagine"), () => new NotesPage(_ws) { SidebarShown = _side == Side.Docked }));
+        _pages.Add(new("network", L.T("Rete"), CreateNetwork));
+        _pages.Add(new("map", L.T("Mappa"), CreateMap));
+        _pages.Add(new("calendar", L.T("Calendario"), CreateCalendar));
+        _pages.Add(new("settings", L.T("Impostazioni"), () => new SettingsPage(_ws)));
     }
 
     private void OnPalette(object? sender, RoutedEventArgs e) => OpenPalette();
@@ -170,6 +170,14 @@ public partial class MainWindow : Window
                     var page = Open(key);
                     page.Measure(new Size(PageHost.ActualWidth, PageHost.ActualHeight));
                     page.Arrange(new Rect(0, 0, PageHost.ActualWidth, PageHost.ActualHeight));
+
+                    // le pagine web: il motore parte adesso, nascosto, e la prima apertura trova la
+                    // pagina gia' disegnata invece di aspettarlo a schermo vuoto
+                    if ((page is MapPage ? MapHost : page is CalendarPage ? CalendarHost : null) is { Content: null, Visibility: Visibility.Collapsed } host)
+                    {
+                        host.Content = page;
+                        host.Visibility = Visibility.Hidden;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -184,21 +192,6 @@ public partial class MainWindow : Window
     }
 
     // ---------------------------------------------------------------- stato, account
-    /// <summary>Scheda in fondo alla sidebar. progress: 0..1 oppure null per nasconderla. dotToken: Green | Blue | Orange | Red.</summary>
-    public void SetStatusCard(string title, string text, double? progress, string dotToken = "Green", string right = "", bool pulse = false)
-    {
-        Fx.Reveal(StatusCard, true);
-        CardTitle.Text = title;
-        StatusCard.ToolTip = text;
-        CardText.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
-        CardText.Text = text;
-        CardRight.Text = right;
-        ShowScan(progress);
-        CardDot.SetResourceReference(Shape.FillProperty, dotToken);
-        Fx.Pulse(CardDot, pulse);
-    }
-
-
     public bool DucksAnimate { get => _flock.Animate; set => _flock.Animate = value; }
 
     // ---------------------------------------------------------------- tema
@@ -284,13 +277,14 @@ public partial class MainWindow : Window
             {
                 string? problem = _ws.SaveProblem?.Message;
 
-                if (!DuckDialog.Confirm(this, "Il foglio non è salvato", "L'ultima modifica non si è potuta scrivere" + (problem is null ? "." : $" ({problem}).") + (DuckNote.App.Vault.VaultSession.Exists
-                ? " Se chiudi, resta in una copia di recupero cifrata che torna da sola al prossimo sblocco."
-                : " Se chiudi, resta in una copia di recupero accanto alla nota.") + " Puoi anche annullare, liberare spazio o controllare la cartella dei dati, e chiudere di nuovo.", "Chiudi comunque", danger: true))
+                if (!DuckDialog.Confirm(this, L.T("La pagina non è salvata"), L.T("L'ultima modifica non si è potuta scrivere") + (problem is null ? "." : $" ({problem}).") + (DuckNote.App.Vault.VaultSession.Exists
+                ? L.T(" Se chiudi, resta in una copia di recupero cifrata che torna da sola al prossimo sblocco.")
+                : L.T(" Se chiudi, resta in una copia di recupero accanto alla nota.")) + L.T(" Puoi anche annullare, liberare spazio o controllare la cartella dei dati, e chiudere di nuovo."), L.T("Chiudi comunque"), danger: true))
                 {
                     e.Cancel = true;
                     _saveChecked = false;
                     _mapFlushed = false;
+                    DuckNote.Notes.Settings.Relaunch.Wanted = false;
                     return;
                 }
             }

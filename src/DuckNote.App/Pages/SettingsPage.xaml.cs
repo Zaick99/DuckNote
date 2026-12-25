@@ -102,6 +102,8 @@ public partial class SettingsPage : UserControl, IDuckPage
 
     private void Load()
     {
+        (S.Language == L.Italian ? InItalian : InEnglish).IsChecked = true;
+        RestartRow.Visibility = S.Language == L.Code ? Visibility.Collapsed : Visibility.Visible;
         (S.FollowSystemTheme ? ThemeSystem : S.Theme == "dark" ? ThemeDark : ThemeLight).IsChecked = true;
 
         Ducks.IsChecked = S.DuckBackground;
@@ -110,6 +112,8 @@ public partial class SettingsPage : UserControl, IDuckPage
 
         Autosave.IsChecked = S.AutosaveEnabled;
         AutosaveMs.Text = Number(S.AutosaveDebounceMs);
+        EnterContinues.IsChecked = S.EnterContinues;
+        KeepFound.IsChecked = S.KeepFound;
         HostMs.Text = Number(S.HostDebounceMs);
 
         Monitor.IsChecked = S.MonitorEnabled;
@@ -121,7 +125,7 @@ public partial class SettingsPage : UserControl, IDuckPage
         PingMs.Text = Number(S.PingTimeoutMs);
         PortMs.Text = Number(S.PortTimeoutMs);
         Ports.Text = S.Ports;
-        PortsInfo.Text = $"{S.PortList().Count} porte. Separate da virgole o spazi.";
+        PortsInfo.Text = L.F($"{S.PortList().Count} porte. Separate da virgole o spazi.");
         DeadHosts.IsChecked = S.ScanDeadHosts;
         OfflinePorts.IsChecked = S.CheckPortsWhenOffline;
 
@@ -158,6 +162,31 @@ public partial class SettingsPage : UserControl, IDuckPage
     }
 
     // ------------------------------------------------------------------ aspetto
+
+    /// <summary>La lingua scelta si salva subito; i testi cambiano quando DuckNote riparte.</summary>
+    private void OnLanguage(object sender, RoutedEventArgs e)
+    {
+        if (_loading || InItalian is null)
+        {
+            return;
+        }
+
+        S.Language = InItalian.IsChecked == true ? L.Italian : L.English;
+        S.LanguageAsked = true;
+        S.Save();
+        Fx.Reveal(RestartRow, S.Language != L.Code);
+    }
+
+    /// <summary>Si chiude come sempre, salvando, e si riapre (un aggiornamento pronto s'installa intanto).</summary>
+    private void OnRestart(object sender, RoutedEventArgs e)
+    {
+        if (!Updates.AppUpdates.Session.IsReady || !Updates.AppUpdates.Session.InstallNow())
+        {
+            Relaunch.Wanted = true;
+        }
+
+        Shell()?.Close();
+    }
 
     private void OnTheme(object sender, RoutedEventArgs e)
     {
@@ -235,6 +264,7 @@ public partial class SettingsPage : UserControl, IDuckPage
 
         ShowFollowers();
         S.AutosaveEnabled = Autosave.IsChecked == true;
+        S.EnterContinues = EnterContinues.IsChecked == true;
 
         // acceso a mano con i controlli manuali: e' una scelta di monitorare
         if (Monitor.IsChecked == true && !_ws.AutomaticAllowed)
@@ -260,6 +290,8 @@ public partial class SettingsPage : UserControl, IDuckPage
         Shell()?.ShowMonitor();
     }
 
+    private void OnKeepFound(object sender, RoutedEventArgs e) => _ws.SetKeepFound(KeepFound.IsChecked == true);
+
     private void OnNumbers(object sender, RoutedEventArgs e)
     {
         S.AutosaveDebounceMs = Read(AutosaveMs, S.AutosaveDebounceMs, 200, 60000);
@@ -279,7 +311,7 @@ public partial class SettingsPage : UserControl, IDuckPage
     {
         S.Ports = Ports.Text.Trim();
         S.Save();
-        PortsInfo.Text = $"{S.PortList().Count} porte. Separate da virgole o spazi.";
+        PortsInfo.Text = L.F($"{S.PortList().Count} porte. Separate da virgole o spazi.");
     }
 
     private void OnTexts(object sender, RoutedEventArgs e)
@@ -297,7 +329,7 @@ public partial class SettingsPage : UserControl, IDuckPage
     }
 
     /// <summary>Le versioni di SNMP come le scrive l'impostazione e come si leggono.</summary>
-    private static readonly (string Value, string Label)[] SnmpVersions = [("2c", "1 e 2c (community)"), ("3", "3 (utente)"), ("3+2c", "3, poi 2c")];
+    private static readonly (string Value, string Label)[] SnmpVersions = [("2c", L.T("1 e 2c (community)")), ("3", L.T("3 (utente)")), ("3+2c", L.T("3, poi 2c"))];
 
     private static readonly SnmpAuth[] SnmpAuths = [SnmpAuth.Auto, SnmpAuth.Md5, SnmpAuth.Sha1, SnmpAuth.Sha224, SnmpAuth.Sha256, SnmpAuth.Sha384, SnmpAuth.Sha512];
 
@@ -354,12 +386,12 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
 
         int count = S.AccessProfiles.Count;
-        AccessCount.Text = locked ? "Cassaforte chiusa" : Views.AccessDialog.Count(count);
+        AccessCount.Text = locked ? L.T("Cassaforte chiusa") : Views.AccessDialog.Count(count);
         AccessNote.Text = locked
-            ? "Sblocca la nota per vedere e modificare gli accessi: le loro credenziali stanno nella cassaforte."
+            ? L.T("Sblocca la nota per vedere e modificare gli accessi: le loro credenziali stanno nella cassaforte.")
             : count == 0
-                ? "Tutti gli apparati usano l'SNMP predefinito. Aggiungi un accesso per SNMP v3 o v1, una community diversa, l'API di UniFi o di MikroTik."
-                : "SNMP v1, v2c o v3, oppure l'API di UniFi e MikroTik: per router, firewall, switch, access point e NAS.";
+                ? L.T("Tutti gli apparati usano l'SNMP predefinito. Aggiungi un accesso per SNMP v3 o v1, una community diversa, l'API di UniFi o di MikroTik.")
+                : L.T("SNMP v1, v2c o v3, oppure l'API di UniFi e MikroTik: per router, firewall, switch, access point e NAS.");
         BtnAddAccess.IsEnabled = !locked && count < AccessProfiles.Most;
     }
 
@@ -370,9 +402,9 @@ public partial class SettingsPage : UserControl, IDuckPage
     private FrameworkElement AccessRow(AccessProfile profile)
     {
         DockPanel row = new() { Style = (Style)FindResource("SetRow") };
-        Button edit = new() { Content = "Modifica", Style = (Style)FindResource("SoftBtn"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+        Button edit = new() { Content = L.T("Modifica"), Style = (Style)FindResource("SoftBtn"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
         edit.Click += (_, _) => EditAccess(profile);
-        System.Windows.Automation.AutomationProperties.SetName(edit, $"Modifica l'accesso {profile.Name}");
+        System.Windows.Automation.AutomationProperties.SetName(edit, L.F($"Modifica l'accesso {profile.Name}"));
         DockPanel.SetDock(edit, Dock.Right);
         row.Children.Add(edit);
 
@@ -411,16 +443,16 @@ public partial class SettingsPage : UserControl, IDuckPage
         IReadOnlyList<string> hosts = profile.HostPatterns();
         string where = hosts.Count switch
         {
-            0 => "solo dove lo scegli sulla mappa",
-            1 => $"vale per {hosts[0]}",
-            2 => $"vale per {hosts[0]} e {hosts[1]}",
-            _ => $"vale per {hosts[0]}, {hosts[1]} e altri {hosts.Count - 2}"
+            0 => L.T("solo dove lo scegli sulla mappa"),
+            1 => L.F($"vale per {hosts[0]}"),
+            2 => L.F($"vale per {hosts[0]} e {hosts[1]}"),
+            _ => L.F($"vale per {hosts[0]}, {hosts[1]} e altri {hosts.Count - 2}")
         };
         string pins = profile.Certificates.Count switch
         {
             0 => string.Empty,
-            1 => " · 1 certificato ricordato",
-            _ => $" · {profile.Certificates.Count} certificati ricordati"
+            1 => L.T(" · 1 certificato ricordato"),
+            _ => L.F($" · {profile.Certificates.Count} certificati ricordati")
         };
         return $"{profile.Summary()} · {where}{pins}";
     }
@@ -449,7 +481,7 @@ public partial class SettingsPage : UserControl, IDuckPage
         if (choice.Removed)
         {
             S.AccessProfiles.Remove(choice.Profile);
-            Toast.Info("Accesso eliminato", $"«{choice.Profile.Name}» non c'è più: gli apparati che lo usavano tornano all'SNMP predefinito o all'accesso del loro indirizzo.");
+            Toast.Info(L.T("Accesso eliminato"), L.F($"«{choice.Profile.Name}» non c'è più: gli apparati che lo usavano tornano all'SNMP predefinito o all'accesso del loro indirizzo."));
         }
         else if (index >= 0)
         {
@@ -458,7 +490,7 @@ public partial class SettingsPage : UserControl, IDuckPage
         else
         {
             S.AccessProfiles.Add(choice.Profile);
-            Toast.Success("Accesso aggiunto", $"«{choice.Profile.Name}» si sceglie sulla scheda degli apparati della mappa{(choice.Profile.HostPatterns().Count > 0 ? " e vale da solo per gli indirizzi che hai scritto" : string.Empty)}.");
+            Toast.Success(L.T("Accesso aggiunto"), L.F($"«{choice.Profile.Name}» si sceglie sulla scheda degli apparati della mappa{(choice.Profile.HostPatterns().Count > 0 ? L.T(" e vale da solo per gli indirizzi che hai scritto") : string.Empty)}."));
         }
 
         _ws.AccessEdited();
@@ -496,13 +528,13 @@ public partial class SettingsPage : UserControl, IDuckPage
     {
         UpdateSession updates = Updates.AppUpdates.Session;
         UpdateVersion.Text = $"DuckNote {UpdateFeed.Describe(Updates.AppUpdates.Current)}";
-        Fx.Reword(UpdateText, updates.Message.Length > 0 ? updates.Message : "Non ancora controllato in questo avvio.");
+        Fx.Reword(UpdateText, updates.Message.Length > 0 ? updates.Message : L.T("Non ancora controllato in questo avvio."));
         BtnUpdate.IsEnabled = !updates.IsChecking;
-        BtnUpdate.Content = updates.IsChecking ? "Controllo..."
-            : updates.IsReady ? "Riavvia e aggiorna"
-            : updates.CanOpenDownloaded ? "Apri l'aggiornamento"
-            : updates.Available is not null ? "Apri la pagina"
-            : "Controlla adesso";
+        BtnUpdate.Content = updates.IsChecking ? L.T("Controllo...")
+            : updates.IsReady ? L.T("Riavvia e aggiorna")
+            : updates.CanOpenDownloaded ? L.T("Apri l'aggiornamento")
+            : updates.Available is not null ? L.T("Apri la pagina")
+            : L.T("Controlla adesso");
         ShowDot(SettingsSections.Updates, updates.Available is not null || updates.IsReady || updates.CanOpenDownloaded);
     }
 
@@ -545,13 +577,13 @@ public partial class SettingsPage : UserControl, IDuckPage
     private void ShowOui()
     {
         OuiInfo.Text = File.Exists(AppPaths.Oui)
-            ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori, oui.txt del {File.GetLastWriteTime(AppPaths.Oui):d}.")
-            : string.Create(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori dalla tabella integrata.");
+            ? L.F(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori, oui.txt del {File.GetLastWriteTime(AppPaths.Oui):d}.")
+            : L.F(CultureInfo.CurrentCulture, $"{_ws.Session.Vendors:N0} produttori dalla tabella integrata.");
     }
 
     private async void OnOui(object sender, RoutedEventArgs e)
     {
-        await Busy.Run(BtnOui, "Scaricamento...", async () =>
+        await Busy.Run(BtnOui, L.T("Scaricamento..."), async () =>
         {
             try
             {
@@ -561,18 +593,18 @@ public partial class SettingsPage : UserControl, IDuckPage
 
                 if (registry.Length < 100_000)
                 {
-                    throw new InvalidDataException("il file arrivato è troppo piccolo per essere il registro IEEE");
+                    throw new InvalidDataException(L.T("il file arrivato è troppo piccolo per essere il registro IEEE"));
                 }
 
                 AppPaths.Ensure();
                 await File.WriteAllBytesAsync(AppPaths.Oui, registry);
                 _ws.Session.ReloadVendors();
                 ShowOui();
-                Toast.Success("Produttori aggiornati", OuiInfo.Text);
+                Toast.Success(L.T("Produttori aggiornati"), OuiInfo.Text);
             }
             catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
             {
-                Toast.Error("Aggiornamento non riuscito", problem.Message);
+                Toast.Error(L.T("Aggiornamento non riuscito"), problem.Message);
             }
         });
     }
@@ -589,18 +621,18 @@ public partial class SettingsPage : UserControl, IDuckPage
         string? exe = Environment.ProcessPath;
         bool installed = exe is not null && File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? string.Empty, "unins000.exe"));
         string commit = Updates.AppUpdates.Commit.Length > 0 ? $" (commit {Updates.AppUpdates.Commit})" : string.Empty;
-        FactVersion.Text = $"{UpdateFeed.Describe(Updates.AppUpdates.Current)}{commit}, {(installed ? "installata" : "portabile")}";
+        FactVersion.Text = $"{UpdateFeed.Describe(Updates.AppUpdates.Current)}{commit}, {(installed ? L.T("installata") : L.T("portabile"))}";
         FactSystem.Text = AppFacts.System();
         FactRuntime.Text = AppFacts.Runtime();
         FactEngine.Text = EngineVersion();
         NoteFacts note = AppFacts.Note(_ws.Book.Sheets.Count, _ws.Book.Map, _ws.Book.Calendar, _ws.Book.Groups);
         FactNote.Text = note.Text;
-        FactHosts.Text = $"{AppFacts.Count(_ws.NoteHostCount, "indirizzo", "indirizzi")} nei fogli · {AppFacts.Count(_ws.MonitoredCount, "controllato", "controllati")} dal monitoraggio";
+        FactHosts.Text = L.F($"{AppFacts.Count(_ws.NoteHostCount, L.T("indirizzo"), L.T("indirizzi"))} nelle pagine · {AppFacts.Count(_ws.MonitoredCount, L.T("controllato"), L.T("controllati"))} dal monitoraggio");
         FactVault.Text = _ws.Vault.IsOpen
-            ? $"attiva: la nota è cifrata sul disco con {(_ws.Vault.Kdf?.Algorithm == DuckNote.Core.Crypto.KdfAlgorithm.LegacyDuck ? "la derivazione storica (formato 2)" : "Argon2id")}"
-            : "non attiva: la nota è in chiaro nella cartella dei dati";
+            ? L.F($"attiva: la nota è cifrata sul disco con {(_ws.Vault.Kdf?.Algorithm == DuckNote.Core.Crypto.KdfAlgorithm.LegacyDuck ? L.T("la derivazione storica (formato 2)") : "Argon2id")}")
+            : L.T("non attiva: la nota è in chiaro nella cartella dei dati");
         FactSaved.Text = SaveStatus.Of(_ws.HasUnsaved || _ws.IsWriting, _ws.LastSaved, _ws.SaveProblem, _ws.Settings.AutosaveEnabled).Text;
-        DataSize.Text = "Si conta quanto occupa…";
+        DataSize.Text = L.T("Si conta quanto occupa…");
         (long Bytes, int Files) folder = await Task.Run(() => AppFacts.Folder(AppPaths.Folder));
         DataSize.Text = AppFacts.FolderText(folder);
     }
@@ -614,7 +646,7 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
         catch (Exception problem) when (problem is Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException or DllNotFoundException or System.Runtime.InteropServices.COMException)
         {
-            return "WebView2 non trovato: la mappa e il calendario non si aprono";
+            return L.T("WebView2 non trovato: la mappa e il calendario non si aprono");
         }
     }
 
@@ -623,21 +655,21 @@ public partial class SettingsPage : UserControl, IDuckPage
     {
         string text = string.Join(Environment.NewLine,
             $"DuckNote {FactVersion.Text}",
-            $"Sistema: {FactSystem.Text}",
+            L.F($"Sistema: {FactSystem.Text}"),
             $"Runtime: {FactRuntime.Text}",
-            $"Motore web: {FactEngine.Text}",
-            $"Nella nota: {FactNote.Text.Replace(Environment.NewLine, " · ", StringComparison.Ordinal)}",
-            $"Indirizzi: {FactHosts.Text}",
-            $"Cassaforte: {FactVault.Text}");
+            L.F($"Motore web: {FactEngine.Text}"),
+            L.F($"Nella nota: {FactNote.Text.Replace(Environment.NewLine, " · ", StringComparison.Ordinal)}"),
+            L.F($"Indirizzi: {FactHosts.Text}"),
+            L.F($"Cassaforte: {FactVault.Text}"));
 
         try
         {
             Clipboard.SetText(text);
-            _ws.Say("Informazioni copiate: versione, sistema e contenuto, senza percorsi né nomi.");
+            _ws.Say(L.T("Informazioni copiate: versione, sistema e contenuto, senza percorsi né nomi."));
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {
-            _ws.Say("Gli appunti sono occupati da un altro programma: riprova.");
+            _ws.Say(L.T("Gli appunti sono occupati da un altro programma: riprova."));
         }
     }
 
@@ -648,11 +680,11 @@ public partial class SettingsPage : UserControl, IDuckPage
 
         try
         {
-            Fingerprint.Text = path is null ? "non disponibile" : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+            Fingerprint.Text = path is null ? L.T("non disponibile") : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            Fingerprint.Text = "non leggibile: " + problem.Message;
+            Fingerprint.Text = L.T("non leggibile: ") + problem.Message;
         }
     }
 
@@ -665,15 +697,15 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
         catch (Exception problem) when (problem is System.ComponentModel.Win32Exception or IOException)
         {
-            _ws.Say("La cartella non si apre: " + problem.Message);
+            _ws.Say(L.T("La cartella non si apre: ") + problem.Message);
         }
     }
 
     private void OnWipe(object sender, RoutedEventArgs e)
     {
-        if (!DuckDialog.Confirm(Window.GetWindow(this), "Cancellare tutti i dati?",
-                $"Ogni file in {AppPaths.Folder} viene sovrascritto e rimosso: nota, copie, impostazioni, scansioni e cassaforte. Non si torna indietro.",
-                "Cancella tutto", danger: true))
+        if (!DuckDialog.Confirm(Window.GetWindow(this), L.T("Cancellare tutti i dati?"),
+                L.F($"Ogni file in {AppPaths.Folder} viene sovrascritto e rimosso: nota, copie, impostazioni, scansioni e cassaforte. Non si torna indietro."),
+                L.T("Cancella tutto"), danger: true))
         {
             return;
         }

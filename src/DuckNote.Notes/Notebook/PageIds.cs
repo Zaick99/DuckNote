@@ -3,7 +3,7 @@ namespace DuckNote.Notes.Notebook;
 /// <summary>Identificativi e nomi delle pagine: brevi, solo lettere e cifre, senza caratteri di controllo.</summary>
 public static class PageIds
 {
-    public const string Untitled = "Senza titolo";
+    public static string Untitled => L.T("Senza titolo");
 
     public static string Fresh() => Guid.NewGuid().ToString("n")[..12];
 

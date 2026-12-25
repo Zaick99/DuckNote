@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    La lingua dell'interfaccia. I testi nel codice sono in italiano e fanno da chiave; en.json e'
+    il catalogo inglese, uno per tutto: C#, XAML e pagine web (Web e Editor ne prendono solo le
+    voci che usano, quando si impacchettano).
+  -->
+  <PropertyGroup>
+    <RootNamespace>DuckNote.Words</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="en.json" LogicalName="DuckNote.Words.en.json" />
+  </ItemGroup>
+
+</Project>

@@ -2,6 +2,8 @@
 // Tutto quello che entra (dal file, da un incolla, da un messaggio della finestra) passa da
 // normalize*: il resto del codice puo' fidarsi della forma e dei limiti.
 
+import { L } from '../common/words.js';
+
 export const GRID = 8;
 
 // ------------------------------------------------------------------ misure delle schede
@@ -60,24 +62,24 @@ export const MIN_ZOOM = 0.15;
 export const MAX_ZOOM = 3;
 
 export const KINDS = [
-  { id: 'internet', label: 'Internet', tone: 'Blue' },
-  { id: 'firewall', label: 'Firewall', tone: 'Pink' },
-  { id: 'router', label: 'Router', tone: 'Blue' },
+  { id: 'internet', label: L.T('Internet'), tone: 'Blue' },
+  { id: 'firewall', label: L.T('Firewall'), tone: 'Pink' },
+  { id: 'router', label: L.T('Router'), tone: 'Blue' },
   { id: 'switch', label: 'Switch', tone: 'Teal' },
-  { id: 'ap', label: 'Access point', tone: 'Purple' },
-  { id: 'server', label: 'Server', tone: 'Indigo' },
+  { id: 'ap', label: L.T('Access point'), tone: 'Purple' },
+  { id: 'server', label: L.T('Server'), tone: 'Indigo' },
   { id: 'nas', label: 'NAS', tone: 'Indigo' },
   { id: 'pc', label: 'PC', tone: 'Gray' },
-  { id: 'laptop', label: 'Portatile', tone: 'Gray' },
-  { id: 'phone', label: 'Telefono', tone: 'Teal' },
-  { id: 'printer', label: 'Stampante', tone: 'Yellow' },
-  { id: 'camera', label: 'Telecamera', tone: 'Yellow' },
+  { id: 'laptop', label: L.T('Portatile'), tone: 'Gray' },
+  { id: 'phone', label: L.T('Telefono'), tone: 'Teal' },
+  { id: 'printer', label: L.T('Stampante'), tone: 'Yellow' },
+  { id: 'camera', label: L.T('Telecamera'), tone: 'Yellow' },
   { id: 'iot', label: 'IoT', tone: 'Teal' },
   { id: 'ups', label: 'UPS', tone: 'Green' },
-  { id: 'hypervisor', label: 'Virtualizzatore', tone: 'Orange' },
-  { id: 'vm', label: 'Macchina virtuale', tone: 'Indigo' },
-  { id: 'container', label: 'Container', tone: 'Blue' },
-  { id: 'other', label: 'Altro', tone: 'Gray' },
+  { id: 'hypervisor', label: L.T('Virtualizzatore'), tone: 'Orange' },
+  { id: 'vm', label: L.T('Macchina virtuale'), tone: 'Indigo' },
+  { id: 'container', label: L.T('Container'), tone: 'Blue' },
+  { id: 'other', label: L.T('Altro'), tone: 'Gray' },
 ];
 export const KIND = Object.fromEntries(KINDS.map((kind) => [kind.id, kind]));
 
@@ -106,13 +108,13 @@ export const PORT_PRESETS = {
 };
 
 export const CABLES = [
-  { id: 'eth', label: 'Rame' },
-  { id: 'fiber', label: 'Fibra' },
+  { id: 'eth', label: L.T('Rame') },
+  { id: 'fiber', label: L.T('Fibra') },
   { id: 'wifi', label: 'Wi-Fi' },
   { id: 'vpn', label: 'VPN' },
   { id: 'wan', label: 'WAN' },
   // fra un virtualizzatore e le sue VM o i suoi container: non passa da una presa
-  { id: 'virt', label: 'Virtuale' },
+  { id: 'virt', label: L.T('Virtuale') },
 ];
 export const CABLE = Object.fromEntries(CABLES.map((cable) => [cable.id, cable]));
 
@@ -158,7 +160,7 @@ function num(value, min, max, fallback) {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
-export function blankMap(name = 'Rete') {
+export function blankMap(name = L.T('Rete')) {
   return { id: uid('m'), name, nodes: [], links: [], zones: [], vlans: [], view: null, orient: 'down', people: [] };
 }
 
@@ -203,11 +205,11 @@ export function normalizeMap(raw) {
   const owners = new Set(people.map((person) => person.id));
   for (const node of nodes) if (node.owner && !owners.has(node.owner)) node.owner = '';
   const view = source.view && typeof source.view === 'object'
-    ? { x: num(source.view.x, -COORD, COORD, 0), y: num(source.view.y, -COORD, COORD, 0), k: num(source.view.k, MIN_ZOOM, MAX_ZOOM, 1) }
+    ? { x: num(source.view.x, -COORD, COORD, 0), y: num(source.view.y, -COORD, COORD, 0), k: num(source.view.k, MIN_ZOOM, MAX_ZOOM, 1), ...(source.view.fit ? { fit: 1 } : {}) }
     : null;
   // il verso di Disponi (e dove stanno le bolle): dall'alto in basso, o da sinistra a destra
   const orient = source.orient === 'right' ? 'right' : 'down';
-  return { id, name: str(source.name, 60) || 'Rete', nodes, links, zones, vlans, view, orient, people };
+  return { id, name: str(source.name, 60) || L.T('Rete'), nodes, links, zones, vlans, view, orient, people };
 }
 
 /**

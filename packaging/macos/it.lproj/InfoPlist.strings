@@ -1,0 +1,3 @@
+/* Le richieste di permesso di macOS in italiano; in inglese stanno in Info.plist. */
+"NSLocalNetworkUsageDescription" = "DuckNote controlla gli indirizzi scritti nella nota e analizza la rete locale: ping, porte aperte, nomi (DNS, NetBIOS, mDNS) e servizi degli host.";
+"NSDocumentsFolderUsageDescription" = "DuckNote tiene i libri della nota nella cartella Documenti/DuckNote: un libro per cartella, una pagina per file.";

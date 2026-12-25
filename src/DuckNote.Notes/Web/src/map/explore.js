@@ -13,16 +13,17 @@ import {
   vlanText, panelFrom, modelText, kindFromCapabilities, wireless, proposalsFor, wanName, wanState,
 } from './snmp.js';
 import { arrange, byRank, forest, layoutUnder } from './layout.js';
+import { L } from '../common/words.js';
 
 /** I gruppi del piano, nell'ordine in cui si vedono, e se partono scelti. */
 export const GROUPS = [
-  { id: 'devices', title: 'Apparati di rete', on: true },
-  { id: 'links', title: 'Cavi fra gli apparati', on: true },
-  { id: 'hosts', title: 'Host sulle porte', on: true },
-  { id: 'unmanaged', title: 'Switch non gestiti', on: true },
-  { id: 'wifi', title: 'Client Wi-Fi', on: false },
-  { id: 'quiet', title: 'Host senza indirizzo', on: false },
-  { id: 'fill', title: 'Schede e cavi già sulla mappa', on: true },
+  { id: 'devices', title: L.T('Apparati di rete'), on: true },
+  { id: 'links', title: L.T('Cavi fra gli apparati'), on: true },
+  { id: 'hosts', title: L.T('Host sulle porte'), on: true },
+  { id: 'unmanaged', title: L.T('Switch non gestiti'), on: true },
+  { id: 'wifi', title: L.T('Client Wi-Fi'), on: false },
+  { id: 'quiet', title: L.T('Host senza indirizzo'), on: false },
+  { id: 'fill', title: L.T('Schede e cavi già sulla mappa'), on: true },
   { id: 'vlans', title: 'VLAN', on: true },
 ];
 
@@ -56,7 +57,7 @@ const crowded = (index, key) => !!key && index.has(key) && index.get(key) === nu
 /** Sulla mappa c'e' (una volta o piu'). */
 const listed = (index, key) => !!key && index.has(key);
 /** Una porta come si dice: «porta 10» (anche per «Port 10» degli switch UniFi), «porta Gi1/0/3». */
-const portWords = (label) => `porta ${String(label).replace(/^port\s*(?=\d)/i, '')}`;
+const portWords = (label) => L.T`porta ${String(label).replace(/^port\s*(?=\d)/i, '')}`;
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const byLabel = (p, q) => p.localeCompare(q, 'it', { numeric: true });
 const snap = (value) => Math.round(value / GRID) * GRID;
@@ -126,7 +127,7 @@ function neighborData(neighbor, scan, network) {
   const model = modelText(neighbor.vendor, neighbor.model).slice(0, 160);
   return {
     kind,
-    name: systemName(neighbor.name) || (String(scan?.name ?? '').trim() ? nameFromScan(scan) : '') || model || neighbor.address || KIND[kind]?.label || 'Apparato',
+    name: systemName(neighbor.name) || (String(scan?.name ?? '').trim() ? nameFromScan(scan) : '') || model || neighbor.address || KIND[kind]?.label || L.T('Apparato'),
     host: neighbor.address || String(scan?.ip || scan?.key || ''),
     mac: neighbor.mac,
     model,
@@ -143,7 +144,7 @@ function hostData(mac, ip, scan, vendor, radio, known = '') {
   const named = String(scan?.name ?? '').trim() ? nameFromScan(scan) : '';
   return {
     kind: scan ? kindFromScan(scan) : kindFromVendor(vendor, mac, radio),
-    name: known || named || vendor || ip || `Host ${mac.slice(-5).replace(':', '')}`,
+    name: known || named || vendor || ip || L.T`Host ${mac.slice(-5).replace(':', '')}`,
     host: ip || String(scan?.ip || scan?.key || ''),
     mac,
     model: vendor,
@@ -154,9 +155,9 @@ function hostData(mac, ip, scan, vendor, radio, known = '') {
 function unmanagedData(count, why) {
   return {
     kind: 'switch',
-    name: 'Switch non gestito',
+    name: L.T('Switch non gestito'),
     ports: SIZES.find((size) => size >= count) ?? 48,
-    notes: `Dedotto dall'esplorazione SNMP: ${why}.`,
+    notes: L.T`Dedotto dall'esplorazione SNMP: ${why}.`,
   };
 }
 
@@ -215,7 +216,7 @@ export function explorePlan(map, reports, context = {}) {
     fresh.set(ref, { ref, group, needs: null, data, ...extra });
     return ref;
   };
-  const nameOf = (ref) => fresh.get(ref)?.data.name || byId.get(ref)?.name || KIND[byId.get(ref)?.kind]?.label || 'apparato';
+  const nameOf = (ref) => fresh.get(ref)?.data.name || byId.get(ref)?.name || KIND[byId.get(ref)?.kind]?.label || L.T('apparato');
 
   // gli apparati letti: sulla mappa (lo stesso indirizzo, seriale, MAC o nome) o nuovi
   const taken = new Set();
@@ -365,8 +366,8 @@ export function explorePlan(map, reports, context = {}) {
     const key = [device.ref, ...list.map((one) => one.target.ref)].sort().join('|');
     let ref = junctions.get(key);
     if (!ref) {
-      ref = create('unmanaged', unmanagedData(list.length + 1, `sulla ${portWords(mine || at)} di «${nameOf(device.ref)}» si presentano ${list.length} apparati`), {
-        where: `${portWords(mine || at)} di «${nameOf(device.ref)}»: ${list.length} apparati che si presentano`,
+      ref = create('unmanaged', unmanagedData(list.length + 1, L.T`sulla ${portWords(mine || at)} di «${nameOf(device.ref)}» si presentano ${list.length} apparati`), {
+        where: L.T`${portWords(mine || at)} di «${nameOf(device.ref)}»: ${list.length} apparati che si presentano`,
       });
       fresh.get(ref).needs = device.ref;
       junctions.set(key, ref);
@@ -569,8 +570,8 @@ export function explorePlan(map, reports, context = {}) {
       }
       continue;
     }
-    const ref = create('unmanaged', unmanagedData(members.length + 1, `sulla ${portWords(mine)} di «${nameOf(device.ref)}» passano ${members.length} apparati e nessuno si presenta`), {
-      where: `${portWords(mine)} di «${nameOf(device.ref)}»: ${members.length} apparati`,
+    const ref = create('unmanaged', unmanagedData(members.length + 1, L.T`sulla ${portWords(mine)} di «${nameOf(device.ref)}» passano ${members.length} apparati e nessuno si presenta`), {
+      where: L.T`${portWords(mine)} di «${nameOf(device.ref)}»: ${members.length} apparati`,
     });
     fresh.get(ref).needs = device.ref;
     attach(device.ref, { ref }, { mine, ...port, via: 'mac' });
@@ -786,25 +787,25 @@ export function knowledgeOf(map, reports, { hostOf = () => null, seed = null } =
 export function knowledgeLines(known, { wans = false } = {}) {
   if (!known) return [];
   const out = [];
-  const sample = (items, most) => `${items.slice(0, most).join(', ')}${items.length > most ? ` e ${items.length - most === 1 ? 'un altro' : `altri ${items.length - most}`}` : ''}`;
+  const sample = (items, most) => `${items.slice(0, most).join(', ')}${items.length > most ? L.T` e ${items.length - most === 1 ? L.T('un altro') : L.T`altri ${items.length - most}`}` : ''}`;
   const { devices, clients, vlans } = known;
   if (devices.total) {
-    const there = devices.mapped === devices.total ? 'tutti già sulla mappa' : devices.mapped ? `${devices.mapped} già sulla mappa` : 'nessuno sulla mappa';
-    out.push({ id: 'devices', title: 'Apparati di rete', count: devices.total, detail: [sample(devices.names, 3), there].filter(Boolean).join(' · ') });
+    const there = devices.mapped === devices.total ? L.T('tutti già sulla mappa') : devices.mapped ? L.T`${devices.mapped} già sulla mappa` : L.T('nessuno sulla mappa');
+    out.push({ id: 'devices', title: L.T('Apparati di rete'), count: devices.total, detail: [sample(devices.names, 3), there].filter(Boolean).join(' · ') });
   }
   if (clients.total) {
     const said = [
-      clients.wifi ? `${clients.wifi} in Wi-Fi` : '',
-      clients.named ? `${clients.named} con il nome` : '',
-      clients.mapped === clients.total ? 'tutti sulla mappa' : clients.mapped ? `${clients.mapped} sulla mappa` : 'nessuno sulla mappa',
+      clients.wifi ? L.T`${clients.wifi} in Wi-Fi` : '',
+      clients.named ? L.T`${clients.named} con il nome` : '',
+      clients.mapped === clients.total ? L.T('tutti sulla mappa') : clients.mapped ? L.T`${clients.mapped} sulla mappa` : L.T('nessuno sulla mappa'),
     ].filter(Boolean);
-    out.push({ id: 'clients', title: 'Client', count: clients.total, detail: said.join(' · ') });
+    out.push({ id: 'clients', title: L.T('Client'), count: clients.total, detail: said.join(' · ') });
   }
   if (vlans.length) {
-    out.push({ id: 'vlans', title: 'Reti (VLAN)', count: vlans.length, detail: sample(vlans.map((one) => (one.name ? `${one.id} ${one.name}` : String(one.id))), 4) });
+    out.push({ id: 'vlans', title: L.T('Reti (VLAN)'), count: vlans.length, detail: sample(vlans.map((one) => (one.name ? `${one.id} ${one.name}` : String(one.id))), 4) });
   }
   if (wans && known.wans.length) {
-    out.push({ id: 'wans', title: 'Linee Internet', count: known.wans.length, detail: known.wans.map((one) => `${wanName(one)} ${wanState(one).label.toLowerCase()}`).join(', ') });
+    out.push({ id: 'wans', title: L.T('Linee Internet'), count: known.wans.length, detail: known.wans.map((one) => `${wanName(one)} ${wanState(one).label.toLowerCase()}`).join(', ') });
   }
   return out;
 }
@@ -821,11 +822,11 @@ export function pickPlan(plan, chosen) {
 
 /** I gruppi del piano che hanno qualcosa, per la finestra: { id, title, on, count, detail }. */
 export function summarize(plan, map) {
-  const names = new Map(map.nodes.map((node) => [node.id, node.name || KIND[node.kind]?.label || 'Apparato']));
-  for (const one of plan.nodes) names.set(one.ref, one.data.name || KIND[one.data.kind]?.label || 'Apparato');
+  const names = new Map(map.nodes.map((node) => [node.id, node.name || KIND[node.kind]?.label || L.T('Apparato')]));
+  for (const one of plan.nodes) names.set(one.ref, one.data.name || KIND[one.data.kind]?.label || L.T('Apparato'));
   const cables = new Map(map.links.map((link) => [link.id, link]));
-  const sample = (items, most) => `${items.slice(0, most).join(' · ')}${items.length > most ? ` · e ${items.length - most === 1 ? 'un altro' : `altri ${items.length - most}`}` : ''}`;
-  const end = (ref, port) => `${names.get(ref) ?? 'apparato'}${port ? ` ${port}` : ''}`;
+  const sample = (items, most) => `${items.slice(0, most).join(' · ')}${items.length > most ? L.T` · e ${items.length - most === 1 ? L.T('un altro') : L.T`altri ${items.length - most}`}` : ''}`;
+  const end = (ref, port) => `${names.get(ref) ?? L.T('apparato')}${port ? ` ${port}` : ''}`;
   const out = [];
   for (const group of GROUPS) {
     let items;
@@ -836,7 +837,7 @@ export function summarize(plan, map) {
     } else if (group.id === 'fill') {
       items = plan.patches.map((one) => {
         const cable = cables.get(one.id);
-        return cable ? `cavo ${names.get(cable.a) ?? ''} ↔ ${names.get(cable.b) ?? ''}` : names.get(one.id) ?? '';
+        return cable ? L.T`cavo ${names.get(cable.a) ?? ''} ↔ ${names.get(cable.b) ?? ''}` : names.get(one.id) ?? '';
       }).filter(Boolean);
     } else if (group.id === 'vlans') {
       items = plan.vlans.map((one) => (one.name ? `${one.id} ${one.name}` : String(one.id)));

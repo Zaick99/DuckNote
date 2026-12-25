@@ -18,7 +18,7 @@ public sealed class CommandPalette : Window
     private readonly PaletteIndex _index;
     private readonly TextBox _box = new() { FontSize = 15, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(6, 6, 6, 6) };
     private readonly StackPanel _list = new();
-    private readonly TextBlock _empty = new() { Text = "Niente con queste parole.", Margin = new Thickness(12, 10, 12, 10), FontSize = 12, Visibility = Visibility.Collapsed };
+    private readonly TextBlock _empty = new() { Text = L.T("Niente con queste parole."), Margin = new Thickness(12, 10, 12, 10), FontSize = 12, Visibility = Visibility.Collapsed };
     private readonly ScrollViewer _scroll = new() { MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly List<(Border Row, PaletteHit Hit)> _rows = [];
     private int _chosen = -1;
@@ -41,12 +41,12 @@ public sealed class CommandPalette : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = owner.Left + Math.Max(0, (owner.ActualWidth - Width) / 2);
         Top = owner.Top + 60;
-        Title = "Vai a";
+        Title = L.T("Vai a");
 
         _box.SetResourceReference(ForegroundProperty, "Label");
         _box.SetResourceReference(TextBox.CaretBrushProperty, "Accent");
         _empty.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
-        TextBlock hint = new() { Text = "Cerca fogli, apparati, mappe, scadenze, host o comandi", FontSize = 15, Margin = new Thickness(9, 6, 0, 0), IsHitTestVisible = false };
+        TextBlock hint = new() { Text = L.T("Cerca pagine, apparati, mappe, scadenze, host o comandi"), FontSize = 15, Margin = new Thickness(9, 6, 0, 0), IsHitTestVisible = false };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
         Grid field = new() { Children = { hint, _box } };
         _box.TextChanged += (_, _) =>
@@ -157,7 +157,16 @@ public sealed class CommandPalette : Window
         _rows.Clear();
         PaletteKind? group = null;
 
-        foreach (PaletteHit hit in _index.Find(_box.Text))
+        IReadOnlyList<PaletteHit> hits = _index.Find(_box.Text);
+
+        if (hits.Count > 0 && hits[0].Near)
+        {
+            TextBlock near = new() { Text = L.T("Niente di uguale: questi somigliano"), FontSize = 11.5, Margin = new Thickness(10, 4, 0, 2) };
+            near.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
+            _list.Children.Add(near);
+        }
+
+        foreach (PaletteHit hit in hits)
         {
             if (hit.Entry.Kind != group)
             {

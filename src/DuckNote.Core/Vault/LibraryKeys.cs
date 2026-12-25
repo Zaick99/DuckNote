@@ -107,7 +107,7 @@ public sealed class LibraryKeys : IDisposable
 
         if (_keys.Count >= MostKeys)
         {
-            throw new InvalidOperationException("Troppe chiavi dei libri: prima si finisce di cambiare quella di prima.");
+            throw new InvalidOperationException(L.T("Troppe chiavi dei libri: prima si finisce di cambiare quella di prima."));
         }
 
         Add(RandomNumberGenerator.GetBytes(KeyLength));
@@ -199,6 +199,32 @@ public sealed class LibraryKeys : IDisposable
 
         return null;
     }
+
+    /// <summary>
+    /// Il file e' chiuso con una di queste chiavi? No: e' di un'altra cassaforte (un altro computer
+    /// sulla stessa cartella). Un file chiuso con una di queste e che non si apre e' rovinato.
+    /// </summary>
+    public bool Knows(ReadOnlySpan<byte> file)
+    {
+        if (file.Length < HeadLength || Encoding.ASCII.GetString(file[..FileMark.Length]) != FileMark)
+        {
+            return false;
+        }
+
+        foreach ((byte[] id, SecretKey _) in _keys)
+        {
+            if (file.Slice(FileMark.Length, IdLength).SequenceEqual(id))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Un file dei libri cifrato (da questa o da un'altra cassaforte).</summary>
+    public static bool IsSealedFile(ReadOnlySpan<byte> file) =>
+        file.Length >= HeadLength && Encoding.ASCII.GetString(file[..FileMark.Length]) == FileMark;
 
     /// <summary>Il file e' chiuso con la chiave di adesso (non serve riscriverlo per un cambio di chiave).</summary>
     public bool IsCurrent(byte[] file) =>

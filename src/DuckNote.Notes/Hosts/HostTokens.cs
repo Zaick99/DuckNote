@@ -83,6 +83,11 @@ public static class HostTokens
         // e "10.0.0.1" non deve tornare fuori anche come pezzo di un nome.
         foreach (Regex pattern in (Regex[])[Ipv6, Ipv4, Fqdn])
         {
+            // quelli gia' trovati sono in ordine e anche questi arrivano in ordine: si scorrono
+            // insieme, una volta sola (un paragrafo di 2 MB con migliaia di indirizzi non rallenta)
+            int before = found.Count;
+            int next = 0;
+
             foreach (Match match in pattern.Matches(text))
             {
                 if (ReferenceEquals(pattern, Fqdn) && !IsDomain(match.Value))
@@ -92,14 +97,22 @@ public static class HostTokens
 
                 HostToken token = new(match.Index, match.Length, match.Value);
 
-                if (!found.Exists(other => token.Start < other.End && token.End > other.Start))
+                while (next < before && found[next].End <= token.Start)
+                {
+                    next++;
+                }
+
+                if (next >= before || found[next].Start >= token.End)
                 {
                     found.Add(token);
                 }
             }
-        }
 
-        found.Sort((a, b) => a.Start.CompareTo(b.Start));
+            if (before > 0 && found.Count > before)
+            {
+                found.Sort((a, b) => a.Start.CompareTo(b.Start));
+            }
+        }
 
         return found;
     }

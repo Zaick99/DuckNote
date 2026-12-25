@@ -257,11 +257,11 @@ public static class SnmpV3
     {
         if (at >= parent.End)
         {
-            throw new FormatException("Elemento mancante.");
+            throw new FormatException(L.T("Elemento mancante."));
         }
 
         SnmpPdu.Element element = SnmpPdu.Read(data, ref at);
-        return element.End > parent.End ? throw new FormatException("Elemento fuori dal contenitore.") : element;
+        return element.End > parent.End ? throw new FormatException(L.T("Elemento fuori dal contenitore.")) : element;
     }
 
     private static ReadOnlySpan<byte> Content(ReadOnlySpan<byte> data, SnmpPdu.Element element) => data.Slice(element.Start, element.Length);

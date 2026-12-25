@@ -23,7 +23,7 @@ namespace DuckNote.Notes.Sheets;
 /// </summary>
 public static partial class SheetXaml
 {
-    private static readonly XNamespace Ns = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    internal static readonly XNamespace Ns = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
     public const string MonoFonts = "SF Mono, Cascadia Mono, Consolas, Menlo, Courier New";
 
@@ -50,12 +50,17 @@ public static partial class SheetXaml
 
         try
         {
-            string text = Encoding.UTF8.GetString(xaml).TrimStart('﻿');
+            if (!XmlText.Fits(xaml))
+            {
+                throw new XmlException(L.T("Troppi elementi uno dentro l'altro: non è una pagina."));
+            }
+
+            string text = Encoding.UTF8.GetString(XmlText.Repair(xaml)).TrimStart('﻿');
             XDocument xml = XDocument.Parse(text, LoadOptions.PreserveWhitespace);
 
             if (xml.Root is { } root)
             {
-                ReadBlocks(root.Name.LocalName is "Paragraph" or "Table" or "List" ? [root] : root.Elements(), doc.Blocks);
+                return Read(root);
             }
         }
         catch (XmlException)
@@ -63,6 +68,20 @@ public static partial class SheetXaml
             // un foglio rovinato non ferma la nota: resta vuoto
             readable = false;
         }
+
+        doc.Blocks.Add(SheetLine.Empty());
+
+        return doc;
+    }
+
+    /// <summary>Il foglio da uno XAML gia' aperto (<paramref name="root"/> si spiana sul posto).</summary>
+    internal static SheetDoc Read(XElement root)
+    {
+        SheetDoc doc = new();
+
+        // i colori dei fogli scritti da Windows possono stare in un elemento loro
+        FlatXaml.Flatten(root);
+        ReadBlocks(root.Name.LocalName is "Paragraph" or "Table" or "List" ? [root] : root.Elements(), doc.Blocks);
 
         if (doc.Blocks.Count == 0)
         {
@@ -386,10 +405,12 @@ public static partial class SheetXaml
             colour = colour is "CodeFg" or "Label" ? null : colour;
         }
 
-        // colori che non sono dell'utente: il collegamento blu, gli indirizzi dipinti col loro stato
-        if (style.Link is not null && colour is "Blue")
+        // colori che non sono dell'utente: il collegamento blu, gli indirizzi dipinti col loro stato;
+        // e la riga sotto a un collegamento, che WPF scrive nel file, e' il suo aspetto
+        if (style.Link is not null)
         {
-            colour = null;
+            colour = colour is "Blue" ? null : colour;
+            marks &= ~TextMarks.Underline;
         }
 
         if (colour is "Green" or "Red" or "LabelQuaternary" or "LabelTertiary" && style.Mono && HostTokens.Only(text) is not null)
@@ -597,15 +618,7 @@ public static partial class SheetXaml
 
         xaml.Append('>');
 
-        string? mark = line.Kind switch
-        {
-            LineKind.Bullet => Dot,
-            LineKind.Number => Math.Max(1, number).ToString(CultureInfo.InvariantCulture) + "." + Gap,
-            LineKind.Todo => line.Done ? Checked : Unchecked,
-            _ => null
-        };
-
-        if (mark is not null)
+        if (MarkOf(line, number) is { } mark)
         {
             xaml.Append("<Run FontFamily=\"").Append(MonoFonts).Append("\" Foreground=\"")
                 .Append(line.Kind == LineKind.Todo && line.Done ? ThemeColours.Written("Green") : tertiary)
@@ -615,6 +628,15 @@ public static partial class SheetXaml
         WritePieces(xaml, line.Pieces, done: line.Kind == LineKind.Todo && line.Done);
         xaml.Append("</Paragraph>");
     }
+
+    /// <summary>Il segno in testa alla riga (il punto, il numero, la casella), o null se non ne ha.</summary>
+    internal static string? MarkOf(SheetLine line, int number) => line.Kind switch
+    {
+        LineKind.Bullet => Dot,
+        LineKind.Number => Math.Max(1, number).ToString(CultureInfo.InvariantCulture) + "." + Gap,
+        LineKind.Todo => line.Done ? Checked : Unchecked,
+        _ => null
+    };
 
     private static void WritePieces(StringBuilder xaml, IReadOnlyList<Piece> pieces, bool done)
     {
@@ -758,5 +780,6 @@ public static partial class SheetXaml
         xaml.Append("</TableRowGroup></Table>");
     }
 
-    private static string Escape(string text) => SecurityElement.Escape(text) ?? string.Empty;
+    /// <summary>Il testo per l'XML, senza i caratteri che lo renderebbero illeggibile (vedi <see cref="XmlText"/>).</summary>
+    private static string Escape(string text) => SecurityElement.Escape(XmlText.Clean(text)) ?? string.Empty;
 }

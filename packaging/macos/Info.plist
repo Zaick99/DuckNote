@@ -4,7 +4,12 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key>
-  <string>it</string>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>it</string>
+  </array>
   <key>CFBundleName</key>
   <string>DuckNote</string>
   <key>CFBundleDisplayName</key>
@@ -35,13 +40,14 @@
   <false/>
   <key>NSSupportsAutomaticGraphicsSwitching</key>
   <true/>
-  <!-- da macOS 15 parlare con la rete locale richiede il permesso: senza questa frase la
+  <!-- le frasi in italiano stanno in it.lproj/InfoPlist.strings: macOS sceglie con la sua lingua.
+       Da macOS 15 parlare con la rete locale richiede il permesso: senza questa frase la
        richiesta non compare e ping, porte e nomi degli host della LAN falliscono in silenzio -->
   <key>NSLocalNetworkUsageDescription</key>
-  <string>DuckNote controlla gli indirizzi scritti nella nota e analizza la rete locale: ping, porte aperte, nomi (DNS, NetBIOS, mDNS) e servizi degli host.</string>
+  <string>DuckNote checks the addresses written in the note and scans the local network: ping, open ports, names (DNS, NetBIOS, mDNS) and services of the hosts.</string>
   <!-- i libri stanno in ~/Documents/DuckNote: macOS lo chiede una volta, con questa frase -->
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>DuckNote tiene i libri della nota nella cartella Documenti/DuckNote: un libro per cartella, una pagina per file.</string>
+  <string>DuckNote keeps the books of the note in the folder Documents/DuckNote: one folder per book, one file per page.</string>
   <key>NSHumanReadableCopyright</key>
   <string>DuckNote</string>
 </dict>

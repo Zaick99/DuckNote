@@ -12,6 +12,7 @@ using DuckNote.Notes.Notebook;
 using DuckNote.Notes.Scanning;
 using DuckNote.Notes.Settings;
 using DuckNote.Notes.Sheets;
+using DuckNote.Notes.Status;
 
 namespace DuckNote.Desktop;
 
@@ -21,7 +22,7 @@ namespace DuckNote.Desktop;
 /// quando. E' il Workspace della versione WPF, con la nota fatta di <see cref="SheetDoc"/>
 /// invece che di FlowDocument: stesso file, stessa cassaforte, stesse regole.
 /// </summary>
-public sealed class Workspace
+public sealed partial class Workspace
 {
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer _fresh = new() { Interval = TimeSpan.FromMilliseconds(1600) };
@@ -92,6 +93,9 @@ public sealed class Workspace
 
         _monitor.Tick += async (_, _) =>
         {
+            NextCheck = DateTime.UtcNow + _monitor.Interval;
+            MonitorChanged?.Invoke();
+
             // gli indirizzi gia' in tabella: non la parola che si sta ancora scrivendo; con loro
             // gli host dei gruppi col monitoraggio acceso
             if (Session.IsRunning || IsLocked || Monitored() is not { Count: > 0 } hosts)
@@ -107,7 +111,7 @@ public sealed class Workspace
             if (Vault.IsOpen && Settings.AutoLockMinutes > 0
                 && (DateTime.UtcNow - _lastActivity).TotalMinutes >= Settings.AutoLockMinutes)
             {
-                string reason = $"ferma da {Settings.AutoLockMinutes} minuti";
+                string reason = Settings.AutoLockMinutes == 1 ? L.T("ferma da un minuto") : L.F($"ferma da {Settings.AutoLockMinutes} minuti");
 
                 if (LockRequested is { } ask)
                 {
@@ -121,7 +125,7 @@ public sealed class Workspace
             }
         };
 
-        Session.Finished += _ =>
+        Session.Finished += (_, _) =>
         {
             Session.MarkInSheets(SheetHosts());
             Session.MarkOnMap(MapHosts());
@@ -168,7 +172,7 @@ public sealed class Workspace
         {
             if (what != "nota")
             {
-                Dispatcher.UIThread.Post(() => Say("Salvataggio non riuscito: " + DuckNote.Notes.Status.SaveStatus.Why(problem, autosave: false)));
+                Dispatcher.UIThread.Post(() => Say(L.T("Salvataggio non riuscito: ") + DuckNote.Notes.Status.SaveStatus.Why(problem, autosave: false)));
             }
         };
     }
@@ -269,7 +273,7 @@ public sealed class Workspace
         access.Certificates[host] = value;
         Settings.Save();
         string pretty = DuckNote.Scan.Api.ApiCertificateCheck.Pretty(value);
-        Say($"Accesso «{profile}»: ricordato il certificato di {host} ({(pretty.Length > 23 ? pretty[..23] + "…" : pretty)}). Da ora per {host} vale solo questo.");
+        Say(L.F($"Accesso «{profile}»: ricordato il certificato di {host} ({(pretty.Length > 23 ? pretty[..23] + "…" : pretty)}). Da ora per {host} vale solo questo."));
     }
 
     public Notebook Book { get; private set; } = Notebook.Of(SheetDoc.Blank());
@@ -378,32 +382,42 @@ public sealed class Workspace
     public void OpenNote()
     {
         _io.Drain();
+        _generation++;
+        _outsideSeen = 0;
         byte[]? stored = Vault.IsOpen ? Vault.Note : ReadPlain(AppPaths.Note);
         DuckNote.Notes.Library.LibraryOpened? opened = Vault.IsDamaged ? null : Disk.Open();
         bool fresh = false;
+        bool retold = false;
         _treeWarned = Disk.TreeProblem is not null;
 
         if (Vault.IsDamaged)
         {
             Book = Notebook.Of(Welcome.Damaged());
-            Say("Contenitore danneggiato: salvataggio sospeso.");
+            Say(L.T("Contenitore danneggiato: salvataggio sospeso."));
         }
         else if (Notebook.Load(opened?.Archive) is { } saved)
         {
             Book = saved;
+            retold = Book.Retell();
             StartTrash(opened!.Archive);
+            StartKeeping(opened!);
             string said = Disk.Describe(opened!);
-            Say(said.Length > 0 ? said : Vault.IsOpen ? "Nota aperta dalla cassaforte." : "Nota aperta.");
+            Say(said.Length > 0 ? said : Vault.IsOpen ? L.T("Nota aperta dalla cassaforte.") : L.T("Nota aperta."));
         }
         else
         {
-            Book = Notebook.Of(Welcome.Note());
+            Book = Notebook.Of(Welcome.Note(), Welcome.Title);
             fresh = true;
-            Say(stored is { Length: > 0 } ? "La nota salvata non si legge: ne apro una nuova (la vecchia resta in note.xaml.bak)." : "Nota nuova.");
+            Say(stored is { Length: > 0 } ? L.T("La nota salvata non si legge: ne apro una nuova (la vecchia resta in note.xaml.bak).") : L.T("Nota nuova."));
 
             if (stored is { Length: > 0 } && !Vault.IsOpen)
             {
                 TryCopy(AppPaths.Note, AppPaths.NoteBackup);
+            }
+
+            if (opened is not null)
+            {
+                StartKeeping(opened);
             }
         }
 
@@ -414,9 +428,10 @@ public sealed class Workspace
 
         // i gruppi della nota nuova prima delle righe: la Ricerca al volo non torna all'avvio
         _groupHosts = null;
-        Session.Restore(LastScanFile.Read(Vault.IsOpen ? Vault.LastScan : ReadText(AppPaths.LastScan)), row => !GroupViews.Passing(row, Groups));
+        Session.Restore(LastScanFile.Read(Vault.IsOpen ? Vault.LastScan : ReadText(AppPaths.LastScan)), Remembered);
+        _remembered = [.. Session.Rows];
 
-        _dirty = fresh || Book.NeedsRewrite;
+        _dirty = fresh || retold || Book.NeedsRewrite;
         _noteHosts = null;
         _sheetHosts = null;
         _agenda = null;
@@ -548,7 +563,7 @@ public sealed class Workspace
         if (Vault.IsDamaged)
         {
             // sopra un contenuto danneggiato non si scrive: la modifica resta in memoria
-            SaveProblem = new InvalidOperationException("Il contenuto della cassaforte è danneggiato: la nota non si scrive.");
+            SaveProblem = new InvalidOperationException(L.T("Il contenuto della cassaforte è danneggiato: la nota non si scrive."));
             Unsaved?.Invoke();
             return false;
         }
@@ -565,7 +580,8 @@ public sealed class Workspace
         _dirty = false;
         long revision = ++_revision;
         Saving?.Invoke();
-        Task<Exception?> done = _io.Post("nota", () => Disk.Write(photo, full));
+        int seen = _outsideSeen;
+        Task<Exception?> done = _io.Post("nota", () => Tell(Disk.Write(photo, full, seen)));
 
         _lastWrite = done;
         done.ContinueWith(task => Dispatcher.UIThread.Post(() => Settle(revision, task.Result)), TaskScheduler.Default);
@@ -649,14 +665,14 @@ public sealed class Workspace
         if (!_treeWarned && !IsLocked)
         {
             _treeWarned = true;
-            Say($"La cartella dei libri ({NoteStore.Shown(Disk.Root)}) non si scrive: la nota è salvata intera, come prima dei libri. "
-                + DuckNote.Notes.Status.SaveStatus.Why(Disk.TreeProblem, Settings.AutosaveEnabled));
+            Warn(new StayingNotice("cartella", L.T("La cartella dei libri non si scrive"),
+                L.F($"{NoteStore.Shown(Disk.Root)}: la nota si salva intera sul computer, niente va perso. ") + SaveStatus.Why(Disk.TreeProblem, Settings.AutosaveEnabled), NoticeGoals.Folder));
         }
     }
 
     /// <summary>Perche' una scrittura non e' andata, detto a chi usa l'app.</summary>
     private string Unwritten(Exception problem) =>
-        "Salvataggio non riuscito: " + DuckNote.Notes.Status.SaveStatus.Why(problem, Settings.AutosaveEnabled);
+        L.T("Salvataggio non riuscito: ") + DuckNote.Notes.Status.SaveStatus.Why(problem, Settings.AutosaveEnabled);
 
     /// <summary>La nota fotografata subito, a scritture finite: per cifrare, togliere la cifratura, cambiare password.</summary>
     private NoteArchive Photo()
@@ -673,7 +689,7 @@ public sealed class Workspace
     /// <summary>Gli indirizzi scritti nei fogli (non quelli delle mappe), senza quelli messi da parte: il gruppo «Nota».</summary>
     public IReadOnlyList<string> SheetHosts()
     {
-        _sheetHosts ??= Sheets();
+        _sheetHosts ??= HostsIn(quiet: false);
         return [.. _sheetHosts.Where(host => !Session.IsHidden(host))];
     }
 
@@ -689,7 +705,7 @@ public sealed class Workspace
 
     private List<string> Written()
     {
-        _sheetHosts ??= Sheets();
+        _sheetHosts ??= HostsIn(quiet: false);
         List<string> hosts = [.. _sheetHosts];
         HashSet<string> seen = new(hosts, StringComparer.OrdinalIgnoreCase);
 
@@ -705,35 +721,14 @@ public sealed class Workspace
         return hosts;
     }
 
-    /// <summary>Gli indirizzi scritti nei fogli (non nel codice), una volta ciascuno, nell'ordine in cui stanno.</summary>
-    private List<string> Sheets()
+    /// <summary>
+    /// Gli indirizzi scritti nei fogli (non nel codice), una volta ciascuno, nell'ordine in cui
+    /// stanno: dei fogli che si controllano, o (<paramref name="quiet"/>) di quelli coi controlli sospesi.
+    /// </summary>
+    private List<string> HostsIn(bool quiet)
     {
-        List<string> hosts = [];
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-
-        foreach (Sheet sheet in Book.Sheets)
-        {
-            foreach (SheetLine line in sheet.Doc.Lines())
-            {
-                if (line.Kind == LineKind.Code)
-                {
-                    continue;
-                }
-
-                foreach (string row in line.Text.Split('\n'))
-                {
-                    foreach (HostToken token in HostTokens.Find(row))
-                    {
-                        if (seen.Add(token.Value))
-                        {
-                            hosts.Add(token.Value);
-                        }
-                    }
-                }
-            }
-        }
-
-        return hosts;
+        // ogni foglio tiene i suoi finche' non cambia: scrivendo si rilegge solo quello aperto
+        return [.. Book.Sheets.Where(sheet => IsQuiet(sheet.Id) == quiet).SelectMany(sheet => sheet.Hosts).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <summary>
@@ -759,6 +754,14 @@ public sealed class Workspace
         Session.MarkWritten(NoteHosts());
         Session.MarkInSheets(SheetHosts());
         Session.MarkOnMap(MapHosts());
+
+        // trovato con una scansione e aggiunto dopo alla nota, o a un gruppo: da adesso si ricorda,
+        // senza aspettare la prossima scansione
+        if (Session.Rows.Any(row => row.IsChecked && !_remembered.Contains(row) && Remembered(row)))
+        {
+            KeepLastScan();
+        }
+
         RaiseHosts();
     }
 
@@ -782,18 +785,69 @@ public sealed class Workspace
     public void SaveGroups(IReadOnlyList<ScanGroup> groups) => SaveGroups(groups, GroupFlags);
 
     /// <summary>I gruppi e il monitoraggio di Nota e Ricerca, nella nota.</summary>
-    public void SaveGroups(IReadOnlyList<ScanGroup> groups, ScanGroupFlags flags)
+    public void SaveGroups(IReadOnlyList<ScanGroup> groups, ScanGroupFlags flags) => SaveGroups(groups, flags, QuietPages());
+
+    private void SaveGroups(IReadOnlyList<ScanGroup> groups, ScanGroupFlags flags, IReadOnlySet<string> quiet)
     {
         if (IsLocked || IsDamaged)
         {
             return;
         }
 
-        Book.Groups = ScanGroups.Write(groups, flags);
+        Book.Groups = ScanGroups.Write(groups, flags, quiet);
         _groupHosts = null;
         Touch();
         SyncHosts();
         GroupsChanged?.Invoke();
+    }
+
+    private byte[]? _quietOf;
+    private IReadOnlySet<string>? _quiet;
+
+    /// <summary>I fogli coi controlli di rete sospesi (letti una volta per versione dei gruppi).</summary>
+    private IReadOnlySet<string> QuietPages()
+    {
+        if (_quiet is null || !ReferenceEquals(_quietOf, Book.Groups))
+        {
+            _quiet = ScanGroups.ReadQuiet(Book.Groups);
+            _quietOf = Book.Groups;
+        }
+
+        return _quiet;
+    }
+
+    /// <summary>I controlli di rete di un foglio sono sospesi: DuckNote non contatta da solo i suoi indirizzi.</summary>
+    public bool IsQuiet(string pageId) => QuietPages().Contains(pageId);
+
+    /// <summary>
+    /// Sospende o riprende i controlli di rete di alcuni fogli. Un indirizzo scritto anche in un
+    /// altro foglio, sulla mappa o in un gruppo continua a essere controllato per quello.
+    /// </summary>
+    public void SetQuiet(IEnumerable<string> pageIds, bool quiet)
+    {
+        if (IsLocked || IsDamaged)
+        {
+            return;
+        }
+
+        HashSet<string> next = new(QuietPages(), StringComparer.Ordinal);
+
+        if (quiet)
+        {
+            next.UnionWith(pageIds);
+        }
+        else
+        {
+            next.ExceptWith(pageIds);
+        }
+
+        if (next.SetEquals(QuietPages()))
+        {
+            return;
+        }
+
+        // un foglio tolto resta nell'elenco: se torna dal cestino, torna sospeso
+        SaveGroups([.. Groups.All], GroupFlags, next);
     }
 
     /// <summary>
@@ -878,6 +932,34 @@ public sealed class Workspace
     /// <summary>Quanti host controlla il monitoraggio (per la scheda in fondo alla sidebar).</summary>
     public int MonitoredCount => Monitored().Count;
 
+    /// <summary>Quando parte il prossimo giro del monitoraggio (UTC); null a monitoraggio fermo.</summary>
+    public DateTime? NextCheck { get; private set; }
+
+    /// <summary>Quello che controlla «Controlla adesso» nel riquadro del monitoraggio: i suoi host e quelli scritti nella nota.</summary>
+    public IReadOnlyList<string> Reachable() => IsLocked ? [] : [.. Monitored().Concat(NoteHosts().Where(host => !Session.IsHidden(host))).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Un giro adesso, chiesto dal riquadro; il prossimo riparte da qui.</summary>
+    public async Task CheckNow()
+    {
+        IReadOnlyList<string> hosts = Reachable();
+
+        if (hosts.Count == 0 || Session.IsRunning)
+        {
+            return;
+        }
+
+        StartTimers();
+        await Scan(string.Join(',', hosts), keep: true);
+    }
+
+    /// <summary>Ogni quanto si controlla, scelto dal riquadro: vale subito.</summary>
+    public void SetPace(int seconds)
+    {
+        Settings.MonitorIntervalSec = Math.Clamp(seconds, 10, 86400);
+        Settings.Save();
+        StartTimers();
+    }
+
     // ------------------------------------------------------------------ analisi in coda
 
     /// <summary>Le analisi chieste mentre un'altra era in corso: partono appena finisce, una per volta.</summary>
@@ -924,7 +1006,7 @@ public sealed class Workspace
 
         if (Groups.Find(id) is not { } group || group.Targets.Count == 0)
         {
-            Say("Il gruppo non ha bersagli: aggiungili con Modifica.");
+            Say(L.T("Il gruppo non ha bersagli: aggiungili con Modifica."));
             return;
         }
 
@@ -952,27 +1034,41 @@ public sealed class Workspace
     /// <summary>Qualcosa e' entrato nel cestino (le voci appena entrate, prima la piu' recente).</summary>
     public event Action<IReadOnlyList<TrashedItem>>? Trashed;
 
-    /// <summary>Un foglio e' tornato dal cestino: la nota e' stata riaperta con lui, e lo si mostra.</summary>
-    public event Action<string>? TrashRestored;
+    /// <summary>Dei fogli sono entrati nella nota (tornati dal cestino, importati): e' stata riaperta con loro, e si mostra il primo.</summary>
+    public event Action<string>? SheetsArrived;
 
     /// <summary>Quello che c'e' nel cestino, prima il piu' recente (vuoto a nota bloccata).</summary>
-    public IReadOnlyList<TrashedItem> TrashItems => IsLocked || IsDamaged ? [] : NoteTrash.Read(Book.Trash).Items;
+    public IReadOnlyList<TrashedItem> TrashItems => IsLocked || IsDamaged ? [] : ReadTrash().Items;
+
+    private NoteTrash ReadTrash() => NoteTrash.Read(Book.Trash, Book.Extras);
+
+    private void WriteTrash(NoteTrash trash) => Book.Trash = trash.Write(Book.Extras);
 
     /// <summary>La foto appena fatta per il salvataggio: quello che manca rispetto a prima va nel cestino.</summary>
     private void CollectTrash(NoteArchive photo)
     {
-        NoteTrash trash = NoteTrash.Read(Book.Trash);
-        int added = trash.Collect(_lastPhoto, photo, DateTime.UtcNow);
-        _lastPhoto = photo;
-
-        if (added == 0)
+        if (!NoteTrash.Misses(_lastPhoto, photo))
         {
+            _lastPhoto = photo;
             return;
         }
 
-        Book.Trash = trash.Write();
-        photo.Trash = Book.Trash;
-        Trashed?.Invoke([.. trash.Items.Take(added)]);
+        NoteTrash trash = ReadTrash();
+        int added = trash.Collect(_lastPhoto, photo, DateTime.UtcNow);
+        _lastPhoto = photo;
+        WriteTrash(trash);
+        trash.Into(photo);
+
+        if (added > 0)
+        {
+            Trashed?.Invoke([.. trash.Items.Take(added)]);
+        }
+
+        foreach (TrashedItem item in trash.TooHeavy)
+        {
+            Warn(new StayingNotice("cestino/" + item.Id, L.F($"«{PageIds.Title(item.Name)}» non è nel Cestino"),
+                L.T("Pesa più di tutto lo spazio del Cestino, quindi non si è potuto tenere.")));
+        }
     }
 
     /// <summary>All'apertura: la foto di partenza, e via dal cestino quello che ha piu' di 30 giorni.</summary>
@@ -985,13 +1081,13 @@ public sealed class Workspace
             return;
         }
 
-        NoteTrash trash = NoteTrash.Read(Book.Trash);
+        NoteTrash trash = ReadTrash();
         int before = trash.Items.Count;
         trash.Trim(DateTime.UtcNow);
 
         if (trash.Items.Count != before)
         {
-            Book.Trash = trash.Write();
+            WriteTrash(trash);
             _dirty = true;
         }
     }
@@ -1008,7 +1104,7 @@ public sealed class Workspace
         }
 
         NoteArchive photo = Book.Snapshot();
-        NoteTrash trash = NoteTrash.Read(Book.Trash);
+        NoteTrash trash = ReadTrash();
         IReadOnlyList<string> back = trash.Restore(id, photo);
 
         if (back.Count == 0)
@@ -1016,8 +1112,38 @@ public sealed class Workspace
             return false;
         }
 
-        photo.Trash = trash.Write();
+        trash.Into(photo);
 
+        return Reopen(photo, back[0]);
+    }
+
+    /// <summary>
+    /// Mette nella nota i fogli di un'importazione, come si sono scelti nell'anteprima, e riapre la
+    /// nota con loro. Chi chiama ha gia' salvato. Falso se non e' entrato niente.
+    /// </summary>
+    /// <exception cref="NoteTooLargeException">La nota non entrerebbe piu' nei suoi limiti: resta com'era.</exception>
+    public bool Import(ImportPlan plan)
+    {
+        if (IsLocked || IsDamaged)
+        {
+            return false;
+        }
+
+        NoteArchive photo = Book.Snapshot();
+        IReadOnlyList<string> added = plan.Into(photo);
+
+        if (added.Count == 0)
+        {
+            return false;
+        }
+
+        photo.CheckLimits();
+        return Reopen(photo, added[0]);
+    }
+
+    /// <summary>La nota con dei fogli in piu' (dal cestino, importati): si riapre con loro e si mostra il primo.</summary>
+    private bool Reopen(NoteArchive photo, string first)
+    {
         if (Notebook.Load(photo) is not { } restored)
         {
             return false;
@@ -1025,11 +1151,12 @@ public sealed class Workspace
 
         Book = restored;
         _lastPhoto = photo;
+        _groupHosts = null;
         _noteHosts = null;
         _mapHostsOf = null;
         Touch();
         NoteReplaced?.Invoke();
-        TrashRestored?.Invoke(back[0]);
+        SheetsArrived?.Invoke(first);
         return true;
     }
 
@@ -1041,7 +1168,7 @@ public sealed class Workspace
             return;
         }
 
-        NoteTrash trash = NoteTrash.Read(Book.Trash);
+        NoteTrash trash = ReadTrash();
 
         if (id is null)
         {
@@ -1052,7 +1179,7 @@ public sealed class Workspace
             return;
         }
 
-        Book.Trash = trash.Write();
+        WriteTrash(trash);
         Touch();
     }
 
@@ -1108,6 +1235,10 @@ public sealed class Workspace
 
     /// <summary>Preferiti o recenti cambiati: la barra laterale li ridisegna.</summary>
     public event Action? ShelfChanged;
+
+    /// <summary>Il foglio con cui si riparte: l'ultimo che si guardava, o il primo della nota.</summary>
+    public Sheet? LastSheet =>
+        Book.ById(DuckNote.Notes.Outline.SheetShelf.Last(Settings.RecentSheets, id => Book.ById(id) is not null)) ?? Book.Sheets.FirstOrDefault();
 
     /// <summary>Un foglio aperto: in testa ai recenti (sul disco al piu' ogni 30 secondi).</summary>
     public void VisitSheet(string id)
@@ -1233,12 +1364,12 @@ public sealed class Workspace
         {
             string name = device["name"].Length > 0 ? device["name"] : device["host"];
             string detail = string.Join(" · ", new[] { device["name"].Length > 0 ? device["host"] : string.Empty, device["mapName"] }.Where(part => part.Length > 0));
-            index.Add(new(DuckNote.Notes.Search.PaletteKind.Device, name.Length > 0 ? name : "Apparato senza nome", detail, string.Empty, device["node"], device["map"]));
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Device, name.Length > 0 ? name : L.T("Apparato senza nome"), detail, string.Empty, device["node"], device["map"]));
         }
 
         foreach ((string id, string name, int devices) in NetworkMap.Maps(Book.Map))
         {
-            index.Add(new(DuckNote.Notes.Search.PaletteKind.Map, name.Length > 0 ? name : "Mappa", devices == 1 ? "1 apparato" : $"{devices} apparati", string.Empty, id));
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Map, name.Length > 0 ? name : L.T("Mappa"), devices == 1 ? L.T("1 apparato") : L.F($"{devices} apparati"), string.Empty, id));
         }
 
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
@@ -1247,20 +1378,20 @@ public sealed class Workspace
         {
             DateOnly day = Intervention.Pending(item, today) is { } open && open >= today.AddDays(-30)
                 ? open
-                : Agenda.Dates(item, today, today.AddYears(2)).Cast<DateOnly?>().FirstOrDefault() ?? item.Date;
-            index.Add(new(DuckNote.Notes.Search.PaletteKind.Item, item.Title.Length > 0 ? item.Title : "Senza titolo",
+                : Agenda.Next(item, today);
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Item, item.Title.Length > 0 ? item.Title : L.T("Senza titolo"),
                 $"{AgendaKinds.Label(item.Kind)} · {day.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}", item.Notes, item.Id, Agenda.Iso(day)));
         }
 
         foreach (CertificateSeen seen in Calendar.Certificates)
         {
-            index.Add(new(DuckNote.Notes.Search.PaletteKind.Item, $"Scade il certificato di {seen.Host}",
-                $"Scadenza · {seen.Expires.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}", seen.Subject, Agenda.CertificatePrefix + seen.Host, Agenda.Iso(seen.Expires)));
+            index.Add(new(DuckNote.Notes.Search.PaletteKind.Item, L.F($"Scade il certificato di {seen.Host}"),
+                L.F($"Scadenza · {seen.Expires.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}"), seen.Subject, Agenda.CertificatePrefix + seen.Host, Agenda.Iso(seen.Expires)));
         }
 
         foreach (DuckNote.App.Scanning.HostRow row in Session.Rows)
         {
-            string state = row.IsUp ? "attivo" : row.IsDown ? "spento" : "da controllare";
+            string state = row.IsUp ? L.T("attivo") : row.IsDown ? L.T("spento") : L.T("da controllare");
             string detail = string.Join(" · ", new[] { row.Label != row.Shown ? row.Label : string.Empty, row.Vendor, state }.Where(part => part.Length > 0));
             index.Add(new(DuckNote.Notes.Search.PaletteKind.Host, row.Shown, detail, string.Empty, row.Shown));
         }
@@ -1464,7 +1595,8 @@ public sealed class Workspace
     {
         Dictionary<string, string> states = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string host in Written())
+        // anche quelli dei fogli sospesi: se uno si controlla a mano, il colore lo dice
+        foreach (string host in Written().Concat(QuietPages().Count > 0 ? HostsIn(quiet: true) : []))
         {
             states[host.ToLowerInvariant()] = StateOf(host) switch
             {
@@ -1483,6 +1615,9 @@ public sealed class Workspace
 
     /// <summary>Il modo di lavorare lascia che DuckNote contatti da solo gli indirizzi della nota.</summary>
     public bool AutomaticAllowed => WorkModes.AllowsAutomatic(Settings.WorkMode);
+
+    /// <summary>Gli indirizzi scritti si controllano da soli, senza chiederlo.</summary>
+    public bool ChecksByItself => Settings.MonitorEnabled && AutomaticAllowed;
 
     /// <summary>Il modo di lavorare e' cambiato: i controlli automatici partono o si fermano.</summary>
     public event Action? WorkModeChanged;
@@ -1519,6 +1654,52 @@ public sealed class Workspace
         Settings.LastRange = range;
         Settings.Save();
         await Scan(range, keep: false);
+        ExplainFound();
+    }
+
+    /// <summary>
+    /// La prima volta che un'analisi trova host fuori dalla nota e dai gruppi: restano finche'
+    /// DuckNote e' aperto, a meno di chiedergli di ricordarli.
+    /// </summary>
+    private void ExplainFound()
+    {
+        if (Settings.KeepFound || Settings.FoundExplained || !Session.Rows.Any(row => row.IsUp && GroupViews.Passing(row, Groups)))
+        {
+            return;
+        }
+
+        Settings.FoundExplained = true;
+        Settings.Save();
+        Warn(new StayingNotice("trovati", L.T("Questi host restano finché DuckNote è aperto"),
+            L.T("Vuoi ritrovarli anche la prossima volta, con quando si sono visti l'ultima? Si cambia dal gruppo Ricerca o in Impostazioni › Scansione."),
+            NoticeGoals.KeepFound));
+    }
+
+    /// <summary>Le reti di cui DuckNote sa qualcosa: intervalli, gruppi, zone delle mappe e reti degli host conosciuti.</summary>
+    public IReadOnlyList<string> AddressNetworks() => IsLocked ? [] : AddressPlan.Networks(
+        [Settings.LastRange, .. Groups.All.SelectMany(group => group.Targets), .. NetworkMap.Networks(Book.Map)],
+        Session.Rows.Select(row => row.IP));
+
+    /// <summary>
+    /// Gli indirizzi di una rete, uno per uno: scritto (nella nota, su una mappa, da solo in un
+    /// gruppo, o messo da parte), visto rispondere, o libero.
+    /// </summary>
+    public AddressPlan? AddressesOf(string network) => IsLocked ? null : AddressPlan.Of(network,
+    [
+        .. Session.Rows.Select(row => new KnownAddress(row.IP, row.IsUp ? true : row.IsDown ? false : null,
+            row.FromNote || row.InSheets || row.OnMap, row.IsUp || row.LastSeen.Length > 0, row.Label)),
+        .. Groups.All.SelectMany(group => group.Targets).Concat(Session.Hidden).Select(host => new KnownAddress(host, null, true, false))
+    ]);
+
+    /// <summary>Gli host trovati al volo si ricordano (o no) fra un avvio e l'altro.</summary>
+    public void SetKeepFound(bool on)
+    {
+        Settings.KeepFound = on;
+        Settings.FoundExplained = true;
+        Settings.Save();
+        KeepLastScan();
+        Say(on ? L.T("Gli host trovati restano anche alla prossima apertura.") : L.T("Gli host trovati restano finché DuckNote è aperto."));
+        RaiseHosts();
     }
 
     /// <summary>"Host della nota": nell'elenco restano solo loro, e si controllano adesso.</summary>
@@ -1533,7 +1714,7 @@ public sealed class Workspace
 
         if (hosts.Count == 0)
         {
-            Say("Nella nota non ci sono indirizzi da analizzare.");
+            Say(L.T("Nella nota non ci sono indirizzi da analizzare."));
             return;
         }
 
@@ -1547,7 +1728,7 @@ public sealed class Workspace
 
         if (hosts.Length == 0)
         {
-            Say("Sulle mappe della nota non ci sono apparati con un indirizzo.");
+            Say(L.T("Sulle mappe della nota non ci sono apparati con un indirizzo."));
             return;
         }
 
@@ -1568,9 +1749,9 @@ public sealed class Workspace
         int dropped = Session.DropWhere(row => GroupViews.Passing(row, Groups));
         Say(dropped switch
         {
-            0 => "La ricerca è già vuota.",
-            1 => "Ricerca svuotata: 1 host tolto dalla tabella.",
-            _ => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"Ricerca svuotata: {dropped} host tolti dalla tabella.")
+            0 => L.T("La ricerca è già vuota."),
+            1 => L.T("Ricerca svuotata: 1 host tolto dalla tabella."),
+            _ => L.F(System.Globalization.CultureInfo.CurrentCulture, $"Ricerca svuotata: {dropped} host tolti dalla tabella.")
         });
         RaiseHosts();
         return dropped;
@@ -1585,8 +1766,8 @@ public sealed class Workspace
         string who = name.Length > 0 ? name : host.Length > 0 ? host : mac;
         int sent = await DuckNote.Scan.WakeOnLan.SendAsync(mac, host);
         Say(sent > 0
-            ? $"Pacchetto di accensione mandato a {who}: se ha il Wake-on-LAN attivo, si accende fra poco."
-            : $"Il pacchetto di accensione per {who} non è partito: nessuna rete locale disponibile.");
+            ? L.F($"Pacchetto di accensione mandato a {who}: se ha il Wake-on-LAN attivo, si accende fra poco.")
+            : L.F($"Il pacchetto di accensione per {who} non è partito: nessuna rete locale disponibile."));
 
         if (sent > 0 && host.Length > 0 && !IsLocked)
         {
@@ -1596,16 +1777,20 @@ public sealed class Workspace
         }
     }
 
-    public async Task Analyse(string host)
+    public Task Analyse(string host) => Analyse([host]);
+
+    public async Task Analyse(IEnumerable<string> hosts)
     {
-        if (Session.Show(host))
+        string[] all = [.. hosts];
+
+        if (all.Count(Session.Show) > 0)
         {
             KeepHidden();
         }
 
         // un controllo chiesto a mano non lega l'host alla nota: uno trovato al volo resta nella Ricerca
-        Session.EnsurePending([host], bind: false);
-        await Scan(host, keep: true, force: true);
+        Session.EnsurePending(all, bind: false);
+        await Scan(string.Join(',', all), keep: true, force: true);
     }
 
     public void Hide(string host)
@@ -1653,10 +1838,19 @@ public sealed class Workspace
         Settings.Save();
     }
 
+    /// <summary>Le righe che erano nell'ultima scansione salvata.</summary>
+    private HashSet<HostRow> _remembered = [];
+
+    /// <summary>
+    /// Se un host si ritrova al prossimo avvio: quelli della nota e dei gruppi si'; la Ricerca e' di
+    /// passaggio, e si ricorda solo se lo si e' chiesto.
+    /// </summary>
+    private bool Remembered(HostRow row) => Settings.KeepFound || !GroupViews.Passing(row, Groups);
+
     private void KeepLastScan()
     {
-        // la Ricerca e' di passaggio: quello che si trova al volo non si ricorda
-        List<IReadOnlyDictionary<string, string>> records = [.. Session.Records(row => !GroupViews.Passing(row, Groups))];
+        List<IReadOnlyDictionary<string, string>> records = [.. Session.Records(Remembered)];
+        _remembered = [.. Session.Rows.Where(Remembered)];
         bool open = Vault.IsOpen;
 
         if (!open && VaultSession.Exists)
@@ -1698,12 +1892,12 @@ public sealed class Workspace
     {
         if (!SaveNote(wait: true))
         {
-            throw new IOException("La nota non si è potuta salvare: la cifratura non si attiva finché il salvataggio non riesce.");
+            throw new IOException(L.T("La nota non si è potuta salvare: la cifratura non si attiva finché il salvataggio non riesce."));
         }
 
         // prima la cartella dei libri cifrata, poi la cassaforte con le sue chiavi, poi via quella in chiaro
         Disk.Seal(Photo(), (note, library) =>
-            Vault.Create(key, kdf, salt, note, LastScanFile.Write(Session.Records()), HostList.Write(Session.Hidden), ReservedSettings.Take(Settings), library));
+            Vault.Create(key, kdf, salt, note, LastScanFile.Write(Session.Records(Remembered)), HostList.Write(Session.Hidden), ReservedSettings.Take(Settings), library));
         Settings.IgnoredHosts = string.Empty;
         Settings.SecurityPrompted = true;
         Settings.Save();
@@ -1749,7 +1943,7 @@ public sealed class Workspace
         }
 
         Reopen(recovered: false);
-        Say("Ripristinata la copia di sicurezza. Il contenitore danneggiato resta accanto, come store.bin.danneggiato.");
+        Say(L.T("Ripristinata la copia di sicurezza. Il contenitore danneggiato resta accanto, come store.bin.danneggiato."));
         return true;
     }
 
@@ -1763,6 +1957,7 @@ public sealed class Workspace
         TakeReserved();
         IsLocked = false;
         LockNotice = string.Empty;
+        LockWarns = false;
         _lastActivity = DateTime.UtcNow;
         OpenNote();
         StartTimers();
@@ -1773,7 +1968,7 @@ public sealed class Workspace
             // il contenuto ripreso va subito sul disco (e l'indicatore dice quando)
             _dirty = true;
             SaveNote();
-            Say("Ripresa l'ultima modifica, che al blocco non si era potuta salvare.");
+            Say(L.T("Ripresa l'ultima modifica, che al blocco non si era potuta salvare."));
         }
     }
 
@@ -1791,7 +1986,7 @@ public sealed class Workspace
             return true;
         }
 
-        if (!await Views.Message.Ask(owner, "Esportare una copia in chiaro?", DuckNote.Notes.Settings.ExportNotice.Explain, "Scegli dove salvarla"))
+        if (!await Views.Message.Ask(owner, L.T("Esportare una copia in chiaro?"), DuckNote.Notes.Settings.ExportNotice.Explain, L.T("Scegli dove salvarla")))
         {
             return false;
         }
@@ -1819,7 +2014,7 @@ public sealed class Workspace
 
             if (problem is not null)
             {
-                Say("Le impostazioni riservate restano in settings.json: la cassaforte non si è potuta scrivere.");
+                Say(L.T("Le impostazioni riservate restano in settings.json: la cassaforte non si è potuta scrivere."));
                 return;
             }
 
@@ -1886,7 +2081,7 @@ public sealed class Workspace
             {
                 result = await _io.RunAsync(() => Vault.IsOpen
                     ? Vault.Upgrade(key, kdf, salt, header => DuckNote.Core.Crypto.KeyDerivation.DeriveKeyEncryptionKey(check, header.Salt, header.Kdf))
-                    : new DuckNote.Core.Vault.VaultUpgradeResult(DuckNote.Core.Vault.VaultUpgradeOutcome.RolledBack, "La cassaforte si è chiusa prima."));
+                    : new DuckNote.Core.Vault.VaultUpgradeResult(DuckNote.Core.Vault.VaultUpgradeOutcome.RolledBack, L.T("La cassaforte si è chiusa prima.")));
             }
             finally
             {
@@ -1896,16 +2091,16 @@ public sealed class Workspace
             Say(result.Outcome switch
             {
                 DuckNote.Core.Vault.VaultUpgradeOutcome.Upgraded =>
-                    "Cassaforte aggiornata al formato 3 (Argon2id standard). La copia del formato precedente resta in store.bin.v2.",
+                    L.T("Cassaforte aggiornata al formato 3 (Argon2id standard). La copia del formato precedente resta in store.bin.v2."),
                 DuckNote.Core.Vault.VaultUpgradeOutcome.RolledBack =>
-                    $"Aggiornamento della cassaforte rimandato: {result.Problem} La cassaforte resta com'era; si riprova al prossimo sblocco.",
+                    L.F($"Aggiornamento della cassaforte rimandato: {result.Problem} La cassaforte resta com'era; si riprova al prossimo sblocco."),
                 _ => result.Problem ?? string.Empty
             });
             VaultChanged?.Invoke();
         }
         catch (OutOfMemoryException)
         {
-            Say("Aggiornamento della cassaforte rimandato: memoria insufficiente. La cassaforte resta com'era.");
+            Say(L.T("Aggiornamento della cassaforte rimandato: memoria insufficiente. La cassaforte resta com'era."));
         }
         finally
         {
@@ -1950,6 +2145,7 @@ public sealed class Workspace
         Snmp.Forget();
         Book = Notebook.Of(SheetDoc.Blank());
         Session.Clear();
+        _remembered = [];
         IsLocked = true;
         _noteHosts = null;
         _sheetHosts = null;
@@ -1960,10 +2156,11 @@ public sealed class Workspace
 
         NoteReplaced?.Invoke();
         VaultChanged?.Invoke();
-        string when = DateTime.Now.ToString("HH.mm", System.Globalization.CultureInfo.InvariantCulture);
+        string when = L.Clock(DateTime.Now);
+        LockWarns = !saved;
         LockNotice = saved
-            ? $"Bloccata alle {when} ({reason}), con tutto salvato."
-            : $"Bloccata alle {when} ({reason}). L'ultima modifica non si è potuta salvare: è in una copia di recupero cifrata{(kept is null ? " in memoria" : string.Empty)} e torna quando la apri.";
+            ? L.F($"Bloccata alle {when} ({reason}), con tutto salvato.")
+            : L.F($"Bloccata alle {when} ({reason}). L'ultima modifica non si è potuta salvare: è in una copia di recupero cifrata{(kept is null ? L.T(" in memoria") : string.Empty)} e torna quando la apri.");
         Say(LockNotice);
         Locked?.Invoke();
     }
@@ -1973,6 +2170,9 @@ public sealed class Workspace
     /// la schermata di sblocco lo mostra. Vuoto all'avvio.
     /// </summary>
     public string LockNotice { get; private set; } = string.Empty;
+
+    /// <summary>L'avviso della schermata di blocco parla di una modifica rimasta da parte.</summary>
+    public bool LockWarns { get; private set; }
     /// <summary>
     /// Toglie la cifratura: la nota torna in chiaro (scritta, riletta e confrontata) e solo allora
     /// il contenitore si distrugge. Se la nota non si salva prima, non si toglie niente.
@@ -2018,10 +2218,15 @@ public sealed class Workspace
         _monitor.Stop();
         _monitor.Interval = TimeSpan.FromSeconds(Math.Max(10, Settings.MonitorIntervalSec));
 
+        NextCheck = null;
+
         if (Settings.MonitorEnabled && AutomaticAllowed && !IsLocked)
         {
             _monitor.Start();
+            NextCheck = DateTime.UtcNow + _monitor.Interval;
         }
+
+        MonitorChanged?.Invoke();
 
         _idle.Stop();
 
@@ -2114,9 +2319,9 @@ public sealed class Workspace
 
         try
         {
-            byte[] note = Book.Snapshot().Save();
+            byte[] note = UnsavedNote();
 
-            foreach (string path in (string[])[AppPaths.Note + ".recupero", Path.Combine(Path.GetTempPath(), "DuckNote-recupero.dn")])
+            foreach (string path in RescueCopies)
             {
                 try
                 {

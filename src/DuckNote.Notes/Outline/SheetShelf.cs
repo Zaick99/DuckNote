@@ -29,6 +29,12 @@ public static class SheetShelf
         return true;
     }
 
+    /// <summary>
+    /// Il foglio con cui si riparte (riaprendo l'app, o la nota dopo il blocco): l'ultimo che si
+    /// guardava fra quelli che ci sono ancora. Vuoto se non se ne ricorda nessuno.
+    /// </summary>
+    public static string Last(IEnumerable<string> recent, Func<string, bool> exists) => recent.FirstOrDefault(exists) ?? string.Empty;
+
     /// <summary>Fissa o toglie un preferito. Torna true se adesso e' fra i preferiti.</summary>
     public static bool Toggle(List<string> favorites, string id)
     {

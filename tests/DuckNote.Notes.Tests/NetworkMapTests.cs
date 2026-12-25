@@ -153,12 +153,28 @@ public class NetworkMapTests
     [Fact]
     public void The_page_carries_the_bundle_and_the_art()
     {
-        string html = MapPage.Html([1, 2, 3]);
+        string html = MapPage.Html(WebBoot.Theme("dark"), [1, 2, 3]);
 
         Assert.Contains("window.dm", html);
         Assert.Contains(".dm-canvas", html);
         Assert.Contains("--empty-art:url(data:image/png;base64,AQID)", html);
         Assert.DoesNotContain("<script src", html);
+    }
+
+    [Theory]
+    [InlineData("light", "--c-BgContent:#FFFFFFFF;")]
+    [InlineData("dark", "--c-BgContent:")]
+    public void The_first_paint_already_has_the_colours_of_the_theme(string theme, string colour)
+    {
+        foreach (string html in new[] { MapPage.Html(WebBoot.Theme(theme)), DuckNote.Notes.Calendar.CalendarPage.Html(WebBoot.Theme(theme)) })
+        {
+            string root = html[..html.IndexOf("<head>", StringComparison.Ordinal)];
+            Assert.Contains($"data-theme=\"{theme}\"", root);
+            Assert.Contains(colour, root);
+            // il colore vero di quel tema, prima di qualunque stile o script
+            Assert.Contains($"--c-BgContent:{MapPage.ThemeCss(theme)["BgContent"]};", root);
+            Assert.True(html.IndexOf("window.duckBoot=", StringComparison.Ordinal) < html.IndexOf("<style>", StringComparison.Ordinal));
+        }
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 
 namespace DuckNote.Scan;
 
@@ -20,7 +20,7 @@ public static class TargetList
             if (targets.Count > MaximumHosts)
             {
                 throw new ArgumentException(
-                    $"L'intervallo supera {MaximumHosts} host: restringilo.", nameof(expression));
+                    L.F($"L'intervallo supera {MaximumHosts} host: restringilo."), nameof(expression));
             }
         }
 

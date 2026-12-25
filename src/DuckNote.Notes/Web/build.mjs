@@ -4,6 +4,7 @@
 // app si compilano anche senza Node.
 import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
+import { words } from '../../DuckNote.Words/bundle.mjs';
 
 const out = 'dist';
 // WebKit di macOS 14 (Safari 17), WebView2, WebKitGTK
@@ -17,6 +18,7 @@ for (const page of ['map', 'calendar'].filter((name) => existsSync(`src/${name}/
     format: 'iife',
     target,
     legalComments: 'none',
+    define: words(`src/${page}`, 'src/common'),
     outfile: `${out}/${page}.js`,
   });
 

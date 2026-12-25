@@ -10,8 +10,8 @@ public static class DuckMoments
     /// <summary>Il saluto del giorno, se e' un giorno di festa; null negli altri.</summary>
     public static string? Greeting(DateOnly day) => (day.Month, day.Day) switch
     {
-        (12, 24) or (12, 25) or (12, 26) => "Buon Natale dalla papera di DuckNote.",
-        (12, 31) or (1, 1) => "Buon anno dalla papera di DuckNote.",
+        (12, 24) or (12, 25) or (12, 26) => L.T("Buon Natale dalla papera di DuckNote."),
+        (12, 31) or (1, 1) => L.T("Buon anno dalla papera di DuckNote."),
         _ => null
     };
 

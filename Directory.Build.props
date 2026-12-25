@@ -15,7 +15,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <Product>DuckNote</Product>
     <Company>DuckNote</Company>
-    <Version>0.0.48</Version>
+    <Version>0.0.49</Version>
   </PropertyGroup>
 
 </Project>

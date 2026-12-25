@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 
 namespace DuckNote.Scan;
 
@@ -11,15 +11,15 @@ public static class SecurityFindings
 
         if (ports.Contains(23))
         {
-            findings.Add("Telnet aperto");
+            findings.Add(L.T("Telnet aperto"));
         }
         if (ports.Contains(21))
         {
-            findings.Add("FTP aperto");
+            findings.Add(L.T("FTP aperto"));
         }
         if (ports.Contains(3389))
         {
-            findings.Add("RDP esposto");
+            findings.Add(L.T("RDP esposto"));
         }
         if (ports.Contains(445) && ports.Contains(139))
         {
@@ -27,7 +27,7 @@ public static class SecurityFindings
         }
         if (IsExpired(tlsExpiry))
         {
-            findings.Add("Certificato TLS scaduto");
+            findings.Add(L.T("Certificato TLS scaduto"));
         }
 
         return string.Join(" - ", findings);

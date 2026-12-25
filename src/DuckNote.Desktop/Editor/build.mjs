@@ -2,6 +2,7 @@
 // Si lancia con "npm run build" dopo ogni modifica in src/: i due file vanno nel repository,
 // cosi' l'app si compila anche senza Node.
 import { build } from 'esbuild';
+import { words } from '../../DuckNote.Words/bundle.mjs';
 
 const out = '../Assets/editor';
 // WebKit di macOS 13.3+ (Safari 16.4: lookbehind nelle espressioni regolari), WebView2, WebKitGTK
@@ -14,6 +15,7 @@ await build({
   format: 'iife',
   target,
   legalComments: 'none',
+  define: words('src'),
   outfile: `${out}/editor.js`,
 });
 

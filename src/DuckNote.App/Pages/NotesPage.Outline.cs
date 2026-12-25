@@ -12,6 +12,7 @@ using DuckNote.App.Theme;
 using DuckNote.App.Ui;
 using DuckNote.Notes.Library;
 using DuckNote.Notes.Notebook;
+using DuckNote.Notes.Pdf;
 using DuckNote.Notes.Outline;
 
 namespace DuckNote.App.Pages;
@@ -81,17 +82,18 @@ public partial class NotesPage
         foreach (OutlineItem item in _outline)
         {
             item.Favorite = item.Row.IsPage && _ws.IsFavorite(item.Row.PageId);
+            item.Quiet = item.Row.IsPage && _ws.IsQuiet(item.Row.PageId);
         }
 
         int pages = _ws.Book.Sheets.Count;
         int books = _ws.Book.Volumes.Count;
-        string many = $"{(books == 1 ? "1 libro" : $"{books} libri")} · {(pages == 1 ? "1 foglio" : $"{pages} fogli")}";
+        string many = $"{(books == 1 ? L.T("1 libro") : L.F($"{books} libri"))} · {(pages == 1 ? L.T("1 pagina") : L.F($"{pages} pagine"))}";
         if (!_ws.AutomaticAllowed)
         {
             many += " · " + DuckNote.Notes.Settings.WorkModes.Label(_ws.Settings.WorkMode);
         }
 
-        OutlineFoot.Text = DuckNote.Notes.Status.OutlineStatus.Caption(pages, rows.Count == 0 && !string.IsNullOrWhiteSpace(OutlineFilter.Text));
+        OutlineFoot.Text = DuckNote.Notes.Status.OutlineStatus.Caption(pages, rows.Count == 0 && !string.IsNullOrWhiteSpace(OutlineFilter.Text), rows.Count > 0 && rows[0].Near);
         OutlineFoot.ToolTip = many;
 
         // nell'indice e' evidenziato il foglio aperto (o un suo titolo), non quello di prima
@@ -294,6 +296,12 @@ public partial class NotesPage
             Show(sheet);
         }
 
+        // trovata nel testo: la pagina si apre sulla parola, evidenziata
+        if (item.Row.IsPage && (item.Row.Hits > 0 || item.Row.Near) && FindInSheet(OutlineFilter.Text))
+        {
+            return;
+        }
+
         Paragraph[] rows = Doc.Rows(sheet.Document);
         Paragraph? target = item.Row.IsPage ? rows.FirstOrDefault()
             : item.Row.HeadingIndex >= 0 && item.Row.HeadingIndex < rows.Length ? rows[item.Row.HeadingIndex] : null;
@@ -310,6 +318,31 @@ public partial class NotesPage
         }
 
         Glide(target);
+        _picked = item.Row.IsPage;
+    }
+
+    /// <summary>Dalla tastiera, con una riga scelta: Canc la elimina (chiedendo), F2 la rinomina, Invio la apre.</summary>
+    private void OnOutlineKey(object sender, KeyEventArgs e)
+    {
+        if (_renaming is not null || _ws.IsLocked || Keyboard.Modifiers != ModifierKeys.None
+            || e.OriginalSource is TextBox || OutlineList.SelectedItem is not OutlineItem item || !(item.Row.IsVolume || item.Row.IsPage))
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Delete:
+                OnDropRow(sender, e);
+                break;
+            case Key.F2:
+                OnRenamePage(sender, e);
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
     }
 
     private void OnOutlineDoubleClick(object sender, MouseButtonEventArgs e)
@@ -366,11 +399,11 @@ public partial class NotesPage
         Wanted?.Invoke();
         Sheet sheet = _ws.Book.Add(volume);
         _openBranches.Remove($"v:{sheet.VolumeId}");
-        _ws.Touch();
+        _ws.TouchBook();
         _ws.SaveNote();
         Show(sheet);
-        string where = _ws.Book.Volumes.Count > 1 && _ws.Book.VolumeById(sheet.VolumeId) is { } book ? $" in \"{book.Title}\"" : string.Empty;
-        _ws.Say($"Foglio nuovo{where}: scrivi il titolo, oppure doppio clic sul nome nella sidebar. {_ws.Book.Sheets.Count} fogli.");
+        string where = _ws.Book.Volumes.Count > 1 && _ws.Book.VolumeById(sheet.VolumeId) is { } book ? L.F($" in «{book.Title}»") : string.Empty;
+        _ws.Say(L.F($"Pagina nuova{where}: scrivi il titolo, oppure doppio clic sul nome nella barra laterale. {_ws.Book.Sheets.Count} pagine."));
 
         if (_outline.FirstOrDefault(item => item.Row.IsPage && item.Row.PageId == sheet.Id) is { } fresh)
         {
@@ -388,6 +421,24 @@ public partial class NotesPage
         }
     }
 
+    /// <summary>L'elenco scorre fino al foglio appena entrato (dal cestino, importato), che arriva col suo gesto.</summary>
+    private void Arrive(string pageId)
+    {
+        if (_outline.FirstOrDefault(item => item.Row.IsPage && item.Row.PageId == pageId) is not { } fresh)
+        {
+            return;
+        }
+
+        OutlineList.ScrollIntoView(fresh);
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!Motion.Still && OutlineList.ItemContainerGenerator.ContainerFromItem(fresh) is ListBoxItem row)
+            {
+                Fx.Arrive(row);
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
     /// <summary>
     /// Un libro nuovo, in fondo, con la sua prima pagina; sul disco e' una cartella. Il nome si
     /// scrive subito, nella riga del libro.
@@ -401,10 +452,10 @@ public partial class NotesPage
 
         Wanted?.Invoke();
         (NoteVolume volume, Sheet first) = _ws.Book.AddVolume(NoteVolume.NextName(_ws.Book.Volumes));
-        _ws.Touch();
+        _ws.TouchBook();
         _ws.SaveNote();
         Show(first);
-        _ws.Say($"Libro nuovo, con la sua prima pagina: scrivi il nome. {_ws.Book.Volumes.Count} libri.");
+        _ws.Say(L.F($"Libro nuovo, con la sua prima pagina: scrivi il nome. {_ws.Book.Volumes.Count} libri."));
 
         if (_outline.FirstOrDefault(item => item.Row.IsVolume && item.Row.VolumeId == volume.Id) is { } fresh)
         {
@@ -426,18 +477,16 @@ public partial class NotesPage
     private void OnOutlineMenu(object sender, RoutedEventArgs e)
     {
         bool book = OutlineList.SelectedItem is OutlineItem { Row.IsVolume: true };
-        MenuRename.Header = book ? "Rinomina libro" : "Modifica titolo";
-        MenuDrop.Header = book ? "Elimina libro…" : "Elimina pagina";
+        MenuRename.Header = book ? L.T("Rinomina libro") : L.T("Cambia nome");
+        MenuDrop.Header = book ? L.T("Elimina libro…") : L.T("Elimina pagina");
 
         Sheet? sheet = ChosenSheet();
         NoteVolume? home = sheet is null ? null : _ws.Book.VolumeById(sheet.VolumeId);
         List<NoteVolume> others = home is null ? [] : [.. _ws.Book.Volumes.Where(volume => volume != home)];
-        bool last = home is not null && _ws.Book.SheetsOf(home).Count() < 2;
 
         MenuMove.Items.Clear();
         MenuMove.Visibility = !book && others.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        MenuMove.IsEnabled = !last;
-        MenuMove.ToolTip = last ? "È l'unica pagina del libro: per toglierla elimina il libro." : null;
+        MenuMove.IsEnabled = !_ws.IsLocked && !_ws.IsDamaged;
 
         foreach (NoteVolume volume in others)
         {
@@ -449,9 +498,144 @@ public partial class NotesPage
 
         FillTrashMenu();
         MenuFavorite.Visibility = book ? Visibility.Collapsed : Visibility.Visible;
-        MenuFavorite.Header = sheet is not null && _ws.IsFavorite(sheet.Id) ? "Togli dai preferiti" : "Aggiungi ai preferiti";
-        MenuExportBook.IsEnabled = !_ws.IsLocked && !_ws.IsDamaged && ChosenVolume() is not null;
-        MenuExportBook.Header = ChosenVolume() is { } shelf ? $"Esporta «{shelf.Title}» in Markdown…" : "Esporta il libro in Markdown…";
+        MenuFavorite.Header = sheet is not null && _ws.IsFavorite(sheet.Id) ? L.T("Togli dai preferiti") : L.T("Aggiungi ai preferiti");
+        MenuQuiet.Visibility = MenuFavorite.Visibility;
+        MenuVersions.Visibility = MenuFavorite.Visibility;
+        MenuVersions.IsEnabled = sheet is not null && !_ws.IsLocked && !_ws.IsDamaged;
+        MenuQuiet.IsEnabled = sheet is not null && !_ws.IsLocked && !_ws.IsDamaged;
+        MenuQuiet.Header = sheet is not null && _ws.IsQuiet(sheet.Id) ? L.T("Riprendi i controlli di rete") : L.T("Sospendi i controlli di rete");
+        MenuImport.IsEnabled = !_ws.IsLocked && !_ws.IsDamaged;
+        string shelf = ChosenVolume()?.Title ?? L.T("Libro");
+        MenuExport.IsEnabled = !_ws.IsLocked && !_ws.IsDamaged && ChosenVolume() is not null;
+        MenuPagePdf.Visibility = sheet is null ? Visibility.Collapsed : Visibility.Visible;
+        MenuBookPdf.Header = new TextBlock { Text = L.F($"«{shelf}» in PDF…") };
+        MenuExportBook.Header = new TextBlock { Text = L.F($"«{shelf}» in Markdown…") };
+    }
+
+    /// <summary>I controlli di rete di un foglio, sospesi o ripresi: la riga, la striscia sotto al titolo e la tabella seguono.</summary>
+    private void Quieten(Sheet sheet, bool quiet)
+    {
+        _ws.SetQuiet([sheet.Id], quiet);
+        RefreshOutline();
+        ShowCited();
+        _ws.Say(quiet
+            ? L.F($"«{sheet.Title}»: controlli di rete sospesi. Gli indirizzi restano, DuckNote non li contatta da solo.")
+            : L.F($"«{sheet.Title}»: controlli di rete ripresi."));
+    }
+
+    private void OnQuiet(object sender, RoutedEventArgs e)
+    {
+        if (ChosenSheet() is { } sheet)
+        {
+            Quieten(sheet, !_ws.IsQuiet(sheet.Id));
+        }
+    }
+
+    private void OnExportPagePdf(object sender, RoutedEventArgs e)
+    {
+        if (ChosenSheet() is { } sheet)
+        {
+            _ = ExportPdf(sheet, null);
+        }
+    }
+
+    private void OnExportBookPdf(object sender, RoutedEventArgs e)
+    {
+        if (ChosenVolume() is { } volume)
+        {
+            _ = ExportPdf(null, volume);
+        }
+    }
+
+    /// <summary>Il foglio aperto, o il suo libro, in PDF (dalla palette dei comandi).</summary>
+    public void ExportPdf(bool book)
+    {
+        if (_ws.CurrentSheet is { } sheet)
+        {
+            _ = ExportPdf(book ? null : sheet, book ? _ws.Book.VolumeById(sheet.VolumeId) : null);
+        }
+    }
+
+    /// <summary>
+    /// Un foglio o un libro in PDF. Prima si sceglie dove, poi il file si prepara fuori dal thread
+    /// dell'interfaccia; un clic sull'avviso lo apre. Con la cassaforte e' una copia in chiaro.
+    /// </summary>
+    private async Task ExportPdf(Sheet? sheet, NoteVolume? volume)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged || (sheet?.Title ?? volume?.Title) is not { } name)
+        {
+            return;
+        }
+
+        Typing.Flush(Editor);
+        NoteArchive photo = _ws.Book.Snapshot();
+        Microsoft.Win32.SaveFileDialog pick = new()
+        {
+            Title = DuckNote.Notes.Settings.ExportNotice.Title(L.F($"Esporta «{name}» in PDF"), DuckNote.App.Vault.VaultSession.Exists),
+            Filter = L.T("Documento PDF|*.pdf"),
+            FileName = BookMarkdown.FileName(name),
+            DefaultExt = ".pdf"
+        };
+
+        if (pick.ShowDialog(Window.GetWindow(this)) != true)
+        {
+            return;
+        }
+
+        string path = pick.FileName;
+
+        try
+        {
+            PdfExport export = await Task.Run(() =>
+            {
+                PdfExport made = sheet is not null ? SheetPdf.Page(photo, sheet.Id, Readable) : SheetPdf.Book(photo, volume!.Id, Readable);
+                System.IO.File.WriteAllBytes(path, made.Bytes);
+                return made;
+            });
+            string file = DuckNote.Notes.Settings.ExportNotice.Done(System.IO.Path.GetFileName(path), DuckNote.App.Vault.VaultSession.Exists);
+            Toast.Success(sheet is not null ? L.T("Pagina esportata in PDF") : L.T("Libro esportato in PDF"), export.Summary(file), () => OpenFile(path));
+        }
+        catch (Exception problem) when (problem is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Toast.Error(L.T("Esportazione non riuscita"), problem.Message);
+        }
+    }
+
+    private static void OpenFile(string path)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception problem) when (problem is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.FileNotFoundException)
+        {
+            Toast.Error(L.T("Il file non si apre"), problem.Message);
+        }
+    }
+
+    /// <summary>
+    /// Per le esportazioni, quello che sa leggere solo Windows: i disegni della versione di prima
+    /// (inchiostro) nel formato di adesso, le immagini di altri formati come PNG.
+    /// </summary>
+    private static byte[]? Readable(InsetKind kind, byte[] bytes)
+    {
+        if (kind == InsetKind.Drawing)
+        {
+            return SketchPad.Unified(bytes);
+        }
+
+        try
+        {
+            using System.IO.MemoryStream source = new(bytes, writable: false), made = new();
+            System.Windows.Media.Imaging.PngBitmapEncoder encoder = new();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(source, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad));
+            encoder.Save(made);
+            return made.ToArray();
+        }
+        catch (Exception problem) when (problem is NotSupportedException or System.IO.IOException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or OverflowException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -465,11 +649,11 @@ public partial class NotesPage
             return;
         }
 
-        MarkdownExport export = BookMarkdown.Export(_ws.Book.Snapshot(), volume.Id);
+        MarkdownExport export = BookMarkdown.Export(_ws.Book.Snapshot(), volume.Id, Readable);
         Microsoft.Win32.SaveFileDialog pick = new()
         {
-            Title = DuckNote.Notes.Settings.ExportNotice.Title($"Esporta «{volume.Title}» in Markdown", DuckNote.App.Vault.VaultSession.Exists),
-            Filter = "Archivio zip|*.zip",
+            Title = DuckNote.Notes.Settings.ExportNotice.Title(L.F($"Esporta «{volume.Title}» in Markdown"), DuckNote.App.Vault.VaultSession.Exists),
+            Filter = L.T("Archivio zip|*.zip"),
             FileName = $"{export.Folder} (Markdown)",
             DefaultExt = ".zip"
         };
@@ -483,13 +667,113 @@ public partial class NotesPage
         {
             System.IO.File.WriteAllBytes(pick.FileName, BookMarkdown.Zip(export));
             string file = DuckNote.Notes.Settings.ExportNotice.Done(System.IO.Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists);
-            Toast.Success("Libro esportato in Markdown", export.Notes.Count == 0
-                ? $"{export.Sheets} fogli in {file}"
-                : $"{export.Sheets} fogli in {file}. {export.Notes.Count} conversioni da controllare: le trovi nel README.md.");
+            Toast.Success(L.T("Libro esportato in Markdown"), export.Notes.Count == 0
+                ? L.F($"{export.Sheets} pagine in {file}")
+                : L.F($"{export.Sheets} pagine in {file}. {export.Notes.Count} conversioni da controllare: le trovi nel README.md."));
         }
         catch (Exception problem) when (problem is System.IO.IOException or UnauthorizedAccessException)
         {
-            Toast.Error("Esportazione non riuscita", problem.Message);
+            Toast.Error(L.T("Esportazione non riuscita"), problem.Message);
+        }
+    }
+
+    private void OnImportFiles(object sender, RoutedEventArgs e)
+    {
+        Microsoft.Win32.OpenFileDialog pick = new()
+        {
+            Title = L.T("Importa da Markdown"),
+            Filter = L.T("Markdown o zip|*.md;*.markdown;*.mdown;*.mkd;*.txt;*.zip"),
+            Multiselect = true
+        };
+
+        if (pick.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            // dei file sciolti vanno di solito nel libro su cui si lavora; uno zip fa il suo
+            bool zip = pick.FileNames.Any(name => name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+            _ = ImportFrom(() => MarkdownSource.FromFiles(pick.FileNames), zip ? null : ChosenVolume()?.Id);
+        }
+    }
+
+    private void OnImportFolder(object sender, RoutedEventArgs e)
+    {
+        Microsoft.Win32.OpenFolderDialog pick = new() { Title = L.T("La cartella coi file Markdown") };
+
+        if (pick.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            _ = ImportFrom(() => MarkdownSource.FromFolder(pick.FolderName), null);
+        }
+    }
+
+    /// <summary>
+    /// Legge i file fuori dal thread dell'interfaccia, mostra l'anteprima e, se si conferma, mette
+    /// i fogli nella nota. Gli indirizzi scritti non si controllano, a meno di chiederlo li'.
+    /// </summary>
+    private async Task ImportFrom(Func<MarkdownSource> open, string? volumeId)
+    {
+        if (_ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        using CancellationTokenSource stop = new();
+
+        try
+        {
+            Task<(string Name, ImportPlan Plan)> reading = Task.Run(() =>
+            {
+                MarkdownSource source = open();
+                return (source.Name, new ImportPlan(MarkdownImport.Read(source, stop.Token)));
+            }, stop.Token);
+
+            // tanti file, o uno enorme: si vede che si legge, e si puo' smettere
+            if (await Task.WhenAny(reading, Task.Delay(600)) != reading)
+            {
+                Toast.Show("ChipBlue", "Blue", "\uE8B5", L.T("Leggo i file…"), L.T("La nota non cambia finché non confermi l'anteprima."), sticky: true, more: [new ToastAction(L.T("Annulla"), stop.Cancel)], key: Reading);
+            }
+
+            (string name, ImportPlan plan) = await reading.WaitAsync(stop.Token);
+            Toast.Withdraw(key => key == Reading);
+
+            if (plan.Count == 0)
+            {
+                Toast.Info(L.T("Niente da importare"), L.T("Lì non ci sono file Markdown (.md) o di testo."));
+                return;
+            }
+
+            if (!Views.ImportDialog.Ask(Window.GetWindow(this), plan, name, _ws.Book.Volumes, volumeId) || _ws.IsLocked)
+            {
+                return;
+            }
+
+            _ws.SaveNote();
+
+            if (_ws.Import(plan))
+            {
+                Toast.Success(L.T("Importato da Markdown"), plan.Count == 1 ? L.T("1 pagina nella nota.") : L.F($"{plan.Count} pagine nella nota."));
+            }
+        }
+        catch (Exception problem) when (problem is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
+        {
+            Toast.Error(L.T("Importazione non riuscita"), problem.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            _ws.Say(L.T("Importazione annullata: la nota è com'era."));
+        }
+        finally
+        {
+            Toast.Withdraw(key => key == Reading);
+        }
+    }
+
+    /// <summary>L'avviso della lettura in corso: va via appena finisce.</summary>
+    private const string Reading = "importazione/lettura";
+
+    private async void OnVersions(object sender, RoutedEventArgs e)
+    {
+        if (ChosenSheet() is { } sheet)
+        {
+            await Views.VersionsDialog.Open(Window.GetWindow(this), _ws, sheet.Id);
         }
     }
 
@@ -504,23 +788,23 @@ public partial class NotesPage
 
         if (items.Count == 0)
         {
-            MenuTrash.Items.Add(new MenuItem { Header = "Il cestino è vuoto", IsEnabled = false });
+            MenuTrash.Items.Add(new MenuItem { Header = L.T("Il cestino è vuoto"), IsEnabled = false });
             return;
         }
 
         foreach (TrashedItem item in items.Take(15))
         {
             MenuItem entry = new() { Header = new TextBlock { Text = NoteTrash.Label(item, DateTime.Now) } };
-            MenuItem back = new() { Header = "Rimetti nella nota" };
+            MenuItem back = new() { Header = L.T("Rimetti nella nota") };
             back.Click += (_, _) => RestoreTrash(item);
-            MenuItem gone = new() { Header = "Elimina per sempre…" };
+            MenuItem gone = new() { Header = L.T("Elimina per sempre…") };
             gone.Click += (_, _) =>
             {
-                if (DuckDialog.Confirm(Window.GetWindow(this), "Eliminare per sempre?",
-                        $"{NoteTrash.Label(item, DateTime.Now)} esce dal cestino e non si potrà più riprendere.", "Elimina per sempre", danger: true))
+                if (DuckDialog.Confirm(Window.GetWindow(this), L.T("Eliminare per sempre?"),
+                        L.F($"{NoteTrash.Label(item, DateTime.Now)} esce dal cestino e non si potrà più riprendere."), L.T("Elimina per sempre"), danger: true))
                 {
                     _ws.DropFromTrash(item.Id);
-                    _ws.Say("Eliminato per sempre.");
+                    _ws.Say(L.T("Eliminato per sempre."));
                 }
             };
             entry.Items.Add(back);
@@ -530,18 +814,18 @@ public partial class NotesPage
 
         if (items.Count > 15)
         {
-            MenuTrash.Items.Add(new MenuItem { Header = $"e altre {items.Count - 15} voci", IsEnabled = false });
+            MenuTrash.Items.Add(new MenuItem { Header = L.F($"e altre {items.Count - 15} voci"), IsEnabled = false });
         }
 
         MenuTrash.Items.Add(new Separator());
-        MenuItem empty = new() { Header = "Svuota il cestino…" };
+        MenuItem empty = new() { Header = L.T("Svuota il cestino…") };
         empty.Click += (_, _) =>
         {
-            if (DuckDialog.Confirm(Window.GetWindow(this), "Svuotare il cestino?",
-                    items.Count == 1 ? "La voce nel cestino non si potrà più riprendere." : $"Le {items.Count} voci nel cestino non si potranno più riprendere.", "Svuota", danger: true))
+            if (DuckDialog.Confirm(Window.GetWindow(this), L.T("Svuotare il cestino?"),
+                    items.Count == 1 ? L.T("La voce nel cestino non si potrà più riprendere.") : L.F($"Le {items.Count} voci nel cestino non si potranno più riprendere."), L.T("Svuota"), danger: true))
             {
                 _ws.DropFromTrash(null);
-                _ws.Say("Cestino svuotato.");
+                _ws.Say(L.T("Cestino svuotato."));
             }
         };
         MenuTrash.Items.Add(empty);
@@ -554,11 +838,11 @@ public partial class NotesPage
 
         if (!_ws.RestoreFromTrash(item.Id))
         {
-            _ws.Say("Non si è potuto rimettere nella nota.");
+            _ws.Say(L.T("Non si è potuto rimettere nella nota."));
             return;
         }
 
-        _ws.Say($"{NoteTrash.Label(item, DateTime.Now)}: di nuovo nella nota.");
+        _ws.Say(L.F($"{NoteTrash.Label(item, DateTime.Now)}: di nuovo nella nota."));
     }
 
     /// <summary>La pagina va in fondo al libro scelto: sul disco il suo file passa nell'altra cartella.</summary>
@@ -569,17 +853,18 @@ public partial class NotesPage
             return;
         }
 
+        NoteVolume? from = _ws.Book.VolumeById(sheet.VolumeId);
+
         if (!_ws.Book.MoveTo(sheet, volume))
         {
-            _ws.Say("È l'unica pagina del libro: resta dov'è. Per toglierla elimina il libro.");
             return;
         }
 
         _openBranches.Remove($"v:{volume.Id}");
-        _ws.Touch();
+        _ws.TouchBook();
         _ws.SaveNote();
         RefreshOutline();
-        _ws.Say($"\"{sheet.Title}\" ora sta in \"{volume.Title}\".");
+        _ws.Say(L.F($"«{sheet.Title}» ora sta in «{volume.Title}».") + Emptied(from));
     }
 
     private void OnRenamePage(object sender, RoutedEventArgs e)
@@ -595,7 +880,7 @@ public partial class NotesPage
 
         if (item is null)
         {
-            _ws.Say("Scegli una pagina o un libro nella struttura, poi modificane il nome.");
+            _ws.Say(L.T("Scegli una pagina o un libro nella struttura, poi modificane il nome."));
             return;
         }
 
@@ -657,9 +942,9 @@ public partial class NotesPage
             if (name != volume.Name)
             {
                 volume.Name = name;
-                _ws.Touch();
+                _ws.TouchBook();
                 _ws.SaveNote();
-                _ws.Say(name.Length > 0 ? $"Libro: {name}." : $"Nome tolto: il libro torna \"{LibraryNames.UntitledVolume}\".");
+                _ws.Say(name.Length > 0 ? L.F($"Libro: {name}.") : L.F($"Nome tolto: il libro torna «{LibraryNames.UntitledVolume}»."));
             }
 
             StopRenaming();
@@ -677,9 +962,9 @@ public partial class NotesPage
         if (wanted != sheet.Name)
         {
             sheet.Name = wanted;
-            _ws.Touch();
+            _ws.TouchBook();
             _ws.SaveNote();
-            _ws.Say(wanted.Length > 0 ? $"Titolo: {wanted}." : $"Titolo tolto: la pagina torna \"{PageIds.Untitled}\".");
+            _ws.Say(wanted.Length > 0 ? L.F($"Titolo: {wanted}.") : L.F($"Titolo tolto: la pagina torna «{PageIds.Untitled}»."));
         }
 
         StopRenaming();
@@ -731,16 +1016,16 @@ public partial class NotesPage
 
         if (_ws.Book.Volumes.Count == 1)
         {
-            _ws.Say("L'ultimo libro non si toglie: la nota ne ha sempre uno.");
+            _ws.Say(L.T("L'ultimo libro non si toglie: la nota ne ha sempre uno."));
             return;
         }
 
         int pages = _ws.Book.SheetsOf(volume).Count();
-        string what = pages == 1 ? "la sua pagina" : $"le sue {pages} pagine";
+        string what = pages == 1 ? L.T("la sua pagina") : L.F($"le sue {pages} pagine");
 
-        if (!DuckDialog.Confirm(Window.GetWindow(this), "Eliminare il libro?",
-                $"\"{volume.Title}\" e {what} escono dalla nota, e la sua cartella dal disco. Restano nel Cestino per 30 giorni (tasto destro su un foglio › Cestino).",
-                "Elimina libro", danger: true))
+        if (!DuckDialog.Confirm(Window.GetWindow(this), L.T("Eliminare il libro?"),
+                L.F($"«{volume.Title}» e {what} escono dalla nota, e la sua cartella dal disco. Restano nel Cestino per 30 giorni (tasto destro su una pagina › Cestino)."),
+                L.T("Elimina libro"), danger: true))
         {
             return;
         }
@@ -759,7 +1044,7 @@ public partial class NotesPage
             }
 
             _openBranches.Remove($"v:{volume.Id}");
-            _ws.Touch();
+            _ws.TouchBook();
             _ws.SaveNote();
 
             if (showing)
@@ -772,7 +1057,7 @@ public partial class NotesPage
             }
 
             _ws.SyncHosts(settled: true);
-            _ws.Say($"Libro \"{title}\" eliminato, con {what}.");
+            _ws.Say(L.F($"Libro «{title}» eliminato, con {what}."));
         });
     }
 
@@ -785,17 +1070,20 @@ public partial class NotesPage
             return;
         }
 
-        if (_ws.Book.VolumeById(sheet.VolumeId) is { } home && _ws.Book.SheetsOf(home).Count() < 2)
+        NoteVolume? home = _ws.Book.VolumeById(sheet.VolumeId);
+
+        // una pagina bianca da sola nel suo libro: al suo posto ne arriverebbe un'altra uguale
+        if (home is not null && _ws.Book.SheetsOf(home).Count() < 2 && sheet.Name.Length == 0 && IsBare(sheet))
         {
             _ws.Say(_ws.Book.Volumes.Count == 1
-                ? "L'ultima pagina non si toglie."
-                : $"È l'unica pagina di \"{home.Title}\": per toglierla elimina il libro.");
+                ? L.T("È già una pagina bianca: la nota ne ha sempre una.")
+                : L.F($"È già una pagina bianca, l'unica di «{home.Title}»: per togliere il libro, tasto destro sul suo nome."));
             return;
         }
 
-        if (!DuckDialog.Confirm(Window.GetWindow(this), "Eliminare la pagina?",
-                $"\"{sheet.Title}\" e tutto quel che contiene escono dalla nota. Resta solo nella copia di sicurezza fino al prossimo giro.",
-                "Elimina pagina", danger: true))
+        if (!DuckDialog.Confirm(Window.GetWindow(this), L.T("Eliminare la pagina?"),
+                L.F($"«{sheet.Title}» e tutto quello che c'è scritto se ne vanno dalla nota, nel Cestino per 30 giorni."),
+                L.T("Elimina pagina"), danger: true))
         {
             return;
         }
@@ -805,18 +1093,20 @@ public partial class NotesPage
         // prima l'animazione nell'elenco, poi la pagina se ne va davvero
         Leave(row => row.Row.PageId == sheet.Id, () =>
         {
+            int at = _ws.Book.Sheets.TakeWhile(other => !ReferenceEquals(other, sheet)).Count();
+
             if (!_ws.Book.Remove(sheet))
             {
                 RefreshOutline();
                 return;
             }
 
-            _ws.Touch();
+            _ws.TouchBook();
             _ws.SaveNote();
 
             if (ReferenceEquals(sheet, _sheet))
             {
-                Show(_ws.Book.Sheets[0]);
+                Show(_ws.Book.Sheets[Math.Min(at, _ws.Book.Sheets.Count - 1)]);
             }
             else
             {
@@ -824,9 +1114,21 @@ public partial class NotesPage
             }
 
             _ws.SyncHosts(settled: true);
-            _ws.Say($"Pagina \"{title}\" eliminata.");
+            _ws.Say(L.F($"Pagina «{title}» eliminata.") + Emptied(home));
         });
     }
+
+    /// <summary>Niente scritto e nessun riquadro.</summary>
+    private static bool IsBare(Sheet sheet) =>
+        sheet.Text.Trim().Length == 0 && InsetRafts.Frames(sheet.Document).Length == 0;
+
+    /// <summary>La frase in piu' quando un libro ha appena perso la sua unica pagina: che cosa c'e' li' adesso, e come si toglie il libro.</summary>
+    private string Emptied(NoteVolume? left) =>
+        left is not null && _ws.Book.SheetsOf(left).ToList() is [{ Name.Length: 0 } only] && only.Text.Trim().Length == 0
+            ? " " + (_ws.Book.Volumes.Count > 1
+                ? L.F($"In «{left.Title}» resta una pagina bianca.")
+                : L.T("Al suo posto c'è una pagina bianca."))
+            : string.Empty;
 
     /// <summary>
     /// Le righe che se ne vanno (una pagina e i suoi titoli, o un libro intero): scivolano a sinistra
@@ -881,8 +1183,18 @@ public partial class NotesPage
         }
     }
 
-    private TextBox? Field(OutlineItem item) =>
-        OutlineList.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row ? Hunt<TextBox>(row) : null;
+    private TextBox? Field(OutlineItem item)
+    {
+        if (Container(item) is not { } row)
+        {
+            return null;
+        }
+
+        // la casella sta nel contenuto della riga: se la riga non si e' ancora vista, si riempie adesso
+        Fill(row);
+        row.UpdateLayout();
+        return Hunt<TextBox>(row);
+    }
 
     private static T? Hunt<T>(DependencyObject where) where T : DependencyObject
     {

@@ -189,11 +189,11 @@ public sealed class Updater(HttpClient http)
     public async Task<string> DownloadAsync(ReleaseInfo release, ReleaseAsset asset, string folder, CancellationToken cancel = default)
     {
         ReleaseAsset sums = release.Assets.FirstOrDefault(a => a.Name == UpdateFeed.Sums)
-            ?? throw new InvalidDataException($"la release {release.Tag} non ha {UpdateFeed.Sums}");
+            ?? throw new InvalidDataException(L.F($"la release {release.Tag} non ha {UpdateFeed.Sums}"));
 
         string list = await http.GetStringAsync(sums.Url, cancel).ConfigureAwait(false);
         string expected = UpdateFeed.ExpectedHash(list, asset.Name)
-            ?? throw new InvalidDataException($"{asset.Name} non è in {UpdateFeed.Sums}");
+            ?? throw new InvalidDataException(L.F($"{asset.Name} non è in {UpdateFeed.Sums}"));
 
         Directory.CreateDirectory(folder);
         string target = Path.Combine(folder, asset.Name);
@@ -215,7 +215,7 @@ public sealed class Updater(HttpClient http)
         if (!actual.Equals(expected, StringComparison.Ordinal))
         {
             File.Delete(partial);
-            throw new InvalidDataException($"{asset.Name}: l'impronta non corrisponde a quella pubblicata");
+            throw new InvalidDataException(L.F($"{asset.Name}: l'impronta non corrisponde a quella pubblicata"));
         }
 
         File.Move(partial, target, overwrite: true);

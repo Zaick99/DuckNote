@@ -51,7 +51,7 @@ internal sealed class MacInstaller : IUpdateInstaller
     {
         if (!OperatingSystem.IsMacOS())
         {
-            Blocker = "Su questo sistema la nuova versione si scarica dalla pagina della release.";
+            Blocker = L.T("Su questo sistema la nuova versione si scarica dalla pagina della release.");
             return;
         }
 
@@ -59,7 +59,7 @@ internal sealed class MacInstaller : IUpdateInstaller
 
         if (!bundle.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
         {
-            Blocker = "DuckNote non gira da DuckNote.app: la nuova versione si scarica dalla pagina della release.";
+            Blocker = L.T("DuckNote non gira da DuckNote.app: la nuova versione si scarica dalla pagina della release.");
             return;
         }
 
@@ -67,13 +67,13 @@ internal sealed class MacInstaller : IUpdateInstaller
         // disco stessa e' in sola lettura, e la prova di scrittura qui sotto la esclude
         if (bundle.Contains("/AppTranslocation/", StringComparison.Ordinal))
         {
-            Blocker = "DuckNote è aperta dall'immagine disco o da Download: spostala in Applicazioni e si aggiornerà da sola.";
+            Blocker = L.T("DuckNote è aperta dall'immagine disco o da Download: spostala in Applicazioni e si aggiornerà da sola.");
             return;
         }
 
         if (!Writable(Path.GetDirectoryName(bundle)!))
         {
-            Blocker = "La cartella di DuckNote non si può scrivere: la nuova versione si scarica dalla pagina della release.";
+            Blocker = L.T("La cartella di DuckNote non si può scrivere: la nuova versione si scarica dalla pagina della release.");
             return;
         }
 
@@ -88,7 +88,7 @@ internal sealed class MacInstaller : IUpdateInstaller
     public string? Failure { get; private set; }
 
     /// <summary>Se l'app non si sostituisce da sola, l'immagine disco scaricata (e verificata) si apre: un trascinamento e basta.</summary>
-    public string? OpenHint => _bundle is null ? null : "apri l'aggiornamento e trascina DuckNote in Applicazioni (DuckNote si chiude da solo, salvando)";
+    public string? OpenHint => _bundle is null ? null : L.T("apri l'aggiornamento e trascina DuckNote in Applicazioni (DuckNote si chiude da solo, salvando)");
 
     public bool OpenDownloaded(string downloaded)
     {
@@ -97,7 +97,7 @@ internal sealed class MacInstaller : IUpdateInstaller
             ProcessStartInfo open = new("/usr/bin/open") { UseShellExecute = false };
             open.ArgumentList.Add(downloaded);
             using Process? process = Process.Start(open);
-            Log($"aperta l'immagine disco per l'installazione a mano: {downloaded}");
+            Log(L.F($"aperta l'immagine disco per l'installazione a mano: {downloaded}"));
             return process is not null;
         }
         catch (Exception problem) when (problem is IOException or System.ComponentModel.Win32Exception)
@@ -120,7 +120,7 @@ internal sealed class MacInstaller : IUpdateInstaller
         }
 
         string version = UpdateFeed.Describe(release.Version);
-        Log($"--- DuckNote {version}: preparazione da {downloaded}");
+        Log(L.F($"--- DuckNote {version}: preparazione da {downloaded}"));
         string? mount = null;
         bool ours = false;
 
@@ -137,7 +137,7 @@ internal sealed class MacInstaller : IUpdateInstaller
 
             if (!Directory.Exists(app))
             {
-                return Fail("l'immagine disco non contiene DuckNote.app");
+                return Fail(L.T("l'immagine disco non contiene DuckNote.app"));
             }
 
             // accanto all'app in uso, cosi' lo scambio e' un semplice cambio di nome; se li' non
@@ -157,7 +157,7 @@ internal sealed class MacInstaller : IUpdateInstaller
             if (verify.Code != 0)
             {
                 TryDelete(staged);
-                return Fail($"la firma della nuova versione non torna ({Short(verify)})");
+                return Fail(L.F($"la firma della nuova versione non torna ({Short(verify)})"));
             }
 
             // e deve arrivare dallo stesso editore: con una firma Developer ID lo stesso Team ID, e
@@ -175,7 +175,7 @@ internal sealed class MacInstaller : IUpdateInstaller
 
             _staged = staged;
             _image = downloaded;
-            Log($"pronta: {staged}");
+            Log(L.F($"pronta: {staged}"));
             return true;
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -221,7 +221,7 @@ internal sealed class MacInstaller : IUpdateInstaller
             return (where, false);
         }
 
-        Fail($"l'immagine disco non si monta ({Short(second.Code != 0 ? second : first)})");
+        Fail(L.F($"l'immagine disco non si monta ({Short(second.Code != 0 ? second : first)})"));
         return (null, false);
     }
 
@@ -261,7 +261,7 @@ internal sealed class MacInstaller : IUpdateInstaller
         }
 
         TryDelete(target);
-        Fail($"la nuova versione non si copia in {Path.GetDirectoryName(target)} ({Short(copy)})");
+        Fail(L.F($"la nuova versione non si copia in {Path.GetDirectoryName(target)} ({Short(copy)})"));
         return null;
     }
 
@@ -289,7 +289,7 @@ internal sealed class MacInstaller : IUpdateInstaller
 
             // lo script sopravvive a DuckNote: aspetta che si chiuda, poi scambia i pacchetti
             using Process? process = Process.Start(start);
-            Log("installazione affidata allo script, alla chiusura");
+            Log(L.T("installazione affidata allo script, alla chiusura"));
             return process is not null;
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -302,7 +302,7 @@ internal sealed class MacInstaller : IUpdateInstaller
     private bool Fail(string why)
     {
         Failure = why;
-        Log($"non riuscito: {why}");
+        Log(L.F($"non riuscito: {why}"));
         return false;
     }
 
@@ -324,7 +324,7 @@ internal sealed class MacInstaller : IUpdateInstaller
     {
         string text = (outcome.Errors.Trim().Length > 0 ? outcome.Errors : outcome.Output).Trim();
         string first = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? string.Empty;
-        string code = outcome.Code < 0 ? "tempo scaduto" : $"codice {outcome.Code}";
+        string code = outcome.Code < 0 ? L.T("tempo scaduto") : L.F($"codice {outcome.Code}");
         return first.Length == 0 ? code : $"{code}: {(first.Length > 140 ? first[..140] + "..." : first)}";
     }
 
@@ -369,7 +369,7 @@ internal sealed class MacInstaller : IUpdateInstaller
             start.ArgumentList.Add(argument);
         }
 
-        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"{program} non parte");
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException(L.F($"{program} non parte"));
         Task<string> output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         Task<string> errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -382,7 +382,7 @@ internal sealed class MacInstaller : IUpdateInstaller
         catch (OperationCanceledException)
         {
             process.Kill(entireProcessTree: true);
-            Log($"{Path.GetFileName(program)} {string.Join(' ', arguments)}: fermato dopo 3 minuti");
+            Log(L.F($"{Path.GetFileName(program)} {string.Join(' ', arguments)}: fermato dopo 3 minuti"));
             return new Outcome(-1, string.Empty, string.Empty);
         }
 

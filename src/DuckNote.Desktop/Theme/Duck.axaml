@@ -9,6 +9,7 @@
 
   <!-- pulsante a sola icona (barre, finestra): trasparente, grigio al passaggio -->
   <ControlTheme x:Key="Tool" TargetType="Button">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <!-- un clic non porta via la tastiera dalla nota: la nota e' un WebView, e un pulsante col fuoco
          ripremuto da Spazio o Invio rifarebbe il suo lavoro a ogni parola scritta -->
     <Setter Property="Focusable" Value="False"/>
@@ -41,6 +42,7 @@
 
   <!-- interruttore della barra (grassetto, titoli...): premuto ha fondo e bordo d'accento -->
   <ControlTheme x:Key="ToolToggle" TargetType="ToggleButton">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <!-- un clic non porta via la tastiera dalla nota: la nota e' un WebView, e un pulsante col fuoco
          ripremuto da Spazio o Invio rifarebbe il suo lavoro a ogni parola scritta -->
     <Setter Property="Focusable" Value="False"/>
@@ -72,6 +74,12 @@
 
   <!-- pulsanti con testo -->
   <ControlTheme x:Key="Primary" TargetType="Button">
+    <!-- arancione su arancione non si vedrebbe: qui il contorno e' scuro, dentro al pulsante -->
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Margin="2.5" CornerRadius="5.5" BorderThickness="1.5" BorderBrush="{DynamicResource AccentText}"/>
+      </FocusAdornerTemplate>
+    </Setter>
     <Setter Property="Background" Value="{DynamicResource AccentFill}"/>
     <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
@@ -166,6 +174,8 @@
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
+    <!-- scelta, dove il fondo e' un'evidenza sola che scivola dietro alle voci (i gruppi della Rete) -->
+    <Style Selector="^.picked"><Setter Property="FontWeight" Value="SemiBold"/></Style>
   </ControlTheme>
 
   <!-- riga di un menu a comparsa -->
@@ -199,6 +209,7 @@
 
   <!-- segmento di un selettore a pillola (Tutti / Attivi / Spenti...) -->
   <ControlTheme x:Key="Segment" TargetType="ToggleButton">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     <Setter Property="Padding" Value="9,0"/>
@@ -225,6 +236,7 @@
   <!-- una sezione nell'elenco delle Impostazioni: il fondo della voce scelta e' l'evidenza che
        scivola dietro (SettingsPage.Nav.cs) -->
   <ControlTheme x:Key="SectionItem" TargetType="ToggleButton">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
     <Setter Property="Height" Value="34"/>
@@ -247,6 +259,7 @@
 
   <!-- una scelta con la sua spiegazione, riga intera: si accende il cerchio a destra -->
   <ControlTheme x:Key="ChoiceRow" TargetType="ToggleButton">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -318,6 +331,7 @@
 
   <!-- campo di testo: angoli tondi, bordo d'accento col fuoco, segnaposto grigio -->
   <ControlTheme x:Key="Field" TargetType="TextBox">
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <Setter Property="Background" Value="{DynamicResource BgField}"/>
     <Setter Property="Foreground" Value="{DynamicResource Label}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
@@ -329,9 +343,14 @@
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Template">
       <ControlTemplate>
+        <Panel>
+        <Border Name="glow" CornerRadius="12" Background="{DynamicResource AccentSoft}" Margin="-3" Opacity="0" IsHitTestVisible="False">
+          <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut"/></Transitions></Border.Transitions>
+        </Border>
         <Border Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                 BorderThickness="1.5" CornerRadius="9" Padding="{TemplateBinding Padding}">
-          <Grid ColumnDefinitions="Auto,*">
+          <Border.Transitions><Transitions><BrushTransition Property="BorderBrush" Duration="0:0:0.2"/></Transitions></Border.Transitions>
+          <Grid ColumnDefinitions="Auto,*,Auto">
             <ContentPresenter Content="{TemplateBinding InnerLeftContent}" VerticalAlignment="Center"/>
             <Panel Grid.Column="1">
               <TextBlock Name="PART_Watermark" Text="{TemplateBinding PlaceholderText}" Foreground="{DynamicResource LabelSecondary}"
@@ -357,11 +376,15 @@
                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
               </ScrollViewer>
             </Panel>
+            <ContentPresenter Grid.Column="2" Content="{TemplateBinding InnerRightContent}" VerticalAlignment="Center"/>
           </Grid>
         </Border>
+        </Panel>
       </ControlTemplate>
     </Setter>
     <Style Selector="^:focus /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Style>
+    <!-- i campi in vista di una pagina: col fuoco si accende anche un alone attorno -->
+    <Style Selector="^.lit:focus /template/ Border#glow"><Setter Property="Opacity" Value="1"/></Style>
     <Style Selector="^:pointerover /template/ Border#bd"><Setter Property="Background" Value="{DynamicResource BgField}"/></Style>
     <Style Selector="^.error /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource Red}"/></Style>
     <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.5"/></Style>

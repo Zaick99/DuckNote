@@ -35,12 +35,16 @@ public sealed partial class NotesPage : UserControl, IDuckPage
     /// <summary>L'indirizzo che si sta ancora scrivendo: non entra in tabella finche' non e' finito.</summary>
     private string? _typing;
 
+    private readonly WebCurtain _curtain;
     private bool _ready;
     private bool _front;
     private Sheet? _sheet;
 
     /// <summary>Il foglio mandato all'editor e non ancora confermato: i suoi "changed" non contano.</summary>
     private int _loading;
+
+    /// <summary>Le parole di un caricamento precedente a questo non valgono: il testo di quella pagina e' cambiato da fuori.</summary>
+    private int _firstGood;
 
     public NotesPage(Workspace ws)
     {
@@ -58,6 +62,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         };
         _web.NewWindowRequested += (_, e) => e.Handled = true;
 
+        _curtain = new WebCurtain(_web, "NotePaper");
         _paper = new Border { Child = _web, ClipToBounds = true };
         _paper.Bind(Border.BackgroundProperty, _paper.GetResourceObservable("NotePaper"));
         _paper.Bind(Border.BorderBrushProperty, _paper.GetResourceObservable("Separator"));
@@ -72,17 +77,25 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
         OutlineTree.Restore(ws.Settings.ClosedOutline, _open);
         ws.NoteReplaced += OnNoteReplaced;
-        ws.WorkModeChanged += RefreshOutline;
+        ws.WorkModeChanged += () =>
+        {
+            TellSettings();
+            RefreshOutline();
+        };
         ws.ShelfChanged += () => Dispatcher.UIThread.Post(() => RefreshOutline());
         // la voce del foglio d'intervento fatta, spostata o tolta (anche dal calendario): la fascia lo dice
         ws.CalendarChanged += () => Dispatcher.UIThread.Post(ShowIntervention);
         // un foglio tornato dal cestino: la nota si e' appena riaperta, si mostra lui
-        ws.TrashRestored += id =>
+        ws.SheetsArrived += id =>
         {
             if (_ws.Book.ById(id) is { } back)
             {
                 Wanted?.Invoke();
+                _arriving = row => row.IsPage && row.PageId == id;
                 Show(back);
+                RefreshOutline();
+                // le righe nuove hanno un posto solo dopo che la finestra le ha disposte
+                Dispatcher.UIThread.Post(() => _rows.Children.FirstOrDefault(child => child.Tag is OutlineRow { IsPage: true } row && row.PageId == id)?.BringIntoView(), DispatcherPriority.Loaded);
             }
         };
         ws.HostsChanged += PushHosts;
@@ -93,7 +106,6 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
         BuildToolbar();
         BuildOutline();
-        BuildCommands();
 
         AttachedToVisualTree += (_, _) =>
         {
@@ -119,18 +131,24 @@ public sealed partial class NotesPage : UserControl, IDuckPage
     public void OnShown()
     {
         _front = true;
+        _curtain.Drop();
 
         if (_ready)
         {
-            // la vista nativa compare di colpo: la pagina entra da se' (dissolvenza breve)
-            Call("dn.shown(true)");
-            // l'attesa si cambia nelle Impostazioni: torna aggiornata a ogni ritorno sulla nota
-            Call(string.Create(CultureInfo.InvariantCulture, $"dn.settle({_ws.Settings.HostDebounceMs})"));
+            Enter();
+            TellSettings();
         }
 
         RefreshOutline();
         FocusText();
     }
+
+    /// <summary>
+    /// Che cosa fa Invio, quanto si aspetta prima di riconoscere un indirizzo e se quelli scritti si
+    /// controllano da soli: l'editor lo sa da qui, appena e' pronto e a ogni ritorno sulla nota.
+    /// </summary>
+    private void TellSettings() =>
+        Call(string.Create(CultureInfo.InvariantCulture, $"dn.settle({_ws.Settings.HostDebounceMs});") + $"dn.enter({(_ws.Settings.EnterContinues ? "true" : "false")});dn.checks({(_ws.ChecksByItself ? "true" : "false")})");
 
     /// <summary>
     /// Un'altra pagina (Rete, Mappa, Impostazioni) e' in primo piano: nell'indice nessun foglio
@@ -148,11 +166,31 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         RefreshOutline();
     }
 
-    /// <summary>Il cursore nel testo.</summary>
-    public void FocusText()
+    /// <summary>La vista nativa compare di colpo: la pagina entra da se' (dissolvenza breve) e dice quando si puo' guardare.</summary>
+    private void Enter()
+    {
+        _curtain.Expect();
+        // dopo l'impaginazione: la vista ha gia' la sua misura, e il primo disegno la riempie
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_front)
+            {
+                Call("dn.shown(true)");
+            }
+        }, DispatcherPriority.Input);
+    }
+
+    /// <summary>Il foglio si vede: l'avvio e' finito, le altre pagine si possono preparare.</summary>
+    public event Action? Painted;
+
+    /// <summary>
+    /// Il cursore nel testo. <paramref name="picked"/>: la pagina e' stata appena scelta nella barra
+    /// laterale, e finche' non si tocca il testo Canc elimina lei (chiedendo), non la prima lettera.
+    /// </summary>
+    public void FocusText(bool picked = false)
     {
         GiveKeyboard();
-        Call("dn.focus()");
+        Call(picked ? "dn.focus(true)" : "dn.focus()");
     }
 
     /// <summary>
@@ -196,11 +234,11 @@ public sealed partial class NotesPage : UserControl, IDuckPage
             // l'invito della pagina vuota resta senza disegno
         }
 
-        return "<!doctype html><html lang=\"it\"><head><meta charset=\"utf-8\">" +
-               "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+        DuckNote.Notes.WebBoot boot = new(Palette.Css(), Palette.Effective == "dark");
+        return boot.Head() +
                "<style>" + Resource("editor.css") + "</style>" +
                $"<style>:root{{--empty-art:url({art})}}</style></head><body>" +
-               "<script>" + Resource("editor.js") + "</script></body></html>";
+               boot.Script(Resource("editor.js")) + "</body></html>";
     }
 
     /// <summary>
@@ -243,8 +281,9 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         {
             await _web.InvokeScript(script);
         }
-        catch (Exception problem) when (problem is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        catch (Exception problem)
         {
+            // qualunque sia: da un «async void» arriverebbe dritto al sistema, e l'app si chiuderebbe
             System.Diagnostics.Debug.WriteLine($"editor: {problem.Message}");
         }
     }
@@ -260,8 +299,9 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         {
             return await _web.InvokeScript(script);
         }
-        catch (Exception problem) when (problem is InvalidOperationException or ObjectDisposedException)
+        catch (Exception problem)
         {
+            System.Diagnostics.Debug.WriteLine($"editor: {problem.Message}");
             return null;
         }
     }
@@ -275,7 +315,6 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
     private void PushHosts()
     {
-        OnHostsChanged();
         Call($"dn.hosts({Js(_ws.HostStates())}, {Js(_ws.Session.Hidden)})");
     }
 
@@ -300,6 +339,8 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         string doc = SheetJson.ToJson(sheet.Doc).ToJsonString();
         string options = Js(new Dictionary<string, object?>
         {
+            ["id"] = sheet.Id,
+            ["turn"] = _loading,
             ["title"] = sheet.Name,
             ["meta"] = MetaLine(sheet),
             ["readonly"] = _ws.IsDamaged || _ws.IsLocked,
@@ -318,13 +359,23 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         Call($"dn.load({doc}, {options})");
         PushInsets(sheet);
         RefreshOutline();
-        RefreshCommands();
     }
 
     private void OnNoteReplaced()
     {
         OutlineTree.Restore(_ws.Settings.ClosedOutline, _open);
-        Load(_ws.IsLocked ? null : _ws.Book.Sheets.FirstOrDefault(), focus: false);
+        // la pagina che si guardava resta quella (la nota puo' essersi riaperta con quello che ha
+        // scritto un altro computer); se il suo testo e' un altro, l'editor non ci torna sopra
+        Sheet? old = _sheet;
+        Sheet? next = _ws.IsLocked ? null : _ws.Book.ById(old?.Id ?? string.Empty) ?? _ws.LastSheet;
+        bool same = old is not null && next is not null && old.Id == next.Id;
+        bool other = same && !JsonNode.DeepEquals(SheetJson.ToJson(old!.Doc), SheetJson.ToJson(next!.Doc));
+        Load(next, focus: same && _front && _web.IsKeyboardFocusWithin);
+
+        if (other || !same)
+        {
+            _firstGood = _loading;
+        }
 
         if (_ws.IsLocked)
         {
@@ -332,7 +383,6 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         }
 
         RefreshOutline();
-        RefreshCommands();
     }
 
     /// <summary>La nota si chiude a chiave: via tutto dall'editor, subito.</summary>
@@ -350,12 +400,12 @@ public sealed partial class NotesPage : UserControl, IDuckPage
             return;
         }
 
-        if (await Ask("dn.doc()") is { Length: > 2 } raw && _sheet is { } sheet)
+        if (await Ask("dn.now()") is { Length: > 4 } raw)
         {
             // InvokeScript restituisce il valore come JSON: una stringa JSON dentro una stringa
             string json = raw.StartsWith('"') ? JsonSerializer.Deserialize<string>(raw) ?? string.Empty : raw;
 
-            if (JsonNode.Parse(json) is { } node)
+            if (JsonNode.Parse(json) is { } now && now["doc"] is { } node && Said(now) is { } sheet)
             {
                 Take(sheet, node);
             }
@@ -368,8 +418,8 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         int place = _ws.Book.IndexOf(sheet) + 1;
         List<string> meta =
         [
-            words == 1 ? "1 parola" : string.Create(CultureInfo.CurrentCulture, $"{words} parole"),
-            string.Create(CultureInfo.CurrentCulture, $"pagina {place} di {_ws.Book.Sheets.Count}")
+            words == 1 ? L.T("1 parola") : L.F(CultureInfo.CurrentCulture, $"{words} parole"),
+            L.F(CultureInfo.CurrentCulture, $"pagina {place} di {_ws.Book.Sheets.Count}")
         ];
 
         // salvataggio e cassaforte hanno i loro indicatori (in alto e nella barra laterale): qui
@@ -424,11 +474,32 @@ public sealed partial class NotesPage : UserControl, IDuckPage
                 _ready = true;
                 PushTheme();
                 PushZoom();
-                Load(_sheet ?? _ws.Book.Sheets.FirstOrDefault(), focus: _front);
+                TellSettings();
+                Call("dn.hidden()");
+                Load(_sheet ?? _ws.LastSheet, focus: _front);
+
+                if (_front)
+                {
+                    Enter();
+                }
+
                 break;
 
-            case "changed" when _sheet is { } sheet && doc is not null:
-                _typing = message["typing"] is JsonValue word ? word.GetValue<string>() : null;
+            case "painted":
+                if (_front)
+                {
+                    _curtain.Lift();
+                    Painted?.Invoke();
+                }
+
+                break;
+
+            case "changed" when doc is not null && Said(message) is { } sheet:
+                if (ReferenceEquals(sheet, _sheet))
+                {
+                    _typing = message["typing"] is JsonValue word ? word.GetValue<string>() : null;
+                }
+
                 Take(sheet, doc);
                 break;
 
@@ -443,7 +514,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
                 ShowState(message);
                 break;
 
-            case "title" when _sheet is { } named:
+            case "title" when Said(message) is { } named:
                 Rename(named, message["text"]?.GetValue<string>() ?? string.Empty);
                 break;
 
@@ -457,6 +528,13 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
             case "askLink":
                 AskLink(message["href"]?.GetValue<string>() ?? string.Empty, message["text"]?.GetValue<string>() ?? string.Empty);
+                break;
+
+            case "enterEnds" when !_ws.Settings.EnterExplained:
+                // la prima volta che Invio chiude un elenco o un blocco di codice
+                _ws.Settings.EnterExplained = true;
+                _ws.Settings.Save();
+                _ws.Say(L.F($"Invio finisce l'elenco o il codice, {(OperatingSystem.IsMacOS() ? "⇧↩" : L.T("Maiusc+Invio"))} lo continua. Si sceglie in Impostazioni › Scrittura."));
                 break;
 
             case "insetEdit":
@@ -484,14 +562,23 @@ public sealed partial class NotesPage : UserControl, IDuckPage
                 break;
 
             case "codeDropped":
-                _ws.Say($"Il blocco di codice è stato eliminato. {Mod}Z lo rimette.");
+                _ws.Say(L.F($"Il blocco di codice è stato eliminato. {Mod}Z lo rimette."));
                 break;
         }
     }
 
+    /// <summary>
+    /// Di quale pagina parla l'editor: lo dice lui, perche' le ultime parole di una pagina possono
+    /// arrivare quando la finestra e' gia' passata a un'altra.
+    /// </summary>
+    private Sheet? Said(JsonNode message) =>
+        message["turn"] is JsonValue turn && turn.GetValue<int>() < _firstGood ? null
+        : message["page"] is JsonValue page && page.GetValue<string>() is { Length: > 0 } id ? _ws.Book.ById(id)
+        : _sheet;
+
     private void Take(Sheet sheet, JsonNode doc)
     {
-        if (_ws.IsLocked || _ws.IsDamaged || !ReferenceEquals(sheet, _ws.CurrentSheet))
+        if (_ws.IsLocked || _ws.IsDamaged)
         {
             return;
         }
@@ -529,7 +616,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
         if (!DuckNote.Notes.Links.WebAddress.Safe(uri))
         {
-            _ws.Say($"Collegamento non aperto: lo schema {uri.Scheme} non è fra quelli ammessi.");
+            _ws.Say(L.F($"Collegamento non aperto: lo schema {uri.Scheme} non è fra quelli ammessi."));
             return;
         }
 
@@ -554,6 +641,9 @@ public sealed partial class NotesPage : UserControl, IDuckPage
                 break;
             case "newSheet":
                 AddSheet();
+                break;
+            case "dropSheet" when _sheet is { } sheet && !_ws.IsLocked && !_ws.IsDamaged:
+                DropSheet(sheet.Id);
                 break;
             case "toolbar":
                 FocusToolbar();
@@ -584,7 +674,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         if (_ready && ReferenceEquals(sheet, _ws.CurrentSheet))
         {
             Call($"dn.insertRows({Js(header)},{Js(rows)})");
-            _ws.Say(string.Create(CultureInfo.CurrentCulture, $"Tabella di {rows.Count} host aggiunta alla pagina \"{sheet.Title}\"."));
+            _ws.Say(L.F(CultureInfo.CurrentCulture, $"Tabella di {rows.Count} host aggiunta alla pagina «{sheet.Title}»."));
             return;
         }
 
@@ -600,7 +690,7 @@ public sealed partial class NotesPage : UserControl, IDuckPage
         doc.Blocks.Add(SheetLine.Empty());
         _ws.Update(sheet, doc);
         Load(sheet);
-        _ws.Say(string.Create(CultureInfo.CurrentCulture, $"Tabella di {rows.Count} host aggiunta alla pagina \"{sheet.Title}\"."));
+        _ws.Say(L.F(CultureInfo.CurrentCulture, $"Tabella di {rows.Count} host aggiunta alla pagina «{sheet.Title}»."));
     }
 
     private static Control Label(string text, string token = "LabelSecondary", double size = 12)

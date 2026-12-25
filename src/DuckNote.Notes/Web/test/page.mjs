@@ -14,16 +14,37 @@ const css = (theme) => Object.fromEntries(Object.entries(tokens[theme]).map(([ke
   return [key, hex.length === 8 ? `#${hex.slice(2)}${hex.slice(0, 2)}` : value];
 }));
 
+// le stesse regole dell'app (WebBoot.cs): solo gli script col lasciapassare, niente rete
+const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-prova'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">`;
+
+// la lingua la dice l'app nella testa della pagina (WebBoot.cs)
+export const boot = (lang) => `${policy}<script nonce="prova">window.duckBoot = ${JSON.stringify({ lang, locale: lang === 'en' ? 'en-GB' : 'it-IT' })};</script>`;
+
 /** La pagina del calendario, coi colori del tema. */
-export function calendarHtml(theme = 'light') {
-  return `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${readFileSync(join(assets, 'calendar.css'), 'utf8')}</style></head>
-<body><script>${readFileSync(join(assets, 'calendar.js'), 'utf8')}</script>
-<script>dc.theme(${JSON.stringify(css(theme))}, ${theme === 'dark'});</script></body></html>`;
+export function calendarHtml(theme = 'light', lang = 'it') {
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">${boot(lang)}<style>${readFileSync(join(assets, 'calendar.css'), 'utf8')}</style></head>
+<body><script nonce="prova">${readFileSync(join(assets, 'calendar.js'), 'utf8')}</script>
+<script nonce="prova">dc.theme(${JSON.stringify(css(theme))}, ${theme === 'dark'});</script></body></html>`;
 }
 
-export function pageHtml(theme = 'light') {
-  return `<!doctype html><html lang="it"><head><meta charset="utf-8"><style>${readFileSync(join(assets, 'map.css'), 'utf8')}</style>
+export function pageHtml(theme = 'light', lang = 'it') {
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">${boot(lang)}<style>${readFileSync(join(assets, 'map.css'), 'utf8')}</style>
 <style>:root{--empty-art:url(data:image/png;base64,${art})}</style></head>
-<body><script>${readFileSync(join(assets, 'map.js'), 'utf8')}</script>
-<script>dm.theme(${JSON.stringify(css(theme))}, ${theme === 'dark'});</script></body></html>`;
+<body><script nonce="prova">${readFileSync(join(assets, 'map.js'), 'utf8')}</script>
+<script nonce="prova">dm.theme(${JSON.stringify(css(theme))}, ${theme === 'dark'});</script></body></html>`;
+}
+
+/** I testi e i suggerimenti che in inglese sono rimasti in italiano: le voci del catalogo che si leggono ancora tali e quali. */
+export async function leftItalian(page) {
+  const words = JSON.parse(readFileSync(join(here, '..', '..', '..', 'DuckNote.Words', 'en.json'), 'utf8'));
+  const english = new Set(Object.values(words));
+  const italian = Object.keys(words).filter((key) => words[key] !== key && !english.has(key));
+  return page.evaluate((keys) => {
+    const known = new Set(keys);
+    const said = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) if (!/^(SCRIPT|STYLE)$/.test(walk.currentNode.parentNode.tagName)) said.push(walk.currentNode.data);
+    for (const el of document.querySelectorAll('*')) for (const name of ['title', 'aria-label', 'placeholder']) if (el.hasAttribute(name)) said.push(el.getAttribute(name));
+    return [...new Set(said.map((text) => text.trim()).filter((text) => known.has(text)))];
+  }, italian);
 }

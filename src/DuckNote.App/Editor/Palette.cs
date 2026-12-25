@@ -33,9 +33,9 @@ public static class Palette
     /// <summary>I colori che si possono dare al testo dalla barra: nome mostrato e token del tema.</summary>
     public static readonly (string Name, string Token)[] TextColours =
     [
-        ("Automatico", "Label"), ("Grigio", "LabelSecondary"), ("Rosso", "Red"), ("Arancio", "Orange"),
-        ("Giallo", "Yellow"), ("Verde", "Green"), ("Verde acqua", "Teal"), ("Blu", "Blue"),
-        ("Indaco", "Indigo"), ("Viola", "Purple"), ("Rosa", "Pink")
+        (L.T("Automatico"), "Label"), (L.T("Grigio"), "LabelSecondary"), (L.T("Rosso"), "Red"), (L.T("Arancio"), "Orange"),
+        (L.T("Giallo"), "Yellow"), (L.T("Verde"), "Green"), (L.T("Verde acqua"), "Teal"), (L.T("Blu"), "Blue"),
+        (L.T("Indaco"), "Indigo"), (L.T("Viola"), "Purple"), (L.T("Rosa"), "Pink")
     ];
 
     /// <summary>Le tinte delle serie dei grafici, in ordine.</summary>
@@ -124,7 +124,8 @@ public static class Palette
 
     private static Dictionary<Color, string> Known()
     {
-        Dictionary<Color, string> known = [];
+        // i grigi che le note scritte finora hanno nel file
+        Dictionary<Color, string> known = DuckNote.Notes.Sheets.ThemeColours.InFiles.ToDictionary(pair => ThemeTokens.Parse(pair.Hex), pair => pair.Token);
 
         foreach (string theme in (string[])["light", "dark"])
         {

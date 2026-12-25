@@ -9,4 +9,10 @@
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
   </ItemGroup>
 
+  <!-- la lingua dell'interfaccia: L.T("testo") in tutto il codice -->
+  <ItemGroup>
+    <ProjectReference Include="..\DuckNote.Words\DuckNote.Words.csproj" />
+    <Using Include="DuckNote.Words" />
+  </ItemGroup>
+
 </Project>

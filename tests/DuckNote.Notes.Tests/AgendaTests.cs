@@ -419,4 +419,71 @@ public class AgendaTextTests
         Assert.Equal("Oggi: Riunione (09:30), Pranzo (13:00) e 1 altra. In ritardo: Toner. Nei prossimi 7 giorni: 2 voci. Il certificato di www.example.com scade fra 6 giorni.",
             AgendaText.SummaryText(summary, D("2027-04-14")));
     }
+
+    [Fact]
+    public void The_summary_names_a_repeated_item_once()
+    {
+        Agenda agenda = new();
+        agenda.Items.Add(new AgendaItem { Id = "a1", Kind = AgendaKinds.Todo, Title = "Backup", Date = D("2027-03-31"), Repeat = "week" });
+        agenda.Items.Add(new AgendaItem { Id = "a2", Kind = AgendaKinds.Todo, Title = "Toner", Date = D("2027-04-12") });
+
+        string text = AgendaText.SummaryText(agenda.Summary(T("2027-04-13 08:00")), D("2027-04-13"));
+
+        Assert.Contains("In ritardo: Backup ×2, Toner.", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHolidayLastsItsDaysAndSurvivesTheFile()
+    {
+        Agenda agenda = Agenda.Read("""{"items":[{"id":"e1","kind":"leave","title":"Ferie","date":"2027-08-02","end":"2027-08-15","color":"Indigo"},{"id":"e2","title":"Corso","date":"2027-08-10","time":"09:00","end":"2027-08-11","to":"08:00"},{"id":"e3","title":"Prima","date":"2027-08-10","time":"09:00","end":"2027-08-01","to":"08:00"}]}"""u8.ToArray());
+        AgendaItem leave = agenda.Items[0];
+        Assert.Equal((AgendaKinds.Leave, 14, "Indigo"), (leave.Kind, leave.Days, leave.Tone));
+        // la fine di un corso su due giorni puo' essere un'ora piu' piccola; di un giorno solo no
+        Assert.Equal((2, new TimeOnly(8, 0)), (agenda.Items[1].Days, agenda.Items[1].Ends));
+        Assert.Equal((1, (TimeOnly?)null, (DateOnly?)null), (agenda.Items[2].Days, agenda.Items[2].Ends, agenda.Items[2].End));
+
+        Agenda again = Agenda.Read(agenda.Write());
+        Assert.Equal((14, "Indigo"), (again.Items[0].Days, again.Items[0].Color));
+        Assert.Equal(new TimeOnly(8, 0), again.Items[1].Ends);
+
+        // si trova anche guardando un giorno in mezzo, una volta sola, col suo primo giorno
+        Occurrence middle = Assert.Single(again.Between(D("2027-08-05"), D("2027-08-06")));
+        Assert.Equal((D("2027-08-02"), D("2027-08-15"), true), (middle.Date, middle.End, middle.Covers(D("2027-08-15"))));
+        Assert.Empty(again.Between(D("2027-08-16"), D("2027-08-20")));
+        Assert.Equal(D("2027-08-02"), Agenda.Next(leave, D("2027-08-09")));
+    }
+
+    [Fact]
+    public void ABirthdayComesBackEveryYearWithItsAge()
+    {
+        Agenda agenda = new();
+        Assert.True(agenda.Apply((JsonObject)JsonNode.Parse("""{"op":"put","item":{"id":"e1","kind":"birthday","title":"Anna","date":"2027-04-20","time":"10:00","end":"2027-04-22","born":1987,"repeat":"year","remind":[0]}}""")!));
+        AgendaItem anna = agenda.Items[0];
+        // un compleanno e' un giorno intero
+        Assert.Equal((null, 1, 1987), (anna.Time, anna.Days, anna.Born));
+        Assert.Equal(41, Assert.Single(agenda.Between(D("2028-04-01"), D("2028-04-30"))).Age);
+        AgendaAlert alert = Assert.Single(agenda.Alerts(T("2028-04-20 08:59"), T("2028-04-20 09:00")));
+        Assert.Equal(("Anna", "Compleanno · compie 41 anni · oggi, tutto il giorno"), AgendaText.Alert(alert, T("2028-04-20 09:00")));
+        // un anno di nascita dopo il primo giorno non vuol dire niente
+        Assert.Null(Agenda.ReadItem((JsonObject)JsonNode.Parse("""{"kind":"birthday","date":"2027-04-20","born":2030}""")!)!.Born);
+    }
+
+    [Fact]
+    public void WhatIsGoingOnIsToldButIsNotATaskOfToday()
+    {
+        Agenda agenda = new();
+        agenda.Items.Add(new AgendaItem { Id = "e1", Kind = AgendaKinds.Leave, Title = "Ferie", Date = D("2027-04-12"), End = D("2027-04-18") });
+        agenda.Items.Add(new AgendaItem { Id = "e2", Kind = AgendaKinds.Todo, Title = "Inventario", Date = D("2027-04-13"), End = D("2027-04-14") });
+        AgendaSummary now = agenda.Summary(T("2027-04-14 08:00"));
+        Assert.Equal(("Inventario", "Ferie"), (Assert.Single(now.Today).Item.Title, Assert.Single(now.Ongoing).Item.Title));
+        Assert.Empty(now.Overdue);
+        Assert.Equal(1, agenda.Badge(T("2027-04-14 08:00")));
+        Assert.Contains("In corso: Ferie.", AgendaText.SummaryText(now, D("2027-04-14")), StringComparison.Ordinal);
+        Assert.Equal("Inventario", Assert.Single(agenda.Summary(T("2027-04-15 08:00")).Overdue).Item.Title);
+
+        Occurrence leave = now.Ongoing[0];
+        Assert.Equal("in corso, fino a domenica 18 aprile", AgendaText.When(leave, D("2027-04-14")));
+        Assert.Equal("in corso, finisce oggi", AgendaText.When(leave, D("2027-04-18")));
+        Assert.Equal("domani, fino a domenica 18 aprile", AgendaText.When(leave, D("2027-04-11")));
+    }
 }

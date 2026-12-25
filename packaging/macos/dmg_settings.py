@@ -9,7 +9,7 @@ application = defines["app"]  # noqa: F821
 format = "UDZO"
 filesystem = "HFS+"
 files = [application]
-symlinks = {"Applicazioni": "/Applications"}
+symlinks = {"Applications": "/Applications"}
 hide_extensions = ["DuckNote.app"]
 icon = defines.get("icon")  # noqa: F821  - l'icona del volume, quella dell'app
 background = defines["background"]  # noqa: F821
@@ -30,5 +30,5 @@ icon_size = 112
 text_size = 13
 icon_locations = {
     "DuckNote.app": (165, 200),
-    "Applicazioni": (495, 200),
+    "Applications": (495, 200),
 }

@@ -180,7 +180,7 @@ def main():
     canvas.alpha_composite(arrow(length, 96), (APP_AT[0] + ICON // 2 + gap, APP_AT[1] - 48))
 
     text(canvas, "DuckNote", FONT_TITLE, 58, LABEL, W // 2, 52)
-    text(canvas, "Trascina la papera nella cartella Applicazioni", FONT_TEXT, 30, LABEL_SECONDARY, W // 2, 690)
+    text(canvas, "Drag the duck to the Applications folder", FONT_TEXT, 30, LABEL_SECONDARY, W // 2, 690)
 
     # agli angoli in basso la ciurma: la papera pirata e il teschio del profilo
     corner = pirate.resize((190, 190), Image.LANCZOS).rotate(8, resample=Image.BICUBIC, expand=True)

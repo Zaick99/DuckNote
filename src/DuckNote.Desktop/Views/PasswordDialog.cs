@@ -41,7 +41,7 @@ public static class Secret
     public static TextBox Field()
     {
         TextBox box = new() { PasswordChar = '●', Height = 36, FontSize = 14 };
-        MenuItem paste = new() { Header = "Incolla" };
+        MenuItem paste = new() { Header = L.T("Incolla") };
         paste.Click += (_, _) => box.Paste();
         box.ContextMenu = new ContextMenu { Items = { paste } };
         box.ContextFlyout = null;
@@ -63,7 +63,7 @@ public static class Secret
 /// </summary>
 public sealed class StrengthBar : StackPanel
 {
-    private const string Hint = PasswordStrength.FirstHint;
+    private static string Hint => PasswordStrength.FirstHint;
 
     private readonly Border _track = new() { Height = 5, CornerRadius = new CornerRadius(3) };
     private readonly Border _fill = new() { Height = 5, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
@@ -88,8 +88,8 @@ public sealed class StrengthBar : StackPanel
         double from = double.IsNaN(_fill.Width) ? 0 : _fill.Width;
         double to = full * Math.Min(1, advice.Bits / 90.0);
         Motion.Tween((_fill, "width"), from, to, 260, w => _fill.Width = w);
-        _words.Text = advice.Bits == 0 ? advice.Hint : $"{char.ToUpperInvariant(advice.Word[0])}{advice.Word[1..]} (circa {advice.Bits} bit). {advice.Hint}";
-        Avalonia.Automation.AutomationProperties.SetName(this, $"Robustezza della password: {advice.Word}");
+        _words.Text = advice.Bits == 0 ? advice.Hint : L.F($"{char.ToUpperInvariant(advice.Word[0])}{advice.Word[1..]} (circa {advice.Bits} bit). {advice.Hint}");
+        Avalonia.Automation.AutomationProperties.SetName(this, L.F($"Robustezza della password: {advice.Word}"));
     }
 }
 
@@ -101,7 +101,7 @@ public static class PasswordDialog
         ForgedKey? forged = null;
         bool busy = false;
 
-        Window window = Dialog.Make("Cambia password", 460);
+        Window window = Dialog.Make(L.T("Cambia password"), 460);
         TextBox first = Secret.Field();
         TextBox second = Secret.Field();
         StrengthBar strength = new() { Margin = new Thickness(2, 8, 0, 0) };
@@ -116,8 +116,8 @@ public static class PasswordDialog
             Children = { new WaitRing { Width = 22, Height = 22, Thickness = 3, VerticalAlignment = VerticalAlignment.Center }, work }
         };
 
-        Button cancel = Dialog.Button("Annulla", "Quiet", window.Close);
-        Button ok = Dialog.Button("Cambia password", "Primary", () => { });
+        Button cancel = Dialog.Button(L.T("Annulla"), "Quiet", window.Close);
+        Button ok = Dialog.Button(L.T("Cambia password"), "Primary", () => { });
 
         void Complain(string message, TextBox field)
         {
@@ -138,14 +138,14 @@ public static class PasswordDialog
 
             if (one.Length < Passwords.Shortest)
             {
-                Complain("Almeno otto caratteri: sotto questa soglia la chiave non protegge nulla.", first);
+                Complain(L.T("Almeno otto caratteri: sotto questa soglia la chiave non protegge nulla."), first);
                 return;
             }
 
             if (!Passwords.Same(one, two))
             {
                 second.Text = string.Empty;
-                Complain("Le due password non coincidono.", second);
+                Complain(L.T("Le due password non coincidono."), second);
                 return;
             }
 
@@ -157,7 +157,7 @@ public static class PasswordDialog
             byte[] salt = VaultSession.FreshSalt();
             Stopwatch clock = Stopwatch.StartNew();
             DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
-            tick.Tick += (_, _) => work.Text = string.Create(CultureInfo.CurrentCulture, $"Forgiatura della chiave, {clock.Elapsed.TotalSeconds:N1} s.");
+            tick.Tick += (_, _) => work.Text = L.F(CultureInfo.CurrentCulture, $"Forgiatura della chiave, {clock.Elapsed.TotalSeconds:N1} s.");
             tick.Start();
 
             try
@@ -170,7 +170,7 @@ public static class PasswordDialog
             {
                 ok.IsEnabled = cancel.IsEnabled = first.IsEnabled = second.IsEnabled = true;
                 busy = false;
-                Complain("Derivazione non riuscita: " + failure.Message, first);
+                Complain(L.T("Derivazione non riuscita: ") + failure.Message, first);
             }
             finally
             {
@@ -212,12 +212,12 @@ public static class PasswordDialog
             Margin = new Thickness(24, 22),
             Children =
             {
-                Dialog.Heading("Cambia password"),
-                Dialog.Caption("La cassaforte si aprirà con la nuova password. La nota non si riscrive: cambia solo la chiave che apre la chiave vera."),
-                Dialog.Label("NUOVA PASSWORD"),
-                first,
+                Dialog.Heading(L.T("Cambia password")),
+                Dialog.Caption(L.T("La cassaforte si aprirà con la nuova password. La nota non si riscrive: cambia solo la chiave che apre la chiave vera.")),
+                Dialog.Label(L.T("NUOVA PASSWORD")),
+                PasswordEye.Over(first, second),
                 strength,
-                Dialog.Label("RIPETI LA PASSWORD"),
+                Dialog.Label(L.T("RIPETI LA PASSWORD")),
                 second,
                 problem,
                 forging,

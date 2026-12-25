@@ -18,7 +18,10 @@ public sealed record InterventionStrip(string Device, bool IsNode, string Device
 public static class Intervention
 {
     /// <summary>Il libro dove vanno i fogli degli interventi (si fa la prima volta).</summary>
-    public const string VolumeName = "Interventi";
+    public static string VolumeName => L.T("Interventi");
+
+    /// <summary>Il libro degli interventi, anche se e' nato quando la lingua era un'altra.</summary>
+    public static bool IsVolume(string title) => L.Same(title, "Interventi");
 
     /// <summary>Di chi si parla: l'apparato o l'host della voce, se no il suo titolo.</summary>
     public static string Subject(AgendaLink? link, string title = "")
@@ -28,7 +31,7 @@ public static class Intervention
             return shown;
         }
 
-        return title.Trim() is { Length: > 0 } clean ? clean : "intervento";
+        return title.Trim() is { Length: > 0 } clean ? clean : L.T("intervento");
     }
 
     /// <summary>Il nome del foglio nella barra laterale: l'apparato e il giorno.</summary>
@@ -36,7 +39,7 @@ public static class Intervention
         PageIds.Clean($"{subject} \u00b7 {day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}");
 
     /// <summary>Il titolo della voce che un intervento fa nel calendario, se non nasce da una voce.</summary>
-    public static string ItemTitle(string subject) => $"Intervento su {subject}";
+    public static string ItemTitle(string subject) => L.F($"Intervento su {subject}");
 
     /// <summary>
     /// Il foglio da compilare: il titolo, di chi e quando, e le sezioni Motivo (il titolo e le
@@ -45,18 +48,18 @@ public static class Intervention
     public static SheetDoc Template(string subject, AgendaLink? link, DateOnly day, string reason = "", string notes = "")
     {
         SheetDoc doc = new();
-        doc.Blocks.Add(SheetLine.Of(LineKind.Heading1, $"Intervento su {subject}"));
-        doc.Blocks.Add(Field("Data", day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)));
+        doc.Blocks.Add(SheetLine.Of(LineKind.Heading1, L.F($"Intervento su {subject}")));
+        doc.Blocks.Add(Field(L.T("Data"), day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)));
 
         if (link is not null)
         {
             string where = link.Name.Length > 0 && link.Host.Length > 0 && link.Name != link.Host
                 ? $"{link.Name} ({link.Host})"
                 : link.Shown;
-            doc.Blocks.Add(Field(link.Kind == AgendaLink.NodeKind ? "Apparato" : "Host", where));
+            doc.Blocks.Add(Field(link.Kind == AgendaLink.NodeKind ? L.T("Apparato") : "Host", where));
         }
 
-        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, "Motivo"));
+        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, L.T("Motivo")));
         doc.Blocks.Add(SheetLine.Of(LineKind.Text, reason.Trim()));
 
         foreach (string line in notes.Split('\n').Select(line => line.TrimEnd()).Where(line => line.Length > 0).Take(20))
@@ -64,11 +67,11 @@ public static class Intervention
             doc.Blocks.Add(SheetLine.Of(LineKind.Text, line));
         }
 
-        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, "Procedura"));
+        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, L.T("Procedura")));
         doc.Blocks.Add(SheetLine.Empty(LineKind.Todo));
-        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, "Esito"));
+        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, L.T("Esito")));
         doc.Blocks.Add(SheetLine.Empty());
-        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, "Prossimo controllo"));
+        doc.Blocks.Add(SheetLine.Of(LineKind.Heading2, L.T("Prossimo controllo")));
         doc.Blocks.Add(SheetLine.Empty());
 
         return doc;
@@ -123,7 +126,7 @@ public static class Intervention
         {
             Id = Agenda.NewId(),
             Kind = AgendaKinds.Todo,
-            Title = title.Length > 0 ? title : "Attivit\u00e0",
+            Title = title.Length > 0 ? title : L.T("Attivit\u00e0"),
             Date = day,
             Sheet = sheetId,
             Row = true
@@ -165,17 +168,17 @@ public static class Intervention
         string day = item.Date.ToString("dd/MM", CultureInfo.InvariantCulture);
         DateOnly? pending = Pending(item, today);
         string closed = pending is null && item.Done.Count > 0
-            ? "Concluso il " + item.Done.Max.ToString("dd/MM", CultureInfo.InvariantCulture)
-            : "Concluso";
+            ? L.T("Concluso il ") + item.Done.Max.ToString("dd/MM", CultureInfo.InvariantCulture)
+            : L.T("Concluso");
 
         return new InterventionStrip(
             link?.Shown ?? string.Empty,
             link?.Kind == AgendaLink.NodeKind,
             gone
-                ? "Non c'\u00e8 pi\u00f9 sulla mappa: il legame resta col nome di quando fu scelto"
-                : link?.Kind == AgendaLink.NodeKind ? "Mostralo sulla mappa" : "Mostralo nella pagina Rete",
-            $"{(item.Title.Length > 0 ? item.Title : "Senza titolo")} \u00b7 {day}",
-            $"{AgendaKinds.Label(item.Kind)} nel calendario: aprila",
+                ? L.T("Non c'\u00e8 pi\u00f9 sulla mappa: il legame resta col nome di quando fu scelto")
+                : link?.Kind == AgendaLink.NodeKind ? L.T("Mostralo sulla mappa") : L.T("Mostralo nella pagina Rete"),
+            $"{(item.Title.Length > 0 ? item.Title : L.T("Senza titolo"))} \u00b7 {day}",
+            L.F($"{AgendaKinds.Label(item.Kind)} nel calendario: aprila"),
             pending,
             closed);
     }

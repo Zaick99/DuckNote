@@ -19,6 +19,7 @@ public sealed class OutlineItem : Observable
 
     private bool _editing;
     private bool _favorite;
+    private bool _quiet;
     private bool? _turned;
 
     public OutlineItem(OutlineRow row) => Row = row;
@@ -30,7 +31,7 @@ public sealed class OutlineItem : Observable
     public string Title => Row.Title;
 
     /// <summary>La prima riga del testo che dice qualcosa, o quella con la parola cercata.</summary>
-    public string Preview => Row.Preview.Length > 0 ? Row.Preview : "Nessun altro testo";
+    public string Preview => Row.Preview.Length > 0 ? Row.Preview : L.T("Nessun altro testo");
 
     public string Pages => Row.Pages.ToString(CultureInfo.CurrentCulture);
 
@@ -63,9 +64,9 @@ public sealed class OutlineItem : Observable
     public Brush? Tone => Find(Heading ? "LabelSecondary" : "Label");
 
     /// <summary>Il suggerimento nella casella del nome.</summary>
-    public string Hint => Row.IsVolume ? "Nome del libro" : "Nome della pagina";
+    public string Hint => Row.IsVolume ? L.T("Nome del libro") : L.T("Nome della pagina");
 
-    public string AddTip => $"Nuovo foglio in \"{Row.Title}\"";
+    public string AddTip => L.F($"Nuova pagina in «{Row.Title}»");
 
     private static readonly string[] TileTokens = ["Orange", "Blue", "Green", "Pink", "Purple", "Teal", "Red", "Indigo", "Yellow"];
 
@@ -109,6 +110,22 @@ public sealed class OutlineItem : Observable
             }
         }
     }
+
+    /// <summary>I controlli di rete del foglio sono sospesi: il segno di pausa in fondo alla riga.</summary>
+    public bool Quiet
+    {
+        get => _quiet;
+        set
+        {
+            if (_quiet != value)
+            {
+                _quiet = value;
+                Raise(nameof(QuietVis));
+            }
+        }
+    }
+
+    public Visibility QuietVis => _quiet && Row.IsPage && Row.Hits == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility StarVis => _favorite && Row.IsPage && Row.Hits == 0 ? Visibility.Visible : Visibility.Collapsed;
 

@@ -30,8 +30,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
 
     private readonly Workspace _ws;
     private readonly SafeWebView _web = new() { Focusable = true };
-    private readonly Border _missing;
-    private readonly TextBlock _missingText = new();
+    private readonly EngineNotice _missing = new();
     private readonly DispatcherTimer _hosts = new() { Interval = TimeSpan.FromMilliseconds(600) };
 
     /// <summary>Quello che si e' chiesto prima che la pagina fosse pronta (una voce da scrivere, un giorno da mostrare).</summary>
@@ -48,11 +47,10 @@ public sealed class CalendarPage : UserControl, IDuckPage
         {
             UserDataFolder = AppPaths.WebEngine,
             IsInPrivateModeEnabled = true,
-            Language = "it-IT"
+            Language = System.Globalization.CultureInfo.CurrentCulture.Name
         };
         _web.SetResourceReference(BackgroundProperty, "BgContent");
 
-        _missing = Missing();
         _web.Failed += ShowMissing;
         Grid root = new();
         root.Children.Add(_web);
@@ -102,7 +100,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
         if (_ready)
         {
             // la pagina la fa entrare gia' la finestra (Fx.PageIn): qui solo la cascata, se aspettava
-            Call("dc.shown(false)");
+            Enter();
             PushHosts();
             PushDevices();
             // i fogli degli interventi rinominati nel frattempo
@@ -114,6 +112,12 @@ public sealed class CalendarPage : UserControl, IDuckPage
         {
             _ = Start();
         }
+    }
+
+    private void Enter()
+    {
+        _web.Expect();
+        Call("dc.shown(false)");
     }
 
     public void OnHidden()
@@ -178,7 +182,7 @@ public sealed class CalendarPage : UserControl, IDuckPage
         core.WebResourceRequested += (_, e) =>
         {
             e.Response = e.Request.Uri.Equals(Address, StringComparison.Ordinal)
-                ? core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(CalendarWeb.Html())), 200, "OK", "Content-Type: text/html; charset=utf-8")
+                ? core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(CalendarWeb.Html(DuckNote.Notes.WebBoot.Theme(ThemeManager.Effective)))), 200, "OK", "Content-Type: text/html; charset=utf-8")
                 : core.Environment.CreateWebResourceResponse(null, 404, "Not Found", string.Empty);
         };
         core.NavigationStarting += (_, e) =>
@@ -209,31 +213,11 @@ public sealed class CalendarPage : UserControl, IDuckPage
         core.Navigate(Address);
     }
 
-    private Border Missing()
-    {
-        TextBlock title = new() { Text = "Il calendario non è partito", FontSize = 17, FontWeight = FontWeights.Bold, TextAlignment = TextAlignment.Center };
-        title.SetResourceReference(TextBlock.ForegroundProperty, "Label");
-        _missingText.TextWrapping = TextWrapping.Wrap;
-        _missingText.TextAlignment = TextAlignment.Center;
-        _missingText.Margin = new Thickness(0, 8, 0, 0);
-        _missingText.MaxWidth = 460;
-        _missingText.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
-
-        return new Border
-        {
-            Visibility = Visibility.Collapsed,
-            Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { title, _missingText } }
-        };
-    }
-
     private void ShowMissing(Exception problem)
     {
-        _missingText.Text = problem is WebView2RuntimeNotFoundException
-            ? "Serve Microsoft Edge WebView2, già in Windows 10 e 11 aggiornati; se manca si installa gratis da Microsoft (\"WebView2 Runtime\"). I promemoria suonano lo stesso, e il calendario salvato nella nota resta com'è."
-            : $"Il motore della pagina (WebView2) ha dato un errore: {problem.Message} I promemoria suonano lo stesso, e il calendario salvato nella nota resta com'è.";
         _ready = false;
         _web.Visibility = Visibility.Collapsed;
-        _missing.Visibility = Visibility.Visible;
+        _missing.Show(problem, L.T("Il calendario non è partito"), L.T("I promemoria suonano lo stesso, e il calendario salvato nella nota resta com'è."));
     }
 
     // ------------------------------------------------------------------ verso la pagina
@@ -328,7 +312,9 @@ public sealed class CalendarPage : UserControl, IDuckPage
             ["readonly"] = _ws.IsDamaged,
             ["hosts"] = MapFeed.Hosts(_ws.Session, _ws.Groups),
             ["devices"] = NetworkMap.DeviceList(_ws.Book.Map),
-            ["sheets"] = _ws.InterventionSheets()
+            ["sheets"] = _ws.InterventionSheets(),
+            ["view"] = DuckNote.Notes.Calendar.CalendarPrefs.View(_ws.Settings),
+            ["holidays"] = DuckNote.Notes.Calendar.CalendarPrefs.Holidays(_ws.Settings, L.System)
         });
 
         Call($"dc.load({_ws.Calendar.Json()}, {options})");
@@ -360,8 +346,13 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 _ready = true;
                 PushTheme();
                 // la pagina sa se si vede: la cascata dell'apertura aspetta che si veda
-                Call(_front ? "dc.shown(false)" : "dc.hidden()");
+                Call("dc.hidden()");
                 Load();
+
+                if (_front)
+                {
+                    Enter();
+                }
 
                 foreach (string script in _waiting)
                 {
@@ -377,6 +368,10 @@ public sealed class CalendarPage : UserControl, IDuckPage
                     PushData();
                 }
 
+                break;
+
+            case "painted":
+                _web.Unveil();
                 break;
 
             case "activity":
@@ -410,9 +405,60 @@ public sealed class CalendarPage : UserControl, IDuckPage
                 RowWanted?.Invoke(task);
                 break;
 
+            case "prefs":
+                if (DuckNote.Notes.Calendar.CalendarPrefs.Apply(_ws.Settings, message))
+                {
+                    _ws.Settings.Save();
+                }
+
+                break;
+
+            case "import" when message["format"]?.GetValue<string>() == "ics":
+                _ = ImportCalendar();
+                break;
+
             case "export" when message["format"]?.GetValue<string>() == "ics":
                 ExportCalendar(message["details"] is JsonValue details && details.GetValue<bool>());
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Un file .ics di un altro calendario: si legge qui e si manda alla pagina, che dice cosa sta
+    /// per entrare e chiede. Quello che c'e' gia' non raddoppia.
+    /// </summary>
+    private async Task ImportCalendar()
+    {
+        if (_ws.IsLocked || _ws.IsDamaged)
+        {
+            return;
+        }
+
+        Microsoft.Win32.OpenFileDialog pick = new() { Title = L.T("Importa un calendario"), Filter = "iCalendar|*.ics;*.ical" };
+
+        if (pick.ShowDialog(Window.GetWindow(this)) != true)
+        {
+            return;
+        }
+
+        string name = Path.GetFileName(pick.FileName);
+
+        try
+        {
+            DuckNote.Notes.Calendar.IcsReading? read = await Task.Run(() => DuckNote.Notes.Calendar.AgendaIcsReader.Open(pick.FileName));
+
+            if (read is null)
+            {
+                Toast.Error(L.T("Importazione non riuscita"), L.F($"«{name}» non è un calendario .ics."));
+            }
+            else if (!_ws.IsLocked)
+            {
+                Call($"dc.imported({read.Json(name)})");
+            }
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            Toast.Error(L.T("Importazione non riuscita"), problem.Message);
         }
     }
 
@@ -430,9 +476,9 @@ public sealed class CalendarPage : UserControl, IDuckPage
         string text = DuckNote.Notes.Calendar.AgendaIcs.Write(_ws.Calendar, details, DateTime.UtcNow);
         Microsoft.Win32.SaveFileDialog pick = new()
         {
-            Title = ExportNotice.Title("Esporta il calendario", DuckNote.App.Vault.VaultSession.Exists),
+            Title = ExportNotice.Title(L.T("Esporta il calendario"), DuckNote.App.Vault.VaultSession.Exists),
             Filter = "iCalendar|*.ics",
-            FileName = details ? "Calendario DuckNote" : "Calendario DuckNote (riservato)",
+            FileName = details ? L.T("Calendario DuckNote") : L.T("Calendario DuckNote (riservato)"),
             DefaultExt = ".ics"
         };
 
@@ -444,11 +490,11 @@ public sealed class CalendarPage : UserControl, IDuckPage
         try
         {
             File.WriteAllText(pick.FileName, text, new UTF8Encoding(false));
-            Toast.Success("Calendario esportato", ExportNotice.Done(Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists));
+            Toast.Success(L.T("Calendario esportato"), ExportNotice.Done(Path.GetFileName(pick.FileName), DuckNote.App.Vault.VaultSession.Exists));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            Toast.Error("Esportazione non riuscita", problem.Message);
+            Toast.Error(L.T("Esportazione non riuscita"), problem.Message);
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿namespace DuckNote.Scan.Wire;
+namespace DuckNote.Scan.Wire;
 
 public static class BerWriter
 {
@@ -43,7 +43,7 @@ public static class BerWriter
     {
         if (arcs.Length < 2)
         {
-            throw new ArgumentException("Un OID ha almeno due archi.", nameof(arcs));
+            throw new ArgumentException(L.T("Un OID ha almeno due archi."), nameof(arcs));
         }
 
         List<byte> encoded = [(byte)((40 * arcs[0]) + arcs[1])];

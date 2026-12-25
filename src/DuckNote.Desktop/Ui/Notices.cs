@@ -122,6 +122,7 @@ public sealed class Notices
         _pillPopup.IsOpen = false;
         _pillText.Text = null;
         _pending = null;
+        _queue.Clear();
         foreach (var notice in _active.ToArray()) notice.Dismiss();
         _toastPopup.IsOpen = false;
     }
@@ -174,17 +175,17 @@ public sealed class Notices
     /// <summary>Il tipo di avviso, dall'icona (o dal tono).</summary>
     public static string Kind(string icon, string tone) => icon switch
     {
-        "bell" => "Promemoria",
-        "calendar" => "Calendario",
-        "check" => "Fatto",
-        "warning" => "Attenzione",
-        "error" => "Errore",
+        "bell" => L.T("Promemoria"),
+        "calendar" => L.T("Calendario"),
+        "check" => L.T("Fatto"),
+        "warning" => L.T("Attenzione"),
+        "error" => L.T("Errore"),
         _ => tone switch
         {
-            "Green" => "Fatto",
-            "Orange" => "Attenzione",
-            "Red" => "Errore",
-            _ => "Avviso"
+            "Green" => L.T("Fatto"),
+            "Orange" => L.T("Attenzione"),
+            "Red" => L.T("Errore"),
+            _ => L.T("Avviso")
         }
     };
 
@@ -196,10 +197,29 @@ public sealed class Notices
     private readonly List<Notice> _active = [];
     private (string? Key, Action Show)? _pending;
 
+    /// <summary>Quante schede insieme; di quelle che restano una in meno, cosi' c'e' sempre posto per un esito di passaggio.</summary>
+    private const int Most = 3;
+
+    /// <summary>Gli avvisi che restano e non hanno ancora posto: entrano, in ordine, quando se ne chiude uno.</summary>
+    private readonly List<(string? Key, Action Show)> _queue = [];
+
     // Aspetta la fine del cambio di fuoco o di menu. Un ritiro nel frattempo annulla la richiesta.
     private void RetryPending()
     {
         if (_pending is not null) Dispatcher.UIThread.Post(() => _pending?.Show());
+
+        if (_queue.Count > 0)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_queue.Count > 0 && _active.Count(n => n.Sticky && !n.Fading()) < Most - 1)
+                {
+                    (_, Action show) = _queue[0];
+                    _queue.RemoveAt(0);
+                    show();
+                }
+            });
+        }
     }
 
     /// <summary>
@@ -209,6 +229,7 @@ public sealed class Notices
     public void Withdraw(Func<string, bool> settled)
     {
         if (_pending?.Key is { } waiting && settled(waiting)) _pending = null;
+        _queue.RemoveAll(late => late.Key is { } key && settled(key));
         foreach (var notice in _active.ToArray())
         {
             if (notice.Key is { } key && settled(key))
@@ -218,22 +239,30 @@ public sealed class Notices
         }
     }
 
-    public void Toast(string icon, string tone, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<NoticeAction>? more = null, string? key = null)
+    public void Toast(string icon, string tone, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<NoticeAction>? more = null, string? key = null, Action? closed = null, bool choices = false, int seconds = 0)
     {
         // A parità di chiave non interrompere un'interazione già in corso.
         var previous = key is null ? null : _active.Find(n => n.Key == key);
         if (previous is not null && !previous.Fading() && previous.InUse) return;
 
-        _pending = null;
-        if (previous is null && _active.Count >= 3)
+        _queue.RemoveAll(late => key is not null && late.Key == key);
+
+        // un avviso che resta non ne caccia un altro che resta: aspetta che se ne chiuda uno
+        if (sticky && previous is null && _active.Count(n => n.Sticky && !n.Fading()) >= Most - 1)
+        {
+            _queue.Add((key, () => Toast(icon, tone, title, text, open, sticky, tab, more, key, closed, choices, seconds)));
+            return;
+        }
+
+        if (!sticky) _pending = null;
+        if (previous is null && _active.Count >= Most)
         {
             previous = _active.FindLast(n => n.Fading())
-                ?? _active.FindLast(n => !n.Sticky && !n.InUse)
-                ?? _active.FindLast(n => !n.InUse);
+                ?? _active.FindLast(n => !n.Sticky && !n.InUse);
             if (previous is null)
             {
                 // Tutte occupate: conserva solo l'ultima richiesta, senza creare scheda o timer.
-                _pending = (key, () => Toast(icon, tone, title, text, open, sticky, tab, more, key));
+                _pending = (key, () => Toast(icon, tone, title, text, open, sticky, tab, more, key, closed, choices, seconds));
                 return;
             }
         }
@@ -257,8 +286,8 @@ public sealed class Notices
         };
         time.Bind(TextBlock.ForegroundProperty, time.GetResourceObservable("LabelSecondary"));
         Button close = new() { Theme = Themes.Of("Tool"), Focusable = true, Content = new Glyph { Kind = "close", Width = 12, Height = 12 } };
-        AutomationProperties.SetName(close, "Chiudi avviso");
-        ToolTip.SetTip(close, "Chiudi");
+        AutomationProperties.SetName(close, L.T("Chiudi avviso"));
+        ToolTip.SetTip(close, L.T("Chiudi"));
         Grid header = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), Margin = new Thickness(4, 0, 0, 0) };
         Grid.SetColumn(kind, 1);
         Grid.SetColumn(time, 2);
@@ -276,7 +305,7 @@ public sealed class Notices
         TextBlock words = new()
         {
             Text = text, FontSize = 12.5, IsVisible = !string.IsNullOrWhiteSpace(text),
-            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 4
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = sticky || seconds > 0 ? 9 : 4
         };
         words.Bind(TextBlock.ForegroundProperty, words.GetResourceObservable("LabelSecondary"));
         StackPanel body = new() { Margin = new Thickness(4, 2, 4, 4), Spacing = 2, Children = { head, words } };
@@ -289,7 +318,7 @@ public sealed class Notices
         card.Bind(Border.BackgroundProperty, card.GetResourceObservable("BgElevated"));
         card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("Separator"));
 
-        DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(open is null ? 5 : 8) };
+        DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(seconds > 0 ? seconds : open is null ? 5 : 8) };
         bool gone = false;
         Notice notice = new(key, sticky, card, () => gone, Remove);
         void UpdateTimer()
@@ -326,17 +355,18 @@ public sealed class Notices
             Stop();
             Motion.Tween(card, card.Opacity, 0, 140, t => card.Opacity = t, Remove);
             run?.Invoke();
+            closed?.Invoke();
         }
 
         // Tre bersagli distinti: nessun clic sul menu o sulla X può aprire l'evento.
-        if (more is { Count: > 0 })
+        if (more is { Count: > 0 } && !choices)
         {
             Button actions = new()
             {
-                Theme = Themes.Of("Tool"), Focusable = true, Content = "Azioni ▾", FontSize = 12,
+                Theme = Themes.Of("Tool"), Focusable = true, Content = L.T("Azioni ▾"), FontSize = 12,
                 FontWeight = FontWeight.SemiBold, Padding = new Thickness(7, 0)
             };
-            AutomationProperties.SetName(actions, "Azioni");
+            AutomationProperties.SetName(actions, L.T("Azioni"));
             Grid.SetColumn(actions, 3);
             header.Children.Add(actions);
             ContextMenu menu = new() { Placement = PlacementMode.TopEdgeAlignedRight, PlacementTarget = actions };
@@ -365,10 +395,27 @@ public sealed class Notices
                 Theme = Themes.Of("Tool"), Focusable = true, Content = body, Height = double.NaN,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
-            AutomationProperties.SetName(link, $"Apri: {title}");
+            AutomationProperties.SetName(link, L.F($"Apri: {title}"));
             AutomationProperties.SetHelpText(link, text);
             link.Click += (_, _) => Finish(open);
             content.Children.Add(link);
+        }
+
+        // una domanda: le risposte in vista, una per pulsante
+        if (choices && more is { Count: > 0 })
+        {
+            WrapPanel answers = new() { Margin = new Thickness(4, 4, 0, 4) };
+            foreach (NoticeAction choice in more)
+            {
+                Button answer = new()
+                {
+                    Theme = Themes.Of("Soft"), Focusable = true, Content = choice.Label, FontSize = 12, Height = 28,
+                    Padding = new Thickness(11, 0), Margin = new Thickness(0, 0, 6, 4)
+                };
+                answer.Click += (_, _) => Finish(choice.Run);
+                answers.Children.Add(answer);
+            }
+            content.Children.Add(answers);
         }
 
         _active.Insert(0, notice);

@@ -32,7 +32,7 @@ public sealed class SecretKey : IDisposable
     {
         if (material is null || material.Length == 0)
         {
-            throw new ArgumentException("La chiave non può essere vuota.", nameof(material));
+            throw new ArgumentException(L.T("La chiave non può essere vuota."), nameof(material));
         }
 
         SecretKey key = new(material.Length);

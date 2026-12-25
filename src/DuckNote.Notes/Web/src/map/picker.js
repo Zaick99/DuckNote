@@ -3,9 +3,10 @@
 import { h, icon } from '../common/dom.js';
 import { kinds as kindIcons } from '../common/icons.js';
 import { KINDS } from './model.js';
+import { L } from '../common/words.js';
 
 /** x puo' essere l'elemento sotto cui aprire la griglia (il pulsante Tipo della scheda); current: il tipo acceso. */
-export function kindPicker(popups, x, y, choose, title = 'Aggiungi un apparato', current = null) {
+export function kindPicker(popups, x, y, choose, title = L.T('Aggiungi un apparato'), current = null) {
   const grid = h('div', { class: 'dm-kind-grid' });
   for (const kind of KINDS) {
     grid.append(h('button', {

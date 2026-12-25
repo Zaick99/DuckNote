@@ -5,6 +5,7 @@ import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { revealKey } from './codeview.js';
 import { icons } from './icons.js';
+import { L } from './words.js';
 
 export const findKey = new PluginKey('find');
 
@@ -86,18 +87,18 @@ export class FindBar {
     this.root.innerHTML = `
       <div class="dn-find-row">
         <span class="dn-find-icon" aria-hidden="true"></span>
-        <input class="dn-find-input" type="search" placeholder="Cerca nella pagina" spellcheck="false" aria-label="Cerca nella pagina">
+        <input class="dn-find-input" type="search" placeholder="${L.T('Cerca nella pagina')}" spellcheck="false" aria-label="${L.T('Cerca nella pagina')}">
         <span class="dn-find-count" aria-live="polite"></span>
-        <button class="dn-find-btn" data-act="prev" title="Precedente (Maiusc+Invio)" aria-label="Precedente">${icons.prev}</button>
-        <button class="dn-find-btn" data-act="next" title="Successiva (Invio)" aria-label="Successiva">${icons.next}</button>
-        <button class="dn-find-btn dn-find-toggle" data-act="case" title="Maiuscole e minuscole contano" aria-pressed="false">Aa</button>
-        <button class="dn-find-btn dn-find-toggle" data-act="swap" title="Sostituisci" aria-label="Sostituisci" aria-pressed="false">${icons.swap}</button>
-        <button class="dn-find-btn" data-act="close" title="Chiudi (Esc)" aria-label="Chiudi">${icons.close}</button>
+        <button class="dn-find-btn" data-act="prev" title="${L.T('Precedente (Maiusc+Invio)')}" aria-label="${L.T('Precedente')}">${icons.prev}</button>
+        <button class="dn-find-btn" data-act="next" title="${L.T('Successiva (Invio)')}" aria-label="${L.T('Successiva')}">${icons.next}</button>
+        <button class="dn-find-btn dn-find-toggle" data-act="case" title="${L.T('Maiuscole e minuscole contano')}" aria-pressed="false">Aa</button>
+        <button class="dn-find-btn dn-find-toggle" data-act="swap" title="${L.T('Sostituisci')}" aria-label="${L.T('Sostituisci')}" aria-pressed="false">${icons.swap}</button>
+        <button class="dn-find-btn" data-act="close" title="${L.T('Chiudi (Esc)')}" aria-label="${L.T('Chiudi')}">${icons.close}</button>
       </div>
       <div class="dn-find-row dn-swap-row" hidden>
-        <input class="dn-swap-input" type="text" placeholder="Sostituisci con" spellcheck="false" aria-label="Sostituisci con">
-        <button class="dn-find-text" data-act="one">Sostituisci</button>
-        <button class="dn-find-text" data-act="all">Tutte</button>
+        <input class="dn-swap-input" type="text" placeholder="${L.T('Sostituisci con')}" spellcheck="false" aria-label="${L.T('Sostituisci con')}">
+        <button class="dn-find-text" data-act="one">${L.T('Sostituisci')}</button>
+        <button class="dn-find-text" data-act="all">${L.T('Tutte')}</button>
       </div>`;
     host.appendChild(this.root);
     this.input = this.root.querySelector('.dn-find-input');

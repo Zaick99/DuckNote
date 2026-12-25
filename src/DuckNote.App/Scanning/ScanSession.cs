@@ -9,6 +9,9 @@ using DuckNote.Scan;
 
 namespace DuckNote.App.Scanning;
 
+/// <summary>Come finisce un'analisi.</summary>
+public enum ScanEnd { Done, Stopped, Failed }
+
 /// <summary>
 /// La tabella degli host e le scansioni che la riempiono. Gli host messi da parte non entrano
 /// in nessuna scansione, ne' singola ne' per intervallo ne' del monitoraggio.
@@ -63,7 +66,7 @@ public sealed class ScanSession : Observable
 
     public bool IsRunning { get; private set; }
 
-    public string Message { get; private set; } = "Pronto.";
+    public string Message { get; private set; } = L.T("Pronto.");
 
     public double Progress => _total == 0 ? 0 : (double)_done / _total;
 
@@ -73,8 +76,8 @@ public sealed class ScanSession : Observable
 
     public int WaitingCount => Rows.Count(row => row.NeedsCheck);
 
-    /// <summary>Una scansione e' appena finita: il messaggio e' quello definitivo.</summary>
-    public event Action<string>? Finished;
+    /// <summary>Una scansione e' appena finita: com'e' andata, e il messaggio definitivo.</summary>
+    public event Action<ScanEnd, string>? Finished;
 
     public bool IsHidden(string host) => _hidden.Contains(host);
 
@@ -93,7 +96,7 @@ public sealed class ScanSession : Observable
             }
         }
 
-        Say($"{host} non verrà più analizzato.");
+        Say(L.F($"{host} non verrà più analizzato."));
 
         return true;
     }
@@ -105,7 +108,7 @@ public sealed class ScanSession : Observable
             return false;
         }
 
-        Say($"{host} torna fra gli host da analizzare.");
+        Say(L.F($"{host} torna fra gli host da analizzare."));
 
         return true;
     }
@@ -175,8 +178,47 @@ public sealed class ScanSession : Observable
                 continue;
             }
 
+            Remember(row);
             Drop(i);
         }
+    }
+
+    // gli host gia' controllati usciti dalla nota da quando DuckNote e' aperto: se l'indirizzo torna
+    // (Annulla, una versione precedente, un foglio dal cestino, una riga spostata) torna con quello
+    // che se ne sapeva, invece che «mai controllato»
+    private const int MostLeft = 2048;
+    private readonly Dictionary<string, HostRow> _left = new(StringComparer.OrdinalIgnoreCase);
+
+    private void Remember(HostRow row)
+    {
+        if (row.NoteKey.Length == 0 || !row.IsChecked)
+        {
+            return;
+        }
+
+        if (_left.Count >= MostLeft)
+        {
+            _left.Clear();
+        }
+
+        _left[row.NoteKey] = row;
+    }
+
+    /// <summary>L'host era nella nota poco fa: torna la sua riga, se nessun'altra ha preso il suo posto.</summary>
+    private bool Return(string host)
+    {
+        if (!_left.Remove(host, out HostRow? row) || row.Names().Any(name => _index.ContainsKey(name) || _hidden.Contains(name)))
+        {
+            return false;
+        }
+
+        foreach (string name in row.Names())
+        {
+            _index[name] = row;
+        }
+
+        Insert(row);
+        return true;
     }
 
     /// <summary>
@@ -280,6 +322,11 @@ public sealed class ScanSession : Observable
                 continue;
             }
 
+            if (bind && Return(host))
+            {
+                continue;
+            }
+
             HostRow row = HostRow.Pending(host, bind);
             _index[host] = row;
             Insert(row);
@@ -301,9 +348,10 @@ public sealed class ScanSession : Observable
     public void Clear()
     {
         _index.Clear();
+        _left.Clear();
         Rows.Clear();
         _hidden.Clear();
-        Say("Pronto.");
+        Say(L.T("Pronto."));
     }
 
     /// <summary>
@@ -361,8 +409,8 @@ public sealed class ScanSession : Observable
         if (queue.Count == 0)
         {
             Say(_hidden.Count > 0
-                ? "Niente da analizzare: gli host indicati sono tutti fra quelli messi da parte."
-                : "Indica un intervallo, per esempio 192.168.1.0/24");
+                ? L.T("Niente da analizzare: gli host indicati sono tutti fra quelli messi da parte.")
+                : L.T("Indica un intervallo, per esempio 192.168.1.0/24"));
             return;
         }
 
@@ -391,6 +439,7 @@ public sealed class ScanSession : Observable
         IsRunning = true;
         _stop = new CancellationTokenSource();
         Stopwatch clock = Stopwatch.StartNew();
+        ScanEnd end = ScanEnd.Done;
         RaiseAll();
 
         try
@@ -406,17 +455,19 @@ public sealed class ScanSession : Observable
 
             // attivi fra quelli di questo giro: con keep la tabella ne ha anche altri
             int up = queue.Count(host => Find(host) is { IsUp: true });
-            Say(string.Create(CultureInfo.CurrentCulture, $"{up} host attivi su {queue.Count}, in {clock.Elapsed.TotalSeconds:F1} s."));
+            Say(L.F(CultureInfo.CurrentCulture, $"{up} host attivi su {queue.Count}, in {clock.Elapsed.TotalSeconds:F1} s."));
         }
         catch (OperationCanceledException)
         {
             // fermata a meta': chi era in dubbio resta com'era (acceso), nessuno e' spento per caso
             _doubts.Clear();
-            Say(string.Create(CultureInfo.CurrentCulture, $"Fermata. {UpCount} host trovati in {clock.Elapsed.TotalSeconds:F1} s."));
+            end = ScanEnd.Stopped;
+            Say(L.F(CultureInfo.CurrentCulture, $"Fermata. {UpCount} host trovati in {clock.Elapsed.TotalSeconds:F1} s."));
         }
         catch (Exception problem) when (problem is not OutOfMemoryException)
         {
-            Say($"Analisi interrotta da un errore: {problem.Message}. Riprova, o restringi l'intervallo.");
+            end = ScanEnd.Failed;
+            Say(L.F($"Analisi interrotta da un errore: {problem.Message}. Riprova, o restringi l'intervallo."));
         }
         finally
         {
@@ -424,7 +475,7 @@ public sealed class ScanSession : Observable
             _stop = null;
             IsRunning = false;
             RaiseAll();
-            Finished?.Invoke(Message);
+            Finished?.Invoke(end, Message);
         }
     }
 
@@ -496,7 +547,7 @@ public sealed class ScanSession : Observable
         if (_progress.ElapsedMilliseconds >= 120 || _done == _total)
         {
             _progress.Restart();
-            Say(string.Create(CultureInfo.CurrentCulture, $"{_done} di {_total} analizzati, {UpCount} attivi..."));
+            Say(L.F(CultureInfo.CurrentCulture, $"{_done} di {_total} analizzati, {UpCount} attivi..."));
         }
     }
 
@@ -516,7 +567,7 @@ public sealed class ScanSession : Observable
 
         List<Doubt> doubts = [.. _doubts];
         _doubts.Clear();
-        Say(string.Create(CultureInfo.CurrentCulture, $"Ricontrollo {doubts.Count} host che non hanno risposto..."));
+        Say(L.F(CultureInfo.CurrentCulture, $"Ricontrollo {doubts.Count} host che non hanno risposto..."));
 
         TimeSpan patience = TimeSpan.FromMilliseconds(Math.Clamp(options.PingTimeout.TotalMilliseconds * 1.5, 1000, 4000));
         CancellationToken token = _stop.Token;
@@ -602,7 +653,7 @@ public sealed class ScanSession : Observable
     {
         if (IsRunning)
         {
-            Say("Interruzione in corso...");
+            Say(L.T("Interruzione in corso..."));
         }
 
         _stop?.Cancel();

@@ -36,13 +36,13 @@ public sealed class SpacesWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = owner.Left + Math.Max(0, (owner.ActualWidth - Width) / 2);
         Top = owner.Top + 70;
-        Title = "Spazi di lavoro";
+        Title = L.T("Spazi di lavoro");
 
-        TextBlock title = new() { Text = "Spazi di lavoro", FontSize = 17, FontWeight = FontWeights.SemiBold };
+        TextBlock title = new() { Text = L.T("Spazi di lavoro"), FontSize = 17, FontWeight = FontWeights.SemiBold };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Label");
         TextBlock note = new()
         {
-            Text = "Ogni spazio ha nota, cassaforte, impostazioni, accessi, calendario e libri suoi: due clienti con gli stessi indirizzi non si mescolano. Il cambio salva e riapre DuckNote.",
+            Text = L.T("Ogni spazio ha nota, cassaforte, impostazioni, accessi, calendario e libri suoi: due clienti con gli stessi indirizzi non si mescolano. Il cambio salva e riapre DuckNote."),
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 10)
@@ -50,7 +50,7 @@ public sealed class SpacesWindow : Window
         note.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
 
         StackPanel list = new();
-        list.Children.Add(Row(AppSpaces.MainName, "La cartella di sempre", string.Empty, spaces.Current.Length == 0));
+        list.Children.Add(Row(AppSpaces.MainName, L.T("La cartella di sempre"), string.Empty, spaces.Current.Length == 0));
 
         foreach (WorkSpace space in spaces.Spaces)
         {
@@ -58,7 +58,7 @@ public sealed class SpacesWindow : Window
         }
 
         _name.Style = (Style)FindResource("Field");
-        TextBlock hint = new() { Text = "Nome del nuovo spazio: un cliente, una sede", FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        TextBlock hint = new() { Text = L.T("Nome del nuovo spazio: un cliente, una sede"), FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "LabelTertiary");
         _name.TextChanged += (_, _) => hint.Visibility = _name.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _name.KeyDown += (_, e) =>
@@ -69,7 +69,7 @@ public sealed class SpacesWindow : Window
                 e.Handled = true;
             }
         };
-        Button make = new() { Style = (Style)FindResource("PrimaryBtn"), Content = "Crea e passa", Height = 30, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(8, 0, 0, 0), IsEnabled = spaces.Spaces.Count < AppSpaces.Most };
+        Button make = new() { Style = (Style)FindResource("PrimaryBtn"), Content = L.T("Crea e passa"), Height = 30, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(8, 0, 0, 0), IsEnabled = spaces.Spaces.Count < AppSpaces.Most };
         make.Click += (_, _) => Make();
         DockPanel adder = new() { Margin = new Thickness(0, 12, 0, 0) };
         DockPanel.SetDock(make, Dock.Right);
@@ -136,13 +136,13 @@ public sealed class SpacesWindow : Window
 
         if (active)
         {
-            TextBlock now = new() { Text = "Attivo", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            TextBlock now = new() { Text = L.T("Attivo"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             now.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
             right = now;
         }
         else
         {
-            Button go = new() { Style = (Style)FindResource("SoftBtn"), Content = "Passa", Height = 26, Padding = new Thickness(12, 0, 12, 0) };
+            Button go = new() { Style = (Style)FindResource("SoftBtn"), Content = L.T("Passa"), Height = 26, Padding = new Thickness(12, 0, 12, 0) };
             go.Click += (_, _) =>
             {
                 Finish();

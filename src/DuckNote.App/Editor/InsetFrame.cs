@@ -164,10 +164,10 @@ public sealed class InsetFrame : Border
 
         if (_chart is not null)
         {
-            tools.Children.Add(Chips.Icon("", "Modifica i numeri del grafico", EditChart));
+            tools.Children.Add(Chips.Icon("", L.T("Modifica i numeri del grafico"), EditChart));
         }
 
-        tools.Children.Add(Chips.Icon("", "Togli il riquadro dalla nota", () => Removed?.Invoke(this), "Red"));
+        tools.Children.Add(Chips.Icon("", L.T("Togli il riquadro dalla nota"), () => Removed?.Invoke(this), "Red"));
 
         Grid.SetColumn(tools, 1);
         bar.Children.Add(name);
@@ -198,7 +198,7 @@ public sealed class InsetFrame : Border
         }
         catch (Exception problem) when (problem is NotSupportedException or IOException or ArgumentException)
         {
-            shown.ToolTip = "Immagine non leggibile";
+            shown.ToolTip = L.T("Immagine non leggibile");
         }
 
         return shown;
@@ -206,7 +206,7 @@ public sealed class InsetFrame : Border
 
     private Thumb Taller()
     {
-        Thumb grip = Handle(Cursors.SizeNS, "Trascina per cambiare l'altezza", wide: false);
+        Thumb grip = Handle(Cursors.SizeNS, L.T("Trascina per cambiare l'altezza"), wide: false);
         grip.Height = Grip;
 
         grip.DragDelta += (_, drag) =>
@@ -233,7 +233,7 @@ public sealed class InsetFrame : Border
     /// </summary>
     private Thumb Wider()
     {
-        Thumb grip = Handle(Cursors.SizeWE, "Trascina per cambiare la larghezza (fino in fondo: tutta la riga)", wide: true);
+        Thumb grip = Handle(Cursors.SizeWE, L.T("Trascina per cambiare la larghezza (fino in fondo: tutta la riga)"), wide: true);
         grip.Width = Grip;
 
         grip.DragStarted += (_, _) =>

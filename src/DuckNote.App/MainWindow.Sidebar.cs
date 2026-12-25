@@ -264,8 +264,8 @@ public partial class MainWindow
     private void ShowSidebarButton()
     {
         BtnSidebar.ToolTip = _side == Side.Docked
-            ? "Nascondi la barra laterale: tutto lo spazio al foglio (F9)"
-            : "Mostra la barra laterale (F9). Si affaccia anche portando il mouse sul bordo sinistro.";
+            ? L.T("Nascondi la barra laterale: tutto lo spazio alla pagina (F9)")
+            : L.T("Mostra la barra laterale (F9). Si affaccia anche portando il mouse sul bordo sinistro.");
     }
 
     /// <summary>
@@ -412,7 +412,7 @@ public partial class MainWindow
             _ => ("\uE73E", "LabelSecondary")
         };
 
-        SaveText.Text = _compactTitle && status.CanRetry ? "Non salvato · Riprova" : status.Text;
+        SaveText.Text = _compactTitle && status.CanRetry ? L.T("Non salvato · Riprova") : status.Text;
         SaveText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, status.CanRetry ? "Red" : "LabelSecondary");
         SaveGlyph.Text = glyph;
         SaveGlyph.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, tone);

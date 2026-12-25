@@ -8,26 +8,30 @@ public sealed class WindowShellTests
         (string?)control.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml"));
 
     [Theory]
-    [InlineData(0, false, "0 fogli")]
-    [InlineData(1, false, "1 foglio")]
-    [InlineData(125, false, "125 fogli")]
+    [InlineData(0, false, "0 pagine")]
+    [InlineData(1, false, "1 pagina")]
+    [InlineData(125, false, "125 pagine")]
     [InlineData(125, true, "Nessun risultato")]
-    public void Sidebar_shows_only_the_sheet_count_or_empty_search(int pages, bool noMatch, string label)
+    [InlineData(125, false, "Risultati simili", true)]
+    public void Sidebar_shows_only_the_sheet_count_or_empty_search(int pages, bool noMatch, string label, bool near = false)
     {
-        Assert.Equal(label, Status.OutlineStatus.Caption(pages, noMatch));
+        Assert.Equal(label, Status.OutlineStatus.Caption(pages, noMatch, near));
     }
 
     [Theory]
-    [InlineData(594, true, true)]
-    [InlineData(814, true, true)]
-    [InlineData(849, true, true)]
-    [InlineData(850, false, true)]
-    [InlineData(959, false, true)]
-    [InlineData(960, false, false)]
-    public void Layout_uses_page_width_after_sidebar_and_margins(int width, bool stack, bool split)
+    [InlineData(594, true, "Narrow", true)]
+    [InlineData(783, true, "Narrow", false)]
+    [InlineData(784, true, "Medium", true)]
+    [InlineData(849, true, "Medium", true)]
+    [InlineData(850, false, "Medium", true)]
+    [InlineData(1004, false, "Medium", false)]
+    [InlineData(1177, false, "Medium", false)]
+    [InlineData(1178, false, "Wide", false)]
+    public void Layout_uses_page_width_after_sidebar_and_margins(int width, bool stack, string network, bool icons)
     {
         Assert.Equal(stack, Status.WorkspaceLayout.StackSettings(width));
-        Assert.Equal(split, Status.WorkspaceLayout.SplitNetworkCommands(width));
+        Assert.Equal(network, Status.WorkspaceLayout.Network(width).ToString());
+        Assert.Equal(icons, Status.WorkspaceLayout.NetworkIcons(width));
     }
 
     private static XDocument Load(string name)
@@ -51,7 +55,7 @@ public sealed class WindowShellTests
         Assert.DoesNotContain(closed.Ancestors(), x => Name(x) == "Sidebar");
         Assert.Equal(new[] { "notes", "network", "map", "calendar" },
             tabs.Elements().Select(x => (string?)x.Attribute("Tag")));
-        Assert.Equal(new[] { "Fogli", "Rete", "Mappa", "Calendario" },
+        Assert.Equal(new[] { "{ui:T 'Pagine'}", "{ui:T 'Rete'}", "{ui:T 'Mappa'}", "{ui:T 'Calendario'}" },
             tabs.Elements().Select(x => (string?)x.Attribute("AutomationProperties.Name")));
         Assert.All(tabs.Elements(), x => Assert.Equal("workspace", (string?)x.Attribute("GroupName")));
     }

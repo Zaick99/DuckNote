@@ -40,6 +40,6 @@ public partial class DuckDialog : Window
     public static void Success(Window? o, string t, string b) => Show(o, t, b, Kind.Success);
     public static void Warning(Window? o, string t, string b) => Show(o, t, b, Kind.Warning);
     public static void Error(Window? o, string t, string b) => Show(o, t, b, Kind.Error);
-    public static bool Confirm(Window? o, string t, string b, string ok = "Conferma", bool danger = false) =>
-        Show(o, t, b, danger ? Kind.Warning : Kind.Question, ok, "Annulla", danger);
+    public static bool Confirm(Window? o, string t, string b, string? ok = null, bool danger = false) =>
+        Show(o, t, b, danger ? Kind.Warning : Kind.Question, ok ?? L.T("Conferma"), L.T("Annulla"), danger);
 }

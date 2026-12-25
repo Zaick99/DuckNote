@@ -33,8 +33,8 @@ public partial class NotesPage
         Wanted?.Invoke();
         Show(sheet);
         _ws.Say(fresh
-            ? $"Intervento aperto nel libro \"{Intervention.VolumeName}\": \"{sheet.Title}\", con una voce da fare nel calendario."
-            : $"Il foglio dell'intervento: \"{sheet.Title}\".");
+            ? L.F($"Intervento aperto nel libro «{Intervention.VolumeName}»: «{sheet.Title}», con una voce da fare nel calendario.")
+            : L.F($"La pagina dell'intervento: «{sheet.Title}»."));
     }
 
     /// <summary>Un foglio per id (dalla scheda di un apparato): se non c'e' piu', lo si dice.</summary>
@@ -42,7 +42,7 @@ public partial class NotesPage
     {
         if (_ws.Book.ById(id) is not { } sheet)
         {
-            _ws.Say("Il foglio non c'è più nella nota: se è stato tolto, è nel Cestino (tasto destro su un foglio).");
+            _ws.Say(L.T("La pagina non c'è più nella nota: se è stata tolta, è nel Cestino (tasto destro su una pagina)."));
             return;
         }
 
@@ -109,7 +109,7 @@ public partial class NotesPage
 
         if (_ws.ConcludeIntervention(_sheet.Id) is { } day)
         {
-            _ws.Say($"Intervento concluso: \"{found.Item.Title}\" del {day:dd/MM} è fatto nel calendario.");
+            _ws.Say(L.F($"Intervento concluso: «{found.Item.Title}» del {day:dd/MM} è fatto nel calendario."));
         }
 
         ShowIntervention();

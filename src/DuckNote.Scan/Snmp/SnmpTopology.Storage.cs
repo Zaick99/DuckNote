@@ -173,12 +173,12 @@ public static partial class SnmpTopology
             long status = states.TryGetValue(index, out SnmpValue s) ? s.AsLong() : 0;
             (string state, string detail) = status switch
             {
-                1 => ("ok", "Normale"),
-                2 => ("ok", "Inizializzato"),
-                3 => ("warning", "Non inizializzato"),
-                4 => ("warning", "Partizione di sistema guasta"),
-                5 => ("failed", "Guasto"),
-                _ => ("warning", "Sconosciuto")
+                1 => ("ok", L.T("Normale")),
+                2 => ("ok", L.T("Inizializzato")),
+                3 => ("warning", L.T("Non inizializzato")),
+                4 => ("warning", L.T("Partizione di sistema guasta")),
+                5 => ("failed", L.T("Guasto")),
+                _ => ("warning", L.T("Sconosciuto"))
             };
             string kind = DiskKind(type, modelText);
             disks.Add(new SnmpDisk(slot, name, modelText, state, kind, 0, temperatures.TryGetValue(index, out SnmpValue c) ? (int)Math.Clamp(c.AsLong(), 0, 150) : 0)
@@ -213,18 +213,18 @@ public static partial class SnmpTopology
             long status = states.TryGetValue(index, out SnmpValue s) ? s.AsLong() : 0;
             (string state, string detail) = status switch
             {
-                1 => ("ok", "Normale"),
-                2 => ("busy", "In riparazione"),
-                3 => ("busy", "In migrazione"),
-                4 => ("busy", "In espansione"),
-                5 => ("busy", "In eliminazione"),
-                6 => ("busy", "In creazione"),
-                7 => ("busy", "In sincronizzazione"),
-                8 => ("busy", "Controllo di parità"),
-                9 => ("busy", "In assemblaggio"),
-                10 => ("busy", "In annullamento"),
-                11 => ("warning", "Degradato"),
-                12 => ("failed", "Guasto"),
+                1 => ("ok", L.T("Normale")),
+                2 => ("busy", L.T("In riparazione")),
+                3 => ("busy", L.T("In migrazione")),
+                4 => ("busy", L.T("In espansione")),
+                5 => ("busy", L.T("In eliminazione")),
+                6 => ("busy", L.T("In creazione")),
+                7 => ("busy", L.T("In sincronizzazione")),
+                8 => ("busy", L.T("Controllo di parità")),
+                9 => ("busy", L.T("In assemblaggio")),
+                10 => ("busy", L.T("In annullamento")),
+                11 => ("warning", L.T("Degradato")),
+                12 => ("failed", L.T("Guasto")),
                 13 => ("busy", "Data scrubbing"),
                 _ => ("ok", string.Empty)
             };
@@ -274,10 +274,10 @@ public static partial class SnmpTopology
             {
                 0 when health.Contains("abnormal", StringComparison.OrdinalIgnoreCase) || health.Contains("bad", StringComparison.OrdinalIgnoreCase) => ("failed", $"SMART: {health}"),
                 0 when health.Contains("warn", StringComparison.OrdinalIgnoreCase) => ("warning", $"SMART: {health}"),
-                0 => ("ok", health.Length > 0 ? $"Pronto, SMART {health}" : "Pronto"),
-                -6 => ("failed", "Non valido"),
-                -9 => ("failed", "Errore di lettura o scrittura"),
-                _ => ("warning", "Sconosciuto")
+                0 => ("ok", health.Length > 0 ? L.F($"Pronto, SMART {health}") : L.T("Pronto")),
+                -6 => ("failed", L.T("Non valido")),
+                -9 => ("failed", L.T("Errore di lettura o scrittura")),
+                _ => ("warning", L.T("Sconosciuto"))
             };
             string modelText = models.TryGetValue(index, out SnmpValue m) ? m.AsText().Trim() : string.Empty;
             long bytes = !capacities.TryGetValue(index, out SnmpValue c) ? 0
@@ -318,7 +318,7 @@ public static partial class SnmpTopology
             {
                 var raid when raid.StartsWith("RAID", StringComparison.OrdinalIgnoreCase) => raid.ToUpperInvariant(),
                 var mirror when mirror.Equals("Mirror", StringComparison.OrdinalIgnoreCase) => "RAID 1",
-                var single when single.Equals("Single", StringComparison.OrdinalIgnoreCase) => "Disco singolo",
+                var single when single.Equals("Single", StringComparison.OrdinalIgnoreCase) => L.T("Disco singolo"),
                 var jbod when jbod.Equals("JBOD", StringComparison.OrdinalIgnoreCase) => "JBOD",
                 var other => other
             };
@@ -367,10 +367,10 @@ public static partial class SnmpTopology
             long status = states.TryGetValue(index, out SnmpValue s) ? s.AsLong() : 2;
             (string state, string detail) = status switch
             {
-                2 => ("ok", "In funzione"),
-                3 => ("warning", "Avviso"),
-                4 => ("busy", "In prova"),
-                5 => ("failed", "Fermo"),
+                2 => ("ok", L.T("In funzione")),
+                3 => ("warning", L.T("Avviso")),
+                4 => ("busy", L.T("In prova")),
+                5 => ("failed", L.T("Fermo")),
                 _ => ("ok", string.Empty)
             };
             disks.Add(new SnmpDisk(disks.Count + 1, text, string.Empty, state, DiskKind(text, text), kilobytes * 1024, 0) { Detail = detail });

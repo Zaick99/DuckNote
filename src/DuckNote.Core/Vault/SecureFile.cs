@@ -4,27 +4,7 @@ namespace DuckNote.Core.Vault;
 
 public static class SecureFile
 {
-    private static readonly DateTime Pinned = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
     private const int ChunkSize = 65536;
-
-    public static void PinTimestamps(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return;
-        }
-
-        try
-        {
-            File.SetCreationTimeUtc(path, Pinned);
-            File.SetLastWriteTimeUtc(path, Pinned);
-            File.SetLastAccessTimeUtc(path, Pinned);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
 
     public static void Shred(string path)
     {
@@ -74,7 +54,8 @@ public static class SecureFile
     /// allora prende il posto del vecchio. Un'interruzione lascia il file di prima intatto (al
     /// massimo resta il .tmp, che la scrittura dopo sovrascrive). Se il file e' aperto da un
     /// altro programma (antivirus, sincronizzazione) si riprova qualche volta; poi l'errore
-    /// arriva a chi ha chiesto di scrivere.
+    /// arriva a chi ha chiesto di scrivere. La data resta quella vera: i programmi di backup e di
+    /// sincronizzazione guardano quella per sapere che il file e' cambiato.
     /// </summary>
     public static void WriteAtomically(string path, byte[] content)
     {
@@ -99,8 +80,6 @@ public static class SecureFile
                 Thread.Sleep(MoveWaitMs * attempt);
             }
         }
-
-        PinTimestamps(path);
     }
 
     private const int MoveAttempts = 4;

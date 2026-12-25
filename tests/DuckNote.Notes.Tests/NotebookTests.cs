@@ -87,7 +87,7 @@ public class NotebookTests
 
         Assert.Equal(ChartShape.Pie, chart.Shape);
         Assert.Equal("Tempo di risposta (ms)", chart.Title);
-        Assert.Equal(["gateway", "nas", "dns pubblico"], chart.Points.Select(p => p.Label));
+        Assert.Equal(["gateway", "nas", "dns"], chart.Points.Select(p => p.Label));
         Assert.Equal(27, chart.Tallest);
     }
 
