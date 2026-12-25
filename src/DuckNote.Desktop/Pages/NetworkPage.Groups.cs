@@ -330,9 +330,8 @@ public sealed partial class NetworkPage
                         : "Spento: questi host non si controllano e non compaiono in Tutti né sulla mappa. Accendi per riaverli: parte subito un'analisi"
                 : view.Monitor ? "Ping: il monitoraggio controlla questi host. Spegni per lasciarli stare" : "Ping: questi host si controllano solo a mano. Accendi per farli controllare dal monitoraggio");
 
-            _chevron.Kind = open ? "down" : "right";
-            bool opening = open && !_detail.IsVisible;
-            _detail.IsVisible = open;
+            Motion.Turn(_chevron, open);
+            bool opening = open && !Motion.IsOpen(_detail);
 
             if (open)
             {
@@ -340,10 +339,11 @@ public sealed partial class NetworkPage
                 ShowActions(view, locked);
             }
 
-            // appena aperto: il dettaglio scende e gli host entrano uno dopo l'altro, fino all'ultimo
+            // il dettaglio si apre in altezza, e appena aperto gli host entrano uno dopo l'altro, fino all'ultimo
+            Motion.Reveal(_detail, open);
+
             if (opening)
             {
-                Motion.Show(_detail, rise: 6, ms: 220);
                 Motion.Cascade([.. _members.Children], step: 16, ms: 260, slide: 10, spread: 200);
             }
         }

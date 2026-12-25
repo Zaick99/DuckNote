@@ -4,8 +4,8 @@
              xmlns:ui="clr-namespace:DuckNote.App.Ui"
              xmlns:views="clr-namespace:DuckNote.App.Views">
   <!-- Vive come scheda delle Impostazioni (Embedded: senza intestazione e senza margini) e ne
-       segue lo schema: a cifratura attiva due colonne, ogni riga con il testo a sinistra e il
-       controllo a destra (SetRow). Senza cifratura: una scelta a due voci ben visibili («Scrivi
+       segue lo schema: a cifratura attiva i gruppi in una colonna, ogni riga con il testo a
+       sinistra e il controllo a destra (SetRow). Senza cifratura: una scelta a due voci ben visibili («Scrivi
        in chiaro», «Proteggi con password»), poi password e conferma, con «Attiva cifratura». -->
   <Grid x:Name="Root" Margin="20,2,20,16">
     <Grid.ColumnDefinitions>
@@ -33,12 +33,7 @@
 
     <!-- ===================== cifrata e aperta ===================== -->
     <ScrollViewer x:Name="PanelOn" Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-      <Grid Margin="0,0,4,8">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="18"/>
-          <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
+      <StackPanel Margin="0,0,4,8">
         <StackPanel>
             <TextBlock Text="STATO" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
             <Border Style="{StaticResource GroupCard}">
@@ -138,8 +133,8 @@
               </StackPanel>
             </Border>
         </StackPanel>
-        <StackPanel Grid.Column="2">
-            <TextBlock Text="COSA PROTEGGE" Style="{StaticResource SetHeader}" Margin="16,6,0,8"/>
+        <StackPanel>
+            <TextBlock Text="COSA PROTEGGE" Style="{StaticResource SetHeader}"/>
             <Border Style="{StaticResource NoteBox}">
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Green}" VerticalAlignment="Top" Margin="2,2,12,0"/>
@@ -166,7 +161,7 @@
               </DockPanel>
             </Border>
         </StackPanel>
-      </Grid>
+      </StackPanel>
     </ScrollViewer>
 
     <!-- ===================== in chiaro: la scelta e la procedura ===================== -->

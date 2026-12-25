@@ -396,7 +396,7 @@ public sealed class VaultPanel : UserControl
         }
 
         // nella scelta i due pulsanti sono le voci: niente Avanti sotto
-        _nav.IsVisible = index > 0;
+        Motion.Appear(_nav, index > 0, 8, 240);
         _back.IsVisible = index > 0;
         bool last = index == _steps.Length - 1;
         _nextText.Text = last ? "Attiva cifratura" : "Avanti";

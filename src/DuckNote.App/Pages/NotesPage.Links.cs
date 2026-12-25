@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using DuckNote.App.Editor;
+using DuckNote.App.Ui;
 using DuckNote.Notes.Calendar;
 using DuckNote.Notes.Notebook;
 
@@ -358,7 +359,7 @@ public partial class NotesPage
             CitedList.Children.Add(lost);
         }
 
-        CitedBar.Visibility = CitedList.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Appear(CitedBar, CitedList.Children.Count > 0, 0, 240);
     }
 
     private static TextBlock Caption(string text, string tone)

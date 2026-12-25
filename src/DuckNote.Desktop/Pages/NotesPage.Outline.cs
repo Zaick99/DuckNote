@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -7,6 +6,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using DuckNote.Desktop.Notes;
 using DuckNote.Desktop.Ui;
 using DuckNote.Notes.Library;
@@ -23,7 +23,14 @@ namespace DuckNote.Desktop.Pages;
 /// </summary>
 public sealed partial class NotesPage
 {
-    private const double Step = 14;
+    // le misure delle righe: il libro, il foglio con la sua anteprima, i titoli lungo il loro filo
+    private const double BookTall = 34;
+    private const double SheetTall = 44;
+    private const double HeadingTall = 25;
+    private const double SheetIndent = 8;
+    private const double Fold = 16;
+    private const double TileSide = 24;
+    private const double TileAir = 2;
 
     private static readonly string[] TileTokens = ["Orange", "Blue", "Green", "Pink", "Purple", "Teal", "Red", "Indigo", "Yellow"];
 
@@ -32,10 +39,9 @@ public sealed partial class NotesPage
     private const double FilterTall = 26;
     private readonly TextBox _filter = new() { PlaceholderText = "Cerca nei fogli", Height = FilterTall, MinHeight = 0, FontSize = 12, Padding = new Thickness(9, 3, 9, 3), VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 4), IsVisible = false };
     private bool _filterWave;
-    private readonly TextBlock _count = new() { FontSize = 11.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _count = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ToggleButton _findSheets = new() { Width = 26, Height = 26 };
     private readonly Dictionary<string, bool> _open = new(StringComparer.Ordinal);
-    private string _shown = string.Empty;
 
     /// <summary>La riga di cui si sta cambiando il nome (la sua chiave: "p:" un foglio, "v:" un libro).</summary>
     private string? _renaming;
@@ -45,10 +51,9 @@ public sealed partial class NotesPage
 
     private void BuildOutline()
     {
-        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), Margin = new Thickness(20, 10, 12, 2) };
-        TextBlock title = new() { Text = "Libri", FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable("LabelTertiary"));
-        _count.Bind(TextBlock.ForegroundProperty, _count.GetResourceObservable("LabelTertiary"));
+        // in testa quanti fogli ci sono, come nelle Note, e i tre comandi dell'elenco
+        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), Margin = new Thickness(18, 2, 12, 4) };
+        _count.Bind(TextBlock.ForegroundProperty, _count.GetResourceObservable("Label"));
 
         _findSheets.Theme = Find("ToolToggle");
         _findSheets.Focusable = true;
@@ -69,11 +74,9 @@ public sealed partial class NotesPage
         Avalonia.Automation.AutomationProperties.SetName(book, "Nuovo libro");
         book.Click += (_, _) => AddBook();
 
-        Grid.SetColumn(_count, 1);
-        Grid.SetColumn(_findSheets, 2);
-        Grid.SetColumn(book, 3);
-        Grid.SetColumn(add, 4);
-        head.Children.Add(title);
+        Grid.SetColumn(_findSheets, 1);
+        Grid.SetColumn(book, 2);
+        Grid.SetColumn(add, 3);
         head.Children.Add(_count);
         head.Children.Add(_findSheets);
         head.Children.Add(book);
@@ -83,7 +86,6 @@ public sealed partial class NotesPage
         {
             // si cerca: i libri e i fogli trovati arrivano con una piccola onda, l'elenco non salta
             _filterWave = true;
-            _shown = string.Empty;
             RefreshOutline();
         };
         _filter.KeyDown += (_, e) =>
@@ -98,12 +100,15 @@ public sealed partial class NotesPage
 
         DockPanel.SetDock(head, Dock.Top);
         DockPanel.SetDock(_filter, Dock.Top);
-        DockPanel.SetDock(_quick, Dock.Top);
         _navigator.Children.Add(head);
         _navigator.Children.Add(_filter);
-        _navigator.Children.Add(_quick);
-        // sopra le righe la linea che dice dove andra' il libro trascinato
-        _outlineView.Content = new Panel { Children = { _rows, _dropLine } };
+        // sotto le righe l'evidenza del foglio aperto, che scivola da uno all'altro; sopra, la linea
+        // che dice dove andra' il libro trascinato
+        _plate.Bind(Border.BackgroundProperty, _plate.GetResourceObservable("AccentSoft"));
+        _plate.RenderTransform = _plateShift;
+        _rows.LayoutUpdated += (_, _) => PlacePlate();
+        // preferiti, recenti e libri scorrono insieme: con tanti preferiti i libri non si schiacciano
+        _outlineView.Content = new StackPanel { Children = { _quick, _booksHead, new Panel { Children = { _plate, _rows, _dropLine } } } };
         _navigator.Children.Add(_outlineView);
     }
 
@@ -171,62 +176,210 @@ public sealed partial class NotesPage
         }, Curves.CubicIn);
     }
 
-    private const int FoldMs = 170;
-    private bool _folding;
-    private OutlineRow? _unfolding;
+    /// <summary>Una riga dell'elenco gia' fatta: finche' il suo aspetto non cambia resta quella.</summary>
+    private sealed class RowView
+    {
+        public required OutlineRow Row { get; set; }
+        public required string Look { get; init; }
+        public Button Item { get; set; } = null!;
+        public Glyph? Mark { get; set; }
+        public Border? Thread { get; set; }
+        public TextBlock? Under { get; set; }
+    }
+
+    private readonly Dictionary<string, RowView> _views = new(StringComparer.Ordinal);
+
+    /// <summary>Il ramo che si sta aprendo o chiudendo.</summary>
+    private sealed class Folding(string key, Control[] rows, double[] tall, Control[] rest)
+    {
+        /// <summary>Le righe oltre il bordo della vista: non si muovono, si mettono a posto dopo.</summary>
+        public Control[] Rest { get; } = rest;
+        public string Key { get; } = key;
+        public Control[] Rows { get; } = rows;
+        public double[] Tall { get; } = tall;
+        public double[] Parts { get; } = [.. tall.Select(_ => -1d)];
+        public double Total { get; } = tall.Sum();
+        public double Shown { get; set; }
+        public bool Opening { get; set; }
+    }
+
+    private Folding? _fold;
 
     /// <summary>
-    /// Un libro, o una pagina con i suoi titoli, si apre e si chiude come una tendina: aprendo, le
-    /// righe sotto entrano una dopo l'altra; chiudendo, si ritirano sfumando e l'elenco si richiude
-    /// sotto di loro, senza salti. A meta' movimento l'elenco non si rifa': ci pensa la fine.
+    /// Un libro, o una pagina con i suoi titoli, si apre e si chiude come una tendina
+    /// (<see cref="Curtain"/>). Un altro clic a meta' strada la fa tornare indietro da dov'e'. A
+    /// movimento finito le righe chiuse, ormai alte zero, si tolgono e basta: l'elenco non si rifa'.
     /// </summary>
     private void Flip(OutlineRow row)
     {
-        if (_folding)
+        Settle();
+        string key = row.Key;
+
+        if (_fold is { } now)
         {
-            return;
-        }
-
-        if (!row.IsOpen)
-        {
-            _open[row.Key] = true;
-            _unfolding = row;
-            RefreshOutline();
-            return;
-        }
-
-        List<Control> kids = Kids(row);
-
-        if (kids.Count == 0 || Motion.Still)
-        {
-            _open[row.Key] = false;
-            RefreshOutline();
-            return;
-        }
-
-        _folding = true;
-        double[] tall = [.. kids.Select(kid => kid.Bounds.Height)];
-
-        foreach (Control kid in kids)
-        {
-            kid.MinHeight = 0;
-            kid.ClipToBounds = true;
-        }
-
-        Motion.Tween((_rows, "fold"), 1, 0, FoldMs, t =>
-        {
-            for (int i = 0; i < kids.Count; i++)
+            if (now.Key == key)
             {
-                kids[i].Opacity = t;
-                kids[i].Height = tall[i] * t;
+                Roll(now, !now.Opening);
+                return;
             }
-        }, () =>
+
+            EndFold();
+        }
+
+        if (!_views.TryGetValue(key, out RowView? view))
         {
-            _folding = false;
-            _open[row.Key] = false;
+            return;
+        }
+
+        bool opening = !view.Row.IsOpen;
+
+        if (opening)
+        {
+            _open[key] = true;
             RefreshOutline();
-        }, Curves.CubicInOut);
+        }
+
+        Control[] kids = [.. Kids(row)];
+        double[] tall = [.. kids.Select(kid => TallOf((OutlineRow)kid.Tag!) + AirOf((OutlineRow)kid.Tag!))];
+        double room = view.Item.TranslatePoint(new Point(0, view.Item.Bounds.Height), _outlineView) is { } bottom ? _outlineView.Bounds.Height - bottom.Y : double.MaxValue;
+        int reach = Curtain.Reach(tall, room);
+        Folding fold = new(key, kids[..reach], tall[..reach], kids[reach..]);
+
+        foreach (Control far in fold.Rest)
+        {
+            far.IsVisible = false;
+        }
+
+        fold.Shown = opening ? 0 : fold.Total;
+        _fold = fold;
+        Roll(fold, opening);
     }
+
+    private void Roll(Folding fold, bool opening)
+    {
+        fold.Opening = opening;
+
+        if (_views.TryGetValue(fold.Key, out RowView? head) && head.Mark is { } mark)
+        {
+            Turn(mark, opening);
+        }
+
+        Motion.Tween((_rows, "fold"), fold.Shown, opening ? fold.Total : 0, Curtain.Milliseconds(fold.Total),
+            shown => Draw(fold, shown), EndFold, opening ? Curves.CubicOut : Curves.CubicInOut);
+    }
+
+    private static void Draw(Folding fold, double shown)
+    {
+        fold.Shown = shown;
+        double before = 0;
+
+        for (int i = 0; i < fold.Rows.Length; i++)
+        {
+            double tall = fold.Tall[i];
+            double part = Curtain.Part(shown, before, tall);
+            before += tall;
+
+            if (fold.Parts[i] == part)
+            {
+                continue;
+            }
+
+            fold.Parts[i] = part;
+            Control row = fold.Rows[i];
+            double air = AirOf((OutlineRow)row.Tag!);
+            row.ClipToBounds = true;
+            row.Height = Math.Min(part, tall - air);
+            row.Margin = new Thickness(0, 0, 0, Math.Max(0, part - (tall - air)));
+            row.Opacity = part / tall;
+        }
+    }
+
+    private void EndFold()
+    {
+        if (_fold is not { } fold)
+        {
+            return;
+        }
+
+        Motion.Stop((_rows, "fold"));
+        _fold = null;
+
+        if (fold.Opening)
+        {
+            foreach (Control row in fold.Rows)
+            {
+                row.ClipToBounds = false;
+                row.Height = double.NaN;
+                row.Margin = new Thickness(0, 0, 0, AirOf((OutlineRow)row.Tag!));
+                row.Opacity = 1;
+            }
+
+            Later(fold.Rest.Select<Control, Action>(row => () => row.IsVisible = true));
+            return;
+        }
+
+        _open[fold.Key] = false;
+
+        foreach (Control row in fold.Rows)
+        {
+            row.IsVisible = false;
+        }
+
+        // le righe chiuse non si riusano: se il ramo si riapre nascono nuove
+        foreach (Control row in fold.Rows.Concat(fold.Rest))
+        {
+            _views.Remove(((OutlineRow)row.Tag!).Key);
+        }
+
+        Later(fold.Rows.Concat(fold.Rest).Select<Control, Action>(row => () => _rows.Children.Remove(row)));
+    }
+
+    private readonly Queue<Action> _chores = new();
+    private DispatcherTimer? _choreTimer;
+
+    /// <summary>
+    /// Il lavoro che resta a movimento finito, poche righe alla volta: sono righe che non si vedono,
+    /// e farle tutte insieme in un libro lungo sarebbe di nuovo uno scatto. In fondo l'indice si
+    /// controlla da capo, con quel che e' cambiato nel frattempo.
+    /// </summary>
+    private void Later(IEnumerable<Action> chores)
+    {
+        foreach (Action chore in chores)
+        {
+            _chores.Enqueue(chore);
+        }
+
+        _chores.Enqueue(RefreshOutline);
+        _choreTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(8), DispatcherPriority.Background, (_, _) =>
+        {
+            for (int i = 0; i < Curtain.Chores && _chores.Count > 0; i++)
+            {
+                _chores.Dequeue()();
+            }
+
+            if (_chores.Count == 0)
+            {
+                _choreTimer!.Stop();
+            }
+        });
+        _choreTimer.Start();
+    }
+
+    /// <summary>Quello che resta si finisce subito: sta per cominciare altro.</summary>
+    private void Settle()
+    {
+        _choreTimer?.Stop();
+
+        while (_chores.TryDequeue(out Action? chore))
+        {
+            chore();
+        }
+    }
+
+    private static double TallOf(OutlineRow row) => row.IsVolume ? BookTall : row.IsPage ? SheetTall : HeadingTall;
+
+    /// <summary>L'aria sotto una riga; i titoli non ne hanno, il loro filo e' continuo.</summary>
+    private static double AirOf(OutlineRow row) => row.IsVolume || row.IsPage ? 1 : 0;
 
     /// <summary>Le righe che stanno sotto a questa nell'albero, finche' non si risale al suo livello.</summary>
     private List<Control> Kids(OutlineRow row)
@@ -248,8 +401,8 @@ public sealed partial class NotesPage
     {
         ShowQuick();
 
-        // a meta' chiusura l'albero non si tocca: la fine del movimento lo rifa'
-        if (_folding)
+        // a meta' tendina l'albero non si tocca: ci pensa la fine del movimento
+        if (_fold is not null)
         {
             return;
         }
@@ -270,37 +423,9 @@ public sealed partial class NotesPage
         _count.Text = DuckNote.Notes.Status.OutlineStatus.Caption(pages, rows.Count == 0 && !string.IsNullOrWhiteSpace(wanted));
         ToolTip.SetTip(_count, many);
 
-        StringBuilder signature = new();
-
-        foreach (OutlineRow row in rows)
+        if (Arrange(rows))
         {
-            signature.Append(row.Key).Append('|').Append(row.Title).Append('|').Append(row.IsOpen).Append(row.IsCurrent)
-                .Append(row.Hits).Append(row.Depth).Append(row.IsLast).Append(row.HasChildren).Append(row.Colour).Append('\n');
-        }
-
-        signature.Append(_renaming).Append(_front);
-
-        if (signature.ToString() == _shown)
-        {
-            _unfolding = null;
-            _filterWave = false;
-            return;
-        }
-
-        _shown = signature.ToString();
-        StopBookDrag();
-        _rows.Children.Clear();
-
-        foreach (OutlineRow row in rows)
-        {
-            _rows.Children.Add(Row(row));
-        }
-
-        // il ramo appena aperto: le sue righe entrano una dopo l'altra, dall'alto
-        if (_unfolding is { } opened)
-        {
-            _unfolding = null;
-            Motion.Cascade(Kids(opened), step: 18, ms: 260, slide: 10, spread: 180);
+            PlacePlate();
         }
 
         if (_filterWave)
@@ -318,6 +443,87 @@ public sealed partial class NotesPage
             Motion.Cascade([.. _rows.Children.Where(child => child.Tag is OutlineRow shown && fresh(shown))], step: 18, ms: 320, slide: 18, spread: 200);
         }
     }
+
+    /// <summary>
+    /// Mette in fila le righe tenendo quelle che ci sono gia': se ne rifa' una solo quando cambia il
+    /// suo aspetto, e aprire un ramo, scrivere o cambiare foglio non rifanno l'elenco.
+    /// </summary>
+    private bool Arrange(IReadOnlyList<OutlineRow> rows)
+    {
+        List<RowView> next = new(rows.Count);
+        bool changed = rows.Count != _rows.Children.Count;
+
+        foreach (OutlineRow row in rows)
+        {
+            string look = LookOf(row);
+
+            if (!_views.TryGetValue(row.Key, out RowView? view) || view.Look != look)
+            {
+                view = Row(row, look);
+            }
+
+            changed |= next.Count >= _rows.Children.Count || !ReferenceEquals(_rows.Children[next.Count], view.Item) || view.Row.IsCurrent != row.IsCurrent;
+            view.Row = row;
+            view.Item.Tag = row;
+
+            if (view.Under is { } under && under.Text != Under(row))
+            {
+                under.Text = Under(row);
+            }
+
+            if (view.Mark is { } mark && !Motion.IsRunning((mark, "turn")))
+            {
+                ((RotateTransform)mark.RenderTransform!).Angle = row.IsOpen ? 90 : 0;
+            }
+
+            if (view.Thread is { } thread)
+            {
+                thread.Margin = ThreadOf(row);
+            }
+
+            next.Add(view);
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        StopBookDrag();
+        HashSet<Control> kept = [.. next.Select(view => view.Item)];
+
+        for (int i = _rows.Children.Count - 1; i >= 0; i--)
+        {
+            if (!kept.Contains(_rows.Children[i]))
+            {
+                _rows.Children.RemoveAt(i);
+            }
+        }
+
+        _views.Clear();
+
+        for (int i = 0; i < next.Count; i++)
+        {
+            RowView view = next[i];
+            _views[view.Row.Key] = view;
+
+            if (i < _rows.Children.Count && ReferenceEquals(_rows.Children[i], view.Item))
+            {
+                continue;
+            }
+
+            _rows.Children.Remove(view.Item);
+            _rows.Children.Insert(i, view.Item);
+        }
+
+        return true;
+    }
+
+    /// <summary>Tutto quello per cui una riga va rifatta (l'anteprima, la freccina e il filo si aggiornano sul posto).</summary>
+    private string LookOf(OutlineRow row) => string.Join('\u001f', row.Title, row.VolumeId, row.Pages, row.Hits, row.Depth, row.Level,
+        row.HasChildren, row.Colour, row.IsPage && _ws.IsFavorite(row.PageId), _renaming == row.Key);
+
+    private static Thickness ThreadOf(OutlineRow row) => new(SheetIndent + Fold + TileAir + (TileSide / 2) - 1, 0, 0, row.IsLast && !row.IsOpen ? 5 : 0);
 
     /// <summary>
     /// I rami chiusi vanno nelle impostazioni, solo quando cambiano: al riavvio libri e pagine si
@@ -339,7 +545,7 @@ public sealed partial class NotesPage
         }
 
         _ws.Settings.ClosedOutline = closed;
-        _ws.Settings.Save();
+        _ = _ws.Settings.SaveAside();
     }
 
     /// <summary>I libri con i loro fogli, nell'ordine della nota.</summary>
@@ -371,6 +577,12 @@ public sealed partial class NotesPage
 
         foreach (Control row in going)
         {
+            // rimpicciolite e sfumate non si riusano: se tornano (un annulla) nascono nuove
+            _views.Remove(((OutlineRow)row.Tag!).Key);
+        }
+
+        foreach (Control row in going)
+        {
             double tall = row.Bounds.Height;
             Thickness margin = row.Margin;
             TranslateTransform shift = row.RenderTransform as TranslateTransform ?? new TranslateTransform();
@@ -398,47 +610,61 @@ public sealed partial class NotesPage
         return done.Task;
     }
 
-    private Control Row(OutlineRow row)
-    {
-        double height = row.IsVolume ? 32 : row.IsPage ? 30 : 26;
-        Grid line = new() { Height = height, ColumnDefinitions = new ColumnDefinitions("Auto,14,*,Auto"), Background = Brushes.Transparent };
+    /// <summary>Sotto il nome del foglio: la prima riga del suo testo.</summary>
+    private static string Under(OutlineRow row) => row.Preview.Length > 0 ? row.Preview : "Nessun altro testo";
 
-        // i binari dell'albero
-        Avalonia.Controls.Shapes.Path rails = new() { Width = Math.Max(0.1, row.Depth * Step), Data = Geometry.Parse(Rails(row, height)), StrokeThickness = 1, VerticalAlignment = VerticalAlignment.Stretch };
-        rails.Bind(Shape.StrokeProperty, rails.GetResourceObservable("Separator"));
-        line.Children.Add(rails);
+    /// <summary>
+    /// Una riga dell'indice, come nelle Note: il libro col suo colore, il nome e quanti fogli ha; il
+    /// foglio su due righe, titolo e inizio del testo, con l'icona del colore del libro; i titoli
+    /// del testo, piccoli, lungo un filo che scende dal loro foglio.
+    /// </summary>
+    private RowView Row(OutlineRow row, string look)
+    {
+        RowView view = new() { Row = row, Look = look };
+        bool heading = !row.IsVolume && !row.IsPage;
+        double indent = row.IsVolume ? 0 : row.IsPage ? SheetIndent : SheetIndent + Fold + TileAir + (TileSide / 2) + (row.Level == 2 ? 12 : 0);
+        Grid line = new() { Height = TallOf(row), VerticalAlignment = VerticalAlignment.Top, ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), Background = Brushes.Transparent };
+        string tone = TileTokens[row.Colour % TileTokens.Length];
+
+        Panel left = new() { Width = indent };
+
+        if (heading)
+        {
+            Border thread = new() { Width = 1, HorizontalAlignment = HorizontalAlignment.Left, Margin = ThreadOf(row) };
+            view.Thread = thread;
+            thread.Bind(Border.BackgroundProperty, thread.GetResourceObservable("Separator"));
+            left.Children.Add(thread);
+        }
+
+        line.Children.Add(left);
+
+        Border chevron = new() { Width = Fold, Background = Brushes.Transparent };
 
         if (row.HasChildren)
         {
-            Glyph mark = new() { Kind = row.IsOpen ? "down" : "right", Width = 9, Height = 9, Thickness = 1.8 };
+            Glyph mark = new() { Kind = "right", Width = 9, Height = 9, Thickness = 1.8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = RelativePoint.Center, RenderTransform = new RotateTransform(row.IsOpen ? 90 : 0) };
             mark.Bind(Glyph.ForegroundProperty, mark.GetResourceObservable("LabelTertiary"));
-            Border chevron = new() { Child = mark, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Padding = new Thickness(2, 4), Classes = { "chevron" } };
+            view.Mark = mark;
+            chevron.Child = mark;
+            chevron.Cursor = new Cursor(StandardCursorType.Hand);
+            chevron.Classes.Add("chevron");
             chevron.PointerPressed += (_, e) =>
             {
-                Flip(row);
+                Flip(view.Row);
                 e.Handled = true;
             };
-            Grid.SetColumn(chevron, 1);
-            line.Children.Add(chevron);
         }
 
-        StackPanel label = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(chevron, 1);
+        line.Children.Add(chevron);
 
-        if (row.IsPage || row.IsVolume)
+        Grid label = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), VerticalAlignment = VerticalAlignment.Center };
+
+        if (!heading)
         {
-            Border tile = new() { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-            tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(TileTokens[row.Colour % TileTokens.Length]));
-            tile.Child = new Image { Source = row.IsVolume ? BookIcon : SheetIcon, Width = 17, Height = 17 };
+            Border tile = Tile(tone, row.IsVolume, TileSide);
+            tile.Margin = new Thickness(TileAir, 0, 9, 0);
             label.Children.Add(tile);
-        }
-        else
-        {
-            Border level = new() { Width = 22, Height = 15, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-            level.Bind(Border.BackgroundProperty, level.GetResourceObservable("AccentSoft"));
-            TextBlock code = new() { Text = row.Level == 1 ? "H1" : "H2", FontSize = 9, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            code.Bind(TextBlock.ForegroundProperty, code.GetResourceObservable("AccentInk"));
-            level.Child = code;
-            label.Children.Add(level);
         }
 
         Control name;
@@ -446,7 +672,7 @@ public sealed partial class NotesPage
         if ((row.IsPage || row.IsVolume) && _renaming == row.Key)
         {
             string now = row.IsVolume ? _ws.Book.VolumeById(row.VolumeId)?.Name ?? string.Empty : _ws.Book.ById(row.PageId)?.Name ?? string.Empty;
-            TextBox box = new() { Text = now, PlaceholderText = row.IsVolume ? "Nome del libro" : "Nome del foglio", Height = 24, MinHeight = 24, FontSize = 12, Width = 150, Padding = new Thickness(6, 0) };
+            TextBox box = new() { Text = now, PlaceholderText = row.IsVolume ? "Nome del libro" : "Nome del foglio", Height = 26, MinHeight = 26, FontSize = 12.5, Padding = new Thickness(6, 0) };
             box.AttachedToVisualTree += (_, _) =>
             {
                 box.Focus();
@@ -468,20 +694,29 @@ public sealed partial class NotesPage
             TextBlock text = new()
             {
                 Text = row.Title,
-                FontSize = row.IsVolume ? 13.5 : row.IsPage ? 13 : 12.5,
-                FontWeight = row.IsVolume ? FontWeight.Bold : row.IsPage ? FontWeight.SemiBold : FontWeight.Normal,
+                FontSize = row.IsVolume ? 13 : row.IsPage ? 12.5 : row.Level == 1 ? 12 : 11.5,
+                FontWeight = row.IsVolume ? FontWeight.Bold : row.IsPage ? FontWeight.SemiBold : row.Level == 1 ? FontWeight.Medium : FontWeight.Normal,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable(row.IsPage || row.IsVolume || row.IsCurrent ? "Label" : "LabelSecondary"));
+            text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable(heading ? "LabelSecondary" : "Label"));
             name = text;
+
+            if (row.IsPage)
+            {
+                TextBlock under = new() { Text = Under(row), FontSize = 11, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+                under.Bind(TextBlock.ForegroundProperty, under.GetResourceObservable("LabelTertiary"));
+                view.Under = under;
+                name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { text, under } };
+            }
         }
 
+        Grid.SetColumn(name, 1);
         label.Children.Add(name);
         Grid.SetColumn(label, 2);
         line.Children.Add(label);
 
-        StackPanel right = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        Panel right = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 2, 0) };
 
         if (row.Hits > 0)
         {
@@ -492,25 +727,43 @@ public sealed partial class NotesPage
             badge.Child = hits;
             right.Children.Add(badge);
         }
+        else if (row.IsPage && _ws.IsFavorite(row.PageId))
+        {
+            Glyph star = new() { Kind = "star", Width = 11, Height = 11, Filled = true };
+            star.Bind(Glyph.ForegroundProperty, star.GetResourceObservable("Yellow"));
+            right.Children.Add(star);
+        }
+        else if (row.IsVolume)
+        {
+            TextBlock many = new() { Text = row.Pages.ToString(CultureInfo.CurrentCulture), FontSize = 11.5, Classes = { "addcount" }, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            many.Bind(TextBlock.ForegroundProperty, many.GetResourceObservable("LabelTertiary"));
+            Glyph plus = new() { Kind = "add", Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            plus.Bind(Glyph.ForegroundProperty, plus.GetResourceObservable("LabelSecondary"));
+            // "chevron": premerlo non comincia un trascinamento del libro
+            Border here = new() { Width = 22, Height = 22, Child = plus, Classes = { "addhere", "chevron" }, Cursor = new Cursor(StandardCursorType.Hand) };
+            ToolTip.SetTip(here, $"Nuovo foglio in «{row.Title}»");
+            here.PointerPressed += (_, e) =>
+            {
+                e.Handled = true;
+                AddSheet(_ws.Book.VolumeById(row.VolumeId));
+            };
+            right.Children.Add(many);
+            right.Children.Add(here);
+        }
 
         Grid.SetColumn(right, 3);
         line.Children.Add(right);
 
         // Tag: la riga (il suo libro e il suo foglio), per farla uscire o entrare con garbo
-        Button item = new() { Content = line, Theme = Find("MenuRow"), Padding = new Thickness(6, 0), Margin = new Thickness(0, 0, 0, 1), HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = row };
-
-        if (row.IsCurrent && row.IsPage && _front)
-        {
-            item.Classes.Add("current");
-            item.Bind(BackgroundProperty, item.GetResourceObservable("AccentSoft"));
-        }
+        Button item = new() { Content = line, Theme = Find("MenuRow"), Padding = new Thickness(6, 0), Margin = new Thickness(0, 0, 0, AirOf(row)), HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = row };
+        view.Item = item;
 
         item.Click += (_, _) =>
         {
             // lasciato dopo un trascinamento: il libro va al suo posto, non si apre ne' si chiude
             if (!_dragClick)
             {
-                OpenRow(row);
+                OpenRow(view.Row);
             }
         };
 
@@ -518,9 +771,10 @@ public sealed partial class NotesPage
         {
             DragsRow(item, row);
         }
-        item.DoubleTapped += (_, _) =>
+        item.DoubleTapped += (_, e) =>
         {
-            if (row.IsPage || row.IsVolume)
+            // due clic svelti sulla freccina aprono e richiudono: il nome non c'entra
+            if ((row.IsPage || row.IsVolume) && !OnChevron(e.Source, item))
             {
                 StartRenaming(row.Key);
             }
@@ -528,19 +782,22 @@ public sealed partial class NotesPage
 
         if (row.IsPage || row.IsVolume)
         {
-            item.ContextMenu = Menu(row);
+            // il menu si riempie quando si apre: cosi' dice sempre com'e' la nota adesso
+            ContextMenu menu = new();
+            menu.Opening += (_, _) => FillMenu(menu, view.Row);
+            item.ContextMenu = menu;
         }
 
-        return item;
+        return view;
     }
 
     /// <summary>
     /// Il menu di una riga: su un libro si aggiunge un foglio, si rinomina o si elimina il libro;
     /// su un foglio si rinomina, si sposta in un altro libro o si elimina.
     /// </summary>
-    private ContextMenu Menu(OutlineRow row)
+    private void FillMenu(ContextMenu menu, OutlineRow row)
     {
-        ContextMenu menu = new();
+        menu.Items.Clear();
         NoteVolume? home = _ws.Book.VolumeById(row.VolumeId);
         int pages = home is null ? 0 : _ws.Book.SheetsOf(home).Count();
 
@@ -564,7 +821,7 @@ public sealed partial class NotesPage
             menu.Items.Add(drop);
             menu.Items.Add(new Separator());
             menu.Items.Add(TrashMenu());
-            return menu;
+            return;
         }
 
         MenuItem name = new() { Header = "Cambia nome", Icon = new Glyph { Kind = "note" } };
@@ -609,7 +866,6 @@ public sealed partial class NotesPage
         menu.Items.Add(remove);
         menu.Items.Add(new Separator());
         menu.Items.Add(TrashMenu());
-        return menu;
     }
 
     /// <summary>«Esporta in Markdown…»: il libro della riga (quello di un foglio, o il libro stesso).</summary>
@@ -1034,32 +1290,101 @@ public sealed partial class NotesPage
         _ws.Say($"Libro \"{volume.Title}\" eliminato, con {what}.");
     }
 
-    /// <summary>I binari: una verticale per ogni ramo che continua sotto, un gomito verso questa riga.</summary>
-    private static string Rails(OutlineRow row, double height)
+    /// <summary>
+    /// La tessera davanti a un nome: quella del libro piena, col libro disegnato; quella di un foglio
+    /// tenue, col foglietto a tratto, tutte e due del colore del libro.
+    /// </summary>
+    private static Border Tile(string tone, bool book, double side)
     {
-        double half = 6;
-        double middle = Math.Round(height / 2);
-        StringBuilder path = new();
+        Border tile = new() { Width = side, Height = side, CornerRadius = new CornerRadius(side * 0.27), VerticalAlignment = VerticalAlignment.Center };
+        tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(book ? tone : tone + "Soft"));
 
-        for (int level = 1; level < row.Depth; level++)
+        if (book)
         {
-            if (row.Continues[level])
-            {
-                path.Append(CultureInfo.InvariantCulture, $"M {(level - 1) * Step + half} 0 V {height} ");
-            }
+            tile.Child = new Image { Source = BookIcon, Width = side * 0.76, Height = side * 0.76 };
+            return tile;
         }
 
-        if (row.Depth > 0)
-        {
-            double x = (row.Depth - 1) * Step + half;
-            path.Append(CultureInfo.InvariantCulture, $"M {x} 0 V {middle} H {row.Depth * Step - 2} ");
+        Glyph sheet = new() { Kind = "sheet", Width = side * 0.6, Height = side * 0.6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        sheet.Bind(Glyph.ForegroundProperty, sheet.GetResourceObservable(tone));
+        tile.Child = sheet;
+        return tile;
+    }
 
-            if (!row.IsLast)
+    /// <summary>La freccina di un ramo gira verso il basso aprendosi, e torna su richiudendosi.</summary>
+    private static void Turn(Glyph mark, bool open)
+    {
+        RotateTransform turn = (RotateTransform)mark.RenderTransform!;
+        Motion.Tween((mark, "turn"), turn.Angle, open ? 90 : 0, 200, value => turn.Angle = value, null, Curves.CubicOut);
+    }
+
+    // ------------------------------------------------------------------ il foglio aperto
+
+    private readonly Border _plate = new() { CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 0, 10, 0), Opacity = 0, IsHitTestVisible = false };
+    private readonly TranslateTransform _plateShift = new();
+    private string? _plateKey;
+
+    /// <summary>
+    /// L'evidenza sotto il foglio aperto: e' una sola, e cambiando foglio scivola fino al nuovo.
+    /// Quando sono le righe a muoversi (un ramo che si apre, l'elenco che si rifa') le segue.
+    /// </summary>
+    private void PlacePlate()
+    {
+        Control? row = _front ? _rows.Children.FirstOrDefault(child => child.Tag is OutlineRow { IsPage: true, IsCurrent: true }) : null;
+
+        if (row?.Tag is not OutlineRow shown)
+        {
+            if (_plateKey is not null)
             {
-                path.Append(CultureInfo.InvariantCulture, $"M {x} {middle} V {height} ");
+                _plateKey = null;
+                Motion.Stop((_plate, "slide"));
+                Motion.Tween((_plate, "fade"), _plate.Opacity, 0, 160, value => _plate.Opacity = value);
             }
+
+            return;
         }
 
-        return path.Length == 0 ? "M 0 0" : path.ToString().TrimEnd();
+        if (!row.IsVisible || row.Bounds.Height <= 0)
+        {
+            // la riga del foglio aperto chiusa nella tendina: l'evidenza sparisce con lei
+            if (_plateKey == shown.Key && (_fold is not null || !row.IsVisible))
+            {
+                _plate.Height = 0;
+            }
+
+            return;
+        }
+
+        if (_plateKey == shown.Key)
+        {
+            if (!Motion.IsRunning((_plate, "slide")) && (Math.Abs(_plateShift.Y - row.Bounds.Y) > 0.1 || Math.Abs(_plate.Height - row.Bounds.Height) > 0.1))
+            {
+                _plateShift.Y = row.Bounds.Y;
+                _plate.Height = row.Bounds.Height;
+            }
+
+            return;
+        }
+
+        bool first = _plateKey is null;
+        double from = _plateShift.Y;
+        _plateKey = shown.Key;
+        _plate.Height = row.Bounds.Height;
+
+        if (first)
+        {
+            _plateShift.Y = row.Bounds.Y;
+            Motion.Tween((_plate, "fade"), _plate.Opacity, 1, 200, value => _plate.Opacity = value);
+            return;
+        }
+
+        string key = shown.Key;
+        Func<double, double> back = Curves.BackOut(0.28);
+        Motion.Tween((_plate, "slide"), 0, 1, 340, t =>
+        {
+            // l'elenco puo' rifarsi a meta' strada: si va dove sta adesso la riga
+            double to = _rows.Children.FirstOrDefault(child => child.Tag is OutlineRow now && now.Key == key)?.Bounds.Y ?? _plateShift.Y;
+            _plateShift.Y = from + ((to - from) * back(t));
+        }, null, Curves.Linear);
     }
 }

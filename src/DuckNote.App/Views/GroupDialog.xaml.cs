@@ -96,7 +96,7 @@ public partial class GroupDialog : Window
         IReadOnlyList<string> list = ScanGroups.Split(TargetsBox.Text);
         string? wrong = list.Select(ScanGroups.Problem).FirstOrDefault(text => text is not null);
         ProblemText.Text = wrong ?? string.Empty;
-        Problem.Visibility = wrong is null ? Visibility.Collapsed : Visibility.Visible;
+        Fx.Appear(Problem, wrong is not null);
         SummaryText.Text = Summary(list);
     }
 
@@ -146,7 +146,7 @@ public partial class GroupDialog : Window
     private void Complain(string message, FrameworkElement field)
     {
         ProblemText.Text = message;
-        Problem.Visibility = Visibility.Visible;
+        Fx.Appear(Problem);
         field.Focus();
         Fx.Shake(field);
     }

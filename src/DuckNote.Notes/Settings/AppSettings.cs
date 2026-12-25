@@ -234,38 +234,77 @@ public sealed class AppSettings
         }
     }
 
+    private static readonly Lock Writing = new();
+    private long _asked;
+    private long _written;
+
     /// <summary>
     /// Scritto accanto e poi spostato: un'interruzione a meta' lascia il file di prima, non uno
     /// troncato che alla prossima lettura riporterebbe tutto ai valori di fabbrica.
     /// </summary>
     public bool Save(string? path = null)
     {
-        path ??= AppPaths.Settings;
+        if (!Write(path ?? AppPaths.Settings, Photograph(), ++_asked))
+        {
+            return false;
+        }
 
+        Saved?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// Salva senza far aspettare chi chiama: i valori si fotografano adesso, il file si scrive in un
+    /// altro thread. Per quello che cambia mentre qualcosa si muove (un ramo che si apre, un foglio
+    /// aperto, lo zoom): un disco lento non ferma l'animazione. Un salvataggio partito prima non
+    /// scrive mai sopra a uno partito dopo.
+    /// </summary>
+    public Task SaveAside(string? path = null)
+    {
+        string where = path ?? AppPaths.Settings;
+        string text = Photograph();
+        long turn = ++_asked;
+        Saved?.Invoke();
+        return Task.Run(() => Write(where, text, turn));
+    }
+
+    private string Photograph()
+    {
+        AppSettings written = (AppSettings)MemberwiseClone();
+
+        if (KeepReservedOut)
+        {
+            // anche il .tmp, che passa dal disco, nasce senza i valori riservati
+            ReservedSettings.Clear(written);
+        }
+        else
+        {
+            // senza la cassaforte le password e le chiavi vanno sul disco sigillate
+            written.AccessProfiles = [.. AccessProfiles.Select(profile => profile.Copy())];
+            written.SealSecrets(SealedLeftovers);
+        }
+
+        return JsonSerializer.Serialize(written, Format);
+    }
+
+    private bool Write(string path, string text, long turn)
+    {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string temp = path + ".tmp";
-            AppSettings written = this;
-
-            if (KeepReservedOut)
+            lock (Writing)
             {
-                // anche il .tmp, che passa dal disco, nasce senza i valori riservati
-                written = (AppSettings)MemberwiseClone();
-                ReservedSettings.Clear(written);
-            }
-            else
-            {
-                // senza la cassaforte le password e le chiavi vanno sul disco sigillate
-                written = (AppSettings)MemberwiseClone();
-                written.AccessProfiles = [.. AccessProfiles.Select(profile => profile.Copy())];
-                written.SealSecrets(SealedLeftovers);
-            }
+                if (turn < _written)
+                {
+                    return true;
+                }
 
-            File.WriteAllText(temp, JsonSerializer.Serialize(written, Format));
-            File.Move(temp, path, overwrite: true);
-            Saved?.Invoke();
-            return true;
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                string temp = path + ".tmp";
+                File.WriteAllText(temp, text);
+                File.Move(temp, path, overwrite: true);
+                _written = turn;
+                return true;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

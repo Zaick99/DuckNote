@@ -103,7 +103,9 @@
        Una riga e' un DockPanel: il controllo agganciato a destra (DockPanel.Dock="Right"), il
        testo che riempie il resto e va a capo. Il testo non finisce mai sotto il controllo, e
        tutti e due stanno centrati in verticale nella stessa altezza minima. -->
+  <!-- Tag "voce": e' un'impostazione che la ricerca della pagina sa trovare -->
   <Style x:Key="SetRow" TargetType="DockPanel">
+    <Setter Property="Tag" Value="voce"/>
     <Setter Property="MinHeight" Value="50"/>
     <Setter Property="Margin" Value="16,6"/>
     <Setter Property="LastChildFill" Value="True"/>
@@ -424,6 +426,180 @@
           <Border Padding="3" Background="Transparent">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Preferiti e recenti nella barra laterale: una riga intera, che si accende al passaggio. -->
+  <Style x:Key="QuickRow" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource RingFocus}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Padding" Value="8,0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border Background="{TemplateBinding Background}" CornerRadius="8"/>
+            <Border x:Name="over" Background="{DynamicResource BgHover}" CornerRadius="8" Opacity="0"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="over" Property="Background" Value="{DynamicResource BgPressed}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Una sezione delle Impostazioni nell'elenco a sinistra: l'evidenza di quella scelta e' una
+       sola e le scivola dietro (SettingsPage.Nav.cs), qui c'e' solo il passaggio del mouse. -->
+  <Style x:Key="SectionItem" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource RingFocus}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+    <Setter Property="FontFamily" Value="{StaticResource FText}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="Padding" Value="8,0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid Background="Transparent">
+            <Border x:Name="over" Background="{DynamicResource BgHover}" CornerRadius="8" Opacity="0"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsMouseOver" Value="True"/>
+                <Condition Property="IsChecked" Value="False"/>
+              </MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <Trigger Property="IsChecked" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Una scelta che si legge: nome e spiegazione nella riga, il cerchio a destra si accende. -->
+  <Style x:Key="ChoiceRow" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource RingFocus}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+    <Setter Property="FontFamily" Value="{StaticResource FText}"/>
+    <Setter Property="Tag" Value="voce"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="4,0"/>
+    <Setter Property="Padding" Value="12,10"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid Background="Transparent">
+            <Border x:Name="over" Background="{DynamicResource BgHover}" CornerRadius="8" Opacity="0"/>
+            <Grid Margin="{TemplateBinding Padding}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <ContentPresenter VerticalAlignment="Center"/>
+              <Grid Grid.Column="1" Width="20" Height="20" Margin="16,0,0,0" VerticalAlignment="Center">
+                <Ellipse Stroke="{DynamicResource LabelQuaternary}" StrokeThickness="1.5"/>
+                <Grid x:Name="fill" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                  <Grid.RenderTransform><ScaleTransform x:Name="grow" ScaleX="0.4" ScaleY="0.4"/></Grid.RenderTransform>
+                  <Ellipse Fill="{DynamicResource AccentFill}"/>
+                  <Path Data="M6,10.4 L8.8,13 L14,7.4" Stroke="{DynamicResource AccentText}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                </Grid>
+              </Grid>
+            </Grid>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="fill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+                  <DoubleAnimation Storyboard.TargetName="grow" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.26">
+                    <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.4"/></DoubleAnimation.EasingFunction>
+                  </DoubleAnimation>
+                  <DoubleAnimation Storyboard.TargetName="grow" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.26">
+                    <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.4"/></DoubleAnimation.EasingFunction>
+                  </DoubleAnimation>
+                </Storyboard></BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="fill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                  <DoubleAnimation Storyboard.TargetName="grow" Storyboard.TargetProperty="ScaleX" To="0.4" Duration="0:0:0.2"/>
+                  <DoubleAnimation Storyboard.TargetName="grow" Storyboard.TargetProperty="ScaleY" To="0.4" Duration="0:0:0.2"/>
+                </Storyboard></BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Una scelta fatta di una figura col suo nome sotto (in Tag): il bordo d'accento la segna. -->
+  <Style x:Key="PictureChoice" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource RingFocus}"/>
+    <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
+    <Setter Property="FontFamily" Value="{StaticResource FText}"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="0,0,10,0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <StackPanel Background="Transparent">
+            <Grid>
+              <Border x:Name="over" CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource Separator}" Opacity="0"/>
+              <Border x:Name="ring" CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource Accent}" Opacity="0"/>
+              <ContentPresenter Margin="5"/>
+            </Grid>
+            <TextBlock Text="{TemplateBinding Tag}" HorizontalAlignment="Center" Margin="0,5,0,2" Foreground="{TemplateBinding Foreground}"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+              <Trigger.EnterActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ring" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/></Storyboard></BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ring" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard>
+              </Trigger.ExitActions>
+            </Trigger>
+          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>

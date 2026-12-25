@@ -5,7 +5,6 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Imaging;
 using DuckNote.App.Dialogs;
 using DuckNote.App.Theme;
 using DuckNote.App.Ui;
@@ -21,19 +20,7 @@ public partial class SettingsPage : UserControl, IDuckPage
 {
     private const string IeeeRegistry = "https://standards-oui.ieee.org/oui/oui.txt";
 
-    private static readonly (string Art, string Title, string Sub)[] Sections =
-    [
-        ("settings", "Aspetto", "Tema chiaro, scuro o come Windows, e le papere sullo sfondo."),
-        ("note", "Nota", "Quando si salva, e quando una parola scritta diventa un host da controllare."),
-        ("network", "Scansione", "Il monitoraggio degli host della nota, il ritmo delle analisi e le porte da provare."),
-        ("hosts", "Raccolta", "Cosa chiedere a ogni host: nomi, produttori, servizi, inventario."),
-        ("password", "Accessi", "Come DuckNote legge router, firewall, switch, access point e NAS: SNMP v1, v2c, v3 o l'API di UniFi e MikroTik."),
-        ("vault", "Cassaforte", ""),
-        ("system", "Sistema", "Versione e sistema, cosa c'è nella nota, dove stanno i dati, la verifica dell'eseguibile.")
-    ];
-
     private readonly Workspace _ws;
-    private int _section;
     private bool _loading = true;
 
     public SettingsPage(Workspace ws)
@@ -43,23 +30,20 @@ public partial class SettingsPage : UserControl, IDuckPage
         Vault = new VaultPage(ws) { Embedded = true };
         Vault.SummaryChanged += () =>
         {
-            if (SecVault.IsChecked == true) SectionSub.Text = Vault.Summary;
+            if (_section == SettingsSections.Vault) SectionSub.Text = Vault.Summary;
         };
         PanelVault.Content = Vault;
 
-        // Invio in una casella conferma il valore, come uscire dalla casella (le impostazioni
-        // valgono subito: non c'e' un tasto Salva da cercare)
-        PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == System.Windows.Input.Key.Enter && e.OriginalSource is TextBox { AcceptsReturn: false } box
-                && !ReferenceEquals(box, Ports) && IsAncestorOf(box) && !Vault.IsAncestorOf(box))
-            {
-                box.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
-                e.Handled = true;
-            }
-        };
+        ThemeSystem.Content = Picture("light", "dark");
+        ThemeLight.Content = Picture("light");
+        ThemeDark.Content = Picture("dark");
+        Work(WorkNotes, "\uE70F", "Orange", WorkModes.Notes);
+        Work(WorkManual, "\uE77B", "Blue", WorkModes.Manual);
+        Work(WorkMonitor, "\uE9D9", "Green", WorkModes.Monitor);
+
+        BuildList();
         Load();
-        OnSection(this, new RoutedEventArgs());
+        Open(SettingsSections.Look, animate: false);
         _loading = false;
 
         Updates.AppUpdates.Session.Changed += () => Dispatcher.BeginInvoke(ShowUpdate);
@@ -69,21 +53,26 @@ public partial class SettingsPage : UserControl, IDuckPage
 
     private AppSettings S => _ws.Settings;
 
-    /// <summary>La cassaforte, che qui e' una scheda.</summary>
+    /// <summary>La cassaforte, che qui e' una sezione.</summary>
     public VaultPage Vault { get; }
 
-    /// <summary>Porta in primo piano la scheda Cassaforte.</summary>
+    /// <summary>Porta in primo piano la Cassaforte.</summary>
     public void ShowVault()
     {
-        SecVault.IsChecked = true;
-        Vault.OnShown();
+        bool there = _section == SettingsSections.Vault;
+        Open(SettingsSections.Vault);
+
+        if (there)
+        {
+            Vault.OnShown();
+        }
     }
 
-    /// <summary>Porta in primo piano la scheda Accessi («Gestisci accessi…» dalla mappa).</summary>
-    public void ShowAccesses() => SecAccess.IsChecked = true;
+    /// <summary>Porta in primo piano gli Accessi («Gestisci accessi…» dalla mappa).</summary>
+    public void ShowAccesses() => Open(SettingsSections.Access);
 
-    /// <summary>Porta in primo piano la scheda Scansione (il modo di lavorare).</summary>
-    public void ShowScan() => SecScan.IsChecked = true;
+    /// <summary>Porta in primo piano il Monitoraggio (il modo di lavorare).</summary>
+    public void ShowScan() => Open(SettingsSections.Monitor);
 
     public void OnShown()
     {
@@ -91,9 +80,23 @@ public partial class SettingsPage : UserControl, IDuckPage
         Load();
         _loading = false;
 
-        if (SecVault.IsChecked == true)
+        if (_section == SettingsSections.Vault)
         {
             Vault.OnShown();
+        }
+    }
+
+    /// <summary>
+    /// Invio in una casella conferma il valore, come uscire dalla casella (le impostazioni valgono
+    /// subito: non c'e' un tasto Salva da cercare).
+    /// </summary>
+    private void OnPageKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter && e.OriginalSource is TextBox { AcceptsReturn: false } box
+            && !ReferenceEquals(box, Ports) && !ReferenceEquals(box, Search) && !Vault.IsAncestorOf(box))
+        {
+            box.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+            e.Handled = true;
         }
     }
 
@@ -148,57 +151,10 @@ public partial class SettingsPage : UserControl, IDuckPage
         ShowUpdate();
         ShowOui();
 
+        ShowFollowers();
         DataFolder.Text = AppPaths.Folder;
         ShowFingerprint();
         ShowFacts();
-    }
-
-    private void OnColumnsSize(object sender, SizeChangedEventArgs e)
-    {
-        if (sender is not Grid panel || panel.Children.Count != 2) return;
-        bool stack = WorkspaceLayout.StackSettings(e.NewSize.Width);
-        Grid.SetColumnSpan(panel.Children[0], stack ? 3 : 1);
-        Grid.SetRow(panel.Children[1], stack ? 1 : 0);
-        Grid.SetColumn(panel.Children[1], stack ? 0 : 2);
-        Grid.SetColumnSpan(panel.Children[1], stack ? 3 : 1);
-    }
-
-    private void OnSection(object sender, RoutedEventArgs e)
-    {
-        // parte anche durante InitializeComponent (radio preselezionato): i pannelli possono essere null
-        if (PanelLook is null || PanelNote is null || PanelScan is null || PanelProbe is null || PanelAccess is null || PanelVault is null || PanelSystem is null || Vault is null)
-        {
-            return;
-        }
-
-        FrameworkElement[] panels = [PanelLook, PanelNote, PanelScan, PanelProbe, PanelAccess, PanelVault, PanelSystem];
-        RadioButton[] tabs = [SecLook, SecNote, SecScan, SecProbe, SecAccess, SecVault, SecSystem];
-        int index = Math.Max(0, Array.FindIndex(tabs, tab => tab.IsChecked == true));
-        (string art, string title, string sub) = Sections[index];
-
-        SectionArt.Source = new BitmapImage(new Uri($"pack://application:,,,/Assets/art/{art}.png"));
-        SectionTitle.Text = title.ToUpperInvariant();
-        SectionSub.Text = panels[index] == PanelVault ? Vault.Summary : sub;
-
-        if (panels[index] == PanelVault)
-        {
-            Vault.OnShown();
-        }
-
-        if (!IsLoaded || index == _section)
-        {
-            for (int i = 0; i < panels.Length; i++)
-            {
-                panels[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            _section = index;
-            return;
-        }
-
-        Fx.Pop(SectionArt);
-        Fx.Carousel(panels[_section], panels[index], index > _section);
-        _section = index;
     }
 
     // ------------------------------------------------------------------ aspetto
@@ -219,6 +175,7 @@ public partial class SettingsPage : UserControl, IDuckPage
     private void OnDucks(object sender, RoutedEventArgs e)
     {
         S.DuckBackground = Ducks.IsChecked == true;
+        ShowFollowers();
         S.Save();
         Shell()?.RebuildDucks();
     }
@@ -233,7 +190,17 @@ public partial class SettingsPage : UserControl, IDuckPage
 
     // ------------------------------------------------------------------ interruttori e numeri
 
-    /// <summary>Il modo di lavorare scelto: segmento acceso e la sua spiegazione.</summary>
+    /// <summary>Le righe che valgono solo con un interruttore acceso.</summary>
+    private void ShowFollowers()
+    {
+        Follow(AutosaveRow, Autosave.IsChecked == true);
+        Follow(MonitorRow, Monitor.IsChecked == true);
+        Follow(DnsRow, Dns.IsChecked == true);
+        Follow(DuckCountRow, Ducks.IsChecked == true);
+        Follow(DuckOpacityRow, Ducks.IsChecked == true);
+    }
+
+    /// <summary>Il modo di lavorare scelto; ognuno ha la sua spiegazione nella riga.</summary>
     private void ShowWorkMode()
     {
         bool was = _loading;
@@ -241,9 +208,9 @@ public partial class SettingsPage : UserControl, IDuckPage
         WorkNotes.IsChecked = S.WorkMode == WorkModes.Notes;
         WorkManual.IsChecked = S.WorkMode == WorkModes.Manual;
         WorkMonitor.IsChecked = S.WorkMode == WorkModes.Monitor;
-        WorkModeNote.Text = WorkModes.Describe(S.WorkMode);
         Monitor.IsChecked = S.MonitorEnabled;
         _loading = was;
+        ShowFollowers();
     }
 
     private void OnWorkMode(object sender, RoutedEventArgs e)
@@ -266,6 +233,7 @@ public partial class SettingsPage : UserControl, IDuckPage
             return;
         }
 
+        ShowFollowers();
         S.AutosaveEnabled = Autosave.IsChecked == true;
 
         // acceso a mano con i controlli manuali: e' una scelta di monitorare
@@ -354,8 +322,8 @@ public partial class SettingsPage : UserControl, IDuckPage
     /// <summary>La community serve con v1 e v2c, l'utente solo con la versione 3.</summary>
     private void ShowSnmpV3()
     {
-        SnmpCommunityRows.Visibility = S.SnmpVersion == "3" ? Visibility.Collapsed : Visibility.Visible;
-        SnmpV3Rows.Visibility = S.SnmpVersion == "2c" ? Visibility.Collapsed : Visibility.Visible;
+        Fx.Reveal(SnmpCommunityRows, S.SnmpVersion != "3");
+        Fx.Reveal(SnmpV3Rows, S.SnmpVersion != "2c", 280);
     }
 
     // ------------------------------------------------------------------ accessi
@@ -372,7 +340,16 @@ public partial class SettingsPage : UserControl, IDuckPage
         bool locked = _ws.IsLocked;
         foreach (AccessProfile profile in locked ? [] : S.AccessProfiles)
         {
-            AccessList.Children.Add(AccessRow(profile));
+            FrameworkElement row = AccessRow(profile);
+            AccessList.Children.Add(row);
+
+            // quello appena scritto arriva da solo; l'elenco si rifa' due volte (anche per l'avviso
+            // della nota), quindi vale per un attimo e non per una chiamata
+            if (ReferenceEquals(profile, _written) && DateTime.UtcNow - _writtenAt < TimeSpan.FromMilliseconds(600))
+            {
+                Fx.Arrive(row);
+            }
+
             AccessList.Children.Add(new System.Windows.Shapes.Rectangle { Style = (Style)FindResource("SetSep") });
         }
 
@@ -385,6 +362,10 @@ public partial class SettingsPage : UserControl, IDuckPage
                 : "SNMP v1, v2c o v3, oppure l'API di UniFi e MikroTik: per router, firewall, switch, access point e NAS.";
         BtnAddAccess.IsEnabled = !locked && count < AccessProfiles.Most;
     }
+
+    /// <summary>L'accesso appena aggiunto o modificato, e quando.</summary>
+    private AccessProfile? _written;
+    private DateTime _writtenAt;
 
     private FrameworkElement AccessRow(AccessProfile profile)
     {
@@ -463,6 +444,8 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
 
         int index = profile is null ? -1 : S.AccessProfiles.IndexOf(profile);
+        (_written, _writtenAt) = (choice.Removed ? null : choice.Profile, DateTime.UtcNow);
+
         if (choice.Removed)
         {
             S.AccessProfiles.Remove(choice.Profile);
@@ -512,14 +495,15 @@ public partial class SettingsPage : UserControl, IDuckPage
     private void ShowUpdate()
     {
         UpdateSession updates = Updates.AppUpdates.Session;
-        UpdateVersion.Text = $"Versione {UpdateFeed.Describe(Updates.AppUpdates.Current)}";
-        UpdateText.Text = updates.Message.Length > 0 ? updates.Message : "Non ancora controllato in questo avvio.";
+        UpdateVersion.Text = $"DuckNote {UpdateFeed.Describe(Updates.AppUpdates.Current)}";
+        Fx.Reword(UpdateText, updates.Message.Length > 0 ? updates.Message : "Non ancora controllato in questo avvio.");
         BtnUpdate.IsEnabled = !updates.IsChecking;
         BtnUpdate.Content = updates.IsChecking ? "Controllo..."
             : updates.IsReady ? "Riavvia e aggiorna"
             : updates.CanOpenDownloaded ? "Apri l'aggiornamento"
             : updates.Available is not null ? "Apri la pagina"
             : "Controlla adesso";
+        ShowDot(SettingsSections.Updates, updates.Available is not null || updates.IsReady || updates.CanOpenDownloaded);
     }
 
     private async void OnUpdate(object sender, RoutedEventArgs e)
@@ -593,12 +577,10 @@ public partial class SettingsPage : UserControl, IDuckPage
         });
     }
 
-    // ------------------------------------------------------------------ sistema
-
     // ------------------------------------------------------------------ informazioni
 
     /// <summary>
-    /// La scheda Informazioni: la versione (installata o portabile), il sistema, il runtime, il
+    /// Le informazioni: la versione (installata o portabile), il sistema, il runtime, il
     /// motore della mappa, cosa c'e' nella nota, la cassaforte, l'ultimo salvataggio; e quanto
     /// occupa la cartella dei dati, contata in background.
     /// </summary>

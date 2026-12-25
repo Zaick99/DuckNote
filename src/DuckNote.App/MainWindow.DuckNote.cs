@@ -686,7 +686,8 @@ public partial class MainWindow
     {
         if (_ws.IsLocked || _ws.IsDamaged)
         {
-            SetBadge("calendar", 0, "Orange");
+            Badge(BadgeCalendar, BadgeCalendarText, 0);
+            NavTip(NavCalendar, "Agenda e scadenze");
             _lastCount = -1;
             return;
         }
@@ -698,13 +699,17 @@ public partial class MainWindow
         if (DuckNote.Notes.Calendar.DuckMoments.AllDone(_lastCount, count))
         {
             _ws.Say("Tutto fatto per oggi.");
+            Fx.Hop(BrandLogo);
         }
 
         _lastCount = count;
         string tip = late
             ? $"Oggi {summary.Today.Count}, in ritardo {summary.Overdue.Count}"
-            : summary.Today.Count == 1 ? "1 voce oggi" : $"{summary.Today.Count} voci oggi";
-        SetBadge("calendar", count, late ? "Red" : "Orange", tip);
+            : count == 0 ? "Agenda e scadenze" : summary.Today.Count == 1 ? "1 voce oggi" : $"{summary.Today.Count} voci oggi";
+        BadgeCalendar.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, late ? "Red" : "Orange");
+        BadgeCalendarText.SetResourceReference(TextBlock.ForegroundProperty, late ? "LabelOnAccent" : "AccentText");
+        Badge(BadgeCalendar, BadgeCalendarText, count);
+        NavTip(NavCalendar, tip);
     }
 
     /// <summary>Una voce nuova chiesta da Rete o dalla mappa, gia' legata all'host o all'apparato.</summary>
@@ -868,6 +873,7 @@ public partial class MainWindow
         {
             _greeted = true;
             _ws.Say(greeting);
+            Fx.Hop(BrandLogo);
         }
 
         // una volta al giorno: dopo uno sblocco, o fatta una delle cose, torna solo con qualcosa di nuovo
@@ -901,7 +907,7 @@ public partial class MainWindow
     private void ShowMapCount()
     {
         int devices = _ws.IsLocked ? 0 : DuckNote.Notes.Maps.NetworkMap.Devices(_ws.Book.Map);
-        SetBadge("map", devices, "Gray", devices == 1 ? "1 apparato sulla mappa" : $"{devices} apparati sulla mappa");
+        NavTip(NavMap, devices == 0 ? "Apri la mappa di rete" : devices == 1 ? "1 apparato sulla mappa" : $"{devices} apparati sulla mappa");
     }
 
     private void OnMenuVault(object sender, RoutedEventArgs e)
@@ -932,7 +938,7 @@ public partial class MainWindow
     {
         (Page("map") as MapPage)?.Forget();
         (Page("calendar") as CalendarPage)?.Forget();
-        SetBadge("calendar", 0, "Orange");
+        Badge(BadgeCalendar, BadgeCalendarText, 0);
         Toast.Clear();
         AccountMenu.IsOpen = false;
 
@@ -956,16 +962,15 @@ public partial class MainWindow
         BtnLock.ToolTip = state + (open ? " · Blocca (Ctrl+L) o esci" : " · Proteggi con password o esci");
         System.Windows.Automation.AutomationProperties.SetName(BtnLock, $"Cassaforte e uscita · {state}");
         ContentArea.IsEnabled = Sidebar.IsEnabled = !_ws.IsLocked;
-        MainTabs.Visibility = BtnPalette.Visibility = BtnLock.Visibility = BtnSidebar.Visibility = BtnSettings.Visibility =
+        Brand.Visibility = NavMenu.Visibility = BtnPalette.Visibility = BtnLock.Visibility = BtnSidebar.Visibility = BtnSettings.Visibility =
             _ws.IsLocked ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ShowHosts()
     {
-        // accanto a Rete: in rosso gli host spenti, in verde quelli che rispondono
-        int down = _ws.Session.DownCount, up = _ws.Session.UpCount;
-        SetBadge("network", down, "Red", down == 1 ? "1 host spento" : $"{down} host spenti");
-        SetBadge("network", up, "Green", up == 1 ? "1 host attivo" : $"{up} host attivi");
+        // sulla voce Rete gli host spenti; quelli che rispondono si leggono nel suo suggerimento
+        Badge(BadgeDown, BadgeDownText, _ws.Session.DownCount);
+        ShowNetworkTip();
     }
 
     /// <summary>La scheda in fondo alla sidebar: monitoraggio a riposo, oppure la scansione in corso.</summary>
@@ -991,7 +996,8 @@ public partial class MainWindow
 
         if (mode == DuckNote.Notes.Settings.WorkModes.Notes)
         {
-            StatusCard.Visibility = Visibility.Collapsed;
+            Fx.Reveal(StatusCard, false);
+            ShowScan(null);
             return;
         }
 
@@ -1081,6 +1087,14 @@ public partial class MainWindow
         {
             _lastShortcut = ("sidebar", DateTime.UtcNow);
             ToggleSidebar();
+            e.Handled = true;
+            return;
+        }
+
+        // nelle Impostazioni si cerca un'impostazione, altrove nel foglio
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && _current == "settings" && Page("settings") is SettingsPage settings)
+        {
+            settings.Find();
             e.Handled = true;
             return;
         }

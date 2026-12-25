@@ -117,14 +117,22 @@ public interface IKeyStore
     byte[]? Key(bool create);
 }
 
-/// <summary>AES-GCM con una chiave tenuta altrove: nonce (12) + cifrato + tag (16).</summary>
+/// <summary>
+/// AES-GCM con una chiave tenuta altrove: nonce (12) + cifrato + tag (16). La chiave si legge una
+/// volta sola: sul Mac ogni lettura del Portachiavi e' un processo, e un salvataggio con molti
+/// segreti teneva ferma la finestra anche mezzo secondo.
+/// </summary>
 public sealed class KeyedKeeper(string scheme, IKeyStore store) : ISecretKeeper
 {
+    private byte[]? _key;
+
     public string Scheme { get; } = scheme;
+
+    private byte[]? Key(bool create) => _key ??= store.Key(create);
 
     public byte[] Protect(byte[] plain)
     {
-        byte[] key = store.Key(create: true) ?? throw new InvalidOperationException("Nessuna chiave per i segreti.");
+        byte[] key = Key(create: true) ?? throw new InvalidOperationException("Nessuna chiave per i segreti.");
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
         byte[] cipher = new byte[plain.Length];
         byte[] tag = new byte[16];
@@ -144,7 +152,7 @@ public sealed class KeyedKeeper(string scheme, IKeyStore store) : ISecretKeeper
             throw new CryptographicException("Segreto troppo corto.");
         }
 
-        byte[] key = store.Key(create: false) ?? throw new CryptographicException("La chiave dei segreti non c'e' su questo computer.");
+        byte[] key = Key(create: false) ?? throw new CryptographicException("La chiave dei segreti non c'e' su questo computer.");
         byte[] plain = new byte[sealedBytes.Length - 28];
 
         using AesGcm aes = new(key, 16);

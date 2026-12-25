@@ -180,7 +180,7 @@ public sealed class CommandPalette : Window
             _list.Children.Add(row);
         }
 
-        _empty.IsVisible = _rows.Count == 0;
+        Motion.Appear(_empty, _rows.Count == 0, 4, 180);
         Pick(_rows.Count > 0 ? 0 : -1);
     }
 

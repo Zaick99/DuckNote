@@ -97,7 +97,7 @@ public partial class LinkDialog : Window
     private void Complain(string message, FrameworkElement field)
     {
         ProblemText.Text = message;
-        Problem.Visibility = Visibility.Visible;
+        Fx.Appear(Problem);
         Fx.Shake(field);
     }
 }

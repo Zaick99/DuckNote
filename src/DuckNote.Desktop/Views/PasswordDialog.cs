@@ -122,7 +122,7 @@ public static class PasswordDialog
         void Complain(string message, TextBox field)
         {
             problem.Text = message;
-            problem.IsVisible = true;
+            Motion.Appear(problem);
             field.Focus();
         }
 
@@ -151,8 +151,8 @@ public static class PasswordDialog
 
             busy = true;
             ok.IsEnabled = cancel.IsEnabled = first.IsEnabled = second.IsEnabled = false;
-            problem.IsVisible = false;
-            forging.IsVisible = true;
+            Motion.Appear(problem, false);
+            Motion.Appear(forging);
 
             byte[] salt = VaultSession.FreshSalt();
             Stopwatch clock = Stopwatch.StartNew();
@@ -175,7 +175,7 @@ public static class PasswordDialog
             finally
             {
                 tick.Stop();
-                forging.IsVisible = false;
+                Motion.Appear(forging, false);
             }
         }
 
@@ -191,7 +191,7 @@ public static class PasswordDialog
         first.TextChanged += (_, _) =>
         {
             strength.Show(first);
-            problem.IsVisible = false;
+            Motion.Appear(problem, false);
         };
         window.Closing += (_, e) =>
         {

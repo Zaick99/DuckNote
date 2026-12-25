@@ -205,9 +205,9 @@ public partial class LockScreen : UserControl
     {
         Form.IsEnabled = !on;
         Message.Visibility = Visibility.Collapsed;
-        Work.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Appear(Work, on);
         Form.Visibility = on ? Visibility.Hidden : Visibility.Visible;
-        Loading.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Appear(Loading, on, 0, 240);
     }
 
     private void Deny()
@@ -244,7 +244,7 @@ public partial class LockScreen : UserControl
     private void Fail(string message)
     {
         Message.Text = message;
-        Message.Visibility = Visibility.Visible;
+        Fx.Appear(Message);
         Fx.Shake(Stage);
         Pwd.Clear();
         Pwd.Focus();

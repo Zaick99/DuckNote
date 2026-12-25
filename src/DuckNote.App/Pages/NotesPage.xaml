@@ -7,38 +7,83 @@
        nella finestra: sono definiti qui sotto, per avere i gestori e i nomi nella pagina, e il
        costruttore li stacca da SideParts perche' la finestra li metta al loro posto (Navigator
        al centro della sidebar, Commands in basso, Toolbar nella fascia del titolo). -->
+  <UserControl.Resources>
+    <!-- Una riga dell'indice. Quella scelta non si colora da se': l'evidenza e' una sola, dietro
+         le righe (PART_Plate), e scivola da una all'altra (NotesPage.Plate.cs) -->
+    <Style x:Key="SheetRow" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+      <Setter Property="Margin" Value="0,0,0,1"/>
+      <Setter Property="Padding" Value="4,0,6,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource RingFocus}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Grid Background="Transparent">
+              <Border x:Name="over" CornerRadius="8" Background="{DynamicResource BgHover}" Opacity="0"/>
+              <Border x:Name="b" CornerRadius="8" Background="Transparent" BorderThickness="0" Padding="{TemplateBinding Padding}">
+                <ContentPresenter/>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsMouseOver" Value="True"/>
+                  <Condition Property="IsSelected" Value="False"/>
+                </MultiTrigger.Conditions>
+                <MultiTrigger.EnterActions>
+                  <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+                </MultiTrigger.EnterActions>
+                <MultiTrigger.ExitActions>
+                  <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard>
+                </MultiTrigger.ExitActions>
+              </MultiTrigger>
+              <!-- il libro o la pagina presi e trascinati: una scheda sollevata, sopra le righe che attraversa -->
+              <Trigger Property="Tag" Value="lifted">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource BgElevated}"/>
+                <Setter TargetName="b" Property="Effect">
+                  <Setter.Value>
+                    <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.22" Color="Black"/>
+                  </Setter.Value>
+                </Setter>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+
   <Grid>
     <Grid x:Name="SideParts" Visibility="Collapsed">
       <DockPanel x:Name="NavigatorPanel">
-        <Grid DockPanel.Dock="Top" Margin="20,10,12,2">
+        <!-- in testa quanti fogli ci sono, come nelle Note, e i tre comandi dell'elenco -->
+        <Grid DockPanel.Dock="Top" Margin="18,2,12,4">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
-          <TextBlock Text="Libri" Style="{StaticResource TxtCaption}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-          <TextBlock x:Name="OutlineFoot" Grid.Column="1" Style="{StaticResource TxtCaption}" Foreground="{DynamicResource LabelTertiary}"
-                     VerticalAlignment="Center" Margin="6,0,0,0" TextTrimming="CharacterEllipsis"/>
-          <ToggleButton x:Name="BtnFind" Grid.Column="2" Style="{StaticResource ToolToggle}" AutomationProperties.Name="Cerca nei fogli" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnFilterToggle" ToolTip="Cerca nei fogli (Ctrl+Maiusc+F)">
+          <TextBlock x:Name="OutlineFoot" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Label}"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <ToggleButton x:Name="BtnFind" Grid.Column="1" Style="{StaticResource ToolToggle}" AutomationProperties.Name="Cerca nei fogli" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnFilterToggle" ToolTip="Cerca nei fogli (Ctrl+Maiusc+F)">
             <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="12"/>
           </ToggleButton>
-          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo libro" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddBook" ToolTip="Nuovo libro: una cartella con le sue pagine" Margin="2,0,0,0">
+          <Button Grid.Column="2" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo libro" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddBook" ToolTip="Nuovo libro: una cartella con le sue pagine" Margin="2,0,0,0">
             <TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
-          <Button Grid.Column="4" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo foglio" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddPage" ToolTip="Nuovo foglio, nel libro scelto" Margin="2,0,0,0">
+          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo foglio" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddPage" ToolTip="Nuovo foglio, nel libro scelto" Margin="2,0,0,0">
             <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
         </Grid>
         <TextBox x:Name="OutlineFilter" DockPanel.Dock="Top" Style="{StaticResource SearchField}" Height="26" FontSize="12" Margin="12,0,12,4"
                  Tag="Cerca nei fogli" TextChanged="OnOutlineFilter" KeyDown="OnFilterKey" Visibility="Collapsed"/>
-        <!-- preferiti e recenti, sopra i libri (NotesPage.Quick.cs) -->
-        <StackPanel x:Name="QuickPanel" DockPanel.Dock="Top" Margin="10,0,10,4" Visibility="Collapsed"/>
           <!-- i libri si riordinano trascinandoli: la riga del libro segue il mouse, la linea dice dove va -->
           <Grid ClipToBounds="True">
             <ListBox x:Name="OutlineList" VirtualizingPanel.IsVirtualizing="False" Background="Transparent" BorderThickness="0" Padding="10,0,10,6"
-                     ItemContainerStyle="{StaticResource OutlineItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ItemContainerStyle="{StaticResource SheetRow}"
                      PreviewMouseLeftButtonDown="OnOutlinePress" PreviewMouseMove="OnOutlineDrag" LostMouseCapture="OnOutlineDragLost"
                      PreviewMouseLeftButtonUp="OnOutlineClick" MouseDoubleClick="OnOutlineDoubleClick">
               <ListBox.ContextMenu>
@@ -73,44 +118,129 @@
                   </MenuItem>
                 </ContextMenu>
               </ListBox.ContextMenu>
+              <!-- preferiti, recenti e libri scorrono insieme: le sezioni in cima (NotesPage.Quick.cs)
+                   stanno nello stesso scorrimento delle righe, e con tanti preferiti i libri non si schiacciano -->
+              <ListBox.Tag>
+                <StackPanel>
+                  <StackPanel x:Name="QuickPanel" Visibility="Collapsed"/>
+                  <TextBlock x:Name="BooksHead" Text="Libri" FontSize="11.5" FontWeight="SemiBold" Margin="8,8,0,4"
+                             Foreground="{DynamicResource LabelSecondary}" Visibility="Collapsed"/>
+                </StackPanel>
+              </ListBox.Tag>
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel/></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.Template>
+                <ControlTemplate TargetType="ListBox">
+                  <ScrollViewer Focusable="False" CanContentScroll="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                Background="{TemplateBinding Background}">
+                    <StackPanel Margin="{TemplateBinding Padding}">
+                      <ContentPresenter Content="{TemplateBinding Tag}"/>
+                      <Grid>
+                        <Border x:Name="PART_Plate" CornerRadius="8" VerticalAlignment="Top" Height="0" Opacity="0" IsHitTestVisible="False"
+                                Background="{DynamicResource AccentSoft}"/>
+                        <ItemsPresenter/>
+                      </Grid>
+                    </StackPanel>
+                  </ScrollViewer>
+                </ControlTemplate>
+              </ListBox.Template>
               <ListBox.ItemTemplate>
                 <DataTemplate>
+                  <!-- come nelle Note: il libro col suo colore, il nome e quanti fogli ha; il foglio su
+                       due righe, titolo e inizio del testo; i titoli lungo il filo del loro foglio -->
                   <Grid Height="{Binding RowHeight}" Background="Transparent">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="Auto"/>
-                      <ColumnDefinition Width="14"/>
+                      <ColumnDefinition Width="16"/>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Path Width="{Binding RailWidth}" Data="{Binding Rails}" Stroke="{DynamicResource Separator}"
-                          StrokeThickness="1" SnapsToDevicePixels="True" VerticalAlignment="Stretch"/>
-                    <TextBlock x:Name="toggle" Grid.Column="1" Text="{Binding Toggle}" Visibility="{Binding ToggleVis}"
-                               Style="{StaticResource Icon}" FontSize="8" HorizontalAlignment="Center" Cursor="Hand"
-                               Foreground="{DynamicResource LabelTertiary}" Background="Transparent" Padding="2,4"
-                               MouseLeftButtonDown="OnOutlineToggle"/>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Visibility="{Binding LabelVis}" VerticalAlignment="Center">
-                      <Border Visibility="{Binding IconVis}" Background="{Binding Tile}" CornerRadius="6"
-                              Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center">
-                        <Image Source="{Binding Icon}" Width="17" Height="17" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Border Width="{Binding Indent}">
+                      <Border Width="1" HorizontalAlignment="Left" Margin="{Binding ThreadMargin}" Visibility="{Binding ThreadVis}"
+                              Background="{DynamicResource Separator}" SnapsToDevicePixels="True"/>
+                    </Border>
+                    <Border x:Name="toggle" Grid.Column="1" Background="Transparent" Cursor="Hand" Visibility="{Binding ToggleVis}"
+                            MouseLeftButtonDown="OnOutlineToggle">
+                      <Path x:Name="mark" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource LabelTertiary}" StrokeThickness="1.6"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                        <Path.RenderTransform><RotateTransform Angle="0"/></Path.RenderTransform>
+                      </Path>
+                    </Border>
+                    <Grid Grid.Column="2" Visibility="{Binding LabelVis}" VerticalAlignment="Center">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <Border Visibility="{Binding TileVis}" Background="{Binding Tile}" CornerRadius="6.5"
+                              Width="24" Height="24" Margin="2,0,9,0" VerticalAlignment="Center">
+                        <Grid>
+                          <Image Source="pack://application:,,,/Assets/book.png" Width="18" Height="18" Visibility="{Binding BookVis}"
+                                 RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Path Data="M4,1.5 H10 L13,4.5 V14.5 H4 Z M9.8,1.7 V4.7 H12.8 M6.3,8 H10.7 M6.3,11 H10.7" Stretch="Uniform" Width="14" Height="14"
+                                Stroke="{Binding Ink}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                Visibility="{Binding SheetVis}"/>
+                        </Grid>
                       </Border>
-                      <Border Visibility="{Binding LevelVis}" Background="{DynamicResource AccentSoft}" CornerRadius="4"
-                              Width="22" Height="15" Margin="0,0,7,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding LevelText}" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource AccentInk}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                      <TextBlock Text="{Binding Title}" FontSize="{Binding Size}" FontWeight="{Binding Weight}"
-                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontSize="{Binding Size}" FontWeight="{Binding Weight}" Foreground="{Binding Tone}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Preview}" Visibility="{Binding SheetVis}" FontSize="11" Margin="0,1,0,0"
+                                   Foreground="{DynamicResource LabelTertiary}" TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                    </Grid>
                     <TextBox x:Name="rename" Grid.Column="2" Text="{Binding Title, Mode=OneWay}" Visibility="{Binding EditVis}"
-                             Style="{StaticResource HintField}" Height="24" FontSize="12" Tag="{Binding Hint}"
+                             Style="{StaticResource HintField}" Height="26" FontSize="12.5" Tag="{Binding Hint}"
                              KeyDown="OnRenameKey" LostKeyboardFocus="OnRenameDone"/>
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Grid.Column="3" VerticalAlignment="Center" Margin="6,0,2,0">
                       <Border Style="{StaticResource Badge}" Visibility="{Binding BadgeVis}" Background="{DynamicResource AccentSoft}">
                         <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
-                    </StackPanel>
+                      <TextBlock Text="&#xE735;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Yellow}"
+                                 Visibility="{Binding StarVis}" VerticalAlignment="Center"/>
+                      <!-- quanti fogli ha il libro; al passaggio il numero lascia il posto al "+" -->
+                      <TextBlock x:Name="many" Text="{Binding Pages}" FontSize="11.5" Foreground="{DynamicResource LabelTertiary}"
+                                 Visibility="{Binding BookVis}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <Border x:Name="addhere" Width="22" Height="22" CornerRadius="6" Background="Transparent" Opacity="0" Cursor="Hand"
+                              Visibility="{Binding BookVis}" ToolTip="{Binding AddTip}" MouseLeftButtonDown="OnAddHere">
+                        <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource LabelSecondary}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                    </Grid>
                   </Grid>
+                  <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Turned}" Value="True">
+                      <DataTrigger.EnterActions>
+                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="90" Duration="0:0:0.2">
+                          <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                        </DoubleAnimation></Storyboard></BeginStoryboard>
+                      </DataTrigger.EnterActions>
+                      <DataTrigger.ExitActions>
+                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="0" Duration="0:0:0.2">
+                          <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                        </DoubleAnimation></Storyboard></BeginStoryboard>
+                      </DataTrigger.ExitActions>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                      <DataTrigger.EnterActions>
+                        <BeginStoryboard><Storyboard>
+                          <DoubleAnimation Storyboard.TargetName="addhere" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+                          <DoubleAnimation Storyboard.TargetName="many" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                        </Storyboard></BeginStoryboard>
+                      </DataTrigger.EnterActions>
+                      <DataTrigger.ExitActions>
+                        <BeginStoryboard><Storyboard>
+                          <DoubleAnimation Storyboard.TargetName="addhere" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                          <DoubleAnimation Storyboard.TargetName="many" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+                        </Storyboard></BeginStoryboard>
+                      </DataTrigger.ExitActions>
+                    </DataTrigger>
+                    <Trigger SourceName="addhere" Property="IsMouseOver" Value="True">
+                      <Setter TargetName="addhere" Property="Background" Value="{DynamicResource BgPressed}"/>
+                    </Trigger>
+                  </DataTemplate.Triggers>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>

@@ -111,6 +111,7 @@ public partial class NotesPage : ISlidingPage
 
         if (e.VerticalChange != 0)
         {
+            StopRoll();
             KeepPlace();
         }
     }

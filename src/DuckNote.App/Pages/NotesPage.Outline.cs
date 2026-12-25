@@ -41,8 +41,8 @@ public partial class NotesPage
             return;
         }
 
-        // a meta' animazione l'albero non si tocca: EndFold lo ricostruisce a movimento finito
-        if (_folding)
+        // a meta' tendina l'albero non si tocca: ci pensa la fine del movimento
+        if (_fold is not null)
         {
             return;
         }
@@ -76,6 +76,11 @@ public partial class NotesPage
         while (_outline.Count > rows.Count)
         {
             _outline.RemoveAt(_outline.Count - 1);
+        }
+
+        foreach (OutlineItem item in _outline)
+        {
+            item.Favorite = item.Row.IsPage && _ws.IsFavorite(item.Row.PageId);
         }
 
         int pages = _ws.Book.Sheets.Count;
@@ -118,7 +123,7 @@ public partial class NotesPage
         }
 
         _ws.Settings.ClosedOutline = closed;
-        _ws.Settings.Save();
+        _ = _ws.Settings.SaveAside();
     }
 
     private IEnumerable<OutlineVolume> Shelf() =>
@@ -260,7 +265,7 @@ public partial class NotesPage
 
         _pressedBook = null;
 
-        if (Inside(e.OriginalSource as DependencyObject, "toggle", "rename")
+        if (Inside(e.OriginalSource as DependencyObject, "toggle", "rename", "addhere")
             || Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not OutlineItem item)
         {
             return;
@@ -309,7 +314,9 @@ public partial class NotesPage
 
     private void OnOutlineDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (OutlineList.SelectedItem is OutlineItem { Row.IsPage: true })
+        // sulle sezioni in cima (preferiti e recenti) il doppio clic non rinomina il foglio aperto
+        if (OutlineList.SelectedItem is OutlineItem { Row.IsPage: true } && Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject) is not null
+            && !Inside(e.OriginalSource as DependencyObject, "toggle", "rename", "addhere"))
         {
             OnRenamePage(sender, e);
         }
@@ -336,190 +343,20 @@ public partial class NotesPage
         Editor.Focus();
     }
 
-    private bool _folding;
+    private void OnAddPage(object sender, RoutedEventArgs e) => AddPage(ChosenVolume());
 
-    /// <summary>Se un'animazione non arrivasse in fondo, l'albero si sblocca comunque da solo.</summary>
-    private DispatcherTimer? _foldGuard;
-
-    private void StartFold()
+    /// <summary>Il "+" sulla riga di un libro: il foglio nuovo va li' dentro, qualunque sia quello aperto.</summary>
+    private void OnAddHere(object sender, MouseButtonEventArgs e)
     {
-        _folding = true;
-        if (_foldGuard is null)
-        {
-            _foldGuard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
-            _foldGuard.Tick += (_, _) =>
-            {
-                if (_folding)
-                {
-                    EndFold();
-                }
-            };
-        }
-
-        _foldGuard.Stop();
-        _foldGuard.Start();
-    }
-
-    /// <summary>
-    /// Apre o chiude un ramo dell'albero con un'animazione: chiudendo, le righe figlie si
-    /// accorciano e svaniscono dal basso verso l'alto; aprendo, crescono e compaiono in cascata
-    /// dall'alto. Solo a movimento finito l'albero si ricostruisce, cosi' nulla salta.
-    /// </summary>
-    private void OnOutlineToggle(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not FrameworkElement { DataContext: OutlineItem item } || _folding)
-        {
-            return;
-        }
-
         e.Handled = true;
-        Flip(item);
-    }
 
-    private void Flip(OutlineItem item)
-    {
-        if (_folding)
+        if (sender is FrameworkElement { DataContext: OutlineItem { Row.IsVolume: true } item } && _ws.Book.VolumeById(item.Row.VolumeId) is { } volume)
         {
-            return;
-        }
-
-        bool opening = !item.Row.IsOpen;
-
-        if (!opening)
-        {
-            Fold(item);
-            return;
-        }
-
-        _openBranches[item.Key] = true;
-        RefreshOutline();
-
-        // le righe nuove nascono adesso e partono gia' chiuse: nessun fotogramma a piena altezza
-        OutlineList.UpdateLayout();
-        Unfold(item);
-    }
-
-    /// <summary>Movimento finito: si ricostruisce l'albero (con quel che e' cambiato nel frattempo).</summary>
-    private void EndFold()
-    {
-        _foldGuard?.Stop();
-        _folding = false;
-        RefreshOutline();
-        OutlineList.UpdateLayout();
-    }
-
-    /// <summary>Le righe che stanno sotto a questa nell'albero, finche' non si risale al suo livello.</summary>
-    private List<OutlineItem> Kids(OutlineItem item)
-    {
-        int at = _outline.IndexOf(item);
-        List<OutlineItem> kids = [];
-
-        for (int i = at + 1; at >= 0 && i < _outline.Count && _outline[i].Row.Depth > item.Row.Depth; i++)
-        {
-            kids.Add(_outline[i]);
-        }
-
-        return kids;
-    }
-
-    private const int FoldMs = 170;
-
-    private void Fold(OutlineItem item)
-    {
-        List<ListBoxItem> rows = [.. Kids(item).Select(kid => OutlineList.ItemContainerGenerator.ContainerFromItem(kid)).OfType<ListBoxItem>()];
-
-        if (rows.Count == 0)
-        {
-            _openBranches[item.Key] = false;
-            RefreshOutline();
-            return;
-        }
-
-        StartFold();
-        double step = Math.Min(22, 140.0 / rows.Count);
-        int place = 0;
-        int left = rows.Count;
-
-        // dal basso verso l'alto: il ramo si richiude sul suo titolo
-        foreach (ListBoxItem row in Enumerable.Reverse(rows))
-        {
-            TimeSpan delay = TimeSpan.FromMilliseconds(step * place++);
-            var shrink = Motion.Slide(row.ActualHeight, 0, FoldMs, Motion.Ease(mode: System.Windows.Media.Animation.EasingMode.EaseIn));
-            shrink.BeginTime = delay;
-            var fade = Motion.Slide(1, 0, FoldMs * 4 / 5, Motion.Ease());
-            fade.BeginTime = delay;
-            shrink.Completed += (_, _) =>
-            {
-                if (--left > 0)
-                {
-                    return;
-                }
-
-                // le righe chiuse escono dalla lista a altezza zero: non tornano mai piene
-                _openBranches[item.Key] = false;
-                EndFold();
-            };
-            row.BeginAnimation(HeightProperty, shrink);
-            row.BeginAnimation(OpacityProperty, fade);
+            AddPage(volume);
         }
     }
 
-    private void Unfold(OutlineItem item)
-    {
-        int place = 0;
-        List<OutlineItem> kids = Kids(item);
-        double step = Math.Min(26, 190.0 / Math.Max(1, kids.Count));
-        int left = kids.Count;
-
-        if (left == 0)
-        {
-            return;
-        }
-
-        StartFold();
-        foreach (OutlineItem kid in kids)
-        {
-            if (OutlineList.ItemContainerGenerator.ContainerFromItem(kid) is not ListBoxItem row)
-            {
-                if (--left == 0)
-                {
-                    EndFold();
-                }
-
-                continue;
-            }
-
-            TimeSpan delay = TimeSpan.FromMilliseconds(step * place++);
-            double full = kid.RowHeight + row.Margin.Top + row.Margin.Bottom;
-            row.Opacity = 0;
-            // l'altezza resta a zero anche durante l'attesa: niente righe piene che poi si chiudono
-            var grow = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames();
-            grow.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(0, System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero)));
-            grow.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(0, System.Windows.Media.Animation.KeyTime.FromTimeSpan(delay)));
-            grow.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(full,
-                System.Windows.Media.Animation.KeyTime.FromTimeSpan(delay + TimeSpan.FromMilliseconds(200)), Motion.Ease()));
-            grow.Completed += (_, _) =>
-            {
-                row.BeginAnimation(HeightProperty, null);
-
-                if (--left == 0)
-                {
-                    EndFold();
-                }
-            };
-            var fade = Motion.Slide(0, 1, 240, Motion.Ease());
-            fade.BeginTime = delay;
-            fade.Completed += (_, _) =>
-            {
-                row.BeginAnimation(OpacityProperty, null);
-                row.Opacity = 1;
-            };
-            row.BeginAnimation(HeightProperty, grow);
-            row.BeginAnimation(OpacityProperty, fade);
-        }
-    }
-
-    private void OnAddPage(object sender, RoutedEventArgs e)
+    private void AddPage(NoteVolume? volume)
     {
         if (_ws.IsLocked || _ws.IsDamaged)
         {
@@ -527,7 +364,6 @@ public partial class NotesPage
         }
 
         Wanted?.Invoke();
-        NoteVolume? volume = ChosenVolume();
         Sheet sheet = _ws.Book.Add(volume);
         _openBranches.Remove($"v:{sheet.VolumeId}");
         _ws.Touch();

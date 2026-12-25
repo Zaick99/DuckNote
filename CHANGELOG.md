@@ -2,6 +2,27 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.0.48] - 2026-12-25
+
+**A lighter menu, a sidebar like Notes and settings that are easier to find.**
+
+### Changed
+
+- **Fogli**, **Rete**, **Mappa** and **Calendario** leave the top bar and become four compact buttons at the top of the sidebar. With the sidebar closed they move next to the logo, as icons. The DuckNote name and logo are back.
+- A running scan shows its progress only under **Rete** in the menu, no longer on the page of the hosts.
+- The sidebar is redrawn like Notes: **Preferiti** and **Recenti** are cards with the name of the book, every sheet shows its first line, and each book keeps its own colour for its sheets.
+- **Impostazioni** is redone. A list on the left, in three groups, opens one section at a time in a single column. **Monitoraggio** and **Aggiornamenti** have their own section, and settings that depend on a switch dim when it is off.
+- Search the settings with **Cerca** or `Ctrl+F` (`⌘F` on the Mac): the result opens its section and points at the row.
+- Code blocks open and close smoothly: the bar stays still and the code slides out from under it, with the lines below following. A second click halfway turns back.
+- Selecting a device opens its card with a clearer movement, in **Rete** and on the map. The card slides in from the right, then name, commands and groups take their place one after another. On the map it grows or shrinks to the next device instead of jumping.
+- In the card of a host the circle of the state never stops: a halo in green, red or orange widens and fades. On the map the dot next to the device type does the same.
+- Animations where they were missing: menus, warnings, the fields of SNMP v3, a group of hosts, the find and replace row, the cards of the sidebar. With *Reduce motion* on, everything stays still.
+
+### Fixed
+
+- Opening or closing a book or a sheet no longer ends with a half-second jerk. The list is updated in place instead of being rebuilt, and settings are saved in the background; on the Mac the Keychain is asked once, not once per password.
+- On the Mac, long names in the table of the hosts end with an ellipsis instead of being cut, and the map icon next to an address is always whole.
+
 ## [0.0.47] - 2026-12-25
 
 **Faster access to sheets, network, map and calendar.**

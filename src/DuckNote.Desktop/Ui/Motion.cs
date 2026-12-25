@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace DuckNote.Desktop.Ui;
 
@@ -292,7 +294,7 @@ public static class Motion
     }
 
     /// <summary>Compare salendo un poco, in dissolvenza.</summary>
-    public static void Show(Control control, double rise = 10, int ms = 260)
+    public static void Show(Control control, double rise = 10, int ms = 260, int delay = 0)
     {
         control.IsVisible = true;
         TranslateTransform shift = control.RenderTransform as TranslateTransform ?? new TranslateTransform();
@@ -301,7 +303,21 @@ public static class Motion
         {
             control.Opacity = t;
             shift.Y = rise * (1 - t);
-        });
+        }, delay: delay);
+    }
+
+    /// <summary>Ferma un pezzo che arriva o se ne va, e lo rimette intero al suo posto.</summary>
+    public static void Calm(Control control)
+    {
+        Stop((control, "show"));
+        Stop((control, "arrive"));
+        control.Opacity = 1;
+
+        if (control.RenderTransform is TranslateTransform shift)
+        {
+            shift.X = 0;
+            shift.Y = 0;
+        }
     }
 
     /// <summary>
@@ -361,5 +377,144 @@ public static class Motion
             control.IsVisible = false;
             done?.Invoke();
         }, Curves.CubicIn);
+    }
+
+    // ------------------------------------------------------------------ pezzi che si aprono
+
+    /// <summary>Com'era un pezzo prima di aprirsi o chiudersi, e dove sta andando.</summary>
+    private sealed class Kept(Thickness margin, double most, bool clip)
+    {
+        public Thickness Margin { get; } = margin;
+        public double Most { get; } = most;
+        public bool Clip { get; } = clip;
+        public bool On { get; set; }
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Kept> Moving = [];
+
+    /// <summary>Se un pezzo e' aperto, o si sta aprendo (uno che si chiude si vede ancora, ma non lo e' piu').</summary>
+    public static bool IsOpen(Control piece) => Moving.TryGetValue(piece, out Kept? kept) ? kept.On : piece.IsVisible;
+
+    /// <summary>
+    /// Apre o chiude un pezzo di una colonna: cresce (o cala) in altezza coi suoi margini mentre
+    /// compare, cosi' quel che gli sta sotto si sposta invece di saltare. Si inverte a meta' strada.
+    /// Dove non si vede (la pagina e' chiusa) vale subito.
+    /// </summary>
+    public static void Reveal(Control piece, bool on, int ms = 220)
+    {
+        if (IsOpen(piece) == on)
+        {
+            return;
+        }
+
+        if (Still || TopLevel.GetTopLevel(piece) is null || piece.Parent is not Control { IsEffectivelyVisible: true, Bounds.Width: > 0 } home)
+        {
+            Stop((piece, "reveal"));
+            Rest(piece, on);
+            return;
+        }
+
+        if (!Moving.TryGetValue(piece, out Kept? kept))
+        {
+            kept = new Kept(piece.Margin, piece.MaxHeight, piece.ClipToBounds);
+            Moving.Add(piece, kept);
+        }
+
+        kept.On = on;
+        double now = piece.IsVisible ? piece.Bounds.Height : 0;
+        Thickness space = kept.Margin;
+        piece.IsVisible = true;
+        piece.ClipToBounds = true;
+        piece.Margin = space;
+        piece.MaxHeight = kept.Most;
+        piece.Measure(new Size(piece.Bounds.Width > 0 ? piece.Bounds.Width + space.Left + space.Right : home.Bounds.Width, double.PositiveInfinity));
+        double full = Math.Max(1, piece.DesiredSize.Height - space.Top - space.Bottom);
+
+        Tween((piece, "reveal"), Math.Clamp(now / full, 0, 1), on ? 1 : 0, ms, t =>
+        {
+            piece.MaxHeight = full * t;
+            piece.Margin = new Thickness(space.Left, space.Top * t, space.Right, space.Bottom * t);
+            piece.Opacity = t;
+        }, () => Rest(piece, on));
+    }
+
+    private static void Rest(Control piece, bool on)
+    {
+        if (Moving.TryGetValue(piece, out Kept? kept))
+        {
+            piece.Margin = kept.Margin;
+            piece.MaxHeight = kept.Most;
+            piece.ClipToBounds = kept.Clip;
+            Moving.Remove(piece);
+        }
+
+        piece.Opacity = 1;
+        piece.IsVisible = on;
+    }
+
+    /// <summary>
+    /// Un avviso, un errore, un pannello al posto di un altro: compare salendo di poco, e sparisce
+    /// subito per lasciare il posto. Se c'e' gia' non si rimuove.
+    /// </summary>
+    public static void Appear(Control piece, bool on = true, double rise = 6, int ms = 200)
+    {
+        if (on && piece.IsVisible && piece.Opacity > 0)
+        {
+            return;
+        }
+
+        if (on && TopLevel.GetTopLevel(piece) is not null)
+        {
+            Show(piece, rise, ms);
+            return;
+        }
+
+        Stop((piece, "show"));
+        piece.IsVisible = on;
+        piece.Opacity = 1;
+    }
+
+    /// <summary>Un testo che cambia mentre lo si guarda: quello nuovo entra in dissolvenza.</summary>
+    public static void Reword(TextBlock line, string text)
+    {
+        if (line.Text == text)
+        {
+            return;
+        }
+
+        bool first = string.IsNullOrEmpty(line.Text);
+        line.Text = text;
+
+        if (!first && line.IsEffectivelyVisible)
+        {
+            Tween((line, "reword"), 0.2, 1, 240, t => line.Opacity = t);
+        }
+    }
+
+    /// <summary>La freccia di un ramo: gira verso il basso quando si apre.</summary>
+    public static void Turn(Control arrow, bool open)
+    {
+        if (arrow.RenderTransform is not RotateTransform turn)
+        {
+            turn = new RotateTransform(open ? 90 : 0);
+            arrow.RenderTransformOrigin = RelativePoint.Center;
+            arrow.RenderTransform = turn;
+            return;
+        }
+
+        Tween((arrow, "turn"), turn.Angle, open ? 90 : 0, 200, angle => turn.Angle = angle);
+    }
+
+    /// <summary>I menu del tasto destro e quelli a tendina: scendono di qualche pixel mentre compaiono.</summary>
+    public static void RegisterMenus()
+    {
+        MenuBase.OpenedEvent.AddClassHandler<ContextMenu>((menu, _) => Show(menu, -5, 150));
+        ComboBox.IsDropDownOpenProperty.Changed.AddClassHandler<ComboBox>((box, e) =>
+        {
+            if (e.NewValue is true && box.GetVisualDescendants().OfType<Popup>().FirstOrDefault()?.Child is { } list)
+            {
+                Show(list, -5, 150);
+            }
+        });
     }
 }

@@ -126,6 +126,13 @@ public partial class MainWindow
         _peekAway = 0;
 
         bool docked = wanted == Side.Docked;
+
+        if (docked)
+        {
+            SideNavHost.Visibility = Visibility.Visible;
+        }
+
+        DockNav(docked, animate);
         bool shown = wanted != Side.Hidden;
         bool over = wanted == Side.Peek;
 
@@ -155,6 +162,8 @@ public partial class MainWindow
             if (!shown)
             {
                 Sidebar.Visibility = Visibility.Collapsed;
+                // affacciandosi, la barra non ripete il menu che sta gia' nel titolo
+                SideNavHost.Visibility = Visibility.Collapsed;
             }
 
             if (!over)

@@ -56,6 +56,10 @@ public sealed partial class NotesPage
         };
     }
 
+    /// <summary>Il punto toccato e' la freccina (o il "+") della riga, non la riga.</summary>
+    private static bool OnChevron(object? source, Button item) =>
+        (source as Visual)?.GetSelfAndVisualAncestors().TakeWhile(visual => !ReferenceEquals(visual, item)).Any(visual => visual is StyledElement { Classes: var classes } && classes.Contains("chevron")) == true;
+
     private void PressBook(Button item, OutlineRow row, PointerPressedEventArgs e)
     {
         _pressed = null;
@@ -66,7 +70,7 @@ public sealed partial class NotesPage
         bool movable = row.IsVolume ? _ws.Book.Volumes.Count > 1 : row.IsPage && _ws.Book.Sheets.Count > 1 && string.IsNullOrEmpty(_filter.Text);
 
         if (_renaming is not null || _ws.IsLocked || !movable || !e.GetCurrentPoint(item).Properties.IsLeftButtonPressed
-            || (e.Source as Visual)?.GetSelfAndVisualAncestors().TakeWhile(visual => !ReferenceEquals(visual, item)).Any(visual => visual is StyledElement { Classes: var classes } && classes.Contains("chevron")) == true)
+            || _fold is not null || OnChevron(e.Source, item))
         {
             return;
         }
@@ -148,6 +152,8 @@ public sealed partial class NotesPage
         {
             return false;
         }
+
+        Settle();
 
         // un libro porta con se' le sue pagine; una pagina i suoi titoli
         Func<OutlineRow, bool> carried = book.IsVolume ? shown => shown.VolumeId == book.VolumeId : shown => shown.PageId == book.PageId;

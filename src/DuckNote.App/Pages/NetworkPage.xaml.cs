@@ -285,21 +285,20 @@ public partial class NetworkPage : UserControl, IDuckPage
         BtnScan.ToolTip = running ? "Ferma l'analisi in corso" : "Analizza l'intervallo scritto a sinistra (Invio)";
         BtnNote.IsEnabled = !running;
         RangeBox.IsEnabled = !running;
-        Progress.Visibility = session.IsRunning ? Visibility.Visible : Visibility.Collapsed;
-        Progress.Value = session.Progress;
 
         Fill();
         FillGroups();
 
         int shown = _visible.Count;
-        Empty.Visibility = shown == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Appear(Empty, shown == 0, 8, 240);
         EmptyTitle.Text = session.Rows.Count == 0 ? "Nessun host da mostrare" : "Nessun host corrisponde ai filtri";
         EmptyText.Text = session.Rows.Count == 0
             ? "Scrivi un intervallo e premi Analizza, oppure scrivi degli indirizzi in una pagina della nota."
             : "Cambia filtro o ricerca per vederne altri.";
 
+        // l'avanzamento dell'analisi si vede solo nel menu, sulla voce Rete
         Footer.Text = session.IsRunning
-            ? session.Message
+            ? string.Create(CultureInfo.CurrentCulture, $"{shown} di {session.Rows.Count} mostrati")
             : string.Create(CultureInfo.CurrentCulture, $"{shown} di {session.Rows.Count} mostrati · {session.Message}");
 
         if (_shown is not null && !session.Rows.Contains(_shown))
@@ -364,17 +363,81 @@ public partial class NetworkPage : UserControl, IDuckPage
 
     private void Show(HostRow? row)
     {
+        HostRow? before = _shown;
+        bool fresh = !ReferenceEquals(row, before);
         _shown = row;
-        CardEmpty.Visibility = row is null ? Visibility.Visible : Visibility.Collapsed;
-        Card.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
-        Place();
+        Fx.Appear(CardEmpty, row is null, 8, 240);
 
-        if (row is not null)
+        if (row is null)
         {
-            Fill(row);
-            Fx.Entrance(Card);
+            if (fresh)
+            {
+                // se intanto se ne sceglie un altro, la scheda resta
+                Fx.Leave(Card, () => Card.Visibility = _shown is null ? Visibility.Collapsed : Visibility.Visible);
+            }
+
+            Place();
+            return;
+        }
+
+        if (fresh)
+        {
+            Fx.Reset(Card);
+        }
+
+        Card.Visibility = Visibility.Visible;
+        Place();
+        Fill(row);
+
+        if (fresh)
+        {
+            CardScroll.ScrollToTop();
+            Present(first: before is null, down: before is null || _visible.IndexOf(row) >= _visible.IndexOf(before));
         }
     }
+
+    /// <summary>
+    /// La scheda di un altro host si presenta: il cerchio dello stato fa uno scatto, il nome e i
+    /// comandi scivolano al loro posto e i gruppi salgono uno dopo l'altro; andando in su
+    /// nell'elenco scendono. La prima volta arriva da destra tutta la scheda. Con la freccia tenuta
+    /// premuta gli host scorrono e basta.
+    /// </summary>
+    private void Present(bool first, bool down)
+    {
+        DateTime now = DateTime.UtcNow;
+        bool hurry = now - _picked < TimeSpan.FromMilliseconds(200);
+        _picked = now;
+
+        if (hurry || !IsVisible)
+        {
+            return;
+        }
+
+        int start = 0;
+
+        if (first && _docked)
+        {
+            Fx.Come(Card, 28, 0, 320);
+            start = 60;
+        }
+
+        CardHalo.Greet();
+        FrameworkElement[] said = [CardTitle, CardSub, CardChip];
+
+        for (int i = 0; i < said.Length; i++)
+        {
+            Fx.Come(said[i], 14, 0, 300, start + (30 * i));
+        }
+
+        Fx.Come(CardActions, 0, 0, 260, start + 80);
+
+        for (int i = 0; i < Math.Min(7, CardBody.Children.Count); i++)
+        {
+            Fx.Come((FrameworkElement)CardBody.Children[i], 0, down ? 14 : -14, 320, start + 60 + (40 * i));
+        }
+    }
+
+    private DateTime _picked;
 
     private void Fill(HostRow row)
     {
@@ -387,7 +450,7 @@ public partial class NetworkPage : UserControl, IDuckPage
         CardSub.Text = string.Join("  ·  ", ((string[])[row.Name.Length > 0 ? row.IP : string.Empty, row.DeviceType]).Where(part => part.Length > 0));
         CardSub.Visibility = CardSub.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CardStatus.Text = row.Status.ToUpperInvariant();
-        Tok.SetForeground(CardDot, row.Tone);
+        CardHalo.Show(row.Tone);
         CardChip.Style = (Style)FindResource(row.Chip);
         CardStatus.SetResourceReference(TextBlock.ForegroundProperty, row.Tone);
 
@@ -441,7 +504,10 @@ public partial class NetworkPage : UserControl, IDuckPage
             return;
         }
 
-        CardBody.Children.Add(new TextBlock
+        // un gruppo e' un pezzo solo: entra tutto insieme (Present)
+        StackPanel part = new();
+        CardBody.Children.Add(part);
+        part.Children.Add(new TextBlock
         {
             Text = title.ToUpperInvariant(),
             Style = (Style)FindResource("GroupHeader"),
@@ -475,7 +541,7 @@ public partial class NetworkPage : UserControl, IDuckPage
             };
             line.SetResourceReference(StyleProperty, "CopyLine");
             line.MouseLeftButtonUp += (_, _) => CopyField(line, name, label, value);
-            CardBody.Children.Add(line);
+            part.Children.Add(line);
         }
     }
 

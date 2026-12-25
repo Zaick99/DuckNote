@@ -179,5 +179,8 @@ public static class ThemeManager
     }
 
     /// <summary>Colore del tema corrente (per cio' che non puo' essere una DynamicResource).</summary>
+    /// <summary>Un colore di un tema preciso, anche di quello spento (le anteprime nelle Impostazioni).</summary>
+    public static Color Color(string theme, string key) => (Color)ColorConverter.ConvertFromString(_palettes[theme][key]);
+
     public static Color Color(string key) => (Color)ColorConverter.ConvertFromString(_palettes[Effective][key]);
 }

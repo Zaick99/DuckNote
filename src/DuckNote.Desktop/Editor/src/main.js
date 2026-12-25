@@ -16,6 +16,7 @@ import { codePlugin } from './code.js';
 import { findPlugin, FindBar } from './find.js';
 import { InsetView, setInsetData, forgetInsets, leaveDrawing, liveDrawing } from './insets.js';
 import { CodeView, foldGuard } from './codeview.js';
+import { still } from './motion.js';
 import {
   editorKeys, markdownRules, toolbarState, toggle, colour, link, linkRange, setLook, toggleCode, insertRule,
   clearFormatting, insertTable, insertFilledTable, historyUndo, historyRedo, tableCommands, tableSpot, toggleTodo, tidyPlugin, withTrailingLine, insetSpot,
@@ -56,7 +57,6 @@ document.body.innerHTML = `
 // Sul Mac la vista nativa compare di colpo: nascosta dalla finestra la pagina si spegne, e quando
 // torna entra in fretta (dissolvenza e 6 pixel di salita). Se la si usa senza che la finestra
 // l'abbia detto (un clic, un tasto), si riaccende comunque.
-const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wakeEvents = ['pointerdown', 'keydown', 'focusin'];
 
 function wake() {

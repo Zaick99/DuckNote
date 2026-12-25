@@ -101,7 +101,7 @@ public partial class NotesPage
     private void OnFindSwapToggle(object sender, RoutedEventArgs e)
     {
         bool shown = FindSwap.IsChecked == true;
-        SwapRow.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Reveal(SwapRow, shown);
         (shown ? (Control)SwapBox : FindBox).Focus();
     }
 

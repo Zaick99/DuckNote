@@ -249,9 +249,9 @@ public sealed class LockScreen : UserControl
     {
         _password.IsEnabled = !on;
         _open.IsEnabled = !on;
-        _message.IsVisible = false;
-        _work.IsVisible = on;
-        _spinner.IsVisible = on;
+        Motion.Appear(_message, false);
+        Motion.Appear(_work, on);
+        Motion.Appear(_spinner, on, 0, 240);
     }
 
     private void Deny()
@@ -287,7 +287,7 @@ public sealed class LockScreen : UserControl
     private void Fail(string message)
     {
         _message.Text = message;
-        _message.IsVisible = true;
+        Motion.Appear(_message);
         Shake();
         _password.Text = string.Empty;
         _password.Focus();

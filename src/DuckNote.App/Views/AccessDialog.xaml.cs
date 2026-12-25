@@ -151,10 +151,10 @@ public partial class AccessDialog : Window
     private void ShowKind()
     {
         string kind = Kind;
-        SnmpPanel.Visibility = kind == AccessProfile.Snmp ? Visibility.Visible : Visibility.Collapsed;
-        UniFiPanel.Visibility = kind == AccessProfile.UniFi ? Visibility.Visible : Visibility.Collapsed;
-        MikroTikPanel.Visibility = kind == AccessProfile.MikroTik ? Visibility.Visible : Visibility.Collapsed;
-        CertificateRow.Visibility = kind == AccessProfile.Snmp ? Visibility.Collapsed : Visibility.Visible;
+        Fx.Appear(SnmpPanel, kind == AccessProfile.Snmp, 8, 220);
+        Fx.Appear(UniFiPanel, kind == AccessProfile.UniFi, 8, 220);
+        Fx.Appear(MikroTikPanel, kind == AccessProfile.MikroTik, 8, 220);
+        Fx.Appear(CertificateRow, kind != AccessProfile.Snmp, 8, 220);
         HeadGlyph.Text = kind == AccessProfile.Snmp ? "" : "";
     }
 
@@ -171,7 +171,7 @@ public partial class AccessDialog : Window
     {
         string version = Versions[Math.Max(0, VersionBox.SelectedIndex)].Value;
         CommunityRow.Visibility = version == "3" ? Visibility.Hidden : Visibility.Visible;
-        V3Rows.Visibility = version is "3" or "3+2c" ? Visibility.Visible : Visibility.Collapsed;
+        Fx.Appear(V3Rows, version is "3" or "3+2c", 8, 220);
     }
 
     private void OnHosts(object sender, TextChangedEventArgs e)
@@ -197,14 +197,14 @@ public partial class AccessDialog : Window
         if (_certificates.Count == 0)
         {
             CertificateText.Text = note ?? "Nessuno ancora. Il primo certificato fatto da sé che una console o un router presenta si ricorda, per il suo indirizzo; da lì vale solo quello, come con SSH.";
-            BtnForget.Visibility = Visibility.Collapsed;
+            Fx.Appear(BtnForget, false);
             return;
         }
 
         IEnumerable<string> shown = _certificates.Take(3).Select(pair => $"{pair.Key} ({Short(pair.Value)})");
         string more = _certificates.Count > 3 ? $" e altri {_certificates.Count - 3}" : string.Empty;
         CertificateText.Text = (note is null ? string.Empty : note + " ") + $"Ricordati: {string.Join(", ", shown)}{more}. Se ne rinnovi uno, dimenticalo e si ricorda quello nuovo.";
-        BtnForget.Visibility = Visibility.Visible;
+        Fx.Appear(BtnForget);
     }
 
     private static string Short(string fingerprint)
@@ -300,8 +300,8 @@ public partial class AccessDialog : Window
         _testing?.Cancel();
         _testing = new CancellationTokenSource();
         CancellationToken token = _testing.Token;
-        Problem.Visibility = Visibility.Collapsed;
-        TestText.Visibility = Visibility.Visible;
+        Fx.Appear(Problem, false);
+        Fx.Appear(TestText);
         TestText.SetResourceReference(TextBlock.ForegroundProperty, "LabelSecondary");
         TestText.Text = $"Provo {host}…";
         BtnTest.IsEnabled = false;
@@ -377,7 +377,7 @@ public partial class AccessDialog : Window
     private void Complain(string message, FrameworkElement field)
     {
         ProblemText.Text = message;
-        Problem.Visibility = Visibility.Visible;
+        Fx.Appear(Problem);
         field.Focus();
         Fx.Shake(field);
         Problem.BringIntoView();

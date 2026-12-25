@@ -169,7 +169,7 @@ public static class LinkDialog
             if (!text.IsReadOnly && (text.Text ?? string.Empty).Trim().Length == 0)
             {
                 problem.Text = "Scrivi il testo da mostrare nella nota.";
-                problem.IsVisible = true;
+                Motion.Appear(problem);
                 text.Focus();
                 return;
             }
@@ -179,7 +179,7 @@ public static class LinkDialog
                 problem.Text = (url.Text ?? string.Empty).Trim().Length == 0
                     ? "Scrivi un indirizzo, oppure togli il collegamento."
                     : "Indirizzo non valido: si accettano http, https e mailto.";
-                problem.IsVisible = true;
+                Motion.Appear(problem);
                 url.Classes.Add("error");
                 url.Focus();
                 return;

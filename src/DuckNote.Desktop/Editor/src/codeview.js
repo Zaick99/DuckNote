@@ -6,8 +6,12 @@
 import { Plugin, PluginKey, Selection, TextSelection, NodeSelection } from 'prosemirror-state';
 import { languages, AUTO_LABEL, languageOf, guessLanguage } from './lexer.js';
 import { icons } from './icons.js';
+import { still, easeOut, easeInOut } from './motion.js';
 
 export const CODE_NAME_MAX = 120;
+
+// lo spazio sotto la barra che serve a una riga di testo: con meno la tendina non si vedrebbe
+const ROOM = 48;
 
 // come CodeHead.TidyName: spazi e caratteri di controllo diventano uno spazio, niente spazi ai
 // lati, al massimo 120 caratteri senza spezzare una coppia surrogata
@@ -44,6 +48,8 @@ export class CodeView {
     this.send = send;
     this.guessed = null;
     this.guessedFor = null;
+    this.moves = [];
+    this.gliding = false;
 
     this.dom = document.createElement('div');
     this.dom.className = 'dn-codebox';
@@ -129,9 +135,54 @@ export class CodeView {
 
   update(node) {
     if (node.type !== this.node.type) return false;
+    const turned = !!this.node.attrs.folded !== !!node.attrs.folded;
+    const from = turned ? this.dom.getBoundingClientRect().height : 0;
     this.node = node;
     this.render();
+    if (turned) this.roll(from);
     return true;
+  }
+
+  /**
+   * Il blocco si apre e si chiude come una tendina: la barra sta ferma e il codice scende da sotto
+   * (o ci rientra), con le righe dopo che lo seguono. Si muove solo la parte che si vede: uno
+   * script di mille righe ci mette quanto uno di dieci. Un altro clic a meta' strada riparte da
+   * dov'e'. Se ad aprirlo e' la ricerca il foglio deve gia' avere la sua altezza vera, per portare
+   * in vista la parola: li' il codice entra solo in dissolvenza.
+   */
+  roll(from) {
+    this.halt();
+    if (still() || !this.dom.isConnected || typeof this.dom.animate !== 'function') return;
+    const folded = !!this.node.attrs.folded;
+    const glide = this.gliding;
+    if (folded && !glide) return;
+
+    this.dom.classList.add('dn-code-moving');
+    const box = this.dom.getBoundingClientRect();
+    const bar = this.bar.getBoundingClientRect().height;
+    const seen = Math.min(box.height, Math.max(bar, window.innerHeight - box.top));
+    const start = Math.min(from, seen);
+    const end = folded ? bar : seen;
+    const ms = folded ? 200 : 240;
+    const run = (element, frames, time = ms, easing = easeOut) => this.moves.push(element.animate(frames, { duration: time, easing, fill: 'both' }));
+
+    if (glide && Math.abs(end - start) >= 1) {
+      run(this.dom, [{ height: `${start}px` }, { height: `${end}px` }], ms, folded ? easeInOut : easeOut);
+    }
+    const shown = box.height - bar < 1 ? 1 : Math.min(1, Math.max(0, (start - bar) / Math.max(1, seen - bar)));
+    run(this.pre, folded
+      ? [{ opacity: shown }, { opacity: 0 }]
+      : [{ opacity: glide ? shown : 0, transform: glide ? 'translateY(-6px)' : 'none' }, { opacity: 1, transform: 'none' }]);
+    run(folded ? this.count : this.select, [{ opacity: 0 }, { opacity: 1 }], 200);
+
+    const moves = this.moves;
+    Promise.allSettled(moves.map((move) => move.finished)).then(() => { if (this.moves === moves) this.halt(); });
+  }
+
+  halt() {
+    for (const move of this.moves) move.cancel();
+    this.moves = [];
+    this.dom.classList.remove('dn-code-moving');
   }
 
   // dentro la barra comandano i suoi controlli; il destro resta all'editor (il menu della nota)
@@ -174,7 +225,15 @@ export class CodeView {
       // (in fondo a uno script lungo la vista salterebbe via dal nome)
       tr.setSelection(TextSelection.create(tr.doc, pos + 1));
     }
-    this.view.dispatch(tr.scrollIntoView());
+    // in fondo alla vista non c'e' niente da far scorrere, e il cursore va portato dentro subito.
+    // Altrove la riga del cursore e' gia' davanti, sotto la barra: non si chiede di mostrarla, o
+    // si scorrerebbe il riquadro ancora basso, e la barra con lui
+    this.gliding = !still() && window.innerHeight - this.bar.getBoundingClientRect().bottom > ROOM;
+    try {
+      this.view.dispatch(this.gliding ? tr : tr.scrollIntoView());
+    } finally {
+      this.gliding = false;
+    }
     this.view.focus();
   }
 
@@ -235,6 +294,7 @@ export class CodeView {
   }
 
   destroy() {
+    this.halt();
     clearTimeout(this.copied);
   }
 }

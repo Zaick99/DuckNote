@@ -111,6 +111,14 @@ public partial class NetworkPage
         HostCard.Visibility = _docked || _shown is not null ? Visibility.Visible : Visibility.Collapsed;
         TableCard.Visibility = view ? Visibility.Collapsed : Visibility.Visible;
 
+        // una al posto dell'altra: la scheda arriva da destra, la tabella torna da sinistra
+        if (view != was)
+        {
+            Fx.Reset(HostCard);
+            Fx.Reset(TableCard);
+            Fx.Come(view ? HostCard : TableCard, view ? 36 : -36, 0, 320);
+        }
+
         // la scheda al posto della tabella: il fuoco va con lei, cosi' Esc e Tab lavorano li'
         if (view && !was)
         {
@@ -125,7 +133,8 @@ public partial class NetworkPage
     {
         HostRow? row = _shown;
         _shown = null;
-        CardEmpty.Visibility = Visibility.Visible;
+        Fx.Appear(CardEmpty);
+        Fx.Reset(Card);
         Card.Visibility = Visibility.Collapsed;
         Place();
 
@@ -472,9 +481,8 @@ public partial class NetworkPage
                         : "Spento: questi host non si controllano e non compaiono in Tutti né sulla mappa. Accendi per riaverli: parte subito un'analisi"
                 : view.Monitor ? "Ping: il monitoraggio controlla questi host. Spegni per lasciarli stare" : "Ping: questi host si controllano solo a mano. Accendi per farli controllare dal monitoraggio";
 
-            _chevron.Text = open ? "" : "";
-            bool opening = open && _detail.Visibility != Visibility.Visible;
-            _detail.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            Fx.Turn(_chevron, open);
+            bool opening = open && !Fx.IsOpen(_detail);
 
             if (open)
             {
@@ -482,7 +490,9 @@ public partial class NetworkPage
                 ShowActions(view, locked);
             }
 
-            // appena aperto: gli host entrano uno dopo l'altro, fino all'ultimo
+            // il dettaglio si apre in altezza, e appena aperto gli host entrano uno dopo l'altro, fino all'ultimo
+            Fx.Reveal(_detail, open);
+
             if (opening && !Motion.Still)
             {
                 List<FrameworkElement> rows = [.. _members.Children.OfType<FrameworkElement>()];

@@ -613,6 +613,74 @@ await check('la scheda dell apparato: gruppi, il tipo si cambia dal pulsante con
   assert(last.join(',') === 'Promemoria,Duplica,Nascondi,Elimina', last.join(','));
 });
 
+// la scheda, fotogramma per fotogramma, da quando si clicca un apparato
+const filmCard = async (id) => {
+  await page.evaluate(() => {
+    const el = document.querySelector('.dm-inspector');
+    const steps = [];
+    window.film = new Promise((done) => {
+      let start = 0;
+      const look = el.textContent;
+      const step = () => {
+        if (!start && !el.hidden && el.textContent !== look) start = performance.now();
+        if (start) {
+          const box = el.getBoundingClientRect();
+          steps.push({ at: performance.now() - start, left: box.left, tall: box.height, ink: Number(getComputedStyle(el).opacity), rising: el.querySelectorAll('.dm-rise').length });
+        }
+        if (start && steps.at(-1).at > 900) done(steps); else requestAnimationFrame(step);
+      };
+      step();
+    });
+  });
+  await clickNode(id);
+  return page.evaluate(() => window.film);
+};
+
+await check('la scheda arriva da destra e le sue parti una dopo l altra; da un apparato all altro cambia misura senza saltare', async () => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // in una finestra alta le due schede stanno per intero, ognuna con la sua misura
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size.width, height: 1500 });
+  const notes = Array.from({ length: 14 }, (_, i) => `riga ${i + 1}`).join('\n');
+  await reset({ ...two, maps: [{ ...two.maps[0], nodes: two.maps[0].nodes.map((n) => (n.id === 'nrouter' ? { ...n, notes } : n)) }] });
+  await page.waitForTimeout(400);
+  const open = await filmCard('nswitch');
+  const still = open.at(-1);
+  const flat = (steps, key) => JSON.stringify(steps.map((x) => [Math.round(x.at), Math.round(x[key])]));
+  assert(open[0].left > still.left + 15 && open[0].ink < 0.4, `non arriva da destra: ${flat(open, 'left')}`);
+  assert(open.every((x, i) => i === 0 || x.left <= open[i - 1].left + 0.5), `torna indietro: ${flat(open, 'left')}`);
+  assert(Math.max(...open.map((x) => x.rising)) >= 3 && still.rising === 0, `le parti non entrano: ${open.map((x) => x.rising)}`);
+  const other = await filmCard('nrouter');
+  const [from, to] = [still.tall, other.at(-1).tall];
+  assert(await page.$eval('.dm-inspector .dm-field.notes', (el) => el.scrollHeight <= el.clientHeight + 2), 'le note non si vedono per intero');
+  assert(Math.abs(from - to) > 4, `la prova vuole due schede di altezza diversa: ${from} e ${to}`);
+  assert(other.every((x) => Math.abs(x.left - still.left) < 0.6 && x.ink > 0.99), 'cambiando apparato la scheda resta dov\'e\'');
+  assert(new Set(other.map((x) => Math.round(x.tall))).size >= 4 && other.every((x) => x.tall >= Math.min(from, to) - 1 && x.tall <= Math.max(from, to) + 1), `l'altezza salta: ${flat(other, 'tall')}`);
+  assert(await page.evaluate(() => { const el = document.querySelector('.dm-inspector'); return !el.style.height && !el.style.transform && !el.classList.contains('settling'); }), 'resta qualcosa addosso alla scheda');
+  await page.setViewportSize(size);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+});
+
+await check('lo stato nella scheda ha un alone che non si ferma, e resta fermo con movimento ridotto', async () => {
+  await reset(two);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const up = [{ key: '10.0.0.1', ip: '10.0.0.1', name: 'gw', type: 'Router / Gateway', state: 'up', rtt: '0.5 ms' }];
+  await page.evaluate((list) => dm.hosts(list), up);
+  await clickNode('nrouter');
+  const halo = () => page.evaluate(() => {
+    const dot = document.querySelector('.dm-insp-state .dm-dot');
+    return dot && ['::before', '::after'].map((side) => { const css = getComputedStyle(dot, side); return { name: css.animationName, times: css.animationIterationCount, tint: css.backgroundColor === getComputedStyle(dot).backgroundColor }; });
+  });
+  const live = await halo();
+  assert(live?.every((x) => x.name === 'dm-halo' && x.times === 'infinite' && x.tint), JSON.stringify(live));
+  // un aggiornamento che non cambia lo stato non lo fa ripartire
+  const same = await page.evaluate((list) => { const dot = document.querySelector('.dm-insp-state .dm-dot'); dm.hosts(list); return dot.isConnected; }, up);
+  assert(same, 'il pallino si rifa\' a ogni aggiornamento');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const calm = await halo();
+  assert(calm?.every((x) => x.name === 'none'), JSON.stringify(calm));
+});
+
 await check('la scheda dell apparato apre quello che la scansione ha trovato (web, SSH), e chiede all app', async () => {
   await reset(two);
   await page.evaluate(() => dm.hosts([{ key: '10.0.0.1', ip: '10.0.0.1', name: 'gw', state: 'up', rtt: '1 ms',

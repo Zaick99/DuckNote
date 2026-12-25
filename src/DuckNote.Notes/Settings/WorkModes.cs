@@ -2,7 +2,7 @@ namespace DuckNote.Notes.Settings;
 
 /// <summary>
 /// Come si lavora con DuckNote: quanto fa da solo verso la rete. Si sceglie al primo avvio (e
-/// nelle Impostazioni, Scansione); chi scrive un verbale puo' volere soltanto scriverlo.
+/// nelle Impostazioni, Monitoraggio); chi scrive un verbale puo' volere soltanto scriverlo.
 /// </summary>
 public static class WorkModes
 {

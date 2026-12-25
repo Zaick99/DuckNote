@@ -29,6 +29,7 @@ public partial class App : Application
         AppSettings settings = AppSettings.Load();
         ThemeManager.Initialize(this, settings.ThemePreference);
         Ui.Fx.RegisterPress();
+        Ui.Fx.RegisterMenus();
         Ui.Fx.EnableHighFrameRate();
 
         // riaperta da un aggiornamento: prima esce la copia vecchia, poi via la sua vecchia versione

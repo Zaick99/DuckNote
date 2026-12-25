@@ -156,6 +156,9 @@ public static class Palette
 
     public static Color Colour(string token) => Brushes.TryGetValue(token, out SolidColorBrush? brush) ? brush.Color : Colors.Transparent;
 
+    /// <summary>I colori di un tema, anche se non e' quello in uso (le anteprime nelle Impostazioni).</summary>
+    public static IReadOnlyDictionary<string, Color> Of(string theme) => Targets(theme);
+
     /// <summary>I colori del tema applicato, come "#AARRGGBB": per l'editor della nota.</summary>
     public static Dictionary<string, string> Css()
     {

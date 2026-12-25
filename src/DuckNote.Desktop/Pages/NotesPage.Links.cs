@@ -270,7 +270,7 @@ public sealed partial class NotesPage
             _citedList.Children.Add(lost);
         }
 
-        _cited.IsVisible = _citedList.Children.Count > 0;
+        Motion.Appear(_cited, _citedList.Children.Count > 0, 0, 240);
     }
 
     private static TextBlock Caption(string text, string tone)

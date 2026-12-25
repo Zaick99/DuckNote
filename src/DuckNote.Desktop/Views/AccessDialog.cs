@@ -208,17 +208,17 @@ public static class AccessDialog
         void ShowKind()
         {
             string kind = Kind();
-            snmpPanel.IsVisible = kind == AccessProfile.Snmp;
-            unifiPanel.IsVisible = kind == AccessProfile.UniFi;
-            mikrotikPanel.IsVisible = kind == AccessProfile.MikroTik;
-            certificateRow.IsVisible = kind != AccessProfile.Snmp;
+            Motion.Appear(snmpPanel, kind == AccessProfile.Snmp, 8, 220);
+            Motion.Appear(unifiPanel, kind == AccessProfile.UniFi, 8, 220);
+            Motion.Appear(mikrotikPanel, kind == AccessProfile.MikroTik, 8, 220);
+            Motion.Appear(certificateRow, kind != AccessProfile.Snmp, 8, 220);
         }
 
         void ShowVersion()
         {
             string value = Versions[Math.Max(0, version.SelectedIndex)].Value;
-            communityRow.IsVisible = value != "3";
-            v3.IsVisible = value is "3" or "3+2c";
+            Motion.Appear(communityRow, value != "3");
+            Motion.Appear(v3, value is "3" or "3+2c", 8, 220);
         }
 
         void DescribeHosts()
@@ -234,14 +234,14 @@ public static class AccessDialog
             if (certificates.Count == 0)
             {
                 certificateText.Text = note ?? "Nessuno ancora. Il primo certificato fatto da sé che una console o un router presenta si ricorda, per il suo indirizzo; da lì vale solo quello, come con SSH.";
-                forget.IsVisible = false;
+                Motion.Appear(forget, false);
                 return;
             }
 
             IEnumerable<string> list = certificates.Take(3).Select(pair => $"{pair.Key} ({Short(pair.Value)})");
             string more = certificates.Count > 3 ? $" e altri {certificates.Count - 3}" : string.Empty;
             certificateText.Text = (note is null ? string.Empty : note + " ") + $"Ricordati: {string.Join(", ", list)}{more}. Se ne rinnovi uno, dimenticalo e si ricorda quello nuovo.";
-            forget.IsVisible = true;
+            Motion.Appear(forget);
         }
 
         forget.Click += (_, _) =>
@@ -303,7 +303,7 @@ public static class AccessDialog
         void Refuse(string text, Control field)
         {
             problem.Text = text;
-            problem.IsVisible = true;
+            Motion.Appear(problem);
             field.Focus();
             Kit.Shake(field);
             problem.BringIntoView();
@@ -328,8 +328,8 @@ public static class AccessDialog
             testing?.Cancel();
             testing = new CancellationTokenSource();
             CancellationToken token = testing.Token;
-            problem.IsVisible = false;
-            testText.IsVisible = true;
+            Motion.Appear(problem, false);
+            Motion.Appear(testText);
             testText.Bind(TextBlock.ForegroundProperty, testText.GetResourceObservable("LabelSecondary"));
             testText.Text = $"Provo {host}…";
             test.IsEnabled = false;

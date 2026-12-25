@@ -43,6 +43,15 @@ public sealed record OutlineRow
     /// <summary>Quante volte il filtro compare nel testo della pagina (0 = non mostrarlo).</summary>
     public int Hits { get; init; }
 
+    /// <summary>
+    /// Sotto il nome di una pagina, come nelle Note: la prima riga del testo che non e' il titolo,
+    /// o con la ricerca la riga in cui si e' trovata la parola. Vuota se la pagina non ha testo.
+    /// </summary>
+    public string Preview { get; init; } = string.Empty;
+
+    /// <summary>Quante pagine ha il libro (tutte, anche quelle che il filtro nasconde).</summary>
+    public int Pages { get; init; }
+
     /// <summary>Per ogni livello sopra questo: la linea verticale prosegue sotto?</summary>
     public IReadOnlyList<bool> Continues { get; init; } = [];
 
@@ -123,7 +132,8 @@ public static class OutlineTree
                     Title = volume.Title.Length > 0 ? volume.Title : Library.LibraryNames.UntitledVolume,
                     Depth = 0,
                     IsOpen = !open.TryGetValue(key, out bool unfolded) || unfolded,
-                    Colour = colours[volume.Id]
+                    Colour = colours[volume.Id],
+                    Pages = volume.Pages.Count
                 }
             };
 
@@ -202,8 +212,107 @@ public static class OutlineTree
         }
     }
 
+    /// <summary>Le sezioni in cima alla barra laterale: anche queste si ricordano chiuse.</summary>
+    public const string FavoritesKey = "q:favorites";
+
+    public const string RecentKey = "q:recent";
+
+    /// <summary>
+    /// La riga da mostrare sotto il titolo di una pagina: la prima del testo che dice qualcosa e
+    /// non ripete il titolo ne' un titolo del testo (hanno gia' la loro riga) o, cercando, la prima che contiene la parola (tagliata attorno a lei).
+    /// </summary>
+    public static string Preview(string title, string body, string wanted = "", IReadOnlyList<Heading>? headings = null)
+    {
+        foreach (ReadOnlySpan<char> raw in body.AsSpan().EnumerateLines())
+        {
+            ReadOnlySpan<char> line = raw.Trim();
+
+            if (line.IsEmpty || !Says(line))
+            {
+                continue;
+            }
+
+            if (wanted.Length > 0)
+            {
+                int at = line.IndexOf(wanted, StringComparison.OrdinalIgnoreCase);
+
+                if (at < 0)
+                {
+                    continue;
+                }
+
+                // la parola resta in vista anche in fondo a una riga lunga
+                return at > 18 ? "…" + Tidy(line[(at - 12)..]) : Tidy(line);
+            }
+
+            if (!line.Equals(title.AsSpan().Trim(), StringComparison.OrdinalIgnoreCase) && !IsHeading(line, headings))
+            {
+                return Tidy(line);
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static bool IsHeading(ReadOnlySpan<char> line, IReadOnlyList<Heading>? headings)
+    {
+        foreach (Heading heading in headings ?? [])
+        {
+            if (line.Equals(heading.Text.AsSpan().Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Almeno una lettera o una cifra: righe di trattini e segnaposto di riquadri non contano.</summary>
+    private static bool Says(ReadOnlySpan<char> line)
+    {
+        foreach (char ch in line)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Spazi e tabulazioni ripetuti diventano uno; oltre 120 caratteri la barra laterale non ne mostra.</summary>
+    private static string Tidy(ReadOnlySpan<char> line)
+    {
+        System.Text.StringBuilder text = new(Math.Min(line.Length, 120));
+
+        foreach (char ch in line)
+        {
+            if (text.Length == 120)
+            {
+                break;
+            }
+
+            if (!char.IsWhiteSpace(ch))
+            {
+                text.Append(ch);
+            }
+            else if (text.Length > 0 && text[^1] != ' ')
+            {
+                text.Append(' ');
+            }
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
     private static bool Exists(string key, HashSet<string> books, HashSet<string> pages)
     {
+        if (key is FavoritesKey or RecentKey)
+        {
+            return true;
+        }
+
         if (key.StartsWith("v:", StringComparison.Ordinal))
         {
             return books.Contains(key[2..]);
@@ -233,6 +342,7 @@ public static class OutlineTree
         string inner = named ? string.Empty : filter;
 
         Node root = Make(key, page.Id, true, page.Title, 0, -1, open, page.Id == current);
+        root.Row = root.Row with { Preview = Preview(page.Title, page.Body, string.Empty, page.Headings) };
         Node? head = null;
 
         foreach (Heading heading in page.Headings.Where(h => h.Level is 1 or 2))
@@ -263,7 +373,7 @@ public static class OutlineTree
 
         int hits = Count(page.Body, filter);
 
-        return hits == 0 ? null : new Node { Row = root.Row with { Hits = hits } };
+        return hits == 0 ? null : new Node { Row = root.Row with { Hits = hits, Preview = Preview(page.Title, page.Body, filter) } };
     }
 
     private static void Tag(Node node, string volumeId, int colour)
