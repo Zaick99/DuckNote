@@ -51,16 +51,22 @@ public sealed partial class NotesPage
         _count.Bind(TextBlock.ForegroundProperty, _count.GetResourceObservable("LabelTertiary"));
 
         _findSheets.Theme = Find("ToolToggle");
+        _findSheets.Focusable = true;
+        Avalonia.Automation.AutomationProperties.SetName(_findSheets, "Cerca nei fogli");
         _findSheets.Content = new Glyph { Kind = "search", Width = 12, Height = 12 };
         ToolTip.SetTip(_findSheets, OperatingSystem.IsMacOS() ? "Cerca nei fogli (⌘⇧F)" : "Cerca nei fogli (Ctrl+Maiusc+F)");
         _findSheets.Click += (_, _) => ShowFilter(_findSheets.IsChecked == true);
 
         Button add = new() { Width = 26, Height = 26, Theme = Find("Tool"), Content = new Glyph { Kind = "add", Width = 12, Height = 12 }, Margin = new Thickness(2, 0, 0, 0) };
         ToolTip.SetTip(add, "Nuovo foglio, nel libro aperto");
+        add.Focusable = true;
+        Avalonia.Automation.AutomationProperties.SetName(add, "Nuovo foglio");
         add.Click += (_, _) => AddSheet();
 
         Button book = new() { Width = 26, Height = 26, Theme = Find("Tool"), Content = new Glyph { Kind = "book", Width = 12, Height = 12 }, Margin = new Thickness(2, 0, 0, 0) };
         ToolTip.SetTip(book, "Nuovo libro: una cartella con i suoi fogli");
+        book.Focusable = true;
+        Avalonia.Automation.AutomationProperties.SetName(book, "Nuovo libro");
         book.Click += (_, _) => AddBook();
 
         Grid.SetColumn(_count, 1);
@@ -261,7 +267,8 @@ public sealed partial class NotesPage
             many += " · " + DuckNote.Notes.Settings.WorkModes.Label(_ws.Settings.WorkMode);
         }
 
-        _count.Text = rows.Count == 0 && wanted.Length > 0 ? $"{many}, niente che corrisponda" : many;
+        _count.Text = DuckNote.Notes.Status.OutlineStatus.Caption(pages, rows.Count == 0 && !string.IsNullOrWhiteSpace(wanted));
+        ToolTip.SetTip(_count, many);
 
         StringBuilder signature = new();
 

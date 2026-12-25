@@ -21,13 +21,13 @@
           <TextBlock Text="Libri" Style="{StaticResource TxtCaption}" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <TextBlock x:Name="OutlineFoot" Grid.Column="1" Style="{StaticResource TxtCaption}" Foreground="{DynamicResource LabelTertiary}"
                      VerticalAlignment="Center" Margin="6,0,0,0" TextTrimming="CharacterEllipsis"/>
-          <ToggleButton x:Name="BtnFind" Grid.Column="2" Style="{StaticResource ToolToggle}" Click="OnFilterToggle" ToolTip="Cerca nei fogli (Ctrl+Maiusc+F)">
+          <ToggleButton x:Name="BtnFind" Grid.Column="2" Style="{StaticResource ToolToggle}" AutomationProperties.Name="Cerca nei fogli" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnFilterToggle" ToolTip="Cerca nei fogli (Ctrl+Maiusc+F)">
             <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="12"/>
           </ToggleButton>
-          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" Click="OnAddBook" ToolTip="Nuovo libro: una cartella con le sue pagine" Margin="2,0,0,0">
+          <Button Grid.Column="3" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo libro" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddBook" ToolTip="Nuovo libro: una cartella con le sue pagine" Margin="2,0,0,0">
             <TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
-          <Button Grid.Column="4" Style="{StaticResource Toolbtn}" Click="OnAddPage" ToolTip="Nuovo foglio, nel libro scelto" Margin="2,0,0,0">
+          <Button Grid.Column="4" Style="{StaticResource Toolbtn}" AutomationProperties.Name="Nuovo foglio" Focusable="True" FocusVisualStyle="{StaticResource RingFocus}" Click="OnAddPage" ToolTip="Nuovo foglio, nel libro scelto" Margin="2,0,0,0">
             <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="12"/>
           </Button>
         </Grid>

@@ -4,8 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using DuckNote.App.Storage;
 using DuckNote.App.Vault;
@@ -93,7 +92,9 @@ public sealed partial class MainWindow : Window
 
         Palette.Changed += _ => ShowTheme();
         ShowTheme();
-        ShowUser();
+        MainTabs.AddHandler(KeyDownEvent, OnTabKey, RoutingStrategies.Tunnel);
+        ToolTip.SetTip(BtnPalette, OperatingSystem.IsMacOS() ? "Vai a un foglio o a un comando (⌘P)" : "Vai a un foglio o a un comando (Ctrl+P)");
+        SizeChanged += (_, _) => FitTitle();
         AppMenu();
 
         Opened += (_, _) => Start();
@@ -122,6 +123,7 @@ public sealed partial class MainWindow : Window
             Lights.IsVisible = false;
             TitleLeft.Margin = new Thickness(12, 0, 0, 0);
             TitleRight.Margin = new Thickness(0, 0, 150, 0);
+            TitleGap.Width = 58;
         }
         else
         {
@@ -181,11 +183,6 @@ public sealed partial class MainWindow : Window
             Motion.Tween((this, "title-left"), from, to, 320, x =>
             {
                 TitleLeft.Margin = new Thickness(x, 0, 0, 0);
-
-                if (!_sidebarShown)
-                {
-                    TitleGap.Width = TitleLeft.Bounds.Width + x + 6;
-                }
             }, null, Curves.CubicOut);
         }
 
@@ -195,15 +192,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static bool TitleButton(object? source) =>
+        source is Visual v && (v is Button || v.FindAncestorOfType<Button>() is not null);
+
     private void OnTitleDrag(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && e.Source is not Button && e.ClickCount == 1)
+        if (!TitleButton(e.Source) && e.ClickCount == 1 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             BeginMoveDrag(e);
         }
     }
 
-    private void OnTitleDouble(object? sender, TappedEventArgs e) => OnMaximize(sender, new RoutedEventArgs());
+    private void OnTitleDouble(object? sender, TappedEventArgs e)
+    {
+        if (!TitleButton(e.Source)) OnMaximize(sender, new RoutedEventArgs());
+    }
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
 
@@ -423,7 +426,9 @@ public sealed partial class MainWindow : Window
         CheckUpdatesSoon();
         _ws.Start();
         WarnUnreadableSecrets();
-        AskWorkMode();
+        // Non sovrapporre il benvenuto alla scelta iniziale della cassaforte.
+        _welcomePending = !_ws.IsLocked && !VaultSession.Exists && !_ws.Settings.SecurityPrompted;
+        if (!_welcomePending) AskWorkMode();
         _ws.WorkModeChanged += () =>
         {
             _notices.Withdraw(key => key == "workmode");
@@ -549,6 +554,7 @@ public sealed partial class MainWindow : Window
             (leaving as IDuckPage)?.OnHidden();
         }
 
+        UpdateWelcome(key);
         _current = key;
         string caption = key switch
         {
@@ -571,30 +577,60 @@ public sealed partial class MainWindow : Window
             Motion.Show(page, 10, 260);
         }
 
-        NavNetwork.Classes.Set("active", key == "network");
-        NavMap.Classes.Set("active", key == "map");
-        NavCalendar.Classes.Set("active", key == "calendar");
+        foreach (RadioButton tab in MainTabs.Children.OfType<RadioButton>())
+        {
+            tab.IsChecked = Equals(tab.Tag, key);
+            tab.IsTabStop = tab.IsChecked == true || (key == "settings" && tab == NavNotes);
+        }
+        BtnSettings.Classes.Set("current", key == "settings");
         ShowToolbar(key == "notes");
         (page as IDuckPage)?.OnShown();
     }
 
     private void ShowToolbar(bool on)
     {
-        if (on)
-        {
-            Motion.Show(ToolbarHost, -6, 240);
-        }
-        else
-        {
-            Motion.Hide(ToolbarHost, -6, 160);
-        }
+        if (on) Motion.Show(ToolbarHost, -3, 160);
+        else ToolbarHost.IsVisible = false;
     }
 
-    private void OnNetwork(object? sender, RoutedEventArgs e) => Navigate("network");
+    private void OnTab(object? sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { Tag: string key } && key != _current) Navigate(key);
+    }
 
-    private void OnMap(object? sender, RoutedEventArgs e) => Navigate("map");
+    private void OnTabKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is not RadioButton current || e.KeyModifiers != KeyModifiers.None) return;
+        var tabs = MainTabs.Children.OfType<RadioButton>().ToArray();
+        int index = Array.IndexOf(tabs, current);
+        if (index < 0) return;
+        int next = e.Key switch
+        {
+            Key.Left => (index + tabs.Length - 1) % tabs.Length,
+            Key.Right => (index + 1) % tabs.Length,
+            Key.Home => 0,
+            Key.End => tabs.Length - 1,
+            Key.Enter => index,
+            _ => -1
+        };
+        if (next < 0 || tabs[next].Tag is not string key) return;
+        e.Handled = true;
+        if (key != _current) Navigate(key);
+        tabs[next].Focus(NavigationMethod.Directional);
+    }
 
-    private void OnCalendar(object? sender, RoutedEventArgs e) => Navigate("calendar");
+    private void OnPalette(object? sender, RoutedEventArgs e) => OpenPalette();
+
+    private bool _compactTitle;
+
+    private void FitTitle()
+    {
+        bool compact = Bounds.Width < 1100;
+        if (compact == _compactTitle) return;
+        _compactTitle = compact;
+        Version.IsVisible = OptionalUp.IsVisible = OptionalMap.IsVisible = !compact;
+        ShowSaved();
+    }
 
     private void OnSettings(object? sender, RoutedEventArgs e) =>
         Navigate(_current == "settings" ? _beforeSettings : "settings");
@@ -624,13 +660,11 @@ public sealed partial class MainWindow : Window
         _notes.SidebarShown = shown;
         double from = Shell.ColumnDefinitions[0].ActualWidth;
         double to = shown ? SideWidth : 0;
-        double gapTo = shown ? 0 : TitleLeft.Bounds.Width + TitleLeft.Margin.Left + 6;
-        double gapFrom = TitleGap.Width;
+        Sidebar.IsEnabled = shown;
 
         Motion.Tween((this, "sidebar"), 0, 1, animate ? 280 : 0, t =>
         {
             Shell.ColumnDefinitions[0].Width = new GridLength(from + (to - from) * t);
-            TitleGap.Width = Math.Max(0, gapFrom + (gapTo - gapFrom) * t);
         });
 
         ToolTip.SetTip(BtnSidebar, shown
@@ -673,7 +707,7 @@ public sealed partial class MainWindow : Window
             _notes.NewSheet();
             e.Handled = true;
         }
-        else if (e.Key == Key.F && e.KeyModifiers == (command | KeyModifiers.Shift))
+        else if (e.Key == Key.F && e.KeyModifiers == (command | KeyModifiers.Shift) && !_ws.IsLocked)
         {
             Navigate("notes");
             _notes.ShowFilter(true);
@@ -1172,6 +1206,7 @@ public sealed partial class MainWindow : Window
         }
 
         _current = string.Empty;
+        _vaultMenu?.Close();
         _notices.Close();
         Lock.Present();
         _lockedTitle.IsVisible = true;
@@ -1204,23 +1239,11 @@ public sealed partial class MainWindow : Window
 
     private static Avalonia.Styling.ControlTheme? Dialog(string key) => Themes.Of(key);
 
-    // ------------------------------------------------------------------ utente e cassaforte
+    // ------------------------------------------------------------------ cassaforte e uscita
 
-    private void OnAccount(object? sender, RoutedEventArgs e) => ShowAccountMenu(BtnAccount, withExit: true);
+    private ContextMenu? _vaultMenu;
 
     private void OnLockButton(object? sender, RoutedEventArgs e)
-    {
-        if (_ws.Vault.IsOpen)
-        {
-            _ = LockNow();
-            return;
-        }
-
-        ShowAccountMenu(BtnLock, withExit: false);
-    }
-
-    /// <summary>Con la cifratura attiva propone di bloccare la nota, senza propone di impostarla.</summary>
-    private void ShowAccountMenu(Control target, bool withExit)
     {
         if (_ws.IsLocked)
         {
@@ -1228,7 +1251,7 @@ public sealed partial class MainWindow : Window
         }
 
         bool vault = _ws.Vault.IsOpen;
-        ContextMenu menu = new();
+        ContextMenu menu = new() { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedRight, PlacementTarget = BtnLock };
         MenuItem head = new()
         {
             Header = VaultWords.Of(VaultSession.Exists, vault),
@@ -1249,60 +1272,24 @@ public sealed partial class MainWindow : Window
             menu.Items.Add(setUp);
         }
 
-        if (withExit)
-        {
-            menu.Items.Add(new Separator());
-            MenuItem exit = new() { Header = "Esci da DuckNote", Icon = new Glyph { Kind = "exit" } };
-            exit.Click += (_, _) => Close();
-            menu.Items.Add(exit);
-        }
-
-        menu.Open(target);
-    }
-
-    private void ShowUser()
-    {
-        string name = CurrentUser.DisplayName;
-        AccountName.Text = name;
-        AccountSub.Text = CurrentUser.Where;
-
-        try
-        {
-            Bitmap duck = new(AssetLoader.Open(new Uri($"avares://DuckNote/Assets/avatars/duck{CurrentUser.DuckIndex(name):00}.png")));
-            AccountPhoto.Fill = new ImageBrush(duck) { Stretch = Stretch.UniformToFill };
-        }
-        catch (Exception problem) when (problem is IOException or FileNotFoundException)
-        {
-            AccountPhoto.Fill = Palette.Brush("AccentSoft");
-        }
+        menu.Items.Add(new Separator());
+        MenuItem exit = new() { Header = "Esci da DuckNote", Icon = new Glyph { Kind = "exit" } };
+        exit.Click += (_, _) => Close();
+        menu.Items.Add(exit);
+        _vaultMenu?.Close();
+        _vaultMenu = menu;
+        menu.Open(BtnLock);
     }
 
     private void ShowVault()
     {
-        // tre stati, con le stesse parole dappertutto: In chiaro, Cifrata e aperta, Bloccata
-        bool exists = VaultSession.Exists;
-        bool open = _ws.Vault.IsOpen;
-        string text = VaultWords.Of(exists, open);
-        (string token, string glyph, string tip) = open
-            ? ("Green", "lock", VaultWords.Explain(true, true) + " Clic: Blocca ora o esci.")
-            : _ws.IsLocked
-                ? ("Orange", "lock", VaultWords.Explain(true, false))
-                : ("LabelTertiary", "unlock", VaultWords.Explain(false, false) + " Clic: proteggi con password o esci.");
-
-        AccountBadge.Bind(Border.BackgroundProperty, AccountBadge.GetResourceObservable(token));
-        AccountBadgeGlyph.Kind = glyph;
-        AccountVault.Text = text;
-        AccountVault.Bind(TextBlock.ForegroundProperty, AccountVault.GetResourceObservable(token));
-        ToolTip.SetTip(BtnAccount, tip);
-        Avalonia.Automation.AutomationProperties.SetName(BtnAccount, $"{CurrentUser.DisplayName}, nota {text.ToLowerInvariant()}");
-
+        Shell.IsEnabled = BtnSidebar.IsVisible = !_ws.IsLocked;
+        string state = VaultWords.Of(VaultSession.Exists, _ws.Vault.IsOpen);
         LockGlyph.Kind = _ws.Vault.IsOpen || _ws.IsLocked ? "lock" : "unlock";
         LockGlyph.Bind(Glyph.ForegroundProperty, LockGlyph.GetResourceObservable(_ws.Vault.IsOpen ? "Orange" : "LabelSecondary"));
-        string lockTip = _ws.Vault.IsOpen
-            ? (OperatingSystem.IsMacOS() ? "Blocca ora (⌘L)" : "Blocca ora (Ctrl+L)")
-            : "In chiaro: clic per proteggere la nota con una password";
-        ToolTip.SetTip(BtnLock, lockTip);
-        Avalonia.Automation.AutomationProperties.SetName(BtnLock, _ws.Vault.IsOpen ? "Blocca ora" : "Proteggi con password");
+        string shortcut = OperatingSystem.IsMacOS() ? "⌘L" : "Ctrl+L";
+        ToolTip.SetTip(BtnLock, state + (_ws.Vault.IsOpen ? $" · Blocca ({shortcut}) o esci" : " · Proteggi con password o esci"));
+        Avalonia.Automation.AutomationProperties.SetName(BtnLock, $"Cassaforte e uscita · {state}");
     }
 
     private void ShowTheme() => ThemeGlyph.Kind = Palette.Effective == "dark" ? "sun" : "moon";
@@ -1342,7 +1329,7 @@ public sealed partial class MainWindow : Window
             _ => ("check", "LabelSecondary")
         };
 
-        SaveText.Text = status.Text;
+        SaveText.Text = _compactTitle && status.CanRetry ? "Non salvato · Riprova" : status.Text;
         SaveText.Bind(TextBlock.ForegroundProperty, SaveText.GetResourceObservable(status.Tone == SaveTone.Failed ? "Red" : "LabelSecondary"));
         SaveGlyph.Kind = glyph;
         SaveGlyph.Bind(Glyph.ForegroundProperty, SaveGlyph.GetResourceObservable(tone));
@@ -1397,10 +1384,8 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(BadgeUp, up == 1 ? "1 host attivo" : $"{up} host attivi");
     }
 
-    /// <summary>Accanto a Mappa: quanti apparati ci sono disegnati, e quanti sono spenti.</summary>
     // ------------------------------------------------------------------ calendario
 
-    /// <summary>Il numero accanto a Calendario: le voci di oggi e quelle rimaste indietro (rosso se ce n'e').</summary>
     /// <summary>Il numero del calendario all'ultimo conteggio (-1: non ancora contato, o nota chiusa).</summary>
     private int _lastCount = -1;
 
@@ -1419,11 +1404,9 @@ public sealed partial class MainWindow : Window
         AgendaSummary summary = _ws.Calendar.Summary(DateTime.Now);
         int count = summary.Today.Count + summary.Overdue.Count;
 
-        // l'ultima cosa di oggi (o in ritardo) appena spuntata: la papera fa un saltello
         if (DuckNote.Notes.Calendar.DuckMoments.AllDone(_lastCount, count))
         {
-            Motion.Hop(BrandLogo);
-            _notices.Status("Tutto fatto per oggi: niente in ritardo, niente da fare. La papera approva.");
+            _notices.Status("Tutto fatto per oggi.");
         }
 
         _lastCount = count;
@@ -1461,10 +1444,22 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private readonly SummaryGate _summaryGate = new();
 
-    /// <summary>
-    /// Al primo avvio (e finche' non si sceglie): come si vuole lavorare. Col tasto destro si
-    /// sceglie subito, con un clic si aprono le Impostazioni, Scansione.
-    /// </summary>
+    private bool _welcomePending;
+
+    private void UpdateWelcome(string next)
+    {
+        if (next == "settings")
+        {
+            _notices.Withdraw(key => key == "workmode");
+        }
+        else if (_welcomePending && _current == "settings")
+        {
+            _welcomePending = false;
+            AskWorkMode();
+        }
+    }
+
+    /// <summary>Al primo avvio: scelta rapida della modalità o apertura delle impostazioni.</summary>
     private void AskWorkMode()
     {
         if (_ws.Settings.WorkModeChosen || _ws.IsLocked)
@@ -1474,7 +1469,7 @@ public sealed partial class MainWindow : Window
 
         string now = _ws.Settings.WorkMode;
         _notices.Toast("network", "Blue", "Come vuoi lavorare con DuckNote?",
-            $"Adesso: {DuckNote.Notes.Settings.WorkModes.Label(now)}. Tasto destro per scegliere fra Solo appunti, Controlli manuali e Monitoraggio; un clic per le Impostazioni.",
+            $"Ora: {DuckNote.Notes.Settings.WorkModes.Label(now)}. Cambia con «Azioni» o apri le impostazioni.",
             () =>
             {
                 Navigate("settings");
@@ -1559,7 +1554,7 @@ public sealed partial class MainWindow : Window
                     _ => "Blue"
                 };
 
-                // un clic apre la voce nel calendario; Fatto e Rimanda col tasto destro
+        // Le altre azioni sono disponibili anche nel menu della notifica.
                 _notices.Toast("bell", tone, title, text, () => ShowOccurrence(occurrence), sticky: true, more:
                 [
                     new NoticeAction("Fatto", () => _ws.MarkDone(occurrence)),
@@ -1584,7 +1579,6 @@ public sealed partial class MainWindow : Window
         if (!_greeted && DuckNote.Notes.Calendar.DuckMoments.Greeting(today) is { } greeting)
         {
             _greeted = true;
-            Motion.Hop(BrandLogo);
             _notices.Status(greeting);
         }
 
@@ -1666,13 +1660,15 @@ public sealed partial class MainWindow : Window
                 : auto ? "Spento: gli host si controllano solo a mano." : "Gli host si controllano quando lo chiedi, con il pulsante qui accanto o da Rete.",
             null,
             _ws.Settings.MonitorEnabled && auto ? (session.DownCount > 0 ? "Orange" : "Green") : "Gray",
-            _ws.Settings.MonitorEnabled && auto ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Settings.MonitorIntervalSec}s") : auto ? "fermo" : "a mano");
+            _ws.Settings.MonitorEnabled && auto ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Settings.MonitorIntervalSec}s") : auto ? "fermo" : string.Empty);
     }
 
     private void Card(string title, string text, double? progress, string dot, string right)
     {
         StatusCard.IsVisible = true;
         CardTitle.Text = title;
+        ToolTip.SetTip(StatusCard, text);
+        CardText.IsVisible = progress is not null;
         CardText.Text = text;
         CardRight.Text = right;
         CardProgress.IsVisible = progress is not null;

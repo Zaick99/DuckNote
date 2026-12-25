@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
@@ -10,10 +11,7 @@ using Avalonia.VisualTree;
 
 namespace DuckNote.Desktop.Ui;
 
-/// <summary>
-/// Una scelta del tasto destro su un avviso (Fatto, Rimanda di un promemoria): fa la sua cosa e
-/// l'avviso se ne va. Gli avvisi non hanno pulsanti: il clic porta all'evento.
-/// </summary>
+/// <summary>Una scelta del menu Azioni, disponibile anche col tasto destro.</summary>
 public sealed record NoticeAction(string Label, Action Run);
 
 /// <summary>
@@ -31,7 +29,7 @@ public sealed class Notices
     private DateTime _pillSince;
 
     private readonly Popup _toastPopup;
-    private readonly StackPanel _toasts = new() { Spacing = 10, Width = 340 };
+    private readonly StackPanel _toasts = new() { Spacing = 8, Width = 340 };
 
     /// <summary>Gli avvisi della finestra principale, per le pagine che hanno un esito da dire.</summary>
     public static Notices? Current { get; private set; }
@@ -60,28 +58,72 @@ public sealed class Notices
         host.Children.Add(_pillPopup);
         host.Children.Add(_toastPopup);
 
+        // Il Popup è una finestra a sé. Tab entra dal bordo giusto e ne esce senza
+        // ricominciare dal primo pulsante né portare via il fuoco quando appare.
+        Button? Edge(bool last)
+        {
+            var buttons = _toasts.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.IsEffectivelyEnabled && b.IsEffectivelyVisible && b.Focusable);
+            return last ? buttons.LastOrDefault() : buttons.FirstOrDefault();
+        }
+
+        _toastPopup.GotFocus += (_, e) =>
+        {
+            if (e.Source == _toastPopup) Edge(e.KeyModifiers.HasFlag(KeyModifiers.Shift))?.Focus(NavigationMethod.Tab);
+        };
+        _toasts.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Tab) return;
+            bool back = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (e.Source != Edge(!back)) return;
+            var focus = TopLevel.GetTopLevel(_toastPopup)?.FocusManager;
+            var direction = back ? NavigationDirection.Previous : NavigationDirection.Next;
+            e.Handled = focus?.TryMoveFocus(direction, new FindNextElementOptions { FocusedElement = _toastPopup }) == true;
+        };
+
+        // Lascia spazio al margine dei due popup anche alla larghezza minima della finestra.
+        void FitStatus() => _pill.MaxWidth = _toastPopup.IsOpen
+            ? Math.Max(0, anchor.Bounds.Width - _toasts.Width - 56)
+            : double.PositiveInfinity;
+        anchor.SizeChanged += (_, _) => FitStatus();
+        _toastPopup.Opened += (_, _) => { _toastPopup.Focusable = true; FitStatus(); };
+        _toastPopup.Closed += (_, _) => { _toastPopup.Focusable = false; FitStatus(); };
+
         _pillRest.Tick += (_, _) => HideStatus();
     }
 
-    private static Popup Corner(Control anchor, PopupAnchor corner, PopupGravity gravity, double x, double y, Control child) => new()
+    private static Popup Corner(Control anchor, PopupAnchor corner, PopupGravity gravity, double x, double y, Control child)
     {
-        PlacementTarget = anchor,
-        Placement = PlacementMode.AnchorAndGravity,
-        PlacementAnchor = corner,
-        PlacementGravity = gravity,
-        HorizontalOffset = x,
-        VerticalOffset = y,
-        IsLightDismissEnabled = false,
-        Child = child
-    };
+        Popup popup = new()
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.AnchorAndGravity,
+            PlacementAnchor = corner,
+            PlacementGravity = gravity,
+            HorizontalOffset = x,
+            VerticalOffset = y,
+            IsLightDismissEnabled = false,
+            Child = child
+        };
+        // Sui desktop senza trasparenza non lasciare una cornice bianca nel tema scuro.
+        popup.Opened += (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(child) is PopupRoot root)
+                root.Bind(TopLevel.TransparencyBackgroundFallbackProperty, root.GetResourceObservable("BgContent"));
+        };
+        return popup;
+    }
 
     /// <summary>Le finestrelle si chiudono (finestra ridotta a icona, nota bloccata).</summary>
     public void Close()
     {
+        _pillRest.Stop();
+        Motion.Stop((_pill, "show"));
         _pillPopup.IsOpen = false;
+        _pillText.Text = null;
+        _pending = null;
+        foreach (var notice in _active.ToArray()) notice.Dismiss();
         _toastPopup.IsOpen = false;
-        _toasts.Children.Clear();
-        _keyed.Clear();
     }
 
     // ------------------------------------------------------------------ l'ultimo evento
@@ -129,7 +171,7 @@ public sealed class Notices
 
     public void Error(string title, string text, Action? open = null, string? tab = null) => Toast("error", "Red", title, text, open, tab: tab);
 
-    /// <summary>Il tipo di avviso scritto sulla linguetta, dall'icona (o dal tono).</summary>
+    /// <summary>Il tipo di avviso, dall'icona (o dal tono).</summary>
     public static string Kind(string icon, string tone) => icon switch
     {
         "bell" => "Promemoria",
@@ -146,16 +188,19 @@ public sealed class Notices
         }
     };
 
-    /// <summary>
-    /// Un avviso, nella forma delle schede della mappa: una linguetta col tipo (<paramref name="tab"/>,
-    /// o quello dell'icona) e l'ora, e sotto il corpo con la riga d'accento nel tono, la tessera
-    /// dell'icona, il titolo e il testo. Niente pulsanti: un clic sull'avviso porta all'evento
-    /// (<paramref name="open"/>) e lo chiude, la X lo chiude soltanto. <paramref name="more"/>: le
-    /// scelte del tasto destro (Fatto e Rimanda di un promemoria). <paramref name="sticky"/>: resta
-    /// finche' non lo si apre o lo si chiude.
-    /// </summary>
-    /// <summary>Gli avvisi aperti che dicono di una cosa sola (un promemoria): la chiave e come chiuderli.</summary>
-    private readonly List<(string Key, Action Dismiss)> _keyed = [];
+    private sealed record Notice(string? Key, bool Sticky, Border Card, Func<bool> Fading, Action Dismiss)
+    {
+        public bool InUse => Card.IsPointerOver || Card.IsKeyboardFocusWithin || Card.ContextMenu?.IsOpen == true;
+    }
+
+    private readonly List<Notice> _active = [];
+    private (string? Key, Action Show)? _pending;
+
+    // Aspetta la fine del cambio di fuoco o di menu. Un ritiro nel frattempo annulla la richiesta.
+    private void RetryPending()
+    {
+        if (_pending is not null) Dispatcher.UIThread.Post(() => _pending?.Show());
+    }
 
     /// <summary>
     /// Via gli avvisi delle cose sistemate: un promemoria la cui volta e' stata fatta (dal
@@ -163,205 +208,181 @@ public sealed class Notices
     /// </summary>
     public void Withdraw(Func<string, bool> settled)
     {
-        foreach ((string key, Action dismiss) in _keyed.ToList())
+        if (_pending?.Key is { } waiting && settled(waiting)) _pending = null;
+        foreach (var notice in _active.ToArray())
         {
-            if (settled(key))
+            if (notice.Key is { } key && settled(key))
             {
-                dismiss();
+                notice.Dismiss();
             }
         }
     }
 
     public void Toast(string icon, string tone, string title, string text, Action? open = null, bool sticky = false, string? tab = null, IReadOnlyList<NoticeAction>? more = null, string? key = null)
     {
-        // la stessa cosa non si dice due volte: l'avviso di prima lascia il posto
-        if (key is not null)
+        // A parità di chiave non interrompere un'interazione già in corso.
+        var previous = key is null ? null : _active.Find(n => n.Key == key);
+        if (previous is not null && !previous.Fading() && previous.InUse) return;
+
+        _pending = null;
+        if (previous is null && _active.Count >= 3)
         {
-            Withdraw(other => other == key);
-        }
-
-        Glyph glyph = new() { Kind = icon, Width = 15, Height = 15, Thickness = 1.7 };
-        glyph.Bind(Glyph.ForegroundProperty, glyph.GetResourceObservable(tone));
-        Border tile = new()
-        {
-            Width = 32,
-            Height = 32,
-            CornerRadius = new CornerRadius(8),
-            VerticalAlignment = VerticalAlignment.Top,
-            Child = glyph
-        };
-        tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable(tone + "Soft"));
-
-        StackPanel body = new() { Margin = new Thickness(12, 0, 8, 0) };
-        TextBlock head = new() { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 13, TextWrapping = TextWrapping.Wrap, MaxHeight = 40 };
-        head.Bind(TextBlock.ForegroundProperty, head.GetResourceObservable("Label"));
-        TextBlock words = new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0), MaxHeight = 90 };
-        words.Bind(TextBlock.ForegroundProperty, words.GetResourceObservable("LabelSecondary"));
-        body.Children.Add(head);
-        body.Children.Add(words);
-
-        // la linguetta: il tipo e l'ora (come il nome e UP/DOWN sulle schede della mappa)
-        TextBlock kind = new() { Text = tab ?? Kind(icon, tone), FontSize = 11.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        kind.Bind(TextBlock.ForegroundProperty, kind.GetResourceObservable("Label"));
-        TextBlock time = new() { Text = DateTime.Now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), FontSize = 9.5, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
-        time.Bind(TextBlock.ForegroundProperty, time.GetResourceObservable(tone));
-        Border tabBox = new()
-        {
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(10, 0, 0, -1),
-            Padding = new Thickness(10, 3, 10, 4),
-            CornerRadius = new CornerRadius(6, 6, 0, 0),
-            BorderThickness = new Thickness(1, 1, 1, 0),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { kind, time } }
-        };
-        tabBox.Bind(Border.BackgroundProperty, tabBox.GetResourceObservable("BgElevated"));
-        tabBox.Bind(Border.BorderBrushProperty, tabBox.GetResourceObservable("Separator"));
-
-        // la riga d'accento lungo il bordo di sopra del corpo, nel tono
-        Border accent = new() { Height = 2, Margin = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(1), Opacity = 0.6, VerticalAlignment = VerticalAlignment.Top };
-        accent.Bind(Border.BackgroundProperty, accent.GetResourceObservable(tone));
-
-        Border face = new()
-        {
-            CornerRadius = new CornerRadius(10),
-            BorderThickness = new Thickness(1)
-        };
-        face.Bind(Border.BackgroundProperty, face.GetResourceObservable("BgElevated"));
-        face.Bind(Border.BorderBrushProperty, face.GetResourceObservable("Separator"));
-
-        StackPanel card = new()
-        {
-            Opacity = 0,
-            Children = { tabBox, face },
-            Effect = new DropShadowEffect { OffsetX = 0, OffsetY = 6, BlurRadius = 22, Opacity = 0.2, Color = Colors.Black }
-        };
-
-        Button close = new() { Content = new Glyph { Kind = "close", Width = 9, Height = 9 }, Width = 22, Height = 22, MinWidth = 22, VerticalAlignment = VerticalAlignment.Top };
-        close.Theme = Themes.Of("Tool");
-        ToolTip.SetTip(close, "Chiudi");
-
-        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(12, 12, 8, 12) };
-        Grid.SetColumn(body, 1);
-        Grid.SetColumn(close, 2);
-        grid.Children.Add(tile);
-        grid.Children.Add(body);
-        grid.Children.Add(close);
-        face.Child = new Grid { Children = { grid, accent } };
-
-        DispatcherTimer rest = new() { Interval = TimeSpan.FromSeconds(open is null ? 5 : 8) };
-
-        bool gone = false;
-
-        void Done()
-        {
-            if (gone)
+            previous = _active.FindLast(n => n.Fading())
+                ?? _active.FindLast(n => !n.Sticky && !n.InUse)
+                ?? _active.FindLast(n => !n.InUse);
+            if (previous is null)
             {
+                // Tutte occupate: conserva solo l'ultima richiesta, senza creare scheda o timer.
+                _pending = (key, () => Toast(icon, tone, title, text, open, sticky, tab, more, key));
                 return;
             }
+        }
+        previous?.Dismiss();
 
+        Glyph glyph = new() { Kind = icon, Width = 14, Height = 14, Thickness = 1.7 };
+        glyph.Bind(Glyph.ForegroundProperty, glyph.GetResourceObservable(tone));
+        Border mark = new() { Width = 20, Height = 20, CornerRadius = new CornerRadius(6), Child = glyph };
+        mark.Bind(Border.BackgroundProperty, mark.GetResourceObservable(tone + "Soft"));
+
+        TextBlock kind = new()
+        {
+            Text = tab ?? Kind(icon, tone), FontSize = 12, FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0), TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        kind.Bind(TextBlock.ForegroundProperty, kind.GetResourceObservable("Label"));
+        TextBlock time = new()
+        {
+            Text = DateTime.Now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), FontSize = 12
+        };
+        time.Bind(TextBlock.ForegroundProperty, time.GetResourceObservable("LabelSecondary"));
+        Button close = new() { Theme = Themes.Of("Tool"), Focusable = true, Content = new Glyph { Kind = "close", Width = 12, Height = 12 } };
+        AutomationProperties.SetName(close, "Chiudi avviso");
+        ToolTip.SetTip(close, "Chiudi");
+        Grid header = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), Margin = new Thickness(4, 0, 0, 0) };
+        Grid.SetColumn(kind, 1);
+        Grid.SetColumn(time, 2);
+        Grid.SetColumn(close, 4);
+        header.Children.Add(mark);
+        header.Children.Add(kind);
+        header.Children.Add(time);
+
+        TextBlock head = new()
+        {
+            Text = title, FontSize = 13, FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
+        };
+        head.Bind(TextBlock.ForegroundProperty, head.GetResourceObservable("Label"));
+        TextBlock words = new()
+        {
+            Text = text, FontSize = 12.5, IsVisible = !string.IsNullOrWhiteSpace(text),
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 4
+        };
+        words.Bind(TextBlock.ForegroundProperty, words.GetResourceObservable("LabelSecondary"));
+        StackPanel body = new() { Margin = new Thickness(4, 2, 4, 4), Spacing = 2, Children = { head, words } };
+        StackPanel content = new() { Children = { header } };
+        Border card = new()
+        {
+            Padding = new Thickness(8, 5, 8, 6), CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1), Child = content, BoxShadow = BoxShadows.Parse("0 3 10 0 #24000000")
+        };
+        card.Bind(Border.BackgroundProperty, card.GetResourceObservable("BgElevated"));
+        card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("Separator"));
+
+        DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(open is null ? 5 : 8) };
+        bool gone = false;
+        Notice notice = new(key, sticky, card, () => gone, Remove);
+        void UpdateTimer()
+        {
+            if (sticky || gone || notice.InUse)
+                timer.Stop();
+            else
+                timer.Start();
+            if (!gone) RetryPending();
+        }
+
+        void Stop()
+        {
             gone = true;
-            rest.Stop();
-            _keyed.RemoveAll(entry => entry.Dismiss == (Action)Done);
-            Dismiss(card);
+            timer.Stop();
+            card.IsEnabled = false;
+            card.ContextMenu?.Close();
         }
 
-        if (key is not null)
+        void Remove()
         {
-            _keyed.Add((key, Done));
+            if (!gone) Stop();
+            Motion.Stop(card);
+            _active.RemoveAll(n => n.Card == card);
+            _toasts.Children.Remove(card);
+            if (_toasts.Children.Count == 0) _toastPopup.IsOpen = false;
+            RetryPending();
         }
 
-        // un clic sull'avviso porta all'evento (non sulla X, che chiude e basta)
-        if (open is not null)
+        // Un'azione può ritirare questo stesso avviso o aprirne un altro anche prima di tornare.
+        void Finish(Action? run = null)
         {
-            card.Cursor = new Cursor(StandardCursorType.Hand);
-            bool pressed = false;
-            card.PointerPressed += (_, e) => pressed = e.GetCurrentPoint(card).Properties.IsLeftButtonPressed && !Inside(close, e.Source);
-            card.PointerReleased += (_, e) =>
-            {
-                if (!pressed || Inside(close, e.Source))
-                {
-                    pressed = false;
-                    return;
-                }
-
-                pressed = false;
-                open();
-                Done();
-            };
+            if (gone) return;
+            Stop();
+            Motion.Tween(card, card.Opacity, 0, 140, t => card.Opacity = t, Remove);
+            run?.Invoke();
         }
 
-        // le scelte in piu' (Fatto, Rimanda) col tasto destro: nessun pulsante sull'avviso
+        // Tre bersagli distinti: nessun clic sul menu o sulla X può aprire l'evento.
         if (more is { Count: > 0 })
         {
-            ContextMenu menu = new();
-
+            Button actions = new()
+            {
+                Theme = Themes.Of("Tool"), Focusable = true, Content = "Azioni ▾", FontSize = 12,
+                FontWeight = FontWeight.SemiBold, Padding = new Thickness(7, 0)
+            };
+            AutomationProperties.SetName(actions, "Azioni");
+            Grid.SetColumn(actions, 3);
+            header.Children.Add(actions);
+            ContextMenu menu = new() { Placement = PlacementMode.TopEdgeAlignedRight, PlacementTarget = actions };
             foreach (NoticeAction choice in more)
             {
                 MenuItem item = new() { Header = choice.Label };
-                item.Click += (_, _) =>
-                {
-                    choice.Run();
-                    Done();
-                };
+                item.Click += (_, _) => Finish(choice.Run);
                 menu.Items.Add(item);
             }
-
             card.ContextMenu = menu;
+            actions.Click += (_, _) => { if (!gone) menu.Open(card); };
+            menu.Opened += (_, _) => timer.Stop();
+            menu.Closed += (_, _) => UpdateTimer();
         }
+        header.Children.Add(close);
+        close.Click += (_, _) => Finish();
 
-        _toasts.Children.Insert(0, card);
-
-        while (_toasts.Children.Count > 3)
+        if (open is null)
         {
-            _toasts.Children.RemoveAt(_toasts.Children.Count - 1);
+            content.Children.Add(body);
         }
-
-        _toastPopup.IsOpen = true;
-        TranslateTransform shift = new(40, 0);
-        card.RenderTransform = shift;
-        Motion.Tween((card, "in"), 0, 1, 320, t =>
+        else
         {
-            card.Opacity = t;
-            shift.X = 40 * (1 - t);
-        });
-
-        rest.Tick += (_, _) =>
-        {
-            if (card.IsPointerOver)
+            Button link = new()
             {
-                return;
-            }
+                Theme = Themes.Of("Tool"), Focusable = true, Content = body, Height = double.NaN,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+            AutomationProperties.SetName(link, $"Apri: {title}");
+            AutomationProperties.SetHelpText(link, text);
+            link.Click += (_, _) => Finish(open);
+            content.Children.Add(link);
+        }
 
-            Done();
-        };
-
+        _active.Insert(0, notice);
+        _toasts.Children.Insert(0, card);
+        _toastPopup.IsOpen = true;
+        Motion.Tween(card, 0, 1, 180, t => card.Opacity = t);
+        card.PointerExited += (_, _) => UpdateTimer();
+        card.LostFocus += (_, _) => UpdateTimer();
         if (!sticky)
         {
-            rest.Start();
+            timer.Tick += (_, _) => { if (notice.InUse) timer.Stop(); else Finish(); };
+            card.PointerEntered += (_, _) => timer.Stop();
+            card.GotFocus += (_, _) => timer.Stop();
+            UpdateTimer();
         }
-
-        close.Click += (_, _) => Done();
-    }
-
-    private static bool Inside(Control part, object? source) =>
-        source is Visual visual && (ReferenceEquals(visual, part) || part.IsVisualAncestorOf(visual));
-
-    private void Dismiss(Control card)
-    {
-        TranslateTransform shift = card.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        card.RenderTransform = shift;
-        Motion.Tween((card, "in"), card.Opacity, 0, 200, t =>
-        {
-            card.Opacity = t;
-            shift.X = 30 * (1 - t);
-        }, () =>
-        {
-            _toasts.Children.Remove(card);
-
-            if (_toasts.Children.Count == 0)
-            {
-                _toastPopup.IsOpen = false;
-            }
-        });
     }
 }

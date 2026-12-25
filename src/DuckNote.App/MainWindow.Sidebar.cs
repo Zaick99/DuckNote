@@ -11,9 +11,7 @@ using DuckNote.App.Ui;
 namespace DuckNote.App;
 
 /// <summary>
-/// La sidebar che si fa da parte, per lasciare al foglio tutta la finestra, e quel che le gira
-/// intorno nella fascia del titolo (la barra di formattazione, l'ultimo evento a comparsa, il
-/// pallino del salvataggio). La sidebar ha tre stati:
+/// Barra degli strumenti contestuale, stato e indice dei fogli. La sidebar ha tre stati:
 /// - Docked: al suo posto, il contenuto le sta accanto;
 /// - Hidden: fuori dalla finestra, il contenuto e' largo quanto la finestra;
 /// - Peek: affacciata sopra al contenuto, che non si sposta, finche' la si usa.
@@ -43,7 +41,6 @@ public partial class MainWindow
     private int _sideRun;
 
     private bool _toolbarOn;
-    private int _toolbarRun;
 
     private readonly DispatcherTimer _peekIn = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private readonly DispatcherTimer _peekWatch = new() { Interval = TimeSpan.FromMilliseconds(200) };
@@ -85,10 +82,6 @@ public partial class MainWindow
         _peekWatch.Tick += (_, _) => WatchPeek();
 
         _statusRest.Tick += (_, _) => HideStatus();
-
-        // la barra della nota sta fra i pulsanti di sinistra e quelli di destra: se cambiano misura si sposta
-        TitleLeft.SizeChanged += (_, _) => PlaceToolbar(animate: false);
-        TitleRight.SizeChanged += (_, _) => PlaceToolbar(animate: false);
 
         _ws.Unsaved += () => Dispatcher.BeginInvoke(ShowSaved);
         _ws.Saved += () => Dispatcher.BeginInvoke(ShowSaved);
@@ -202,9 +195,6 @@ public partial class MainWindow
         // (da affacciata a ferma la sidebar non si sposta affatto, e finirebbe subito)
         Glide(SidebarShadow, OpacityProperty, SidebarShadow.Opacity, over ? 1 : 0, ms, ease);
         Glide(SidebarShift, TranslateTransform.XProperty, SidebarShift.X, shown ? 0 : SideAway, ms, ease, moving ? null : Arrived);
-
-        // 3. La barra della nota fa posto ai semafori, o se lo riprende.
-        PlaceToolbar(animate);
 
         EdgeSensor.Visibility = wanted == Side.Hidden ? Visibility.Visible : Visibility.Collapsed;
 
@@ -333,62 +323,16 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- la barra della nota
 
-    /// <summary>La barra di formattazione si vede solo con la nota in primo piano: entra ed esce in dissolvenza.</summary>
+    // Non lasciare una riga vuota mentre la pagina successiva si apre.
     private void ShowToolbar(bool on)
     {
-        if (on == _toolbarOn)
-        {
-            return;
-        }
-
+        if (on == _toolbarOn) return;
         _toolbarOn = on;
-        int run = ++_toolbarRun;
-
-        if (on)
-        {
-            ToolbarHost.Visibility = Visibility.Visible;
-            ToolbarHost.IsHitTestVisible = true;
-            Glide(ToolbarHost, OpacityProperty, ToolbarHost.Opacity, 1, 240);
-            Glide(ToolbarShift, TranslateTransform.YProperty, -8, 0, 300);
-            return;
-        }
-
-        ToolbarHost.IsHitTestVisible = false;
-        Glide(ToolbarShift, TranslateTransform.YProperty, ToolbarShift.Y, -8, 160);
-        Glide(ToolbarHost, OpacityProperty, ToolbarHost.Opacity, 0, 160, null, () =>
-        {
-            if (run == _toolbarRun)
-            {
-                ToolbarHost.Visibility = Visibility.Collapsed;
-            }
-        });
+        ToolbarHost.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        Glide(ToolbarHost, OpacityProperty, 0, 1, 160);
+        Glide(ToolbarShift, TranslateTransform.YProperty, -3, 0, 160);
     }
-
-    /// <summary>
-    /// Dove sta la barra della nota: dopo la sidebar, oppure (a sidebar nascosta) dopo i semafori;
-    /// a destra si ferma prima di versione, lucchetto, Impostazioni e giorno/notte.
-    /// </summary>
-    private void PlaceToolbar(bool animate)
-    {
-        double left = _side == Side.Docked ? SideWidth + 10 : 16 + TitleLeft.ActualWidth + 8;
-        Thickness to = new(left, 0, 12 + TitleRight.ActualWidth + 10, 0);
-        Thickness from = ToolbarHost.Margin;
-
-        ToolbarHost.Margin = to;
-
-        if (!animate || from == to)
-        {
-            ToolbarHost.BeginAnimation(MarginProperty, null);
-            return;
-        }
-
-        ToolbarHost.BeginAnimation(MarginProperty, new ThicknessAnimation(from, to, TimeSpan.FromMilliseconds(SideMs))
-        {
-            EasingFunction = Fx.Smooth(),
-            FillBehavior = FillBehavior.Stop
-        });
-    }
-
     // ---------------------------------------------------------------- l'ultimo evento
 
     /// <summary>
@@ -459,7 +403,7 @@ public partial class MainWindow
             _ => ("\uE73E", "LabelSecondary")
         };
 
-        SaveText.Text = status.Text;
+        SaveText.Text = _compactTitle && status.CanRetry ? "Non salvato · Riprova" : status.Text;
         SaveText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, status.CanRetry ? "Red" : "LabelSecondary");
         SaveGlyph.Text = glyph;
         SaveGlyph.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, tone);

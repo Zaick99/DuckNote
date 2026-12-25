@@ -2053,6 +2053,10 @@ await check('Esplora: una per volta, l app occupata o una UDM che non risponde',
   await page.evaluate(() => dm.snmpExplore({ state: 'busy', seed: '10.4.0.2', read: [], silent: 0, cut: false }));
   assert((await page.textContent('.dm-statusline')).includes('già un\'esplorazione in corso'), await page.textContent('.dm-statusline'));
   assert(await exploreState() === 'on', 'occupata, non si riparte');
+  const alert = page.locator('.dm-statusline [role="status"]');
+  assert(await alert.isVisible(), 'avviso non annunciato');
+  await alert.getByRole('button', { name: 'Chiudi avviso' }).click();
+  assert(!(await page.isVisible('.dm-status-pass')), 'avviso rimasto dopo la chiusura');
 });
 
 await check('Accesso della scheda (solo il nome), le proposte dalle letture, Rinomina e Collega da SNMP in un passo di Annulla', async () => {
@@ -3567,6 +3571,46 @@ await check('incollare un elenco di indirizzi crea gli apparati', async () => {
   assert(hostsOnMap.join(',') === '10.0.0.1,10.1.1.5,10.1.1.6,nas.lab.lan', hostsOnMap.join(','));
 });
 
+await check('navigazione accessibile: un solo Tab per gruppo, frecce senza muovere gli apparati', async () => {
+  await reset(two);
+  await page.evaluate(() => dm.store.select(['nrouter']));
+  const before = (await map()).nodes[0];
+  const tabs = page.locator('.dm-library-tabs');
+  await tabs.getByRole('radio', { name: 'Libreria' }).press('ArrowRight');
+  const active = () => tabs.evaluate((el) => el.querySelector('[aria-checked="true"]:focus')?.textContent);
+  assert(await active() === 'VLAN', 'Destra non apre VLAN');
+  await page.keyboard.press('End');
+  assert(await active() === 'Persone', 'Fine');
+  await page.keyboard.press('ArrowDown');
+  assert(await active() === 'Libreria', 'ritorno alla prima linguetta');
+  await page.keyboard.press('Tab');
+  assert(!(await page.isVisible('.dm-library-tabs button:focus')), 'Tab deve uscire dal gruppo');
+  assert(JSON.stringify((await map()).nodes[0]) === JSON.stringify(before), 'apparato spostato dalla tastiera');
+});
+
+await check('navigazione accessibile: menu, voci attive ed Esc al pulsante', async () => {
+  await reset();
+  const button = page.locator('.dm-map-button');
+  await button.press('Enter');
+  const focused = () => page.evaluate(() => document.activeElement.querySelector('.dm-menu-label')?.textContent);
+  assert(await focused() === 'Rete', 'nessun fuoco sulla prima voce');
+  await page.keyboard.press('End');
+  assert(await focused() === 'Duplica', 'Fine salta Elimina disabilitato');
+  await page.keyboard.press('ArrowDown');
+  assert(await focused() === 'Rete', 'si ricomincia dalla prima');
+  await page.keyboard.press('ArrowUp');
+  assert(await focused() === 'Duplica', 'si torna all ultima attiva');
+  await page.keyboard.press('Home');
+  assert(await focused() === 'Rete', 'Inizio');
+  assert(await page.$eval('.dm-menu-row:focus', (row) => getComputedStyle(row).outlineStyle !== 'none'), 'fuoco invisibile');
+  await page.keyboard.press('Escape');
+  assert(!(await page.isVisible('.dm-menu')) && await page.isVisible('.dm-map-button:focus'), 'Esc non torna al pulsante');
+  await button.click();
+  await page.keyboard.press('ArrowUp');
+  assert(await focused() === 'Duplica', 'dopo il clic, Su parte dal fondo');
+  await page.keyboard.press('Escape');
+});
+
 await check('piu mappe nella nota: nuova rinomina e torna', async () => {
   await reset(two);
   await page.click('.dm-map-button');
@@ -4768,7 +4812,12 @@ await check('schede: la mappa attiva resta visibile e Spazio apre quella a fuoco
       return r.left >= strip.left - 1 && r.right <= strip.right + 1;
     });
     assert(await inView(), 'ultima mappa fuori dalla barra');
-    await page.focus('.dm-map-tab');
+    await page.focus('.dm-map-tab.on');
+    await page.keyboard.press('Home');
+    assert(await page.evaluate(() => document.activeElement.matches('.dm-map-tab:first-child')), 'Inizio non raggiunge la prima mappa');
+    await page.keyboard.press('ArrowLeft');
+    assert(await page.isVisible('.dm-map-tab.on:focus'), 'Sinistra deve saltare Nuova mappa');
+    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Space');
     await frame();
     assert((await map()).id === maps[0].id, 'Spazio non apre la scheda');
@@ -4776,6 +4825,11 @@ await check('schede: la mappa attiva resta visibile e Spazio apre quella a fuoco
     await page.setViewportSize({ width: 440, height: 550 });
     await frame();
     assert(await inView(), 'mappa fuori vista dopo il ridimensionamento');
+    await page.locator('.dm-map-tab').nth(1).click({ button: 'right' });
+    await page.keyboard.press('ArrowDown');
+    assert(await page.isVisible('.dm-menu-row:focus'), 'menu della seconda mappa');
+    await page.keyboard.press('Escape');
+    assert(await page.isVisible('.dm-map-tab.on:focus'), 'Esc non torna alla nuova scheda dopo il clic destro');
   } finally {
     await page.setViewportSize(viewport);
   }

@@ -67,6 +67,23 @@ public partial class NetworkPage
     /// </summary>
     private void Dock(double width)
     {
+        bool split = DuckNote.Notes.Status.WorkspaceLayout.SplitNetworkCommands(width);
+        Grid.SetRow(RangeBox, split ? 1 : 0);
+        Grid.SetColumn(RangeBox, split ? 0 : 2);
+        Grid.SetColumnSpan(RangeBox, split ? 3 : 1);
+        RangeBox.MaxWidth = split ? double.PositiveInfinity : 340;
+        RangeBox.Margin = split ? new Thickness(0, 12, 0, 0) : default;
+        Grid.SetRow(RangeTools, split ? 1 : 0);
+        Grid.SetColumnSpan(RangeTools, split ? 2 : 1);
+        RangeTools.Margin = new Thickness(10, split ? 12 : 0, 0, 0);
+        bool small = width < 784;
+        Grid.SetRow(States, small ? 1 : 0);
+        Grid.SetColumnSpan(States, small ? 3 : 1);
+        States.Margin = small ? new Thickness(0, 8, 0, 0) : default;
+        Grid.SetColumn(FilterBox, small ? 0 : 1);
+        Grid.SetColumnSpan(FilterBox, small ? 2 : 1);
+        FilterBox.Margin = new Thickness(small ? 0 : 10, 0, 0, 0);
+
         bool docked = width - 250 - 14 - 14 - 340 >= 560;
         if (docked == _docked)
         {

@@ -84,6 +84,21 @@ await check('doppio clic su un giorno e Scadenza: tutto il giorno con i suoi pro
   assert(cls.includes('allday'), cls);
 });
 
+await check('tipo da tastiera: una sola tappa di Tab, frecce e Fine aggiornano la bozza', async () => {
+  await load();
+  await page.click('.dc-new');
+  await page.keyboard.press('Shift+Tab');
+  const kind = () => page.evaluate(() => document.querySelector('.dc-kind:focus[aria-checked="true"]')?.textContent);
+  assert(await kind() === 'Appuntamento', 'Tab non torna al tipo scelto');
+  await page.keyboard.press('End');
+  assert(await kind() === 'Appunto', 'Fine');
+  await page.keyboard.press('ArrowLeft');
+  assert(await kind() === 'Scadenza' && await page.isChecked('.dc-editor .dc-switch'), 'Scadenza per tutto il giorno');
+  await page.keyboard.press('Home');
+  assert(await kind() === 'Appuntamento' && !(await page.isChecked('.dc-editor .dc-switch')), 'Inizio');
+  assert((await ops()).length === 0, 'la bozza non va salvata');
+});
+
 await check('un titolo vuoto non si salva', async () => {
   await load();
   await page.click('.dc-new');
@@ -197,6 +212,27 @@ await check('Elimina nella scheda chiede sempre conferma', async () => {
   assert(op?.op === 'put' && op.item.id === call.id, JSON.stringify(op));
 });
 
+await check('avviso lungo: resta nella finestra e si chiude senza annullare', async () => {
+  const viewport = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 440, height: 600 });
+    const entry = item({ title: 'X'.repeat(160) });
+    await load({ items: [entry] });
+    await page.click(`${cell(TODAY)} .dc-pill`);
+    await page.click('.dc-detail .dc-delete');
+    await page.click('.dm-ask .dm-button.danger');
+    assert(await page.$eval('.dc-toast', (el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth;
+    }), 'testo o comandi fuori dalla finestra');
+    await page.getByRole('button', { name: 'Chiudi avviso' }).click();
+    assert(!(await page.isVisible('.dc-toast')), 'avviso ancora aperto');
+    assert((await ops()).map((op) => op.op).join() === 'remove', 'chiudere non deve annullare');
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
 await check('trascinare una voce la sposta a un altro giorno', async () => {
   const call = item({ title: 'Chiamata', time: '11:00' });
   await load({ items: [call] });
@@ -233,6 +269,22 @@ await check('i certificati delle analisi: scheda, rinnovato, ignora e impostazio
   [op] = await ops();
   assert(op.op === 'certs' && op.off === true, JSON.stringify(op));
   await page.keyboard.press('Escape');
+});
+
+await check('Collega: dalle frecce ai risultati e con Esc di nuovo al pulsante', async () => {
+  await load(null, { hosts: [{ key: 'uno' }, { key: 'due' }] });
+  await page.click('.dc-new');
+  const button = page.getByRole('button', { name: /Collega a un host/ });
+  await button.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  assert(await page.isVisible('.dc-pick-row:focus:has-text("uno")'), 'prima voce');
+  await page.keyboard.press('End');
+  assert(await page.isVisible('.dc-pick-row:focus:has-text("due")'), 'ultima voce');
+  await page.keyboard.press('Home');
+  assert(await page.isVisible('.dc-pick-row:focus:has-text("uno")'), 'ritorno alla prima voce');
+  await page.keyboard.press('Escape');
+  assert(await button.evaluate((el) => el === document.activeElement), 'il fuoco è uscito dalla scheda');
+  assert((await ops()).length === 0, 'nessun salvataggio');
 });
 
 await check('il legame con un host o un apparato della mappa', async () => {

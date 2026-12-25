@@ -93,7 +93,8 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     private Fit? _fit;
     private Control _groupsPanel = null!;
     private Border _tableCard = null!;
-    private Grid _commands = null!;
+    private readonly Control _states;
+    private bool _splitCommands;
     private Control _rangeTools = null!;
     private Control _exportTools = null!;
     private Button _groupsButton = null!;
@@ -144,11 +145,12 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
             MaxWidth = 340,
             FontFamily = Mono,
             FontSize = 12.5,
-            PlaceholderText = "192.168.1.0/24  oppure  .1-254",
+            PlaceholderText = "Intervallo o CIDR",
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center,
             Text = ws.Settings.LastRange
         };
+        Avalonia.Automation.AutomationProperties.SetName(_range, "Intervallo di rete");
         ToolTip.SetTip(_range, "CIDR, da-a, .1-254 oppure più indirizzi separati da virgole");
         _range.KeyDown += OnRangeKey;
 
@@ -202,7 +204,6 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         }, 4);
         commands.Children.Add(_exportTools);
         commands.RowDefinitions = new RowDefinitions("Auto,Auto");
-        _commands = commands;
 
         // ------------------------------------------------------------ filtri
         _all = StateSegment(HostState.All, Counted("Tutti ", _countAll), true);
@@ -213,10 +214,11 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         {
             Height = 32,
             Width = 280,
-            PlaceholderText = "Cerca: testo, ip: nome: porta: os:",
+            PlaceholderText = "Cerca host",
             VerticalAlignment = VerticalAlignment.Center,
             InnerLeftContent = new Glyph { Kind = "search", Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0), Opacity = 0.6 }
         };
+        Avalonia.Automation.AutomationProperties.SetName(_filter, "Cerca host");
         ToolTip.SetTip(_filter, "Testo libero, oppure per campo: ip: nome: mac: porta: os: tipo: produttore: gruppo: web: nota: stato:");
         _filter.TextChanged += (_, _) => OnFilter();
 
@@ -234,7 +236,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _filter.Width = double.NaN;
         _filter.MaxWidth = 280;
         _filter.MinWidth = 120;
-        _filter.HorizontalAlignment = HorizontalAlignment.Right;
+        _filter.HorizontalAlignment = HorizontalAlignment.Stretch;
         // a pagina stretta i gruppi stanno in un menu: il loro pulsante apre la stessa colonna
         _groupsButton = new Button
         {
@@ -247,9 +249,10 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         ToolTip.SetTip(_groupsButton, "I gruppi, coi loro interruttori del monitoraggio");
         Avalonia.Automation.AutomationProperties.SetName(_groupsButton, "Gruppi");
 
-        Grid filters = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 12) };
+        Grid filters = new() { RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 12) };
         filters.Children.Add(_groupsButton);
-        filters.Children.Add(Cell(Well(_all, _up, _down, _wait), 1));
+        _states = Cell(Well(_all, _up, _down, _wait), 1);
+        filters.Children.Add(_states);
         filters.Children.Add(Cell(_filter, 2, new Thickness(10, 0, 0, 0)));
         filters.Children.Add(Cell(_hidden, 3));
 
@@ -390,12 +393,10 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         Control groupsPanel = GroupsPanel();
         _groupsPanel = groupsPanel;
         _groupsButton.Click += (_, _) => OpenGroups();
-        Grid.SetRow(groupsPanel, 1);
-        Grid.SetRowSpan(groupsPanel, 2);
+        Grid.SetRow(groupsPanel, 2);
         page.Children.Add(groupsPanel);
         Grid.SetRow(filters, 1);
-        Grid.SetColumn(filters, 2);
-        Grid.SetColumnSpan(filters, 3);
+        Grid.SetColumnSpan(filters, 5);
         page.Children.Add(filters);
         Grid.SetRow(tableCard, 2);
         Grid.SetColumn(tableCard, 2);
@@ -601,6 +602,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _countWait.Text = wait.ToString(culture);
         _hiddenText.Text = session.Hidden.Count == 0 ? "Messi da parte" : string.Create(culture, $"Messi da parte ({session.Hidden.Count})");
 
+        Avalonia.Automation.AutomationProperties.SetName(_hidden, _hiddenText.Text);
         int fromNote = session.Rows.Count(row => row.FromNote);
         _summary.Text = session.Rows.Count == 0
             ? "Nessun host ancora"
@@ -1211,12 +1213,14 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     {
         Fit fit = width >= 250 + 14 + 560 + 14 + 340 ? Fit.Wide : width >= 250 + 14 + 520 ? Fit.Medium : Fit.Narrow;
 
-        if (fit == _fit)
+        bool twoRows = DuckNote.Notes.Status.WorkspaceLayout.SplitNetworkCommands(width);
+        if (fit == _fit && _splitCommands == twoRows)
         {
             return;
         }
 
         _fit = fit;
+        _splitCommands = twoRows;
         bool docked = fit == Fit.Wide;
         bool groups = fit != Fit.Narrow;
         _docked = docked;
@@ -1248,7 +1252,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _back.IsVisible = !docked;
 
         // l'intervallo su una riga sua quando la pagina e' stretta: si vede sempre per intero
-        bool twoRows = fit == Fit.Narrow;
+        _exportTools.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetRow(_range, twoRows ? 1 : 0);
         Grid.SetColumn(_range, twoRows ? 0 : 2);
         Grid.SetColumnSpan(_range, twoRows ? 3 : 1);
@@ -1256,11 +1260,15 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         _range.Margin = twoRows ? new Thickness(0, 12, 0, 0) : default;
         Grid.SetRow(_rangeTools, twoRows ? 1 : 0);
         _rangeTools.Margin = twoRows ? new Thickness(10, 12, 0, 0) : new Thickness(10, 0, 0, 0);
-        Grid.SetColumn(_rangeTools, twoRows ? 3 : 3);
+        _rangeTools.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetColumnSpan(_rangeTools, twoRows ? 2 : 1);
-        // a pagina stretta «Messi da parte» resta solo icona (il nome nel suggerimento e per chi legge)
-        _hiddenText.IsVisible = !twoRows;
-        Avalonia.Automation.AutomationProperties.SetName(_hidden, _hiddenText.Text);
+        // A finestra stretta separa gli stati dalla ricerca invece di sovrapporli.
+        Grid.SetRow(_states, groups ? 0 : 1);
+        Grid.SetColumn(_states, groups ? 1 : 0);
+        Grid.SetColumnSpan(_states, groups ? 1 : 4);
+        _states.Margin = groups ? default : new Thickness(0, 8, 0, 0);
+        Grid.SetColumn(_filter, groups ? 2 : 1);
+        Grid.SetColumnSpan(_filter, groups ? 1 : 2);
         Place();
     }
 
@@ -1564,7 +1572,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         };
         grid.Columns.Add(address);
         grid.Columns.Add(TextColumn("Nome", nameof(HostRow.Label), 1.4, 80));
-        grid.Columns.Add(TextColumn("Risposta", nameof(HostRow.RoundTripShort), 0.7, 88, nameof(HostRow.AverageMs)));
+        grid.Columns.Add(TextColumn("Risposta", nameof(HostRow.RoundTripShort), 0.8, 103, nameof(HostRow.AverageMs)));
         grid.Columns.Add(TextColumn("Sistema", nameof(HostRow.Os), 1.3, 70));
         grid.Columns.Add(TextColumn("Porte", nameof(HostRow.OpenPorts), 1.2, 70, nameof(HostRow.PortCount)));
         return grid;
@@ -1708,7 +1716,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
     private static T Span<T>(T control, int row) where T : Control
     {
         Grid.SetRow(control, row);
-        Grid.SetColumnSpan(control, 3);
+        Grid.SetColumnSpan(control, 5);
         return control;
     }
 }

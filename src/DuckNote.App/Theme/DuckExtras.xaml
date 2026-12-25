@@ -53,7 +53,9 @@
             <Border.Effect>
               <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.3" Color="Black"/>
             </Border.Effect>
-            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+              <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+            </ScrollViewer>
           </Border>
         </ControlTemplate>
       </Setter.Value>
@@ -68,16 +70,22 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="MenuItem">
-          <Border x:Name="bd" CornerRadius="{StaticResource RControl}" Padding="10,6" Background="Transparent" MinWidth="200">
+          <Border x:Name="bd" CornerRadius="{StaticResource RControl}" Padding="10,6" Background="Transparent" MinWidth="200" MinHeight="32">
             <Grid>
               <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="24"/><ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <ContentPresenter ContentSource="Icon" VerticalAlignment="Center" TextElement.Foreground="{DynamicResource LabelSecondary}"/>
+              <ContentPresenter x:Name="Symbol" ContentSource="Icon" VerticalAlignment="Center" TextElement.Foreground="{DynamicResource LabelSecondary}"/>
               <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+              <TextBlock x:Name="Check" Text="&#xE73E;" Style="{StaticResource Icon}" Foreground="{DynamicResource AccentInk}" Visibility="Collapsed" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="14,0,0,0" FontSize="11.5" Foreground="{DynamicResource LabelSecondary}" VerticalAlignment="Center"/>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Symbol" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+            </Trigger>
             <Trigger Property="IsHighlighted" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
             </Trigger>
@@ -442,15 +450,16 @@
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="FontWeight" Value="Medium"/>
     <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="Height" Value="26"/>
+    <Setter Property="Height" Value="30"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border Background="Transparent" Padding="14,0">
+          <Border x:Name="Face" Background="Transparent" Padding="9,0" BorderThickness="1" BorderBrush="Transparent" CornerRadius="7">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource AccentRing}"/></Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Label}"/></Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
@@ -462,7 +471,7 @@
     </Setter>
   </Style>
   <Style x:Key="SegSlideSmall" TargetType="RadioButton" BasedOn="{StaticResource SegSlide}">
-    <Setter Property="Height" Value="24"/>
+    <Setter Property="Height" Value="28"/>
     <Setter Property="FontSize" Value="11.5"/>
   </Style>
 

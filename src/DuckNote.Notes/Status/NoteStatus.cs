@@ -3,7 +3,7 @@ using System.Globalization;
 namespace DuckNote.Notes.Status;
 
 /// <summary>
-/// Le parole della cassaforte, le stesse dappertutto (barra laterale, menu, Cassaforte, schermata
+/// Le parole della cassaforte, le stesse dappertutto (lucchetto, menu, Cassaforte, schermata
 /// di sblocco). Tre stati, mai mescolati con il salvataggio: dicono dov'e' la chiave, non se
 /// l'ultima modifica e' sul disco.
 /// </summary>
@@ -26,6 +26,13 @@ public static class VaultWords
         : open
             ? "Cifrata e aperta: sul disco è cifrata, la chiave resta in memoria finché non la blocchi."
             : "Bloccata: la chiave non è in memoria, per aprirla serve la password.";
+}
+
+/// <summary>Testo accanto a Libri, comune alle due finestre.</summary>
+public static class OutlineStatus
+{
+    public static string Caption(int pages, bool noMatch) =>
+        noMatch ? "Nessun risultato" : pages == 1 ? "1 foglio" : string.Create(CultureInfo.CurrentCulture, $"{pages} fogli");
 }
 
 /// <summary>Il tono dello stato del salvataggio: decide colore e icona, il testo dice il resto.</summary>

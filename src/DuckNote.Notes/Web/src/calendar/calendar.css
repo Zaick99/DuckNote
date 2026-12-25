@@ -223,9 +223,7 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 
 /* ------------------------------------------------------------------ avvisi della pagina */
 
-.dc-toasts { position: fixed; left: 50%; bottom: 18px; z-index: 50; transform: translateX(-50%); pointer-events: none; }
-.dc-toast { display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border: 1px solid var(--c-Separator); border-radius: 12px; background: var(--c-BgElevated); box-shadow: 0 6px 18px var(--c-Shadow); pointer-events: auto; white-space: nowrap; }
-.dc-toast-text { font-size: 12px; }
+.dc-toasts { position: fixed; bottom: 18px; z-index: 30; }
 
 /* Prima il titolo dell'appuntamento, poi l'ora se c'è spazio per entrambi. */
 .dc-month { container-type: inline-size; }

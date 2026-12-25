@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using DuckNote.App.Storage;
 using System.Windows.Threading;
 using DuckNote.App.Pages;
@@ -16,8 +15,7 @@ using CalendarPage = DuckNote.App.Pages.CalendarPage;
 namespace DuckNote.App;
 
 /// <summary>
-/// Quel che la shell fa per DuckNote: la schermata di blocco, il riquadro della cassaforte al
-/// posto dell'account, la scheda del monitoraggio in fondo alla sidebar, i contatori sulle voci,
+/// La schermata di blocco, il menu della cassaforte, lo stato della rete, i contatori,
 /// le scorciatoie (Ctrl+L, Ctrl+F) e le papere che si fermano mentre si scrive.
 /// </summary>
 public partial class MainWindow
@@ -102,17 +100,6 @@ public partial class MainWindow
             }
         });
 
-        AccountClicked += () =>
-        {
-            if (_ws.Vault.IsOpen && Keyboard.Modifiers == ModifierKeys.Shift)
-            {
-                LockNow();
-                return;
-            }
-
-            ShowAccountMenu(BtnAccount, withExit: true);
-        };
-
         _duckRest.Tick += (_, _) =>
         {
             _duckRest.Stop();
@@ -125,6 +112,7 @@ public partial class MainWindow
             if (e.Key == Key.Escape)
             {
                 AccountMenu.IsOpen = false;
+                BtnLock.Focus();
                 e.Handled = true;
             }
         };
@@ -140,7 +128,9 @@ public partial class MainWindow
     {
         _ws.Start();
         WarnUnreadableSecrets();
-        AskWorkMode();
+        // Non sovrapporre il benvenuto alla scelta iniziale della cassaforte.
+        _welcomePending = !_ws.IsLocked && !VaultSession.Exists && !_ws.Settings.SecurityPrompted;
+        if (!_welcomePending) AskWorkMode();
         _ws.WorkModeChanged += () =>
         {
             Toast.Withdraw(key => key == "workmode");
@@ -192,9 +182,6 @@ public partial class MainWindow
         // la sidebar resta come la si e' lasciata: nascosta, tutta la finestra e' del foglio
         ShowSidebarButton();
         SetSide(_ws.Settings.SidebarHidden ? Side.Hidden : Side.Docked, animate: false);
-        PlaceToolbar(animate: false);
-
-        ShowUser();
         ShowSpace();
         ShowVault();
         Version? version = typeof(MainWindow).Assembly.GetName().Version;
@@ -221,16 +208,18 @@ public partial class MainWindow
         }
     }
 
-    // ---------------------------------------------------------------- menu dell'utente e lucchetto
+    // ---------------------------------------------------------------- cassaforte e uscita
 
-    /// <summary>
-    /// Il menu sotto l'utente (o sotto il lucchetto): con la cifratura attiva propone di bloccare
-    /// la nota, senza propone di impostarla; dall'utente si puo' anche uscire.
-    /// </summary>
-    private void ShowAccountMenu(UIElement target, bool withExit)
+    private void OnLockButton(object sender, RoutedEventArgs e)
     {
         if (_ws.IsLocked)
         {
+            return;
+        }
+
+        if (_ws.Vault.IsOpen && Keyboard.Modifiers == ModifierKeys.Shift)
+        {
+            LockNow();
             return;
         }
 
@@ -241,29 +230,12 @@ public partial class MainWindow
             : "La nota è un file leggibile nella cartella dei dati. Proteggerla porta in Impostazioni › Cassaforte.";
         MenuLock.Visibility = vault ? Visibility.Visible : Visibility.Collapsed;
         MenuVault.Visibility = vault ? Visibility.Collapsed : Visibility.Visible;
-        MenuSep.Visibility = MenuExit.Visibility = withExit ? Visibility.Visible : Visibility.Collapsed;
-        AccountMenu.PlacementTarget = target;
+        AccountMenu.PlacementTarget = BtnLock;
         AccountMenu.IsOpen = true;
 
         // da tastiera: il fuoco va sulla prima voce, Esc chiude e torna dov'era
         Button first = vault ? MenuLock : MenuVault;
         Dispatcher.BeginInvoke(() => first.Focus(), System.Windows.Threading.DispatcherPriority.Input);
-    }
-
-    private void OnLockButton(object sender, RoutedEventArgs e)
-    {
-        if (_ws.IsLocked)
-        {
-            return;
-        }
-
-        if (_ws.Vault.IsOpen)
-        {
-            LockNow();
-            return;
-        }
-
-        ShowAccountMenu(BtnLock, withExit: false);
     }
 
     private void OnMenuLock(object sender, RoutedEventArgs e)
@@ -715,7 +687,6 @@ public partial class MainWindow
         if (_ws.IsLocked || _ws.IsDamaged)
         {
             SetBadge("calendar", 0, "Orange");
-            SetBadge("calendar", 0, "Red");
             _lastCount = -1;
             return;
         }
@@ -724,19 +695,16 @@ public partial class MainWindow
         int count = summary.Today.Count + summary.Overdue.Count;
         bool late = summary.Overdue.Count > 0;
 
-        // l'ultima cosa di oggi (o in ritardo) appena spuntata: la papera fa un saltello
         if (DuckNote.Notes.Calendar.DuckMoments.AllDone(_lastCount, count))
         {
-            Fx.Hop(BrandLogo);
-            _ws.Say("Tutto fatto per oggi: niente in ritardo, niente da fare. La papera approva.");
+            _ws.Say("Tutto fatto per oggi.");
         }
 
         _lastCount = count;
         string tip = late
             ? $"Oggi {summary.Today.Count}, in ritardo {summary.Overdue.Count}"
             : summary.Today.Count == 1 ? "1 voce oggi" : $"{summary.Today.Count} voci oggi";
-        SetBadge("calendar", late ? count : 0, "Red", tip);
-        SetBadge("calendar", late ? 0 : count, "Orange", tip);
+        SetBadge("calendar", count, late ? "Red" : "Orange", tip);
     }
 
     /// <summary>Una voce nuova chiesta da Rete o dalla mappa, gia' legata all'host o all'apparato.</summary>
@@ -766,10 +734,22 @@ public partial class MainWindow
     /// </summary>
     private readonly SummaryGate _summaryGate = new();
 
-    /// <summary>
-    /// Al primo avvio (e finche' non si sceglie): come si vuole lavorare. Col tasto destro si
-    /// sceglie subito, con un clic si aprono le Impostazioni, Scansione.
-    /// </summary>
+    private bool _welcomePending;
+
+    private void UpdateWelcome(string next)
+    {
+        if (next == "settings")
+        {
+            Toast.Withdraw(key => key == "workmode");
+        }
+        else if (_welcomePending && _current == "settings")
+        {
+            _welcomePending = false;
+            AskWorkMode();
+        }
+    }
+
+    /// <summary>Al primo avvio: scelta rapida della modalità o apertura delle impostazioni.</summary>
     private void AskWorkMode()
     {
         if (_ws.Settings.WorkModeChosen || _ws.IsLocked)
@@ -779,7 +759,7 @@ public partial class MainWindow
 
         string now = _ws.Settings.WorkMode;
         Toast.Show("ChipBlue", "Blue", "\uE909", "Come vuoi lavorare con DuckNote?",
-            $"Adesso: {DuckNote.Notes.Settings.WorkModes.Label(now)}. Tasto destro per scegliere fra Solo appunti, Controlli manuali e Monitoraggio; un clic per le Impostazioni.",
+            $"Ora: {DuckNote.Notes.Settings.WorkModes.Label(now)}. Cambia con «Azioni» o apri le impostazioni.",
             () =>
             {
                 Navigate("settings");
@@ -862,7 +842,7 @@ public partial class MainWindow
                     _ => "Blue"
                 };
 
-                // un clic apre la voce nel calendario; Fatto e Rimanda col tasto destro
+        // Le altre azioni sono disponibili anche nel menu della notifica.
                 Toast.Show("Chip" + tone, tone, "\uEA8F", title, text, () => ShowOccurrence(occurrence), sticky: true, more:
                 [
                     new ToastAction("Fatto", () => _ws.MarkDone(occurrence)),
@@ -887,7 +867,6 @@ public partial class MainWindow
         if (!_greeted && DuckNote.Notes.Calendar.DuckMoments.Greeting(today) is { } greeting)
         {
             _greeted = true;
-            Fx.Hop(BrandLogo);
             _ws.Say(greeting);
         }
 
@@ -954,7 +933,8 @@ public partial class MainWindow
         (Page("map") as MapPage)?.Forget();
         (Page("calendar") as CalendarPage)?.Forget();
         SetBadge("calendar", 0, "Orange");
-        SetBadge("calendar", 0, "Red");
+        Toast.Clear();
+        AccountMenu.IsOpen = false;
 
         // affacciata non resta: a nota riaperta la si ritrova nascosta com'era
         if (_side == Side.Peek)
@@ -967,46 +947,17 @@ public partial class MainWindow
         ShowSaved();
     }
 
-    /// <summary>
-    /// Il riquadro in cima alla sidebar: chi sta usando DuckNote, con la sua papera (una per
-    /// lettera iniziale del nome) e un lucchetto sull'avatar che dice com'e' la cassaforte.
-    /// </summary>
-    private void ShowUser()
-    {
-        string name = CurrentUser.DisplayName;
-        BtnAccount.Visibility = Visibility.Visible;
-        AccountName.Text = name;
-        AccountSub.Text = CurrentUser.Where;
-        AccountPhoto.Fill = new ImageBrush(new BitmapImage(CurrentUser.DuckFor(name))) { Stretch = Stretch.UniformToFill };
-    }
-
     private void ShowVault()
     {
-        // tre stati, con le stesse parole dappertutto: In chiaro, Cifrata e aperta, Bloccata
         bool open = _ws.Vault.IsOpen;
-        string text = DuckNote.Notes.Status.VaultWords.Of(VaultSession.Exists, open);
-        (string token, string glyph, string tip) = open
-            ? ("Green", "\uE72E", DuckNote.Notes.Status.VaultWords.Explain(true, true) + " Clic: Blocca ora o esci. Maiusc+clic (o Ctrl+L) la blocca subito.")
-            : _ws.IsLocked
-                ? ("Orange", "\uE72E", DuckNote.Notes.Status.VaultWords.Explain(true, false))
-                : ("LabelTertiary", "\uE785", DuckNote.Notes.Status.VaultWords.Explain(false, false) + " Clic: proteggi con password o esci.");
-
-        AccountBadge.SetResourceReference(Border.BackgroundProperty, token);
-        AccountBadgeGlyph.Text = glyph;
-        AccountVault.Text = text;
-        AccountVault.SetResourceReference(TextBlock.ForegroundProperty, token);
-        BtnAccount.ToolTip = tip;
-        System.Windows.Automation.AutomationProperties.SetName(BtnAccount, $"{CurrentUser.DisplayName}, nota {text.ToLowerInvariant()}");
-
-        // il lucchetto in alto a destra: chiuso e arancio se la cifratura c'e', aperto e grigio se no
+        string state = DuckNote.Notes.Status.VaultWords.Of(VaultSession.Exists, open);
         LockGlyph.Text = _ws.Vault.IsOpen || _ws.IsLocked ? "\uE72E" : "\uE785";
         LockGlyph.SetResourceReference(TextBlock.ForegroundProperty, _ws.Vault.IsOpen ? "Orange" : "LabelSecondary");
-        BtnLock.ToolTip = _ws.Vault.IsOpen ? "Blocca ora (Ctrl+L)" : "In chiaro: clic per proteggere la nota con una password";
-        System.Windows.Automation.AutomationProperties.SetName(BtnLock, _ws.Vault.IsOpen ? "Blocca ora" : "Proteggi con password");
-
-        // a nota bloccata restano solo versione e giorno/notte (l'ingranaggio porterebbe a una
-        // pagina che sta dietro alla schermata di sblocco)
-        BtnLock.Visibility = BtnSidebar.Visibility = BtnSettings.Visibility = _ws.IsLocked ? Visibility.Collapsed : Visibility.Visible;
+        BtnLock.ToolTip = state + (open ? " · Blocca (Ctrl+L) o esci" : " · Proteggi con password o esci");
+        System.Windows.Automation.AutomationProperties.SetName(BtnLock, $"Cassaforte e uscita · {state}");
+        ContentArea.IsEnabled = Sidebar.IsEnabled = !_ws.IsLocked;
+        MainTabs.Visibility = BtnPalette.Visibility = BtnLock.Visibility = BtnSidebar.Visibility = BtnSettings.Visibility =
+            _ws.IsLocked ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ShowHosts()
@@ -1054,7 +1005,7 @@ public partial class MainWindow
                 : _ws.AutomaticAllowed ? "Spento: gli host si controllano solo a mano." : "Gli host si controllano quando lo chiedi, con il pulsante qui accanto o da Rete.",
             null,
             _ws.Settings.MonitorEnabled && _ws.AutomaticAllowed ? (session.DownCount > 0 ? "Orange" : "Green") : "Gray",
-            _ws.Settings.MonitorEnabled && _ws.AutomaticAllowed ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Settings.MonitorIntervalSec}s") : _ws.AutomaticAllowed ? "fermo" : "a mano");
+            _ws.Settings.MonitorEnabled && _ws.AutomaticAllowed ? string.Create(CultureInfo.CurrentCulture, $"{_ws.Settings.MonitorIntervalSec}s") : _ws.AutomaticAllowed ? "fermo" : string.Empty);
     }
 
     private void Announce(string message)

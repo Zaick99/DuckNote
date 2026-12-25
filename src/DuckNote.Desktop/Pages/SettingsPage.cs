@@ -362,7 +362,7 @@ public sealed class SettingsPage : UserControl, IDuckPage
         foreach (RadioButton tab in _tabs)
         {
             tab.Height = 30;
-            tab.Padding = new Thickness(14, 0);
+            tab.Padding = new Thickness(10, 0);
             tab.FontSize = 12.5;
             tab.IsCheckedChanged += (_, _) =>
             {

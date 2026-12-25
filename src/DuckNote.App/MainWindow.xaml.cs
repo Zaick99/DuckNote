@@ -12,9 +12,8 @@ using Shape = System.Windows.Shapes.Shape;
 namespace DuckNote.App;
 
 /// <summary>
-/// Shell Duck. Le pagine si registrano in <see cref="RegisterPages"/>: chiave, titolo, glifo
-/// Segoe Fluent, token del colore della tile, fabbrica e pannello della sidebar (o nessuno). Le pagine vengono
-/// create una volta sola, preparate a priorita' bassa dopo l'avvio (Prewarm) e riusate.
+/// Le pagine seguono l'ordine delle schede. Si creano una sola volta e si riusano anche
+/// quando la barra laterale è nascosta.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -24,20 +23,16 @@ public partial class MainWindow : Window
     private const string Sun = "M6,10 A4,4 0 1 1 14,10 A4,4 0 1 1 6,10 Z M10,0.8 V3 M10,17 V19.2 M0.8,10 H3 M17,10 H19.2 " +
                                "M3.5,3.5 L5,5 M15,15 L16.5,16.5 M16.5,3.5 L15,5 M5,15 L3.5,16.5";
 
-    private sealed record PageInfo(string Key, string Title, Func<FrameworkElement> Factory, Button? Button);
+    private sealed record PageInfo(string Key, string Title, Func<FrameworkElement> Factory);
 
     private readonly List<PageInfo> _pages = [];
     private readonly Dictionary<string, FrameworkElement> _cache = [];
-    private readonly Dictionary<string, Dictionary<string, (Border Box, TextBlock Text)>> _badges = [];
     private readonly DuckFlock _flock;
     private string? _current;
     private string? _previous;
 
     /// <summary>La pagina da cui si e' entrati nelle Impostazioni: l'ingranaggio, premuto di nuovo, ci riporta li'.</summary>
     private string _beforeSettings = "notes";
-
-    /// <summary>Clic sul riquadro account (login/logout a cura dell'app).</summary>
-    public event Action? AccountClicked;
 
     /// <summary>Chiusura: restituire false per annullarla (es. lavori in corso).</summary>
     public Func<bool>? CanClose { get; set; }
@@ -57,6 +52,7 @@ public partial class MainWindow : Window
         RegisterPages();
         WireWorkspace();
         WireSidebar();
+        SizeChanged += (_, _) => FitTitle();
 
         ThemeManager.TranslucentChanged += _ => ApplyGlass();
         SourceInitialized += (_, _) =>
@@ -72,111 +68,72 @@ public partial class MainWindow : Window
         };
     }
 
-    /// <summary>
-    /// Unico punto da modificare per aggiungere pagine. Rete sta in cima alla sidebar; la nota
-    /// si apre dai fogli al centro, le Impostazioni dall'ingranaggio in alto a destra.
-    /// </summary>
     private void RegisterPages()
     {
-        AddPage("network", "Rete", "\uE774", "Blue", CreateNetwork, NavTop);
-        AddPage("map", "Mappa", MapGlyph, "Teal", CreateMap, NavTop);
-        AddPage("calendar", "Calendario", "\uE787", "Orange", CreateCalendar, NavTop);
-        AddPage("notes", "Note", "\uE70F", "Orange", () => new NotesPage(_ws) { SidebarShown = _side == Side.Docked }, null);
-        AddPage("settings", "Impostazioni", "\uE713", "Gray", () => new SettingsPage(_ws), null);
+        _pages.Add(new("notes", "Fogli", () => new NotesPage(_ws) { SidebarShown = _side == Side.Docked }));
+        _pages.Add(new("network", "Rete", CreateNetwork));
+        _pages.Add(new("map", "Mappa", CreateMap));
+        _pages.Add(new("calendar", "Calendario", CreateCalendar));
+        _pages.Add(new("settings", "Impostazioni", () => new SettingsPage(_ws)));
     }
 
-    // ---------------------------------------------------------------- registrazione
-    /// <param name="tileToken">Token di colore della tile (Orange, Blue, Purple, Teal, Green, Red, Pink, Gray...).</param>
-    /// <param name="host">Dove mettere la voce; null = pagina senza voce nella sidebar.</param>
-    /// <param name="iconOnly">Solo la tessera, col titolo nel tooltip (niente testo, niente contatore).</param>
-    public void AddPage(string key, string title, string glyph, string tileToken, Func<FrameworkElement> factory, Panel? host, bool iconOnly = false)
+    private void OnTab(object? sender, RoutedEventArgs e)
     {
-        if (host is null)
-        {
-            _pages.Add(new PageInfo(key, title, factory, null));
-            return;
-        }
-
-        var tile = new Border { Style = (Style)FindResource("IconTile") };
-        tile.SetResourceReference(Border.BackgroundProperty, tileToken);
-        tile.Child = Glyph(glyph);
-        if (iconOnly)
-        {
-            tile.Margin = new Thickness(0);
-            tile.Width = tile.Height = 28;
-            if (tile.Child is TextBlock text) text.FontSize = 14;
-            var square = new Button
-            {
-                Style = (Style)FindResource("IconNavItem"), Content = tile, ToolTip = title,
-            };
-            square.Click += (_, _) => Navigate(key);
-            _pages.Add(new PageInfo(key, title, factory, square));
-            host.Children.Add(square);
-            return;
-        }
-
-        var label = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center };
-
-        // contatori a destra della voce, uno per tono (Red, Green...), nascosti a zero
-        var counters = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        var tones = new Dictionary<string, (Border Box, TextBlock Text)>();
-        foreach (var tone in new[] { "Red", "Green", "Blue", "Orange", "Gray" })
-        {
-            var badgeText = new TextBlock { FontSize = 10.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            // il grigio e' per i numeri e basta (gli apparati della mappa): nessuno stato da segnalare
-            badgeText.SetResourceReference(TextBlock.ForegroundProperty, tone == "Gray" ? "LabelSecondary" : tone);
-            var badge = new Border { Style = (Style)FindResource("Badge"), Visibility = Visibility.Collapsed, Child = badgeText, Margin = new Thickness(4, 0, 0, 0) };
-            badge.SetResourceReference(Border.BackgroundProperty, tone == "Gray" ? "BgFieldAlt" : tone + "Soft");
-            tones[tone] = (badge, badgeText);
-            counters.Children.Add(badge);
-        }
-        _badges[key] = tones;
-
-        var content = new Grid();
-        content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { tile, label } });
-        content.Children.Add(counters);
-
-        var b = new Button { Style = (Style)FindResource("NavItem"), Content = content };
-        b.Click += (_, _) => Navigate(key);
-        _pages.Add(new PageInfo(key, title, factory, b));
-        host.Children.Add(b);
+        if (sender is RadioButton { Tag: string key } && key != _current) Navigate(key);
     }
 
-    /// <summary>
-    /// Il simbolo della tessera: un glifo di Segoe Fluent Icons, oppure un disegno a tratto su
-    /// 16x16 (una geometria che comincia con M), per quello che il font non ha.
-    /// </summary>
-    private FrameworkElement Glyph(string glyph)
+    private void OnTabKey(object? sender, KeyEventArgs e)
     {
-        if (!glyph.StartsWith('M'))
+        if (e.Source is not RadioButton current || Keyboard.Modifiers != ModifierKeys.None) return;
+        var tabs = MainTabs.Children.OfType<RadioButton>().ToArray();
+        int index = Array.IndexOf(tabs, current);
+        if (index < 0) return;
+        int next = e.Key switch
         {
-            return new TextBlock { Text = glyph, Style = (Style)FindResource("TileGlyph") };
-        }
-
-        var path = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse(glyph),
-            Width = 14,
-            Height = 14,
-            Stretch = Stretch.Uniform,
-            StrokeThickness = 1.5,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
+            Key.Left => (index + tabs.Length - 1) % tabs.Length,
+            Key.Right => (index + 1) % tabs.Length,
+            Key.Home => 0,
+            Key.End => tabs.Length - 1,
+            Key.Enter => index,
+            _ => -1
         };
-        path.SetResourceReference(Shape.StrokeProperty, "LabelOnAccent");
-        return path;
+        if (next < 0 || tabs[next].Tag is not string key) return;
+        e.Handled = true;
+        if (key != _current) Navigate(key);
+        tabs[next].Focus();
     }
 
-    /// <summary>Un contatore sulla voce (0 = nascosto). tone: Red | Green | Blue | Orange | Gray; i toni convivono.</summary>
-    public void SetBadge(string key, int count, string tone = "Blue", string? tooltip = null)
+    private void OnPalette(object? sender, RoutedEventArgs e) => OpenPalette();
+
+    private bool _compactTitle;
+
+    private void FitTitle()
     {
-        if (!_badges.TryGetValue(key, out var tones) || !tones.TryGetValue(tone, out var bd)) return;
-        bd.Box.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        bd.Text.Text = count > 999 ? "999+" : count.ToString(System.Globalization.CultureInfo.CurrentCulture);
-        bd.Box.ToolTip = tooltip;
+        bool compact = ActualWidth < 1100;
+        if (compact == _compactTitle) return;
+        _compactTitle = compact;
+        StatusRight.Visibility = OptionalUp.Visibility = OptionalMap.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        ShowSaved();
+    }
+
+    private void SetBadge(string key, int count, string tone, string? tooltip = null)
+    {
+        (Border box, TextBlock text) = (key, tone) switch
+        {
+            ("network", "Red") => (BadgeDown, BadgeDownText),
+            ("network", "Green") => (BadgeUp, BadgeUpText),
+            ("map", _) => (BadgeMap, BadgeMapText),
+            ("calendar", _) => (BadgeCalendar, BadgeCalendarText),
+            _ => throw new ArgumentOutOfRangeException(nameof(key))
+        };
+        if (box == BadgeCalendar)
+        {
+            box.SetResourceReference(Border.BackgroundProperty, tone + "Soft");
+            text.SetResourceReference(TextBlock.ForegroundProperty, tone);
+        }
+        box.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        text.Text = count > 999 ? "999+" : count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        box.ToolTip = tooltip;
     }
 
     // ---------------------------------------------------------------- navigazione
@@ -193,17 +150,22 @@ public partial class MainWindow : Window
 
     public void Navigate(string key)
     {
-        if (_pages.FirstOrDefault(p => p.Key == key) is not { } info) return;
+        if (_ws.IsLocked || _pages.FirstOrDefault(p => p.Key == key) is not { } info) return;
         if (_current is not null && _current != key && _cache.GetValueOrDefault(_current) is NotesPage leaving) leaving.OnHidden();
         if (_current is not null && _current != key && _cache.GetValueOrDefault(_current) is MapPage leavingMap) leavingMap.OnHidden();
         if (_current is not null && _current != key && _cache.GetValueOrDefault(_current) is CalendarPage leavingCalendar) leavingCalendar.OnHidden();
         if (key == "settings" && _current is not null && _current != "settings") _beforeSettings = _current;
 
+        UpdateWelcome(key);
         _current = key;
-        foreach (var p in _pages)
+        foreach (RadioButton tab in MainTabs.Children.OfType<RadioButton>())
         {
-            if (p.Button is not null) p.Button.Tag = p.Key == key ? "Active" : null;
+            tab.IsChecked = Equals(tab.Tag, key);
+            tab.IsTabStop = tab.IsChecked == true || (key == "settings" && tab == NavNotes);
         }
+        SettingsGlyph.SetResourceReference(TextBlock.ForegroundProperty, key == "settings" ? "AccentInk" : "LabelSecondary");
+        if (key == "settings") BtnSettings.SetResourceReference(BackgroundProperty, "AccentSoft");
+        else BtnSettings.ClearValue(BackgroundProperty);
 
         var page = Open(key);
         Title = $"{AppTitle} - {info.Title}";
@@ -232,7 +194,7 @@ public partial class MainWindow : Window
 
         ShowToolbar(page is NotesPage);
         var order = _pages.Select(p => p.Key).ToList();
-        // direzionale: verso il basso della sidebar entra da destra, verso l'alto da sinistra
+        // La direzione segue le schede, da sinistra a destra.
         Fx.PageIn(page, _previous is null || order.IndexOf(key) >= order.IndexOf(_previous) ? 1 : -1);
         _previous = key;
         if (page is IDuckPage p2) p2.OnShown();
@@ -276,6 +238,8 @@ public partial class MainWindow : Window
     {
         StatusCard.Visibility = Visibility.Visible;
         CardTitle.Text = title;
+        StatusCard.ToolTip = text;
+        CardText.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
         CardText.Text = text;
         CardRight.Text = right;
         CardProgress.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
@@ -284,7 +248,6 @@ public partial class MainWindow : Window
         Fx.Pulse(CardDot, pulse);
     }
 
-    private void OnAccount(object sender, RoutedEventArgs e) => AccountClicked?.Invoke();
 
     public bool DucksAnimate { get => _flock.Animate; set => _flock.Animate = value; }
 

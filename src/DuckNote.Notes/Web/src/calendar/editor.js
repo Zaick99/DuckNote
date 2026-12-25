@@ -2,7 +2,7 @@
 // legame con un host o un apparato della mappa, appunti. Si lavora su una copia: la voce cambia
 // solo con Salva.
 
-import { h, icon, fill } from '../common/dom.js';
+import { h, icon, fill, focusByKey } from '../common/dom.js';
 import { ui as uiIcons } from '../common/icons.js';
 import { shake } from '../common/motion.js';
 import { KINDS, reminderLabel, parseDay, parseTime, longDay } from './model.js';
@@ -58,7 +58,9 @@ export function editor(draft, options) {
     onclick: () => chooseKind(kind.id),
   }, h('span', { class: 'dc-kind-icon' }, icon(kindIcon(kind.id), 14)), h('span', {}, kind.label)));
   const kinds = h('div', { class: 'dc-kinds', role: 'radiogroup', 'aria-label': 'Tipo' }, kindButtons);
+  kinds.addEventListener('keydown', (event) => focusByKey(event, kindButtons, 'both')?.click());
   const markKind = () => kindButtons.forEach((button, i) => {
+    button.tabIndex = KINDS[i].id === draft.kind ? 0 : -1;
     button.classList.toggle('on', KINDS[i].id === draft.kind);
     button.setAttribute('aria-checked', String(KINDS[i].id === draft.kind));
   });
@@ -317,6 +319,12 @@ export function linkPicker(popups, anchor, { hosts, devices }, choose) {
     fill(list, rows);
   };
   field.addEventListener('input', render);
+  el.addEventListener('keydown', (event) => {
+    // Inizio e Fine restano al cursore mentre si scrive nel campo.
+    if (event.target !== field || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      focusByKey(event, list.querySelectorAll('button'));
+    }
+  });
   field.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();

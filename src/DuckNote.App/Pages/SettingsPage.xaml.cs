@@ -153,6 +153,16 @@ public partial class SettingsPage : UserControl, IDuckPage
         ShowFacts();
     }
 
+    private void OnColumnsSize(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is not Grid panel || panel.Children.Count != 2) return;
+        bool stack = WorkspaceLayout.StackSettings(e.NewSize.Width);
+        Grid.SetColumnSpan(panel.Children[0], stack ? 3 : 1);
+        Grid.SetRow(panel.Children[1], stack ? 1 : 0);
+        Grid.SetColumn(panel.Children[1], stack ? 0 : 2);
+        Grid.SetColumnSpan(panel.Children[1], stack ? 3 : 1);
+    }
+
     private void OnSection(object sender, RoutedEventArgs e)
     {
         // parte anche durante InitializeComponent (radio preselezionato): i pannelli possono essere null

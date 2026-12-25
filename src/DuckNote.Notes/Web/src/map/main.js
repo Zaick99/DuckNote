@@ -2,13 +2,13 @@
 // Tutto quello che la finestra chiede passa da window.dm (InvokeScript / ExecuteScriptAsync);
 // tutto quello che la mappa dice alla finestra passa da send(): un messaggio JSON per volta.
 
-import { h, icon, fill, typingIn, modKey, isMac, shortcut } from '../common/dom.js';
+import { h, icon, fill, typingIn, modKey, isMac, shortcut, focusByKey } from '../common/dom.js';
 import { ui as uiIcons, kinds as kindIcons } from '../common/icons.js';
 import { GRID, KIND, PORTED, BAY_KINDS, mapVlans, boundsOf, centerOf, normalizeDoc, sizeOf, kindFromScan, freePort, portLabel, physical, linkAtPort, hostKey } from './model.js';
 import { Store, snap } from './store.js';
 import { Scene } from './scene.js';
 import { Pointer } from './interact.js';
-import { Popups } from '../common/popups.js';
+import { Popups, showToast } from '../common/popups.js';
 import { kindPicker } from './picker.js';
 import { Library, segments, toolButton, textButton } from './panels.js';
 import { Inspector, fromNetwork, knowRow } from './inspector.js';
@@ -97,6 +97,9 @@ const libraryToggle = toolButton(uiIcons.library, 'Mostra o nascondi la libreria
 libraryToggle.setAttribute('aria-controls', 'dm-library');
 // in vista le mappe della nota sono schede, come in Vantage; in modifica il menu col nome
 const mapTabs = h('nav', { class: 'dm-map-tabs', 'aria-label': 'Le mappe della nota' });
+mapTabs.addEventListener('keydown', (event) => {
+  if (!event.target.classList.contains('add')) focusByKey(event, mapTabs.querySelectorAll('.dm-map-tab:not(.add)'), 'horizontal');
+});
 const mapButton = h('button', { class: 'dm-tool wide dm-map-button dm-press', type: 'button', title: 'Le mappe della nota' },
   icon(uiIcons.map, 15), h('span', { class: 'dm-map-name' }), icon(uiIcons.down, 12));
 mapButton.addEventListener('click', () => (popups.current?.anchor === mapButton ? popups.close() : mapMenu()));
@@ -292,7 +295,8 @@ const zoom = h('div', { class: 'dm-zoom' },
   toolButton(uiIcons.add, `Ingrandisci (${shortcut('+')})`, () => zoomBy(1.25)),
   textButton(null, 'Adatta', `Adatta alla finestra (${shortcut('0')})`, () => fitAll(), { class: 'dm-tool wide dm-press dm-fit' }));
 
-const statusLine = h('div', { class: 'dm-statusline' });
+const statusLine = h('div', { class: 'dm-statusbar' });
+const toastLayer = h('div', { class: 'dm-toasts', role: 'status' });
 
 const emptyAdd = h('button', { class: 'dm-button primary dm-press', type: 'button', onclick: () => addHosts(store.hosts) });
 const emptyScan = h('button', { class: 'dm-button dm-press', type: 'button', onclick: () => send({ t: 'network' }) }, icon(uiIcons.network, 14), h('span', {}, 'Analizza la rete'));
@@ -316,7 +320,7 @@ function covered() {
   return !editing && !overview.el.hidden && !app.classList.contains('inspecting') ? overview.el.getBoundingClientRect().width + 24 : 0;
 }
 
-stage.append(empty, overview.el, inspector.el, zoom, statusLine);
+stage.append(empty, overview.el, inspector.el, zoom, h('div', { class: 'dm-statusline' }, statusLine, toastLayer));
 app.append(toolbar, h('div', { class: 'dm-main' }, library.el, stage));
 pressable(document.body);
 
@@ -426,7 +430,8 @@ function showTabs() {
       oncontextmenu: (event) => {
         event.preventDefault();
         if (item.id !== store.map.id) switchMap(item.id);
-        mapMenu(event.currentTarget);
+        // switchMap ricrea i pulsanti: il menu e il ritorno con Esc seguono quello nuovo.
+        mapMenu(mapTabs.querySelector('.on'));
       },
     }, item.name)),
     damaged ? null : h('button', { class: 'dm-map-tab add', type: 'button', title: 'Una mappa nuova nella nota', onclick: () => editThen(newMap) }, '+ Nuova mappa'));
@@ -474,16 +479,9 @@ function showEmpty() {
   empty.hidden = !blank;
 }
 
-// un avviso che passa, in fondo a destra (una porta gia' occupata, un cavo spostato)
-let passing = null;
-let passingTimer = 0;
+// Un avviso che passa: separato dai contatori che si aggiornano anche mentre lo si legge.
 function hint(text, tone = 'ok') {
-  passing = { text, tone };
-  clearTimeout(passingTimer);
-  passingTimer = setTimeout(() => {
-    passing = null;
-    showStatus();
-  }, 3600);
+  showToast(toastLayer, text, { className: 'dm-status-pass', tone, duration: 3600 });
   showStatus();
 }
 
@@ -530,8 +528,7 @@ function showStatus() {
     }, h('span', { class: 'dm-explore-ready', 'aria-hidden': 'true' }), 'Esplorazione finita: rivedi') : null,
     sel > 1 ? h('span', {}, `${sel} selezionati`) : null,
     mode === 'connect' ? h('span', { class: 'dm-status-hint' }, 'Trascina da un apparato all\'altro per collegarli. Esc per tornare a Sposta.') : null,
-    mode === 'zone' ? h('span', { class: 'dm-status-hint' }, 'Trascina sulla mappa per disegnare la zona. Esc per annullare.') : null,
-    passing ? h('span', { class: `dm-status-pass ${passing.tone}` }, passing.text) : null);
+    mode === 'zone' ? h('span', { class: 'dm-status-hint' }, 'Trascina sulla mappa per disegnare la zona. Esc per annullare.') : null);
 }
 
 /**
@@ -2519,6 +2516,7 @@ window.dm = {
     saveTimer = 0;
     popups.close();
     pointer.cancel();
+    toastLayer.replaceChildren();
     damaged = !!options.readonly;
     store.readonly = true;
     editing = false;
@@ -2717,6 +2715,7 @@ window.dm = {
     saveTimer = 0;
     popups.close();
     pointer.cancel();
+    toastLayer.replaceChildren();
     clip = null;
     damaged = false;
     clearTimeout(exploring?.timer);

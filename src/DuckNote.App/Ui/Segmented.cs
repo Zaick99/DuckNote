@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -56,6 +57,25 @@ public static class Seg
         Find(content, radios);
         var st = new State(host, pill, radios);
         host.Tag = st;
+        host.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Source is not RadioButton current || Keyboard.Modifiers != ModifierKeys.None) return;
+            var choices = radios.Where(r => r.IsEnabled && r.IsVisible && r.GroupName == current.GroupName).ToArray();
+            int index = Array.IndexOf(choices, current);
+            if (index < 0) return;
+            int next = e.Key switch
+            {
+                Key.Left => (index + choices.Length - 1) % choices.Length,
+                Key.Right => (index + 1) % choices.Length,
+                Key.Home => 0,
+                Key.End => choices.Length - 1,
+                _ => -1
+            };
+            if (next < 0) return;
+            e.Handled = true;
+            choices[next].IsChecked = true;
+            choices[next].Focus();
+        };
         foreach (var r in radios)
             r.Checked += (_, _) => Move(st, r, immediate: false);
         host.SizeChanged += (_, _) => Move(st, radios.FirstOrDefault(x => x.IsChecked == true), immediate: true);

@@ -2,9 +2,35 @@
 // con un clic fuori. Compaiono come i popup delle app (scala 0,96 -> 1, 200 ms) e se ne vanno
 // in 150 ms.
 
-import { h, icon } from './dom.js';
+import { h, icon, focusByKey } from './dom.js';
 import { ui as uiIcons } from './icons.js';
 import { show, hide, shake } from './motion.js';
+
+/** Un solo messaggio breve per volta; resta leggibile mentre si raggiungono i comandi. */
+export function showToast(layer, text, { className, tone = 'info', undo, duration = 6000 }) {
+  let timer;
+  const close = () => {
+    clearTimeout(timer);
+    el.inert = true;
+    hide(el, { dy: 8, ms: 160, done: () => el.remove() });
+  };
+  const el = h('div', { class: `dm-toast ${className} ${tone}` },
+    icon(tone === 'crit' ? uiIcons.warn : tone === 'ok' ? uiIcons.check : uiIcons.info),
+    h('span', { class: `${className}-text` }, text),
+    undo ? h('button', { class: 'dm-link-button', type: 'button', onclick: () => { close(); undo(); } }, 'Annulla') : null,
+    h('button', { class: 'dm-notice-close', type: 'button', title: 'Chiudi avviso', 'aria-label': 'Chiudi avviso', onclick: close }, icon(uiIcons.close, 14)));
+  const resume = () => {
+    clearTimeout(timer);
+    if (!el.inert && !el.matches(':hover, :focus-within')) timer = setTimeout(close, duration);
+  };
+  el.addEventListener('pointerenter', () => clearTimeout(timer));
+  el.addEventListener('focusin', () => clearTimeout(timer));
+  el.addEventListener('pointerleave', resume);
+  el.addEventListener('focusout', resume);
+  layer.replaceChildren(el);
+  show(el, { dy: 10, ms: 240 });
+  resume();
+}
 
 export class Popups {
   constructor(root) {
@@ -18,11 +44,8 @@ export class Popups {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        this.close();
-      } else if (this.current.keys?.(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+        this.close(true);
+      } else this.current.keys?.(event);
     }, true);
     window.addEventListener('blur', () => this.close());
     window.addEventListener('resize', () => this.close());
@@ -32,13 +55,15 @@ export class Popups {
     return this.current != null;
   }
 
-  close() {
+  close(restoreFocus = false) {
     const open = this.current;
     if (!open) return;
     this.current = null;
     open.anchor?.classList?.remove('open');
     hide(open.el, { scale: 0.97, dy: 4, done: () => open.el.remove() });
     open.onClose?.();
+    open.el.inert = true;
+    if (restoreFocus) open.trigger?.focus({ preventScroll: true });
   }
 
   /**
@@ -77,7 +102,8 @@ export class Popups {
     this.close();
     const anchor = where instanceof Element ? where : null;
     anchor?.classList.add('open');
-    this.current = { el, anchor, ...extra };
+    const trigger = anchor instanceof HTMLButtonElement ? anchor : document.activeElement;
+    this.current = { el, anchor, trigger, ...extra };
     this.place(el, where, extra.band ?? null);
   }
 
@@ -124,21 +150,21 @@ export class Popups {
       item.swatch ? h('span', { class: 'dm-menu-swatch', style: { background: item.swatch } }) : null,
       h('span', { class: 'dm-menu-label' }, item.label),
       item.hint ? h('span', { class: 'dm-menu-hint' }, item.hint) : null);
-      row.addEventListener('pointerenter', () => row.focus({ preventScroll: true }));
+      row.addEventListener('pointermove', () => row.focus({ preventScroll: true }));
       rows.push(row);
       el.append(row);
     }
-    const enabled = () => rows.filter((row) => !row.disabled);
+    const trigger = where instanceof HTMLButtonElement ? where : null;
     this.open(el, where, {
       keys: (event) => {
-        const list = enabled();
-        const index = list.indexOf(document.activeElement);
-        if (event.key === 'ArrowDown') list[(index + 1) % list.length]?.focus();
-        else if (event.key === 'ArrowUp') list[(index - 1 + list.length) % list.length]?.focus();
-        else return false;
-        return true;
+        if (event.key === 'Tab') this.close(true); // poi Tab prosegue dal pulsante
+        else focusByKey(event, rows);
       },
+      onClose: () => trigger?.setAttribute('aria-expanded', 'false'),
     });
+    trigger?.setAttribute('aria-haspopup', 'menu');
+    trigger?.setAttribute('aria-expanded', 'true');
+    if (trigger?.matches(':focus-visible')) rows.find((row) => !row.disabled)?.focus();
     return el;
   }
 

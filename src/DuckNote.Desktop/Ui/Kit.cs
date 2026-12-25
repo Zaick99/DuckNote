@@ -194,6 +194,15 @@ public static class Kit
         grid.Children.Add(left);
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
+        grid.RowDefinitions = new RowDefinitions("Auto,Auto");
+        grid.SizeChanged += (_, e) =>
+        {
+            bool stack = DuckNote.Notes.Status.WorkspaceLayout.StackSettings(e.NewSize.Width);
+            Grid.SetColumnSpan(left, stack ? 3 : 1);
+            Grid.SetRow(right, stack ? 1 : 0);
+            Grid.SetColumn(right, stack ? 0 : 2);
+            Grid.SetColumnSpan(right, stack ? 3 : 1);
+        };
         return grid;
     }
 

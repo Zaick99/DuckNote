@@ -44,7 +44,7 @@ For Windows and macOS. One file, nothing to install.
 
 ## Quick start
 
-1. **Choose how you work.** At the first start a notification asks how much
+1. **Choose how you work.** After the initial vault prompt, a notification asks how much
    DuckNote does by itself: **Solo appunti** (it only writes), **Controlli
    manuali** (hosts are checked when you ask; the default) or **Monitoraggio**
    (an address typed in the text, `192.168.1.10` or `nas.example.local`, turns
@@ -135,11 +135,10 @@ system, illustrations in the style of the duck.
 | Where | What is there |
 |---|---|
 | top left | the traffic lights and the button that **hides the sidebar** (`F9`) |
-| top, middle | while a sheet is open, the **formatting bar**: it lives in the title strip, so the sheet gets the whole height |
-| top right | a dot that tells whether the note is saved (orange: changes waiting, green: on disk), the version, the **padlock** (lock now, or set up encryption), the **Impostazioni** gear (pressed again, it goes back to where you were), day/night |
-| sidebar, top | **DuckNote**, then the user: the account's full name, `user su computer`, a picture chosen among 26 dressed-up ducks by the first letter of the name, and the state of the vault. A click opens a menu: lock the note or quit — without encryption, it offers to set it up |
-| sidebar | **Rete** (Network), with the number of hosts down (red) and up (green); **Mappa** (Map), with the number of devices drawn; **Calendario** (Calendar), with the items of today and those late (red) |
-| sidebar, middle | **Libri** (Books): the books, each on a tile of its own colour, with its sheets in the same colour and their H1/H2 titles always at hand — what is folded stays folded at the next start; 🔍 searches them, the book button adds a book, + a sheet; a book or a sheet dragged up or down changes place, a sheet also into another book |
+| top, middle | **Fogli**, **Rete**, **Mappa** and **Calendario**. The tabs stay visible when the sidebar is hidden. Use Left/Right or Home/End while a tab has focus. |
+| top right | save status, **Vai a** (search for sheets and commands), **padlock** (vault and quit), **Impostazioni** (press again to go back) and day/night. Wider windows also show the version and secondary counts. |
+| below the tabs | the formatting bar, only while a sheet is open |
+| sidebar | **Libri** (Books): the books, each on a tile of its own colour, with its sheets in the same colour and their H1/H2 titles always at hand — what is folded stays folded at the next start; 🔍 searches them, the book button adds a book, + a sheet; a book or a sheet dragged up or down changes place, a sheet also into another book |
 | sidebar, bottom | the monitoring card, with the button that checks the hosts of the note |
 | the rest | the open sheet, or the **Rete**, **Mappa**, **Calendario** or **Impostazioni** page |
 
@@ -159,13 +158,10 @@ its cables behind them; the calendar day by day; the hosts of **Rete** in a
 cascade, and those a running scan finds slide in one by one. With *Reduce
 motion* on in the system, nothing moves.
 
-**Notifications look like the cards of the map, and have no buttons.** A tab
-says what they are about — **Rete**, **Promemoria**, **Calendario**,
-**Aggiornamento**, **Errore** — and when, in the colour of the news; below, a
-coloured line, the icon on its tile, the title and the text. **A click on the
-notification takes you to what it is about** (the host in **Rete**, the item
-in the calendar, the update in the settings); **×** closes it. The extra
-actions of a reminder — **Fatto**, **Rimanda** — are in its right-click menu.
+**Notifications show the source and time above the message.** Select the
+message to open the related page, **×** to dismiss it or **Azioni** for
+choices such as **Fatto** and **Rimanda**. Right-click still works. A timed
+notification stays open while the pointer or keyboard focus is inside it.
 A reminder whose item is done, wherever it is marked, goes away by itself, and
 one put off with **Rimanda** comes back even if the note was locked in the
 meantime; the summary of the calendar is said once a day, and comes back only
@@ -173,14 +169,6 @@ with something new.
 
 While locked, the whole window is one colour and asks for the password in
 place; only the version and day/night stay on top.
-
-<div align="center">
-
-<img src="assets/readme/avatars.png" alt="The 26 dressed-up ducks, one per initial" width="900">
-
-*The user's picture: one duck per initial, A to Z.*
-
-</div>
 
 ---
 
@@ -986,7 +974,7 @@ The first start asks how to keep the note, with two visible choices:
 **Scrivi in chiaro** (plain file, no password) or **Proteggi con password**.
 The second explains that a lost password cannot be recovered before the final
 **Attiva cifratura**, then goes back to the sheet with the cursor where it was.
-Later: **Impostazioni › Cassaforte** (vault), the padlock or the user menu. The
+Later: **Impostazioni › Cassaforte** (vault), or the padlock menu. The
 vault has three states, named the same everywhere: **In chiaro**, **Cifrata e
 aperta** (encrypted on disk, key in memory), **Bloccata**.
 
@@ -1179,7 +1167,7 @@ dotnet publish src/DuckNote.App -c Release -r win-x64 --self-contained true `
 The installer, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
 ```powershell
-ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.46 /DSourceExe=..\dist\DuckNote.exe
+ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.47 /DSourceExe=..\dist\DuckNote.exe
 ```
 
 The Mac application, as `DuckNote.app` in a disk image (ad-hoc signed when
@@ -1188,7 +1176,7 @@ built on a Mac; elsewhere the same bundle comes out in a zip). The script sets
 set it yourself for other builds of `src/DuckNote.Desktop`:
 
 ```bash
-packaging/macos/build-app.sh osx-arm64 0.0.46 dist    # or osx-x64
+packaging/macos/build-app.sh osx-arm64 0.0.47 dist    # or osx-x64
 ```
 
 Two small web bundles are built into the applications and kept in the

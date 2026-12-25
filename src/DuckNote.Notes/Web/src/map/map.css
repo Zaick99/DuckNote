@@ -336,9 +336,6 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-jack-alert.crit { animation: dm-jack-blink 0.8s ease-in-out infinite; }
 @keyframes dm-jack-blink { 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .dm-jack-alert.warn, .dm-jack-alert.crit { animation: none; } }
-.dm-status-pass { font-weight: 600; }
-.dm-status-pass.ok { color: var(--vt-ok-text); }
-.dm-status-pass.crit { color: var(--vt-crit-text); }
 /* il riquadro della porta col mouse sopra (come l'HoverCard di Vantage) */
 .dm-port-tip { position: absolute; left: 0; top: 0; z-index: 30; width: 224px; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--vt-line); border-radius: 8px; background: var(--vt-panel); color: var(--vt-ink); font: 12px/17px var(--font-text); box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08); pointer-events: none; }
 .dm-port-tip[hidden] { display: none; }
@@ -387,8 +384,9 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-zoom-value { min-width: 48px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--c-LabelSecondary); font: 600 11.5px var(--font-mono); cursor: default; }
 .dm-zoom-value:hover { background: var(--c-BgHover); color: var(--c-Label); }
 
-.dm-statusline { position: absolute; right: 16px; bottom: 16px; justify-content: flex-end; display: flex; align-items: center; gap: 12px; color: var(--c-LabelTertiary); font-size: 11.5px; pointer-events: none; max-width: calc(100% - 260px); white-space: nowrap; overflow: hidden; }
-.dm-statusline > * { display: inline-flex; align-items: center; gap: 6px; }
+.dm-statusline .dm-toasts { bottom: 58px; }
+.dm-statusbar { position: absolute; right: 16px; bottom: 16px; justify-content: flex-end; display: flex; align-items: center; gap: 12px; color: var(--c-LabelTertiary); font-size: 11.5px; pointer-events: none; max-width: calc(100% - 260px); white-space: nowrap; overflow: hidden; }
+.dm-statusbar > * { display: inline-flex; align-items: center; gap: 6px; }
 .dm-status-down { color: var(--c-Red); font-weight: 600; }
 .dm-status-hint { color: var(--c-AccentInk); }
 
@@ -938,7 +936,8 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
   .dm-toolbar .dm-button.small { padding-inline: 6px; }
   .dm-toolbar .dm-tool.wide { padding-inline: 6px; }
   .dm-zoom .dm-edit-toggle { padding-inline: 6px; }
-  .dm-statusline { bottom: 56px; max-width: calc(100% - 32px); }
+  .dm-statusline .dm-toasts { bottom: 84px; }
+  .dm-statusbar { bottom: 56px; max-width: calc(100% - 32px); }
 }
 
 /* la scheda in vista: i campi diventano testo, quelli vuoti spariscono */
