@@ -312,14 +312,13 @@
                               HorizontalAlignment="Left" TextElement.Foreground="{TemplateBinding Foreground}"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                    IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
-              <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
-                      BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="3" Margin="0,4,0,8"
-                      MinWidth="{TemplateBinding ActualWidth}" MaxHeight="320">
-                <Border.Effect>
-                  <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.35" Color="Black"/>
-                </Border.Effect>
-                <ScrollViewer><ItemsPresenter/></ScrollViewer>
-              </Border>
+              <Grid Margin="0,4,0,8" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="320">
+                <Border Style="{DynamicResource MenuShade}"/>
+                <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
+                        BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="3">
+                  <ScrollViewer><ItemsPresenter/></ScrollViewer>
+                </Border>
+              </Grid>
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>

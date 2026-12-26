@@ -3556,5 +3556,7 @@
  "Prima di una modifica fatta altrove": "Before a change made elsewhere",
  "1 voce resta fuori: il calendario è pieno.": "1 event is left out: the calendar is full.",
  "Il calendario è pieno: tiene al massimo 5000 voci": "The calendar is full: it holds up to 5,000 events",
- "{0} voci restano fuori: il calendario ne tiene al massimo 5000.": "{0} events are left out: the calendar holds up to 5,000."
+ "{0} voci restano fuori: il calendario ne tiene al massimo 5000.": "{0} events are left out: the calendar holds up to 5,000.",
+ "Si calcola…": "Calculating…",
+ "Ripristina": "Restore"
 }

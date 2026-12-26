@@ -207,33 +207,61 @@
     </Setter>
   </Style>
 
-  <!-- ===== Semafori della finestra (chiudi / riduci / ingrandisci) ===== -->
-  <Style x:Key="TrafficBtn" TargetType="Button">
-    <Setter Property="Width" Value="12"/>
-    <Setter Property="Height" Value="12"/>
-    <Setter Property="Margin" Value="0,0,8,0"/>
-    <Setter Property="Cursor" Value="Arrow"/>
+  <!-- ===== Riduci, ingrandisci e chiudi: i tasti di Windows, coi segni del suo font delle icone =====
+       Alti quanto la fascia del titolo e larghi 46, come nelle app di Windows. Tag e' il raggio
+       dell'angolo: il tasto Chiudi segue quello della finestra (MainWindow.OnStateChanged). -->
+  <Style x:Key="CaptionBtn" TargetType="Button">
+    <Setter Property="Width" Value="46"/>
     <Setter Property="Focusable" Value="False"/>
+    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+    <Setter Property="FontSize" Value="10"/>
+    <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+    <Setter Property="Background" Value="{DynamicResource BgHover}"/>
+    <Setter Property="Tag"><Setter.Value><CornerRadius>0</CornerRadius></Setter.Value></Setter>
     <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Grid>
-            <Ellipse x:Name="dot" Fill="{TemplateBinding Background}"/>
-            <ContentPresenter x:Name="gl" Margin="3" Opacity="0"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <Grid Background="Transparent">
+            <Border x:Name="over" Background="{TemplateBinding Background}" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Opacity="0"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="gl" Property="Opacity" Value="1"/>
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="dot" Property="Opacity" Value="0.7"/>
+              <Trigger.EnterActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.05"/></Storyboard></BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+              </Trigger.ExitActions>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <!-- con un'altra finestra davanti i segni si spengono, come nelle altre finestre -->
+      <DataTrigger Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+        <Setter Property="Foreground" Value="{DynamicResource LabelTertiary}"/>
+      </DataTrigger>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource Label}"/>
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{DynamicResource BgPressed}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="CaptionClose" TargetType="Button" BasedOn="{StaticResource CaptionBtn}">
+    <Setter Property="Background" Value="#E81123"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="White"/>
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="#F1707A"/>
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <!-- ===== Bottoni ===== -->
@@ -254,18 +282,27 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="b" CornerRadius="{StaticResource RControl}" Background="{TemplateBinding Background}"
-                  Padding="{TemplateBinding Padding}">
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-          </Border>
+          <Grid>
+            <Border CornerRadius="{StaticResource RControl}" Background="{TemplateBinding Background}"/>
+            <!-- il fondo del passaggio del mouse: arriva e se ne va sfumando -->
+            <Border x:Name="over" CornerRadius="{StaticResource RControl}" Background="{DynamicResource BgHover}" Opacity="0"/>
+            <Border Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            </Border>
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="b" Property="Background" Value="{DynamicResource BgHover}"/>
+              <Trigger.EnterActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+              </Trigger.EnterActions>
+              <Trigger.ExitActions>
+                <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="over" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/></Storyboard></BeginStoryboard>
+              </Trigger.ExitActions>
               <Setter Property="Foreground" Value="{DynamicResource Label}"/>
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="b" Property="Background" Value="{DynamicResource BgPressed}"/>
+              <Setter TargetName="over" Property="Background" Value="{DynamicResource BgPressed}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.4"/>
@@ -711,14 +748,13 @@
                               HorizontalAlignment="Left" TextElement.Foreground="{DynamicResource Label}"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                    IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
-              <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
-                      BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="3" Margin="0,4,0,8"
-                      MinWidth="{TemplateBinding ActualWidth}" MaxHeight="240">
-                <Border.Effect>
-                  <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.35" Color="Black"/>
-                </Border.Effect>
-                <ScrollViewer><ItemsPresenter/></ScrollViewer>
-              </Border>
+              <Grid Margin="0,4,0,8" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="240">
+                <Border Style="{DynamicResource MenuShade}"/>
+                <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
+                        BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="3">
+                  <ScrollViewer><ItemsPresenter/></ScrollViewer>
+                </Border>
+              </Grid>
             </Popup>
           </Grid>
         </ControlTemplate>
@@ -858,6 +894,18 @@
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Foreground" Value="{DynamicResource LabelSecondary}"/>
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+  </Style>
+
+  <!-- L'ombra dei menu sta su una lastra sotto, che non contiene le voci: attorno alle voci WPF la
+       ricalcolerebbe, tutta, a ogni riga che il mouse attraversa. -->
+  <Style x:Key="MenuShade" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
+    <Setter Property="CornerRadius" Value="{StaticResource RField}"/>
+    <Setter Property="Effect">
+      <Setter.Value>
+        <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.3" Color="Black"/>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <Style TargetType="ToolTip">

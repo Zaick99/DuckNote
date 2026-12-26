@@ -152,15 +152,45 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Costruisce e misura fuori schermo le pagine non ancora aperte, una per volta, a priorita'
-    /// ApplicationIdle: la prima apertura non paga la creazione del XAML durante l'animazione.
+    /// Costruisce e misura fuori schermo le pagine non ancora aperte: la prima apertura non paga la
+    /// creazione del XAML durante l'animazione. Ognuna tiene occupata la finestra per un attimo:
+    /// una per volta, e solo quando mouse e tastiera sono fermi da un secondo, cosi' DuckNote
+    /// appena aperto risponde subito.
     /// </summary>
     private void Prewarm()
     {
+        const int pause = 1000;
         var pending = _pages.Select(p => p.Key).Where(k => !_cache.ContainsKey(k)).ToList();
+        var touched = Environment.TickCount64;
+        var where = new Point(double.NaN, double.NaN);
+        void Touched(object sender, InputEventArgs e)
+        {
+            // WPF ripete il movimento anche a mouse fermo, quando cambia quello che ci sta sotto
+            if (e is MouseEventArgs mouse and not (MouseButtonEventArgs or MouseWheelEventArgs))
+            {
+                var now = mouse.GetPosition(this);
+                if (now == where) return;
+                where = now;
+            }
+            touched = Environment.TickCount64;
+        }
+        PreviewMouseMove += Touched;
+        PreviewMouseDown += Touched;
+        PreviewMouseWheel += Touched;
+        PreviewKeyDown += Touched;
+        var pace = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromMilliseconds(250) };
         void Next()
         {
-            if (pending.Count == 0) return;
+            if (_closed || pending.Count == 0)
+            {
+                pace.Stop();
+                PreviewMouseMove -= Touched;
+                PreviewMouseDown -= Touched;
+                PreviewMouseWheel -= Touched;
+                PreviewKeyDown -= Touched;
+                return;
+            }
+            if (Environment.TickCount64 - touched < pause) return;
             var key = pending[0];
             pending.RemoveAt(0);
             if (!_cache.ContainsKey(key))
@@ -186,9 +216,9 @@ public partial class MainWindow : Window
                     System.Diagnostics.Debug.WriteLine($"Prewarm '{key}': {ex}");
                 }
             }
-            Dispatcher.BeginInvoke(Next, DispatcherPriority.ApplicationIdle);
         }
-        Dispatcher.BeginInvoke(Next, DispatcherPriority.ApplicationIdle);
+        pace.Tick += (_, _) => Next();
+        pace.Start();
     }
 
     // ---------------------------------------------------------------- stato, account
@@ -348,5 +378,12 @@ public partial class MainWindow : Window
         Lock.Corners = new CornerRadius(Math.Max(0, Corners.TopLeft - 1));
         RootBorder.Margin = new Thickness(0);
         RootBorder.BorderThickness = new Thickness(full ? 0 : 1);
+
+        // i tasti di Windows: ingrandita, quello di mezzo la riporta com'era; Chiudi segue l'angolo
+        BtnClose.Tag = new CornerRadius(0, Math.Max(0, Corners.TopRight - 1), 0, 0);
+        BtnMax.Content = full ? "\uE923" : "\uE922";
+        string says = full ? L.T("Ripristina") : L.T("Ingrandisci");
+        BtnMax.ToolTip = says;
+        System.Windows.Automation.AutomationProperties.SetName(BtnMax, says);
     }
 }

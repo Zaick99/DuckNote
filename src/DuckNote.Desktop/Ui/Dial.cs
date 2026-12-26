@@ -1,10 +1,8 @@
 using Avalonia;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
-using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DuckNote.Notes.Status;
@@ -14,7 +12,7 @@ namespace DuckNote.Desktop.Ui;
 /// <summary>
 /// Il quadrante del monitoraggio: attorno, quanto manca al prossimo giro (o a che punto e' il
 /// controllo); al centro i secondi; dietro, un radar che gira finche' si sorveglia. Fermo, respira
-/// piano. Il radar lo muove il compositore; fuori vista e con «riduci movimento» non gira niente.
+/// piano. Il radar gira con gli altri sottofondi (<see cref="Ambient"/>); fuori vista e con «riduci movimento» non gira niente.
 /// </summary>
 public sealed class Dial : Panel
 {
@@ -33,11 +31,13 @@ public sealed class Dial : Panel
     private TimeSpan _pace = TimeSpan.FromMinutes(1);
     private double _progress;
     private string _moving = string.Empty;
+    private long _due;
+    private long _beaten;
 
     public Dial()
     {
         Width = Height = Side;
-        IsHitTestVisible = false;
+        Background = Brushes.Transparent;
         _text.Bind(TextBlock.ForegroundProperty, _text.GetResourceObservable("Label"));
         _text.FontFeatures = FontFeatureCollection.Parse("tnum");
         Children.AddRange([_sweep, _ring, _text, _glyph]);
@@ -63,6 +63,7 @@ public sealed class Dial : Panel
             _homes = [];
             _moving = string.Empty;
             _clock.Stop();
+            Ambient.Stop(this);
         };
         Tone("Gray");
     }
@@ -81,6 +82,7 @@ public sealed class Dial : Panel
         _mood = mood;
         _next = next;
         _pace = pace;
+        _clock.Interval = Tick(pace);
         _progress = progress;
         Tone(tone);
 
@@ -108,6 +110,9 @@ public sealed class Dial : Panel
         Sync();
     }
 
+    /// <summary>Ogni quanto si ritocca l'anello: su un giro lungo si muove piano, e bastano quattro volte al secondo.</summary>
+    private static TimeSpan Tick(TimeSpan pace) => TimeSpan.FromMilliseconds(Math.Clamp(pace.TotalMilliseconds / 200, 100, 250));
+
     private double Remaining() => _mood == MonitorMood.Waiting && _next is { } next && _pace > TimeSpan.Zero
         ? Math.Clamp((next - DateTime.UtcNow) / _pace, 0, 1)
         : 0;
@@ -130,13 +135,33 @@ public sealed class Dial : Panel
         {
             _text.Text = text;
             _text.FontSize = text.Length > 3 ? 10.5 : 13;
-
-            // ogni secondo e' un battito leggero, non uno scatto
-            if (_mood == MonitorMood.Waiting && !Motion.IsRunning((_text, "pop")))
-            {
-                Motion.Tween((_text, "beat"), 0.55, 1, 260, value => _text.Opacity = value);
-            }
+            _beaten = Environment.TickCount64;
         }
+    }
+
+    /// <summary>
+    /// Il passo del quadrante, col radar: l'anello, i secondi e il loro battito si muovono nello
+    /// stesso istante, cosi' la finestra si ridisegna una volta sola per tutti.
+    /// </summary>
+    private void Along()
+    {
+        if (_mood != MonitorMood.Waiting)
+        {
+            _text.Opacity = 1;
+            return;
+        }
+
+        long now = Environment.TickCount64;
+
+        if (now >= _due)
+        {
+            _due = now + (long)Tick(_pace).TotalMilliseconds;
+            Step();
+        }
+
+        // ogni secondo e' un battito leggero, non uno scatto
+        double gone = Math.Min(1, (now - _beaten) / 260.0);
+        _text.Opacity = 1 - (0.45 * Math.Pow(1 - gone, 3));
     }
 
     private void Tone(string tone)
@@ -155,7 +180,7 @@ public sealed class Dial : Panel
 
     private void OnHome(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty)
+        if (Ambient.Concerns(e.Property))
         {
             Dispatcher.UIThread.Post(Sync, DispatcherPriority.Render);
         }
@@ -163,16 +188,7 @@ public sealed class Dial : Panel
 
     private void Sync()
     {
-        bool seen = IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not null;
-
-        if (seen && _mood == MonitorMood.Waiting)
-        {
-            _clock.Start();
-        }
-        else
-        {
-            _clock.Stop();
-        }
+        bool seen = Ambient.IsSeen(this);
 
         string wanted = !seen || Motion.Still ? string.Empty : _mood switch
         {
@@ -181,37 +197,46 @@ public sealed class Dial : Panel
             _ => "rest"
         };
 
+        // a effetti spenti il radar non gira, e i secondi li porta avanti il loro orologio
+        if (seen && _mood == MonitorMood.Waiting && wanted.Length == 0)
+        {
+            _clock.Start();
+        }
+        else
+        {
+            _clock.Stop();
+        }
+
         if (wanted == _moving || ElementComposition.GetElementVisual(_sweep) is not { } sweep || ElementComposition.GetElementVisual(_ring) is not { } ring)
         {
             return;
         }
 
         _moving = wanted;
-        sweep.StopAnimation("RotationAngle");
-        ring.StopAnimation("Opacity");
+        Ambient.Stop(this);
         ring.Opacity = 1;
+        _text.Opacity = 1;
         bool turning = wanted is "watch" or "check";
         Motion.Tween((_sweep, "fade"), _sweep.Opacity, turning ? 1 : 0, 240, value => _sweep.Opacity = value);
 
         if (turning)
         {
-            ScalarKeyFrameAnimation turn = sweep.Compositor.CreateScalarKeyFrameAnimation();
-            turn.InsertKeyFrame(0, 0f, new LinearEasing());
-            turn.InsertKeyFrame(1, (float)(2 * Math.PI), new LinearEasing());
-            turn.Duration = TimeSpan.FromMilliseconds(wanted == "check" ? 1300 : 3600);
-            turn.IterationBehavior = AnimationIterationBehavior.Forever;
+            double lap = wanted == "check" ? 1300 : 3600;
+            double from = sweep.RotationAngle;
             sweep.CenterPoint = new Vector3D(Side / 2, Side / 2, 0);
-            sweep.StartAnimation("RotationAngle", turn);
+            Ambient.Run(this, ms =>
+            {
+                sweep.RotationAngle = (float)((from + (ms / lap * 2 * Math.PI)) % (2 * Math.PI));
+                Along();
+            });
         }
         else if (wanted == "rest")
         {
-            ScalarKeyFrameAnimation breath = ring.Compositor.CreateScalarKeyFrameAnimation();
-            breath.InsertKeyFrame(0, 1f);
-            breath.InsertKeyFrame(0.5f, 0.35f, new SineEaseInOut());
-            breath.InsertKeyFrame(1, 1f, new SineEaseInOut());
-            breath.Duration = TimeSpan.FromMilliseconds(3200);
-            breath.IterationBehavior = AnimationIterationBehavior.Forever;
-            ring.StartAnimation("Opacity", breath);
+            Ambient.Run(this, ms =>
+            {
+                double phase = ms % 3200 / 1600;
+                ring.Opacity = (float)(1 - (0.65 * Curves.SineInOut(phase <= 1 ? phase : 2 - phase)));
+            });
         }
     }
 

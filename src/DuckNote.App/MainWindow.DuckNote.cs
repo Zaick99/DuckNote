@@ -113,8 +113,11 @@ public partial class MainWindow
         _duckRest.Tick += (_, _) =>
         {
             _duckRest.Stop();
-            DucksAnimate = _ws.Settings.DuckBackground;
+            DucksAnimate = DucksWanted;
         };
+        Activated += (_, _) => DucksAnimate = DucksWanted;
+        Deactivated += (_, _) => DucksAnimate = false;
+        StateChanged += (_, _) => DucksAnimate = DucksWanted;
 
         PreviewKeyDown += OnShortcut;
         AccountMenu.PreviewKeyDown += (_, e) =>
@@ -1124,7 +1127,7 @@ public partial class MainWindow
             Down = down,
             Total = all
         });
-        StatusCard.Show(session.IsRunning ? face with { Tip = session.Message } : face, _ws.NextCheck, Math.Max(10, _ws.Settings.MonitorIntervalSec), session.Progress);
+        StatusCard.Show(face.ShowsStop ? face with { Tip = session.Message } : face, _ws.NextCheck, Math.Max(10, _ws.Settings.MonitorIntervalSec), session.Progress);
     }
 
     private void Announce(Scanning.ScanEnd end, string message)
@@ -1241,6 +1244,13 @@ public partial class MainWindow
     public void RebuildDucks()
     {
         _flock.Configure(_ws.Settings.DuckBackground, _ws.Settings.DuckCount, _ws.Settings.DuckOpacity / 100.0);
-        DucksAnimate = _ws.Settings.DuckBackground;
+        DucksAnimate = DucksWanted;
     }
+
+    /// <summary>
+    /// Le papere si muovono solo se la finestra e' quella in uso, se Windows non chiede meno
+    /// movimento, e se c'e' una scheda grafica a disegnarle: in desktop remoto o in una macchina
+    /// virtuale (livello 0) il disegno lo fa il processore, e restano ferme.
+    /// </summary>
+    private bool DucksWanted => _ws.Settings.DuckBackground && !_shutDown && !Motion.Still && RenderCapability.Tier >> 16 > 0 && Ambient.IsInUse(this);
 }

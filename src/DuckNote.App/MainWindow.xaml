@@ -106,7 +106,7 @@
        barra laterale e, quando la barra si nasconde, passa nel titolo accanto al marchio con le
        sole icone. La barra di formattazione occupa una riga della sola pagina Fogli.
 
-       La sidebar si nasconde (F9, o il pulsante accanto ai semafori) e tutta la finestra
+       La sidebar si nasconde (F9, o il pulsante accanto al marchio) e tutta la finestra
        resta al foglio: gli strati qui sotto sono sovrapposti, e MainWindow.Sidebar.cs li
        muove. Il contenuto cambia larghezza una volta sola e poi scivola, cosi' una nota
        lunga non si reimpagina a ogni fotogramma. -->
@@ -164,7 +164,7 @@
         <Border x:Name="SidebarBack" Background="{DynamicResource BgSidebar}" CornerRadius="11,0,0,11" Opacity="0"/>
       <Border Background="{DynamicResource BgSidebarGlass}" BorderBrush="{DynamicResource Separator}" BorderThickness="0,0,1,0" CornerRadius="11,0,0,11">
         <DockPanel>
-          <!-- la fascia dei semafori: i pulsanti stanno nello strato TitleLayer, sopra a tutto -->
+          <!-- la fascia del titolo: i pulsanti stanno nello strato TitleLayer, sopra a tutto -->
           <Border DockPanel.Dock="Top" Height="46"/>
           <ContentControl x:Name="SideNavHost" DockPanel.Dock="Top" Height="58" Margin="12,2,12,6" Focusable="False" VerticalContentAlignment="Top"/>
 
@@ -192,11 +192,10 @@
 
       <!-- Cassaforte e uscita -->
       <Popup x:Name="AccountMenu" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" PopupAnimation="Fade">
+        <Grid Width="250" Margin="10,4,10,14">
+        <Border Style="{DynamicResource MenuShade}" CornerRadius="12"/>
         <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource Separator}" BorderThickness="1"
-                CornerRadius="12" Padding="6" Width="250" Margin="10,4,10,14">
-          <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.18" Color="Black"/>
-          </Border.Effect>
+                CornerRadius="12" Padding="6">
             <StackPanel KeyboardNavigation.DirectionalNavigation="Cycle">
             <TextBlock x:Name="MenuTitle" FontWeight="SemiBold" Foreground="{DynamicResource Label}" Margin="10,8,10,0"/>
             <TextBlock x:Name="MenuText" Style="{StaticResource TxtCaption}" TextWrapping="Wrap" Margin="10,3,10,8"/>
@@ -222,6 +221,7 @@
             </Button>
           </StackPanel>
         </Border>
+        </Grid>
       </Popup>
 
       <!-- il menu delle sezioni: dichiarato qui, MainWindow.Nav.cs lo mette nella barra laterale o nel titolo -->
@@ -300,20 +300,12 @@
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Grid HorizontalAlignment="Left" Margin="16,0,14,0">
+        <Grid HorizontalAlignment="Left" Margin="12,0,14,0">
             <StackPanel x:Name="TitleLeft" Orientation="Horizontal">
-              <Button Style="{StaticResource TrafficBtn}" Background="{DynamicResource TLClose}" ToolTip="{ui:T 'Chiudi'}" Click="OnClose" VerticalAlignment="Center">
-                <Path Data="M 0,0 L 6,6 M 6,0 L 0,6" Stroke="{DynamicResource TrafficGlyph}" StrokeThickness="1.2" Stretch="Uniform" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-              </Button>
-              <Button Style="{StaticResource TrafficBtn}" Background="{DynamicResource TLMin}" ToolTip="{ui:T 'Riduci a icona'}" Click="OnMin" VerticalAlignment="Center">
-                <Path Data="M 0,3 L 7,3" Stroke="{DynamicResource TrafficMinGlyph}" StrokeThickness="1.2" Stretch="Uniform" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-              </Button>
-              <Button Style="{StaticResource TrafficBtn}" Background="{DynamicResource TLZoom}" ToolTip="{ui:T 'Ingrandisci'}" Click="OnMax" VerticalAlignment="Center">
-                <Path Data="M 0,3 L 7,3 M 3.5,0 L 3.5,6.5" Stroke="{DynamicResource TrafficZoomGlyph}" StrokeThickness="1.2" Stretch="Uniform" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-              </Button>
-              <!-- resta dov'e' anche a sidebar nascosta, come nelle app del Mac: e' da qui che la si richiama -->
-              <Button x:Name="BtnSidebar" Focusable="True" Style="{StaticResource Toolbtn}" Width="30" Height="28" Padding="0" VerticalAlignment="Center" Margin="10,0,0,0"
+              <!-- resta dov'e' anche a sidebar nascosta: e' da qui che la si richiama -->
+              <Button x:Name="BtnSidebar" Focusable="True" Style="{StaticResource Toolbtn}" Width="30" Height="28" Padding="0" VerticalAlignment="Center"
                       Click="OnSidebarToggle" FocusVisualStyle="{StaticResource RingFocus}" AutomationProperties.Name="{ui:T 'Barra laterale'}">
                 <Path Style="{StaticResource FmtPath}" Data="M1.5,2.5 H14.5 V13.5 H1.5 Z M6,2.5 V13.5 M3.2,5.5 H4.3 M3.2,8 H4.3"/>
               </Button>
@@ -325,7 +317,7 @@
               <ContentControl x:Name="TitleNavHost" VerticalAlignment="Center" Margin="14,0,0,0" Focusable="False"/>
             </StackPanel>
         </Grid>
-        <Grid Grid.Column="2" HorizontalAlignment="Right" Margin="0,0,12,0">
+        <Grid Grid.Column="2" HorizontalAlignment="Right" Margin="0,0,8,0">
             <StackPanel x:Name="TitleRight" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <!-- come in Duck Printer Manager: la versione, poi lucchetto, Impostazioni e giorno/notte,
                  tre pulsanti della stessa misura (30x28) con icone da 14 -->
@@ -357,6 +349,12 @@
               </Button>
             </StackPanel>
         </Grid>
+        <!-- riduci, ingrandisci e chiudi: quelli di Windows, a filo dell'angolo -->
+        <StackPanel Grid.Column="3" Orientation="Horizontal">
+          <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="OnMin" ToolTip="{ui:T 'Riduci a icona'}" AutomationProperties.Name="{ui:T 'Riduci a icona'}"/>
+          <Button x:Name="BtnMax" Style="{StaticResource CaptionBtn}" Content="&#xE922;" Click="OnMax" ToolTip="{ui:T 'Ingrandisci'}" AutomationProperties.Name="{ui:T 'Ingrandisci'}"/>
+          <Button x:Name="BtnClose" Style="{StaticResource CaptionClose}" Content="&#xE8BB;" Click="OnClose" ToolTip="{ui:T 'Chiudi'}" AutomationProperties.Name="{ui:T 'Chiudi'}"/>
+        </StackPanel>
       </Grid>
     </Grid>
   </Border>

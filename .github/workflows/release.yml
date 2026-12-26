@@ -191,7 +191,7 @@ jobs:
         run: |
           dotnet publish $env:PUBLISH_PROJECT -c Release -r win-x64 -o dist --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:EnableCompressionInSingleFile=true -p:DebugType=none
+            -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -p:DebugType=none
           if ($LASTEXITCODE) { Write-Host "::error::dotnet publish failed"; exit 1 }
           if (-not (Test-Path "dist/$env:EXE_NAME")) { Write-Host "::error::dist/$env:EXE_NAME was not produced"; exit 1 }
 

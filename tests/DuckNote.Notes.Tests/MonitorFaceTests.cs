@@ -26,6 +26,18 @@ public sealed class MonitorFaceTests
     }
 
     [Fact]
+    public void A_round_of_the_monitor_leaves_the_words_and_the_menu_of_the_pace_where_they_are()
+    {
+        MonitorFace waiting = MonitorFace.From(Watching);
+        MonitorFace round = MonitorFace.From(Watching with { Running = true, Automatic = true });
+        Assert.Equal((waiting.Title, waiting.Pace, waiting.Tip, true), (round.Title, round.Pace, round.Tip, round.CanPace));
+        Assert.True(waiting.CanPace);
+        Assert.False(MonitorFace.From(Watching with { Running = true }).CanPace);
+        Assert.False(MonitorFace.From(Watching with { Enabled = false }).CanPace);
+        Assert.False(MonitorFace.From(Watching with { Locked = true }).CanPace);
+    }
+
+    [Fact]
     public void Paused_manual_and_locked_do_not_wait_for_a_round()
     {
         Assert.Equal(MonitorMood.Paused, MonitorFace.From(Watching with { Enabled = false }).Mood);

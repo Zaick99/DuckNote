@@ -1,10 +1,8 @@
 using Avalonia;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Rendering.Composition;
-using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -13,7 +11,7 @@ namespace DuckNote.Desktop.Ui;
 /// <summary>
 /// Il cerchio dello stato di un host, sempre in movimento: due aloni del colore dello stato si
 /// allargano dal pallino e svaniscono, uno a meta' strada dell'altro, e il pallino respira con loro.
-/// Lo muove il compositore, non la finestra: non costa niente a chi lavora, e fuori vista si ferma.
+/// Va con gli altri sottofondi (<see cref="Ambient"/>), che cedono il passo a chi lavora; fuori vista si ferma.
 /// Con «riduci movimento» resta il pallino fermo.
 /// </summary>
 public sealed class Halo : Panel
@@ -55,12 +53,13 @@ public sealed class Halo : Panel
 
             _homes = [];
             _alive = false;
+            Ambient.Stop(this);
         };
     }
 
     private void OnHome(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty)
+        if (Ambient.Concerns(e.Property))
         {
             Dispatcher.UIThread.Post(Sync, DispatcherPriority.Render);
         }
@@ -107,65 +106,52 @@ public sealed class Halo : Panel
 
     private void Sync()
     {
-        bool wanted = IsEffectivelyVisible && !Motion.Still && TopLevel.GetTopLevel(this) is not null;
+        bool wanted = Ambient.IsSeen(this) && !Motion.Still;
 
         if (wanted == _alive)
         {
             return;
         }
 
-        if (!wanted)
+        _alive = wanted;
+        Ambient.Stop(this);
+
+        if (!wanted || ElementComposition.GetElementVisual(_dot) is not { } dot)
         {
             _alive = false;
 
-            foreach (Ellipse ring in _rings)
+            foreach (Ellipse round in (Ellipse[])[.. _rings, _dot])
             {
-                Rest(ring);
+                Rest(round);
             }
 
-            Rest(_dot);
             return;
         }
 
-        if (ElementComposition.GetElementVisual(_dot) is not { } dot)
+        CompositionVisual[] rings = [.. _rings.Select(ElementComposition.GetElementVisual).OfType<CompositionVisual>()];
+
+        foreach (CompositionVisual visual in (CompositionVisual[])[.. rings, dot])
         {
-            return;
+            visual.CenterPoint = new Vector3D(Core / 2, Core / 2, 0);
         }
 
-        _alive = true;
-
-        for (int i = 0; i < _rings.Length; i++)
+        double beat = Beat.TotalMilliseconds;
+        Ambient.Run(this, ms =>
         {
-            if (ElementComposition.GetElementVisual(_rings[i]) is not { } ring)
+            for (int i = 0; i < rings.Length; i++)
             {
-                continue;
+                // un alone parte a meta' strada dell'altro
+                double late = ms - (i * beat / rings.Length);
+                double gone = late < 0 ? 1 : Curves.CubicOut(late % beat / beat);
+                double wide = 1 + (((Reach / Core) - 1) * gone);
+                rings[i].Opacity = (float)(0.42 * (1 - gone));
+                rings[i].Scale = new Vector3D(wide, wide, 1);
             }
 
-            ScalarKeyFrameAnimation fade = ring.Compositor.CreateScalarKeyFrameAnimation();
-            fade.InsertKeyFrame(0, 0.42f);
-            fade.InsertKeyFrame(1, 0f, new CubicEaseOut());
-            Run(ring, "Opacity", fade, i * Beat / _rings.Length);
-
-            Vector3DKeyFrameAnimation grow = ring.Compositor.CreateVector3DKeyFrameAnimation();
-            grow.InsertKeyFrame(0, new Vector3D(1, 1, 1));
-            grow.InsertKeyFrame(1, new Vector3D(Reach / Core, Reach / Core, 1), new CubicEaseOut());
-            Run(ring, "Scale", grow, i * Beat / _rings.Length);
-        }
-
-        Vector3DKeyFrameAnimation breath = dot.Compositor.CreateVector3DKeyFrameAnimation();
-        breath.InsertKeyFrame(0, new Vector3D(1, 1, 1));
-        breath.InsertKeyFrame(0.5f, new Vector3D(1.14, 1.14, 1), new SineEaseInOut());
-        breath.InsertKeyFrame(1, new Vector3D(1, 1, 1), new SineEaseInOut());
-        Run(dot, "Scale", breath, TimeSpan.Zero);
-    }
-
-    private static void Run(CompositionVisual visual, string property, KeyFrameAnimation move, TimeSpan delay)
-    {
-        visual.CenterPoint = new Vector3D(Core / 2, Core / 2, 0);
-        move.Duration = Beat;
-        move.DelayTime = delay;
-        move.IterationBehavior = AnimationIterationBehavior.Forever;
-        visual.StartAnimation(property, move);
+            double phase = ms % beat / (beat / 2);
+            double breath = 1 + (0.14 * Curves.SineInOut(phase <= 1 ? phase : 2 - phase));
+            dot.Scale = new Vector3D(breath, breath, 1);
+        });
     }
 
     private static void Rest(Ellipse round)
@@ -175,8 +161,6 @@ public sealed class Halo : Panel
             return;
         }
 
-        visual.StopAnimation("Opacity");
-        visual.StopAnimation("Scale");
         visual.Opacity = (float)round.Opacity;
         visual.Scale = new Vector3D(1, 1, 1);
     }

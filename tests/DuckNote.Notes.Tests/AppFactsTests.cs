@@ -93,4 +93,19 @@ public sealed class AppFactsTests : IDisposable
         Assert.Equal("0 voci nel calendario · 0 gruppi di scansione", facts.MoreText);
         Assert.Equal((0, 0, 0), NetworkMap.Totals(Encoding.UTF8.GetBytes("non e' json")));
     }
+
+    [Fact]
+    public async Task The_sum_of_a_file_is_its_sha256_and_a_missing_file_says_so()
+    {
+        string path = Path.Combine(_folder, "programma.bin");
+        await File.WriteAllTextAsync(path, "abc");
+
+        Assert.Equal("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", await AppFacts.Sum(path));
+
+        // la somma e' quella del programma in uso: un aggiornamento che ne scrive un altro non la cambia
+        await File.WriteAllTextAsync(path, "un'altra versione");
+        Assert.Equal("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", await AppFacts.Sum(path));
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => AppFacts.Sum(Path.Combine(_folder, "non-c-e.bin")));
+    }
 }

@@ -505,10 +505,11 @@ public static class Motion
         Tween((arrow, "turn"), turn.Angle, open ? 90 : 0, 200, angle => turn.Angle = angle);
     }
 
-    /// <summary>I menu del tasto destro e quelli a tendina: scendono di qualche pixel mentre compaiono.</summary>
+    /// <summary>I menu del tasto destro e quelli a tendina: escono di qualche pixel dal loro pulsante (in su, se stanno sopra) mentre compaiono.</summary>
     public static void RegisterMenus()
     {
-        MenuBase.OpenedEvent.AddClassHandler<ContextMenu>((menu, _) => Show(menu, -5, 150));
+        MenuBase.OpenedEvent.AddClassHandler<ContextMenu>((menu, _) =>
+            Show(menu, menu.Placement is PlacementMode.Top or PlacementMode.TopEdgeAlignedLeft or PlacementMode.TopEdgeAlignedRight ? 5 : -5, 150));
         ComboBox.IsDropDownOpenProperty.Changed.AddClassHandler<ComboBox>((box, e) =>
         {
             if (e.NewValue is true && box.GetVisualDescendants().OfType<Popup>().FirstOrDefault()?.Child is { } list)

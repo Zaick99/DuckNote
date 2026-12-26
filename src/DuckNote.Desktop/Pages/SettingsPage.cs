@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -402,6 +401,10 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
         Load();
         _loading = false;
 
+        // leggono il disco: solo a pagina aperta, mai mentre DuckNote parte
+        ShowFingerprint();
+        ShowFacts();
+
         if (_section == SettingsSections.Vault)
         {
             _vault.OnShown();
@@ -462,8 +465,6 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
         ShowFollowers();
         _dataFolder.Text = AppPaths.Folder;
-        ShowFingerprint();
-        ShowFacts();
     }
 
     // ------------------------------------------------------------------ informazioni
@@ -842,14 +843,25 @@ public sealed partial class SettingsPage : UserControl, IDuckPage
 
     // ------------------------------------------------------------------ sistema
 
-    private void ShowFingerprint()
+    private async void ShowFingerprint()
     {
         string? path = Environment.ProcessPath;
         _fingerprintPath.Text = path ?? string.Empty;
 
+        if (path is null)
+        {
+            _fingerprint.Text = L.T("non disponibile");
+            return;
+        }
+
+        if (string.IsNullOrEmpty(_fingerprint.Text))
+        {
+            _fingerprint.Text = L.T("Si calcola…");
+        }
+
         try
         {
-            _fingerprint.Text = path is null ? L.T("non disponibile") : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+            _fingerprint.Text = await AppFacts.Sum(path);
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {

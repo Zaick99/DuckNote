@@ -49,15 +49,15 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">
-          <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
-                  BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="4" Margin="0,0,10,10">
-            <Border.Effect>
-              <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.3" Color="Black"/>
-            </Border.Effect>
-            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-              <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
-            </ScrollViewer>
-          </Border>
+          <Grid Margin="0,0,10,10">
+            <Border Style="{DynamicResource MenuShade}"/>
+            <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
+                    BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="4">
+              <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+              </ScrollViewer>
+            </Border>
+          </Grid>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -85,15 +85,15 @@
               <!-- il sottomenu (Sposta nel libro, Cestino, Gruppi...): accanto alla voce, col riquadro del menu -->
               <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="12" VerticalOffset="-11" AllowsTransparency="True" Focusable="False"
                      PopupAnimation="Fade" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
-                        BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="4" Margin="0,0,10,10">
-                  <Border.Effect>
-                    <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.3" Color="Black"/>
-                  </Border.Effect>
-                  <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle"/>
-                  </ScrollViewer>
-                </Border>
+                <Grid Margin="0,0,10,10">
+                  <Border Style="{DynamicResource MenuShade}"/>
+                  <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}"
+                          BorderThickness="1" CornerRadius="{StaticResource RField}" Padding="4">
+                    <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                      <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle"/>
+                    </ScrollViewer>
+                  </Border>
+                </Grid>
               </Popup>
             </Grid>
           </Border>

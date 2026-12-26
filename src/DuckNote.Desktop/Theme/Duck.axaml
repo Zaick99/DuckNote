@@ -24,6 +24,9 @@
     <Setter Property="Template">
       <ControlTemplate>
         <Border Name="bd" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+          <Border.Transitions>
+            <Transitions><BrushTransition Property="Background" Duration="0:0:0.15"/></Transitions>
+          </Border.Transitions>
           <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>

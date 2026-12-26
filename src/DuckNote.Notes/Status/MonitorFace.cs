@@ -51,8 +51,11 @@ public sealed record MonitorFace(MonitorMood Mood, string Title, string Pace, st
 
         if (facts.Running)
         {
-            return new MonitorFace(MonitorMood.Checking, facts.Automatic ? L.T("Monitoraggio") : L.T("Analisi in corso"), L.T("controllo in corso"), "Blue",
-                string.Empty, facts.Up, facts.Down, rest, false, !facts.Automatic);
+            // un giro del monitoraggio passa spesso e dura poco: lo dice il quadrante, e le parole
+            // (col loro menu) restano ferme dove sono
+            return facts.Automatic
+                ? new MonitorFace(MonitorMood.Checking, L.T("Monitoraggio"), Every(facts.IntervalSec), "Blue", Watched(facts), facts.Up, facts.Down, rest, false, false)
+                : new MonitorFace(MonitorMood.Checking, L.T("Analisi in corso"), L.T("controllo in corso"), "Blue", string.Empty, facts.Up, facts.Down, rest, false, true);
         }
 
         if (facts.Locked)
@@ -67,10 +70,16 @@ public sealed record MonitorFace(MonitorMood Mood, string Title, string Pace, st
             on ? Every(facts.IntervalSec) : auto ? L.T("in pausa") : L.T("solo a richiesta"),
             on ? facts.Down > 0 ? "Orange" : "Green" : "Gray",
             on
-                ? L.F(CultureInfo.CurrentCulture, $"{facts.Hosts} host controllati {Every(facts.IntervalSec)}. {facts.Up} attivi, {facts.Down} spenti.")
+                ? Watched(facts)
                 : auto ? L.T("In pausa: gli host si controllano solo a mano.") : L.T("Gli host si controllano quando lo chiedi, con il pulsante qui accanto o da Rete."),
             facts.Up, facts.Down, rest, facts.Reach > 0, false);
     }
+
+    /// <summary>Il ritmo si sceglie da qui: a monitoraggio acceso, anche mentre fa il suo giro.</summary>
+    public bool CanPace => Mood == MonitorMood.Waiting || (Mood == MonitorMood.Checking && !ShowsStop);
+
+    private static string Watched(MonitorFacts facts) =>
+        L.F(CultureInfo.CurrentCulture, $"{facts.Hosts} host controllati {Every(facts.IntervalSec)}. {facts.Up} attivi, {facts.Down} spenti.");
 
     /// <summary>Ogni quanto, in parole corte: «ogni 30 s», «ogni 5 min», «ogni ora».</summary>
     public static string Every(int seconds) => seconds switch

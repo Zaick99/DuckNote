@@ -566,9 +566,20 @@ public sealed partial class SettingsPage
 
         Block(0, 0, 46, tall, Paint("BgSidebar"), 0);
         Block(46, 0, 1, tall, Paint("Separator"), 0);
-        Block(6, 7, 4, 4, Paint("TLClose"));
-        Block(12, 7, 4, 4, Paint("TLMin"));
-        Block(18, 7, 4, 4, Paint("TLZoom"));
+
+        if (OperatingSystem.IsMacOS())
+        {
+            Block(6, 7, 4, 4, Paint("TLClose"));
+            Block(12, 7, 4, 4, Paint("TLMin"));
+            Block(18, 7, 4, 4, Paint("TLZoom"));
+        }
+        else
+        {
+            // altrove i tasti stanno sulla cornice del sistema: qui il marchio, come nella finestra
+            Block(6, 6, 6, 6, Paint("Accent"), 3);
+            Block(15, 7.5, 20, 3, Paint("Label"), 1.5);
+        }
+
         Block(6, 17, 34, 10, Paint("BgPressed"), 3);
         Block(6, 17, 11, 10, Paint("Accent"), 3);
 

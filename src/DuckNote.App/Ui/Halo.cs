@@ -10,7 +10,7 @@ namespace DuckNote.App.Ui;
 /// <summary>
 /// Il cerchio dello stato di un host, sempre in movimento: due aloni del colore dello stato si
 /// allargano dal pallino e svaniscono, uno a meta' strada dell'altro, e il pallino respira con loro.
-/// Va a 30 fotogrammi al secondo (e' lento: di piu' non si vedrebbe) e fuori vista si ferma. Con gli
+/// Va con gli altri sottofondi (<see cref="Ambient"/>) e fuori vista si ferma. Con gli
 /// effetti di Windows spenti resta il pallino fermo.
 /// </summary>
 public sealed class Halo : Grid
@@ -40,6 +40,7 @@ public sealed class Halo : Grid
 
         Children.Add(_heart);
         IsVisibleChanged += (_, _) => Sync();
+        Ambient.Watch(this, Sync);
     }
 
     /// <summary>Il colore dello stato (un token: Green, Red, Orange); se cambia mentre lo si guarda, il pallino fa uno scatto.</summary>
@@ -80,7 +81,7 @@ public sealed class Halo : Grid
 
     private void Sync()
     {
-        bool wanted = IsVisible && !Motion.Still;
+        bool wanted = Ambient.IsSeen(this) && !Motion.Still;
 
         if (wanted == _alive)
         {
@@ -88,36 +89,40 @@ public sealed class Halo : Grid
         }
 
         _alive = wanted;
+        Ambient.Stop(this);
 
-        for (int i = 0; i < _rings.Length; i++)
+        if (!wanted)
         {
-            TimeSpan wait = i * Beat / _rings.Length;
-            _rings[i].BeginAnimation(OpacityProperty, wanted ? Forever(0.42, 0, Beat, wait) : null);
-            Scale(_rings[i], wanted ? Forever(1, Reach / Core, Beat, wait) : null);
+            foreach (Ellipse ring in _rings)
+            {
+                ring.Opacity = 0;
+            }
+
+            Scale(_dot, 1);
+            return;
         }
 
-        DoubleAnimation? breath = wanted ? Forever(1, 1.14, Beat / 2, TimeSpan.Zero) : null;
-
-        if (breath is not null)
+        double beat = Beat.TotalMilliseconds;
+        IEasingFunction ease = Motion.Ease();
+        Ambient.Run(this, ms =>
         {
-            breath.AutoReverse = true;
-            breath.EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut };
-        }
+            for (int i = 0; i < _rings.Length; i++)
+            {
+                // un alone parte a meta' strada dell'altro
+                double late = ms - (i * beat / _rings.Length);
+                double gone = late < 0 ? 1 : ease.Ease(late % beat / beat);
+                _rings[i].Opacity = 0.42 * (1 - gone);
+                Scale(_rings[i], 1 + (((Reach / Core) - 1) * gone));
+            }
 
-        Scale(_dot, breath);
+            Scale(_dot, 1 + (0.14 * Ambient.Breath(ms, beat)));
+        });
     }
 
-    private static DoubleAnimation Forever(double from, double to, TimeSpan beat, TimeSpan wait)
-    {
-        DoubleAnimation move = new(from, to, beat) { BeginTime = wait, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = Motion.Ease() };
-        Timeline.SetDesiredFrameRate(move, 30);
-        return move;
-    }
-
-    private static void Scale(Ellipse round, DoubleAnimation? move)
+    private static void Scale(Ellipse round, double size)
     {
         ScaleTransform scale = (ScaleTransform)round.RenderTransform;
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, move);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, move);
+        scale.ScaleX = size;
+        scale.ScaleY = size;
     }
 }
