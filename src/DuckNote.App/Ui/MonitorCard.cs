@@ -118,7 +118,8 @@ public sealed class MonitorCard : Border
 
         Fx.Reword(_title, face.Title);
         Fx.Reword(_paceText, face.Pace);
-        ToolTip = face.Tip.Length > 0 ? face.Tip : null;
+        // il suggerimento sta sul quadrante: su tutto il riquadro si aprirebbe a turno con quelli dei tasti
+        _dial.ToolTip = face.Tip.Length > 0 ? face.Tip : null;
         _dial.Show(face.Mood, face.Tone, next, TimeSpan.FromSeconds(seconds), progress);
         _bar.Show(face);
         _up.Show(face.Up, face.Up == 1 ? L.T("attivo") : L.T("attivi"), true);
@@ -126,12 +127,20 @@ public sealed class MonitorCard : Border
         _rest.Show(face.Rest, L.T("in attesa"), face.Rest > 0);
 
         // fermo o chiuso non c'e' un ritmo da scegliere: resta la scritta
-        _pace.IsHitTestVisible = face.Mood == MonitorMood.Waiting;
-        _paceArrow.Visibility = face.Mood == MonitorMood.Waiting ? Visibility.Visible : Visibility.Collapsed;
+        _pace.IsHitTestVisible = face.CanPace;
+        _paceArrow.Visibility = face.CanPace ? Visibility.Visible : Visibility.Collapsed;
         _keys.Visibility = face.Mood == MonitorMood.Locked ? Visibility.Collapsed : Visibility.Visible;
         Fx.Reveal(_legend, face.Mood != MonitorMood.Locked);
         Fx.Reveal(_bar, face.Mood != MonitorMood.Locked);
-        _check.IsEnabled = face.CanCheck;
+
+        if (_check.IsEnabled != face.CanCheck)
+        {
+            // un controllo che parte lo spegne piano, non di colpo sotto il mouse
+            double from = _check.Opacity;
+            _check.IsEnabled = face.CanCheck;
+            _check.BeginAnimation(OpacityProperty, Motion.Slide(from, face.CanCheck ? 1 : 0.4, before is null ? 0 : 200, Motion.Ease()));
+        }
+
         ToolTipService.SetShowOnDisabled(_check, true);
         _check.ToolTip = face.CanCheck ? L.T("Controlla adesso") : face.Mood == MonitorMood.Checking ? L.T("Un controllo è già in corso") : L.T("Nessun host da controllare");
         AutomationProperties.SetName(_check, L.T("Controlla adesso"));

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using DuckNote.Notes.Calendar;
 using DuckNote.Notes.Groups;
 using DuckNote.Notes.Maps;
@@ -64,6 +65,37 @@ public static class AppFacts
         < 1024L * 1024 * 1024 => $"{(bytes / 1048576.0).ToString("0.#", Numbers)} MB",
         _ => $"{(bytes / 1073741824.0).ToString("0.##", Numbers)} GB",
     };
+
+    private static readonly Dictionary<string, string> Sums = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// La somma SHA-256 di un file, in esadecimale. L'eseguibile pesa piu' di cento MB: si legge a
+    /// pezzi e in secondo piano, e la stessa somma non si rifa' finche' DuckNote e' aperto (vale
+    /// quella del programma in uso, anche se intanto un aggiornamento ne ha messo uno nuovo).
+    /// </summary>
+    public static async Task<string> Sum(string path)
+    {
+        lock (Sums)
+        {
+            if (Sums.TryGetValue(path, out string? known))
+            {
+                return known;
+            }
+        }
+
+        string sum = await Task.Run(() =>
+        {
+            using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+            return Convert.ToHexString(SHA256.HashData(file));
+        });
+
+        lock (Sums)
+        {
+            Sums[path] = sum;
+        }
+
+        return sum;
+    }
 
     /// <summary>
     /// Quanto occupa una cartella, sottocartelle comprese: byte e file. Quello che non si legge

@@ -92,7 +92,7 @@ public partial class MainWindow
 
     private void OnSidebarToggle(object sender, RoutedEventArgs e) => ToggleSidebar();
 
-    /// <summary>F9, Ctrl+\ o il pulsante accanto ai semafori: via la sidebar, o di nuovo al suo posto.</summary>
+    /// <summary>F9, Ctrl+\ o il pulsante accanto al marchio: via la sidebar, o di nuovo al suo posto.</summary>
     private void ToggleSidebar()
     {
         if (_ws.IsLocked)

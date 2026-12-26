@@ -37,11 +37,17 @@ name="DuckNote-$version-macos-$arch"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# ReadyToRun: il codice e' gia' compilato per il processore, e l'app risponde in un terzo del tempo
 # un solo eseguibile con tutto il codice .NET dentro (l'impronta SHA-256 nelle Impostazioni
 # lo copre per intero); le librerie native di Avalonia e Skia restano accanto, come vuole macOS
 dotnet publish "$root/src/DuckNote.Desktop" -c Release -r "$rid" --self-contained true \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:PublishReadyToRun=true \
   -p:DebugType=none -p:Version="$version" -o "$work/publish"
+
+# senza una di queste l'app si chiude appena aperta: meglio nessun pacchetto che uno rotto
+for lib in libAvaloniaNative libHarfBuzzSharp libSkiaSharp; do
+  [ -s "$work/publish/$lib.dylib" ] || { echo "manca $lib.dylib nella pubblicazione" >&2; exit 1; }
+done
 
 app="$work/DuckNote.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

@@ -80,7 +80,7 @@ for a new version at start (**Check at start**); both can be turned off in
 
 | File | What it is |
 |---|---|
-| `DuckNote.exe` | Windows, portable, about 74 MB — the .NET runtime, WPF and the application in one file. Nothing to install. |
+| `DuckNote.exe` | Windows, portable, about 99 MB — the .NET runtime, WPF and the application in one file. Nothing to install. |
 | `DuckNote-<version>-setup.exe` | Windows installer — installs for the current user, no elevation, with shortcuts and an uninstall entry. |
 | `DuckNote-<version>-macos-arm64.dmg` | macOS, Apple Silicon — drag DuckNote to Applications. |
 | `DuckNote-<version>-macos-x64.dmg` | macOS, Intel. |
@@ -121,7 +121,7 @@ scanner needs it.
 
 ## The window
 
-A macOS-style window on the **Duck** design kit: traffic lights, a sidebar,
+A window on the **Duck** design kit, with the buttons of your system: a sidebar,
 one orange accent, day and night themes that crossfade and can follow the
 system, illustrations in the style of the duck.
 
@@ -138,16 +138,16 @@ system, illustrations in the style of the duck.
 
 | Where | What is there |
 |---|---|
-| top left | the traffic lights, the button that **hides the sidebar** (`F9`) and the DuckNote logo |
-| top right | save status, version, **Go to** (search for pages and commands), **padlock** (vault and quit), **Settings** (press again to go back) and day/night |
+| top left | the button that **hides the sidebar** (`F9`) and the DuckNote logo; on the Mac, the red, yellow and green buttons of macOS before them |
+| top right | save status, version, **Go to** (search for pages and commands), **padlock** (vault and quit), **Settings** (press again to go back) and day/night; on Windows, minimise, maximise and close after them. On Linux the buttons are on the frame of the desktop |
 | sidebar, top | **Pages**, **Network**, **Map** and **Calendar**, with the hosts that are down and the items due today or late. A running scan shows as a thin bar under **Network**, and nowhere else. With the sidebar hidden the same four buttons move next to the logo, as icons. Use Left/Right or Home/End while one has focus. |
 | sidebar | **Favourites** and **Recent** (the last pages opened, with their book), then **Books**: the books, each on a tile of its own colour, with its pages in the same colour, the first line of each page under its name and their H1/H2 titles always at hand — what is folded stays folded at the next start; 🔍 searches them, the book button adds a book, + a page; a book or a page dragged up or down changes place, a page also into another book |
-| sidebar, bottom | the monitoring card: a dial with the seconds to the next check, how many hosts are up, down or waiting, the interval (a click changes it), the button that pauses or starts the monitor and the one that checks the hosts of the note now |
+| sidebar, bottom | the monitoring card: a dial with the seconds to the next check, how many hosts are up, down or waiting, the interval (a click changes it, also while a check is running), the button that pauses or starts the monitor and the one that checks the hosts of the note now. The dial turns blue during a check; resting on it says how many hosts are checked and how often |
 | above the page | the formatting bar, only while a page is open |
 | the rest | the open page, or the **Network**, **Map**, **Calendar** or **Settings** page |
 
 **All the room to the page.** `F9` (or `Ctrl+\`, or the button next to the
-traffic lights) slides the sidebar away and the page takes the whole window;
+DuckNote logo) slides the sidebar away and the page takes the whole window;
 the same key brings it back. While it is hidden, resting the mouse on the left
 edge makes it **peek** over the page for as long as you use it, and
 `Ctrl+Shift+F` brings it up with the cursor in the search.
@@ -1302,13 +1302,14 @@ The portable executable:
 ```powershell
 dotnet publish src/DuckNote.App -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
+  -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true `
+  -p:DebugType=none -o dist
 ```
 
 The installer, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
 ```powershell
-ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.49 /DSourceExe=..\dist\DuckNote.exe
+ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.50 /DSourceExe=..\dist\DuckNote.exe
 ```
 
 The Mac application, as `DuckNote.app` in a disk image (ad-hoc signed when
@@ -1317,7 +1318,7 @@ built on a Mac; elsewhere the same bundle comes out in a zip). The script sets
 set it yourself for other builds of `src/DuckNote.Desktop`:
 
 ```bash
-packaging/macos/build-app.sh osx-arm64 0.0.49 dist    # or osx-x64
+packaging/macos/build-app.sh osx-arm64 0.0.50 dist    # or osx-x64
 ```
 
 Two small web bundles are built into the applications and kept in the
@@ -1330,7 +1331,7 @@ repository, so building them needs no Node.js:
 
 After changing one, `npm ci && node build.mjs` rebuilds it and `npm test`
 tests it in Chromium with Playwright (mouse and keyboard as a person uses
-them: 107 scenarios for the map, 61 for the calendar, 54 for the editor).
+them: 110 scenarios for the map, 68 for the calendar, 64 for the editor).
 
 On Linux the solution builds and the tests run with
 `-p:EnableWindowsTargeting=true`; the WPF window needs Windows, the Avalonia one

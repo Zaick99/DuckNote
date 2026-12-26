@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -44,6 +45,8 @@ public sealed class MonitorCard : Border
         _pace.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { _paceText, _paceArrow } };
         _run.Content = _runGlyph;
         _check.Content = _checkGlyph;
+        // un controllo che parte lo spegne piano, non di colpo sotto il mouse
+        _check.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }];
         _keys.Children.AddRange([_run, _check]);
         _legend.Children.AddRange([_up, _down, _rest]);
 
@@ -108,7 +111,8 @@ public sealed class MonitorCard : Border
 
         Motion.Reword(_title, face.Title);
         Motion.Reword(_paceText, face.Pace);
-        ToolTip.SetTip(this, face.Tip.Length > 0 ? face.Tip : null);
+        // il suggerimento sta sul quadrante: su tutto il riquadro si aprirebbe a turno con quelli dei tasti
+        ToolTip.SetTip(_dial, face.Tip.Length > 0 ? face.Tip : null);
         _dial.Show(face.Mood, face.Tone, next, TimeSpan.FromSeconds(seconds), progress);
         _bar.Show(face);
         _up.Show(face.Up, face.Up == 1 ? L.T("attivo") : L.T("attivi"), true);
@@ -116,7 +120,7 @@ public sealed class MonitorCard : Border
         _rest.Show(face.Rest, L.T("in attesa"), face.Rest > 0);
 
         // fermo o chiuso non c'e' un ritmo da scegliere: resta la scritta
-        _pace.IsHitTestVisible = _paceArrow.IsVisible = face.Mood == MonitorMood.Waiting;
+        _pace.IsHitTestVisible = _paceArrow.IsVisible = face.CanPace;
         _keys.IsVisible = face.Mood != MonitorMood.Locked;
         Motion.Reveal(_legend, face.Mood != MonitorMood.Locked);
         Motion.Reveal(_bar, face.Mood != MonitorMood.Locked);
@@ -161,7 +165,7 @@ public sealed class MonitorCard : Border
 
     private void OpenPaces()
     {
-        MenuFlyout menu = new() { Placement = PlacementMode.TopEdgeAlignedLeft };
+        ContextMenu menu = new() { Placement = PlacementMode.TopEdgeAlignedLeft, PlacementTarget = _pace };
 
         foreach (int seconds in MonitorFace.Paces.Append(_seconds).Distinct().Order())
         {
@@ -174,7 +178,7 @@ public sealed class MonitorCard : Border
             menu.Items.Add(item);
         }
 
-        menu.ShowAt(_pace);
+        menu.Open(_pace);
     }
 
     /// <summary>La freccia di «Controlla adesso» fa un giro.</summary>

@@ -108,8 +108,9 @@ public sealed partial class MainWindow : Window
     // ------------------------------------------------------------------ la cornice della finestra
 
     /// <summary>
-    /// Sul Mac i semafori sono quelli del sistema, sopra al contenuto; su Windows i pulsanti del
-    /// sistema stanno a destra; su Linux DuckNote disegna i suoi.
+    /// I tasti della finestra sono quelli del sistema: sul Mac i semafori, sopra al contenuto; su
+    /// Windows a destra; su Linux la cornice la mette il gestore delle finestre della distribuzione
+    /// (GNOME, KDE, Xfce...), coi suoi tasti, dalla sua parte e nel suo ordine.
     /// </summary>
     private void Chrome()
     {
@@ -117,20 +118,13 @@ public sealed partial class MainWindow : Window
         {
             ExtendClientAreaToDecorationsHint = true;
             ExtendClientAreaTitleBarHeightHint = 46;
-            Lights.IsVisible = false;
             TitleLeft.Margin = new Thickness(MacTitleLeft, 0, 0, 0);
         }
         else if (OperatingSystem.IsWindows())
         {
             ExtendClientAreaToDecorationsHint = true;
             ExtendClientAreaTitleBarHeightHint = 46;
-            Lights.IsVisible = false;
-            TitleLeft.Margin = new Thickness(12, 0, 0, 0);
             TitleRight.Margin = new Thickness(0, 0, 150, 0);
-        }
-        else
-        {
-            WindowDecorations = WindowDecorations.None;
         }
     }
 
@@ -212,8 +206,6 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
-
-    private void OnMinimize(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void OnMaximize(object? sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -1707,7 +1699,7 @@ public sealed partial class MainWindow : Window
             Down = down,
             Total = all
         });
-        StatusCard.Show(session.IsRunning ? face with { Tip = session.Message } : face, _ws.NextCheck, Math.Max(10, _ws.Settings.MonitorIntervalSec), session.Progress);
+        StatusCard.Show(face.ShowsStop ? face with { Tip = session.Message } : face, _ws.NextCheck, Math.Max(10, _ws.Settings.MonitorIntervalSec), session.Progress);
     }
 
     private void Announce(DuckNote.App.Scanning.ScanEnd end, string message)

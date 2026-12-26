@@ -9,12 +9,14 @@ namespace DuckNote.App.Ui;
 
 /// <summary>
 /// Gli host in una barra: verdi quelli che rispondono, rossi gli spenti, grigi quelli da
-/// controllare. I pezzi scorrono quando i numeri cambiano, e un riflesso la attraversa di continuo.
+/// controllare. I pezzi scorrono quando i numeri cambiano, e un riflesso la attraversa di continuo
+/// finche' DuckNote e' la finestra in uso.
 /// </summary>
 public sealed class HostsBar : Border
 {
     private const double High = 5;
     private const double Shine = 46;
+    private const double Lap = 3400;
 
     private readonly Canvas _canvas = new() { Height = High };
     private readonly Border[] _parts = [Part("Green"), Part("Red"), Part("LabelQuaternary")];
@@ -22,6 +24,7 @@ public sealed class HostsBar : Border
     private readonly TranslateTransform _run = new(-Shine, 0);
     private MonitorFace? _face;
     private double _runs;
+    private bool _leaving;
 
     public HostsBar()
     {
@@ -50,6 +53,7 @@ public sealed class HostsBar : Border
             Sync();
         };
         IsVisibleChanged += (_, _) => Sync();
+        Ambient.Watch(this, Sync);
     }
 
     public void Show(MonitorFace face)
@@ -101,7 +105,17 @@ public sealed class HostsBar : Border
     private void Sync()
     {
         bool any = _face is { } face && face.Up + face.Down + face.Rest > 0;
-        double wide = any && IsVisible && !Motion.Still ? ActualWidth : 0;
+        bool may = any && !Motion.Still && Ambient.IsSeen(this);
+
+        if (may && _runs > 0 && !Ambient.IsInUse(this))
+        {
+            // un'altra finestra, o un menu aperto: finisce la corsa e poi aspetta, non sparisce a meta'
+            _leaving = true;
+            return;
+        }
+
+        _leaving = false;
+        double wide = may && Ambient.IsInUse(this) ? ActualWidth : 0;
 
         if (Math.Abs(wide - _runs) < 0.5)
         {
@@ -111,17 +125,28 @@ public sealed class HostsBar : Border
         _runs = wide;
         _shine.Opacity = wide > 0 ? 1 : 0;
 
+        Ambient.Stop(this);
+
         if (wide <= 0)
         {
-            _run.BeginAnimation(TranslateTransform.XProperty, null);
             return;
         }
 
-        DoubleAnimationUsingKeyFrames run = new() { Duration = TimeSpan.FromMilliseconds(3400), RepeatBehavior = RepeatBehavior.Forever };
-        run.KeyFrames.Add(new DiscreteDoubleKeyFrame(-Shine, KeyTime.FromPercent(0)));
-        run.KeyFrames.Add(new EasingDoubleKeyFrame(wide, KeyTime.FromPercent(0.62), new SineEase { EasingMode = EasingMode.EaseInOut }));
-        run.KeyFrames.Add(new DiscreteDoubleKeyFrame(wide, KeyTime.FromPercent(1)));
-        Timeline.SetDesiredFrameRate(run, 30);
-        _run.BeginAnimation(TranslateTransform.XProperty, run);
+        // attraversa la barra nei primi due terzi del giro, poi aspetta fuori
+        Ambient.Run(this, ms =>
+        {
+            double way = Math.Min(1, ms % Lap / (0.62 * Lap));
+
+            if (_leaving && way >= 1)
+            {
+                _leaving = false;
+                _runs = 0;
+                _shine.Opacity = 0;
+                Ambient.Stop(this);
+                return;
+            }
+
+            _run.X = -Shine + ((wide + Shine) * (1 - Math.Cos(Math.PI * way)) / 2);
+        });
     }
 }

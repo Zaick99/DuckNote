@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using DuckNote.App.Dialogs;
@@ -79,6 +78,10 @@ public partial class SettingsPage : UserControl, IDuckPage
         _loading = true;
         Load();
         _loading = false;
+
+        // leggono il disco: solo a pagina aperta, mai mentre DuckNote parte
+        ShowFingerprint();
+        ShowFacts();
 
         if (_section == SettingsSections.Vault)
         {
@@ -157,8 +160,6 @@ public partial class SettingsPage : UserControl, IDuckPage
 
         ShowFollowers();
         DataFolder.Text = AppPaths.Folder;
-        ShowFingerprint();
-        ShowFacts();
     }
 
     // ------------------------------------------------------------------ aspetto
@@ -673,14 +674,25 @@ public partial class SettingsPage : UserControl, IDuckPage
         }
     }
 
-    private void ShowFingerprint()
+    private async void ShowFingerprint()
     {
         string? path = Environment.ProcessPath;
         FingerprintPath.Text = path ?? string.Empty;
 
+        if (path is null)
+        {
+            Fingerprint.Text = L.T("non disponibile");
+            return;
+        }
+
+        if (string.IsNullOrEmpty(Fingerprint.Text))
+        {
+            Fingerprint.Text = L.T("Si calcola…");
+        }
+
         try
         {
-            Fingerprint.Text = path is null ? L.T("non disponibile") : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+            Fingerprint.Text = await AppFacts.Sum(path);
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {

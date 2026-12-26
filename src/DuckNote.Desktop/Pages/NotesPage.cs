@@ -183,6 +183,9 @@ public sealed partial class NotesPage : UserControl, IDuckPage
     /// <summary>Il foglio si vede: l'avvio e' finito, le altre pagine si possono preparare.</summary>
     public event Action? Painted;
 
+    /// <summary>Quando il foglio ha detto qualcosa l'ultima volta (un tasto, un clic, lo scorrimento): Environment.TickCount64.</summary>
+    public long LastHeard { get; private set; }
+
     /// <summary>
     /// Il cursore nel testo. <paramref name="picked"/>: la pagina e' stata appena scelta nella barra
     /// laterale, e finche' non si tocca il testo Canc elimina lei (chiedendo), non la prima lettera.
@@ -444,6 +447,8 @@ public sealed partial class NotesPage : UserControl, IDuckPage
 
     private void OnMessage(string? body)
     {
+        LastHeard = Environment.TickCount64;
+
         if (!WebGuard.IsReadable(body))
         {
             return;

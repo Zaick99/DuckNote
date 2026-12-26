@@ -1,10 +1,8 @@
 using Avalonia;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
-using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DuckNote.Notes.Status;
@@ -13,12 +11,14 @@ namespace DuckNote.Desktop.Ui;
 
 /// <summary>
 /// Gli host in una barra: verdi quelli che rispondono, rossi gli spenti, grigi quelli da
-/// controllare. I pezzi scorrono quando i numeri cambiano, e un riflesso la attraversa di continuo.
+/// controllare. I pezzi scorrono quando i numeri cambiano, e un riflesso la attraversa di continuo
+/// finche' DuckNote e' la finestra in uso.
 /// </summary>
 public sealed class HostsBar : Border
 {
     private const double High = 5;
     private const double Shine = 46;
+    private const double Lap = 3400;
 
     private readonly Canvas _canvas = new() { Height = High };
     private readonly Border[] _parts = [Part("Green"), Part("Red"), Part("LabelQuaternary")];
@@ -26,6 +26,7 @@ public sealed class HostsBar : Border
     private Visual[] _homes = [];
     private MonitorFace? _face;
     private double _runs;
+    private bool _leaving;
 
     public HostsBar()
     {
@@ -39,6 +40,8 @@ public sealed class HostsBar : Border
             EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
             GradientStops = { new GradientStop(Color.FromArgb(0, 255, 255, 255), 0), new GradientStop(Color.FromArgb(150, 255, 255, 255), 0.5), new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) }
         };
+        // da fermo aspetta fuori dalla barra
+        Canvas.SetLeft(_shine, -Shine);
         _canvas.Children.AddRange([.. _parts, _shine]);
         Child = _canvas;
         SizeChanged += (_, _) =>
@@ -66,6 +69,7 @@ public sealed class HostsBar : Border
 
             _homes = [];
             _runs = 0;
+            Ambient.Stop(this);
         };
     }
 
@@ -124,7 +128,7 @@ public sealed class HostsBar : Border
 
     private void OnHome(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty)
+        if (Ambient.Concerns(e.Property))
         {
             Dispatcher.UIThread.Post(Sync, DispatcherPriority.Render);
         }
@@ -133,7 +137,17 @@ public sealed class HostsBar : Border
     private void Sync()
     {
         bool any = _face is { } face && face.Up + face.Down + face.Rest > 0;
-        double wide = any && IsEffectivelyVisible && !Motion.Still && TopLevel.GetTopLevel(this) is not null ? Bounds.Width : 0;
+        bool may = any && !Motion.Still && Ambient.IsSeen(this);
+
+        if (may && _runs > 0 && !Ambient.IsInUse(this))
+        {
+            // un'altra finestra, o un menu aperto: finisce la corsa e poi aspetta, non sparisce a meta'
+            _leaving = true;
+            return;
+        }
+
+        _leaving = false;
+        double wide = may && Ambient.IsInUse(this) ? Bounds.Width : 0;
 
         if (Math.Abs(wide - _runs) < 0.5 || ElementComposition.GetElementVisual(_shine) is not { } shine)
         {
@@ -141,7 +155,7 @@ public sealed class HostsBar : Border
         }
 
         _runs = wide;
-        shine.StopAnimation("Offset");
+        Ambient.Stop(this);
         _shine.Opacity = wide > 0 ? 1 : 0;
 
         if (wide <= 0)
@@ -149,12 +163,28 @@ public sealed class HostsBar : Border
             return;
         }
 
-        Vector3DKeyFrameAnimation run = shine.Compositor.CreateVector3DKeyFrameAnimation();
-        run.InsertKeyFrame(0, new Vector3D(-Shine, 0, 0));
-        run.InsertKeyFrame(0.62f, new Vector3D(wide, 0, 0), new SineEaseInOut());
-        run.InsertKeyFrame(1, new Vector3D(wide, 0, 0));
-        run.Duration = TimeSpan.FromMilliseconds(3400);
-        run.IterationBehavior = AnimationIterationBehavior.Forever;
-        shine.StartAnimation("Offset", run);
+        // attraversa la barra nei primi due terzi del giro, poi aspetta fuori
+        double at = double.NaN;
+        Ambient.Run(this, ms =>
+        {
+            double way = Math.Min(1, ms % Lap / (0.62 * Lap));
+
+            if (_leaving && way >= 1)
+            {
+                _leaving = false;
+                _runs = 0;
+                _shine.Opacity = 0;
+                Ambient.Stop(this);
+                return;
+            }
+
+            double x = -Shine + ((wide + Shine) * Curves.SineInOut(way));
+
+            if (x != at)
+            {
+                at = x;
+                shine.Offset = new Vector3D(x, 0, 0);
+            }
+        });
     }
 }

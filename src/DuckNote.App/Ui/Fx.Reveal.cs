@@ -212,7 +212,8 @@ public static partial class Fx
         {
             if (sender is ContextMenu menu && VisualTreeHelper.GetChildrenCount(menu) > 0 && VisualTreeHelper.GetChild(menu, 0) is FrameworkElement face)
             {
-                Rise(face, -5, 150);
+                // esce dal suo pulsante: in giu', o in su se il menu sta sopra
+                Rise(face, menu.Placement == System.Windows.Controls.Primitives.PlacementMode.Top ? 5 : -5, 150);
             }
         }));
 }

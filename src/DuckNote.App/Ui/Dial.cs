@@ -13,7 +13,7 @@ namespace DuckNote.App.Ui;
 /// <summary>
 /// Il quadrante del monitoraggio: attorno, quanto manca al prossimo giro (o a che punto e' il
 /// controllo); al centro i secondi; dietro, un radar che gira finche' si sorveglia. Fermo, respira
-/// piano. Il radar va a 30 fotogrammi al secondo; fuori vista e con gli effetti di Windows spenti
+/// piano. Il radar gira con gli altri sottofondi (<see cref="Ambient"/>); fuori vista e con gli effetti di Windows spenti
 /// non gira niente.
 /// </summary>
 public sealed class Dial : Grid
@@ -34,12 +34,16 @@ public sealed class Dial : Grid
     private double _progress;
     private string _moving = string.Empty;
     private DateTime _filling;
+    private long _due;
+    private long _beaten;
 
     public Dial()
     {
         Width = Height = Side;
-        IsHitTestVisible = false;
+        Background = System.Windows.Media.Brushes.Transparent;
         _sweep.RenderTransform = _turn;
+        // si disegna una volta sola, poi gira l'immagine (al doppio, per gli schermi fitti)
+        _sweep.CacheMode = new BitmapCache(2);
         _text.SetResourceReference(TextBlock.ForegroundProperty, "Label");
         _text.SetResourceReference(TextBlock.FontFamilyProperty, "FText");
         Typography.SetNumeralAlignment(_text, FontNumeralAlignment.Tabular);
@@ -53,6 +57,7 @@ public sealed class Dial : Grid
         _ring.SetResourceReference(Ring.TrackProperty, "BorderControl");
         _clock.Tick += (_, _) => Step();
         IsVisibleChanged += (_, _) => Sync();
+        Ambient.Watch(this, Sync);
         Tone("Gray");
     }
 
@@ -62,6 +67,7 @@ public sealed class Dial : Grid
         _mood = mood;
         _next = next;
         _pace = pace;
+        _clock.Interval = Tick(pace);
         _progress = progress;
         Tone(tone);
 
@@ -96,6 +102,9 @@ public sealed class Dial : Grid
         _ring.BeginAnimation(Ring.FractionProperty, Motion.Slide(from, to, ms, Motion.Ease()));
     }
 
+    /// <summary>Ogni quanto si ritocca l'anello: su un giro lungo si muove piano, e bastano quattro volte al secondo.</summary>
+    private static TimeSpan Tick(TimeSpan pace) => TimeSpan.FromMilliseconds(Math.Clamp(pace.TotalMilliseconds / 200, 100, 250));
+
     private double Remaining() => _mood == MonitorMood.Waiting && _next is { } next && _pace > TimeSpan.Zero
         ? Math.Clamp((next - DateTime.UtcNow) / _pace, 0, 1)
         : 0;
@@ -122,12 +131,32 @@ public sealed class Dial : Grid
 
         _text.Text = text;
         _text.FontSize = text.Length > 3 ? 10.5 : 13;
+        _beaten = Environment.TickCount64;
+    }
+
+    /// <summary>
+    /// Il passo del quadrante, col radar: l'anello, i secondi e il loro battito si muovono nello
+    /// stesso istante, cosi' la finestra si ridisegna una volta sola per tutti.
+    /// </summary>
+    private void Along()
+    {
+        if (_mood != MonitorMood.Waiting)
+        {
+            _text.Opacity = 1;
+            return;
+        }
+
+        long now = Environment.TickCount64;
+
+        if (now >= _due)
+        {
+            _due = now + (long)Tick(_pace).TotalMilliseconds;
+            Step();
+        }
 
         // ogni secondo e' un battito leggero, non uno scatto
-        if (_mood == MonitorMood.Waiting && IsVisible)
-        {
-            _text.BeginAnimation(OpacityProperty, Motion.Slide(0.55, 1, 260, Motion.Ease()));
-        }
+        double gone = Math.Min(1, (now - _beaten) / 260.0);
+        _text.Opacity = 1 - (0.45 * Math.Pow(1 - gone, 3));
     }
 
     private void Tone(string tone)
@@ -138,7 +167,17 @@ public sealed class Dial : Grid
 
     private void Sync()
     {
-        if (IsVisible && _mood == MonitorMood.Waiting)
+        bool seen = Ambient.IsSeen(this);
+
+        string wanted = !seen || Motion.Still ? string.Empty : _mood switch
+        {
+            MonitorMood.Waiting => "watch",
+            MonitorMood.Checking => "check",
+            _ => "rest"
+        };
+
+        // a effetti spenti il radar non gira, e i secondi li porta avanti il loro orologio
+        if (seen && _mood == MonitorMood.Waiting && wanted.Length == 0)
         {
             _clock.Start();
         }
@@ -146,13 +185,6 @@ public sealed class Dial : Grid
         {
             _clock.Stop();
         }
-
-        string wanted = !IsVisible || Motion.Still ? string.Empty : _mood switch
-        {
-            MonitorMood.Waiting => "watch",
-            MonitorMood.Checking => "check",
-            _ => "rest"
-        };
 
         if (wanted == _moving)
         {
@@ -162,21 +194,24 @@ public sealed class Dial : Grid
         _moving = wanted;
         bool turning = wanted is "watch" or "check";
         _sweep.BeginAnimation(OpacityProperty, Motion.Slide(_sweep.Opacity, turning ? 1 : 0, 240));
-        _turn.BeginAnimation(RotateTransform.AngleProperty, turning ? Forever(0, 360, wanted == "check" ? 1300 : 3600, false) : null);
-        _ring.BeginAnimation(OpacityProperty, wanted == "rest" ? Forever(1, 0.35, 1600, true) : null);
-    }
+        Ambient.Stop(this);
+        _ring.Opacity = 1;
+        _text.Opacity = 1;
 
-    private static DoubleAnimation Forever(double from, double to, int ms, bool back)
-    {
-        DoubleAnimation move = new(from, to, TimeSpan.FromMilliseconds(ms)) { RepeatBehavior = RepeatBehavior.Forever, AutoReverse = back };
-
-        if (back)
+        if (turning)
         {
-            move.EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut };
+            double from = _turn.Angle;
+            double lap = wanted == "check" ? 1300 : 3600;
+            Ambient.Run(this, ms =>
+            {
+                _turn.Angle = (from + (ms / lap * 360)) % 360;
+                Along();
+            });
         }
-
-        Timeline.SetDesiredFrameRate(move, 30);
-        return move;
+        else if (wanted == "rest")
+        {
+            Ambient.Run(this, ms => _ring.Opacity = 1 - (0.65 * Ambient.Breath(ms, 3200)));
+        }
     }
 
     /// <summary>L'anello: la traccia, l'arco che manca e la sua punta.</summary>

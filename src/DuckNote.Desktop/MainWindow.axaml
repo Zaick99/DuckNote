@@ -42,7 +42,7 @@
   <!-- In alto il marchio, accanto al pulsante della barra laterale, e a destra i comandi globali.
     Le sezioni (Fogli, Rete, Mappa, Calendario) sono un menu solo, NavMenu: sta in cima alla barra
     laterale e, quando la barra si chiude, passa nel titolo accanto al marchio con le sole icone.
-    Sul Mac i semafori sono quelli del sistema; altrove li disegna DuckNote.
+    I tasti della finestra sono sempre quelli del sistema: i semafori sul Mac, la cornice della distribuzione su Linux.
     La nota e' un WebView: niente della finestra puo' stargli sopra (sarebbe nascosto), quindi
     avvisi e menu sono finestrelle a parte e la sidebar, quando entra, spinge il foglio.
   -->
@@ -99,14 +99,9 @@
       </Grid>
     </Grid>
 
-    <!-- in alto a sinistra, sopra a tutto: i semafori (dove non li disegna il sistema) e la sidebar -->
-    <StackPanel x:Name="TitleLeft" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Height="46" Margin="16,0,0,0" Spacing="8">
-      <StackPanel x:Name="Lights" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Button Classes="light" Background="#FF5F57" Click="OnClose" ToolTip.Tip="{ui:T 'Chiudi'}"/>
-        <Button Classes="light" Background="#FEBC2E" Click="OnMinimize" ToolTip.Tip="{ui:T 'Riduci a icona'}"/>
-        <Button Classes="light" Background="#28C840" Click="OnMaximize" ToolTip.Tip="{ui:T 'Ingrandisci'}"/>
-      </StackPanel>
-      <Button x:Name="BtnSidebar" Focusable="True" AutomationProperties.Name="{ui:T 'Barra laterale'}" Theme="{StaticResource Tool}" Width="30" VerticalAlignment="Center" Margin="4,0,0,0" Click="OnSidebarToggle">
+    <!-- in alto a sinistra, sopra a tutto: la sidebar e il marchio (sul Mac dopo i semafori del sistema) -->
+    <StackPanel x:Name="TitleLeft" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Height="46" Margin="12,0,0,0" Spacing="8">
+      <Button x:Name="BtnSidebar" Focusable="True" AutomationProperties.Name="{ui:T 'Barra laterale'}" Theme="{StaticResource Tool}" Width="30" VerticalAlignment="Center" Click="OnSidebarToggle">
         <ui:Glyph Kind="sidebar"/>
       </Button>
       <!-- il marchio: la papera e il nome, sempre in vista; da qui la finestra si trascina -->
@@ -219,17 +214,6 @@
     <Style Selector="Button#BtnSettings.current">
       <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
       <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
-    </Style>
-    <Style Selector="Button.light">
-      <Setter Property="Width" Value="12"/>
-      <Setter Property="Height" Value="12"/>
-      <Setter Property="Padding" Value="0"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Ellipse Fill="{TemplateBinding Background}" Stroke="#1F000000" StrokeThickness="0.5"/>
-        </ControlTemplate>
-      </Setter>
     </Style>
   </Window.Styles>
 </Window>
