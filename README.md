@@ -8,24 +8,15 @@ come back into the note; draw the network and every device shows its state;
 keep the deadlines — certificate expiry dates arrive by themselves.
 For Windows and macOS. One file, nothing to install.
 
-[![Latest release](https://img.shields.io/github/v/release/Zaick99/DuckNote?style=flat-square&label=release&color=f5a524)](https://github.com/Zaick99/DuckNote/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Zaick99/DuckNote/total?style=flat-square&label=downloads&color=2ea043)](https://github.com/Zaick99/DuckNote/releases)
-![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?style=flat-square)
-![macOS](https://img.shields.io/badge/macOS-14%2B-0078d4?style=flat-square)
-![.NET](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-1179-2ea043?style=flat-square)
-[![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
+<a href="https://github.com/Zaick99/DuckNote/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.0.50"></a>
+<a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
+<a href="#quick-start"><img src="assets/readme/badge-windows.svg" height="28" alt="Windows 10 · 11 x64"></a>
+<a href="#quick-start"><img src="assets/readme/badge-macos.svg" height="28" alt="macOS 14+"></a>
+<a href="#building"><img src="assets/readme/badge-dotnet.svg" height="28" alt=".NET 10"></a>
+<a href="#building"><img src="assets/readme/badge-tests.svg" height="28" alt="Tests 1179"></a>
 
-[**Download**](https://github.com/Zaick99/DuckNote/releases/latest) ·
-[Quick start](#quick-start) ·
-[The window](#the-window) ·
-[Writing](#writing) ·
-[Network](#network) ·
-[Map](#map) ·
-[Calendar](#calendar) ·
-[Encryption](#encryption) ·
-[Building](#building) ·
-[Changelog](CHANGELOG.md)
+<a href="https://github.com/Zaick99/DuckNote/releases/latest"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
+<a href="CHANGELOG.md"><img src="assets/readme/badge-changelog.svg" height="28" alt="Changelog"></a>
 
 <br>
 
