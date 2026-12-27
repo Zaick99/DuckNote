@@ -465,6 +465,7 @@ public sealed partial class HostRow : Observable
 
         // lo stato si riscrive dal suo numero: la scansione puo' essere di quando la lingua era un'altra
         row.Status = row.Rank == NeverChecked ? L.T("mai controllato") : HostStatusText.Describe((HostStatus)row.Rank);
+        row.Vendor = OuiVendorLookup.InTodaysLanguage(row.Vendor);
         row.IsStale = row.Rank != NeverChecked;
         row.SortKey = Sortable(row.IP);
         row.PortCount = row.OpenPorts.Split(',', StringSplitOptions.RemoveEmptyEntries).Length;

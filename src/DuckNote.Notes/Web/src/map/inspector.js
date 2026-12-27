@@ -18,7 +18,7 @@ import { kindPicker } from './picker.js';
 import { PLATFORMS, OSES, OS_KINDS, brandSvg, osFromScan, platformFromScan } from './brands.js';
 import {
   SNMP_KINDS, trafficText, modelText, bytesText, portCounts, levelOf, healthProblems, healthChecked, diskProblems, diskOtherProblems, diskHealthText, diskHeat, diskPlace, inBay, givenName,
-  sensorLevel, sensorTitle, sensorValue, sensorStateText, memoryText, poeText, stpText, durationText as longDuration,
+  sensorLevel, sensorTitle, sensorValue, sensorStateText, ramText, poeText, stpText, durationText as longDuration,
   wanName, wanJack, wanState, wanProblems, percentText, periodText, whole,
 } from './snmp.js';
 import { vendorFound, vendorSvg } from './vendors.js';
@@ -433,31 +433,31 @@ function snmpLine(node, view, { defaults, accesses = [], working = [] } = {}) {
 /** Da dove arriva la marca riconosciuta, detto sotto il modello. */
 const VENDOR_FROM = { model: L.T('dal modello'), snmp: L.T('dalla lettura SNMP'), api: L.T('dalla lettura API'), mac: L.T("dall'indirizzo MAC") };
 
-/** Il segno accanto al titolo di ogni gruppo della scheda: [disegno, griglia] (16 se non detta). */
+/** Il segno accanto al titolo di ogni gruppo della scheda, nella lingua in cui si legge: [disegno, griglia] (16 se non detta). */
 const SECTION_ICONS = {
-  Proposte: [uiIcons.spark],
-  Rete: [uiIcons.network],
-  Apparato: [uiIcons.chip],
-  Linea: [uiIcons.pulse],
-  Note: [uiIcons.note],
-  Interventi: [uiIcons.todo],
-  Porte: [uiIcons.jack],
-  Collegamenti: [uiIcons.link],
-  Dischi: [kindIcons.nas, 24],
-  Alimentazione: [uiIcons.battery],
-  Lettura: [uiIcons.repeat],
-  Salute: [uiIcons.pulse],
-  Internet: [kindIcons.internet, 24],
-  Scoperta: [uiIcons.explore],
-  Avvisi: [uiIcons.warn],
-  Collegamento: [uiIcons.link],
-  Capi: [uiIcons.swap],
+  [L.T('Proposte')]: [uiIcons.spark],
+  [L.T('Rete')]: [uiIcons.network],
+  [L.T('Apparato')]: [uiIcons.chip],
+  [L.T('Linea')]: [uiIcons.pulse],
+  [L.T('Note')]: [uiIcons.note],
+  [L.T('Interventi')]: [uiIcons.todo],
+  [L.T('Porte')]: [uiIcons.jack],
+  [L.T('Collegamenti')]: [uiIcons.link],
+  [L.T('Dischi')]: [kindIcons.nas, 24],
+  [L.T('Alimentazione')]: [uiIcons.battery],
+  [L.T('Lettura')]: [uiIcons.repeat],
+  [L.T('Salute')]: [uiIcons.pulse],
+  [L.T('Internet')]: [kindIcons.internet, 24],
+  [L.T('Scoperta')]: [uiIcons.explore],
+  [L.T('Avvisi')]: [uiIcons.warn],
+  [L.T('Collegamento')]: [uiIcons.link],
+  [L.T('Capi')]: [uiIcons.swap],
   VLAN: [uiIcons.network],
-  Percorso: [uiIcons.layout],
-  Aspetto: [uiIcons.pen],
-  Apparati: [uiIcons.library],
-  Allinea: [uiIcons.alignLeft],
-  Distribuisci: [uiIcons.spreadH],
+  [L.T('Percorso')]: [uiIcons.layout],
+  [L.T('Aspetto')]: [uiIcons.pen],
+  [L.T('Apparati')]: [uiIcons.library],
+  [L.T('Allinea')]: [uiIcons.alignLeft],
+  [L.T('Distribuisci')]: [uiIcons.spreadH],
 };
 
 /** Le icone di quello che sa un apparato letto (sezione Scoperta, riepilogo dell'esplorazione). */
@@ -1843,10 +1843,9 @@ export class Inspector {
         h('span', { class: 'dm-meter-bar', role: 'img', 'aria-label': L.T`${label} al ${value}%` }, h('span', { style: { width: `${value}%` } })),
         h('span', { class: 'dm-meter-value' }, `${value}%`),
         sparkline(trail.map((one) => one[what]), label) ?? h('span', { class: 'dm-spark empty' }));
-      const ram = health?.memory != null ? memoryText(health).replace(/^\d+% di /, '') : '';
       fill(meters,
         health?.cpu != null ? meter('cpu', L.T('Processore'), health.cpu, '') : null,
-        health?.memory != null ? meter('memory', L.T('Memoria'), health.memory, ram !== memoryText(health) ? ram : '') : null);
+        health?.memory != null ? meter('memory', L.T('Memoria'), health.memory, health.memoryBytes ? ramText(health.memoryBytes) : '') : null);
 
       // i sensori: temperature, ventole, alimentatori, poi le misure elettriche
       const list = (health?.sensors ?? []).map((sensor, i) => ({ sensor, i }))

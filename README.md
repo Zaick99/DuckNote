@@ -7,12 +7,12 @@
 **A free, open source notebook for whoever looks after a network, written in C#.**<br>
 Write an address, see if it answers; scan the subnet, draw the map, keep the deadlines, lock it all.
 
-<a href="https://github.com/Zaick99/DuckNote/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.0.50"></a>
+<a href="https://github.com/Zaick99/DuckNote/releases/latest"><img src="assets/readme/badge-release.svg" height="28" alt="Release 0.0.51"></a>
 <a href="LICENSE"><img src="assets/readme/badge-license.svg" height="28" alt="MIT license"></a>
 <a href="#download"><img src="assets/readme/badge-windows.svg" height="28" alt="Windows 10 · 11 x64"></a>
 <a href="#download"><img src="assets/readme/badge-macos.svg" height="28" alt="macOS 14+"></a>
 <a href="#building"><img src="assets/readme/badge-dotnet.svg" height="28" alt=".NET 10"></a>
-<a href="#building"><img src="assets/readme/badge-tests.svg" height="28" alt="Tests 1324"></a>
+<a href="#building"><img src="assets/readme/badge-tests.svg" height="28" alt="Tests 1326"></a>
 
 <a href="#download"><img src="assets/readme/badge-download.svg" height="28" alt="Download"></a>
 <a href="docs/guide.md"><img src="assets/readme/badge-guide.svg" height="28" alt="Guide"></a>

@@ -33,6 +33,21 @@ public sealed partial class LanguageTests
     }
 
     [Fact]
+    public void A_sentence_of_the_catalogue_is_never_written_without_asking_for_its_english()
+    {
+        // un $"Intervento su {nome}" senza L.F resta in italiano anche con l'interfaccia in inglese
+        string[] bare = [.. from file in Sources("*.cs")
+            from said in CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes().OfType<InterpolatedStringExpressionSyntax>()
+            let key = Text(said)
+            where key is not null && L.Catalogue.TryGetValue(key, out string? english) && english != key
+            where said.Parent is not ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.Text: "L" } } } }
+            where said.Parent is not ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "WriteLine" } } } // per chi sviluppa
+            select $"{Path.GetFileName(file)}: {key}"];
+
+        Assert.True(bare.Length == 0, "Senza L.F:\n" + string.Join('\n', bare));
+    }
+
+    [Fact]
     public void A_translation_keeps_the_same_pieces()
     {
         string[] different = [.. L.Catalogue
@@ -278,9 +293,12 @@ public sealed class EnglishTests : IDisposable
             ["IP"] = "192.168.1.10",
             ["DeviceType"] = DeviceIdentity.Printer,
             ["Rank"] = "0",
-            ["Status"] = "attivo"
+            ["Status"] = "attivo",
+            ["Vendor"] = "MAC locale / randomizzato"
         });
 
+        Assert.Equal("Local / randomised MAC", row.Vendor);
+        Assert.Equal("Local / randomised MAC", new OuiVendorLookup().Describe("62:11:22:33:44:55"));
         Assert.Equal("Printer", row.Kind);
         Assert.Equal(DeviceIdentity.Printer, row.DeviceType);
         Assert.Equal(HostStatusText.Describe((HostStatus)0), row.Status);

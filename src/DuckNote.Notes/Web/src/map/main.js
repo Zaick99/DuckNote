@@ -420,9 +420,10 @@ store.on((what) => {
     scene.invalidate();
     fillPending();
   } else if (what === 'snmp') {
-    // una lettura SNMP: il traffico sui cavi e la scheda dell'apparato; il resto non cambia
+    // una lettura SNMP: il traffico sui cavi, la scheda dell'apparato e quanti avvisi ci sono; il resto non cambia
     scene.invalidate();
     inspector.refresh(what);
+    statusSoon();
     return;
   } else if (what === 'access') {
     // gli accessi delle Impostazioni: solo il menu della scheda
@@ -540,11 +541,22 @@ function hint(text, tone = 'ok') {
   showStatus();
 }
 
+/** La barra in basso al prossimo fotogramma: tante letture di fila (un'esplorazione) la rifanno una volta sola. */
+let statusAsked = false;
+function statusSoon() {
+  if (statusAsked) return;
+  statusAsked = true;
+  requestAnimationFrame(() => {
+    statusAsked = false;
+    showStatus();
+  });
+}
+
 function showStatus() {
   const map = store.map;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const parts = [plural(map.nodes.length, L.T('apparato'), L.T('apparati')), plural(map.links.length, L.T('cavo'), L.T('cavi'))];
-  if (map.zones.length) parts.push(plural(map.zones.length, L.T('zona'), 'zone'));
+  if (map.zones.length) parts.push(map.zones.length === 1 ? `1 ${L.T('zona')}` : L.T`${map.zones.length} zone`);
   const down = map.nodes.filter((node) => store.stateOf(node) === 'down').length;
   const sel = store.sel.size;
   const seen = scene.visible();
@@ -559,7 +571,7 @@ function showStatus() {
     warned.total ? h('button', {
       class: `dm-status-link dm-status-warn ${level}`,
       type: 'button',
-      title: warned.red ? L.T`${plural(warned.red, L.T('rosso'), L.T('rossi'))}, ${plural(warned.yellow, 'giallo', L.T('gialli'))}: l'elenco, un clic porta all'apparato` : L.T('L\'elenco degli avvisi: un clic porta all\'apparato'),
+      title: warned.red ? L.T`${plural(warned.red, L.T('rosso'), L.T('rossi'))}, ${plural(warned.yellow, L.T('giallo'), L.T('gialli'))}: l'elenco, un clic porta all'apparato` : L.T('L\'elenco degli avvisi: un clic porta all\'apparato'),
       'aria-haspopup': 'dialog',
       onclick: (event) => warningsPop(event.currentTarget),
     }, h('span', { class: `dm-warn-dot ${level}` }), plural(warned.total, L.T('avviso'), L.T('avvisi'))) : null,
@@ -646,7 +658,7 @@ function warningsPop(anchor) {
   h('span', { class: 'dm-warn-go', 'aria-hidden': 'true' }, icon(uiIcons.right, 12)))));
   const red = rows.filter((row) => row.one.level === 'red').length;
   const yellow = rows.length - red;
-  const said = [red ? `${red} ${red === 1 ? L.T('rosso') : L.T('rossi')}` : '', yellow ? `${yellow} ${yellow === 1 ? 'giallo' : L.T('gialli')}` : ''].filter(Boolean).join(', ');
+  const said = [red ? `${red} ${red === 1 ? L.T('rosso') : L.T('rossi')}` : '', yellow ? `${yellow} ${yellow === 1 ? L.T('giallo') : L.T('gialli')}` : ''].filter(Boolean).join(', ');
   const el = noticePop({
     kind: L.T('Avvisi'),
     tone: red ? 'red' : 'yellow',
@@ -2167,7 +2179,7 @@ function snmpFromOthers(node, own) {
     const who = L.quote(reader?.name || KIND[reader?.kind]?.label || L.T('Apparato'));
     const title = proposal.kind === 'link' ? L.T`Collega ${who}`
       : proposal.kind === 'ports' ? L.T`Cavo con ${who}`
-        : proposal.title.replace(/^Scheda di «.*?»: /, L.T('Scheda: '));
+        : proposal.card ? L.T`Scheda: ${proposal.card.said.join(', ')}` : proposal.title;
     out.push({ ...proposal, key: `${from}/${proposal.key}`, from, title, seen: L.T`Dalla lettura di ${who}` });
   }
   return out;

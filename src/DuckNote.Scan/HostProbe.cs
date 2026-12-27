@@ -386,7 +386,7 @@ public sealed class HostProbe(ScanOptions options, IVendorLookup vendors, Socket
 
     private static void Conclude(HostScanResult result, HashSet<int> open, MdnsServices services)
     {
-        if (result.Vendor.Length == 0 || result.Vendor == "MAC locale / randomizzato")
+        if (result.Vendor.Length == 0 || L.Same(result.Vendor, "MAC locale / randomizzato"))
         {
             string haystack = string.Join(' ',
                 result.SnmpDescription, result.SnmpName, result.UpnpServer, result.UpnpDevice,

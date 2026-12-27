@@ -1267,7 +1267,7 @@ dotnet publish src/DuckNote.App -c Release -r win-x64 --self-contained true `
 The installer, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
 ```powershell
-ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.50 /DSourceExe=..\dist\DuckNote.exe
+ISCC.exe packaging\DuckNote.iss /DAppVersion=0.0.51 /DSourceExe=..\dist\DuckNote.exe
 ```
 
 The Mac application, as `DuckNote.app` in a disk image (ad-hoc signed when
@@ -1276,7 +1276,7 @@ built on a Mac; elsewhere the same bundle comes out in a zip). The script sets
 set it yourself for other builds of `src/DuckNote.Desktop`:
 
 ```bash
-packaging/macos/build-app.sh osx-arm64 0.0.50 dist    # or osx-x64
+packaging/macos/build-app.sh osx-arm64 0.0.51 dist    # or osx-x64
 ```
 
 Two small web bundles are built into the applications and kept in the
@@ -1347,7 +1347,7 @@ src/DuckNote.App     the Windows application (WPF), on the Duck design kit
   Editor/              the rich-text editor: looks, commands, painters, frames
   Scanning/            the scan session behind the Network table and the map
   Views/               lock screen, dialogs
-tests/               1324 tests, including the fixtures written by the
+tests/               1326 tests, including the fixtures written by the
                      original PowerShell version
 assets/              logo and icon, the README pictures, and the scripts that
                      draw the avatars and the sheet icon

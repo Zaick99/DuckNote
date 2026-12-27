@@ -1035,8 +1035,8 @@ const andText = (items) => (items.length <= 1 ? items[0] ?? '' : L.T`${items.sli
 export function healthChecked(health) {
   if (!health) return '';
   const said = [];
-  if (health.cpu != null) said.push('processore');
-  if (health.memory != null) said.push('memoria');
+  if (health.cpu != null) said.push(L.T('processore'));
+  if (health.memory != null) said.push(L.T('memoria'));
   if (health.sensors.length) said.push(health.sensors.length === 1 ? L.T('1 sensore') : L.T`${health.sensors.length} sensori`);
   if (health.poe) said.push('PoE');
   if (health.topologyChanges != null) said.push(L.T('Spanning Tree'));
@@ -1053,7 +1053,7 @@ export function stpText(health) {
 }
 
 /** La RAM si conta in potenze di 2: 8 GB sono 8 x 1024^3 byte. */
-function ramText(bytes) {
+export function ramText(bytes) {
   const gb = bytes / 2 ** 30;
   if (gb >= 1) return `${L.decimal(gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10)} GB`;
   return `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`;

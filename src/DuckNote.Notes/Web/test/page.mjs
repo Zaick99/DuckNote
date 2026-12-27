@@ -34,17 +34,28 @@ export function pageHtml(theme = 'light', lang = 'it') {
 <script nonce="prova">dm.theme(${JSON.stringify(css(theme))}, ${theme === 'dark'});</script></body></html>`;
 }
 
-/** I testi e i suggerimenti che in inglese sono rimasti in italiano: le voci del catalogo che si leggono ancora tali e quali. */
-export async function leftItalian(page) {
+/**
+ * I testi e i suggerimenti che in inglese sono rimasti in italiano: le voci del catalogo che si leggono ancora
+ * tali e quali, e le parole che il catalogo ha solo in italiano dentro una frase («processore, memory and 6 sensors»).
+ * own: i nomi messi dalla prova, che possono essere in italiano.
+ */
+export async function leftItalian(page, own = []) {
   const words = JSON.parse(readFileSync(join(here, '..', '..', '..', 'DuckNote.Words', 'en.json'), 'utf8'));
   const english = new Set(Object.values(words));
-  const italian = Object.keys(words).filter((key) => words[key] !== key && !english.has(key));
-  return page.evaluate((keys) => {
+  // «ago» e' agosto, ma anche l'inglese di «2 giorni fa»
+  const inEnglish = new Set([...english].flatMap((text) => text.split(/[^\p{L}]+/u)));
+  const italian = Object.keys(words).filter((key) => words[key] !== key && !english.has(key) && !inEnglish.has(key));
+  const wordsOf = (text) => text.toLowerCase().match(/[a-zàèéìòù]{4,}/g) ?? [];
+  const spoken = new Set([...Object.values(words), ...own].flatMap(wordsOf));
+  const only = [...new Set(Object.keys(words).flatMap(wordsOf))].filter((word) => !spoken.has(word));
+  return page.evaluate(([keys, only]) => {
     const known = new Set(keys);
+    const foreign = new Set(only);
+    const mixed = (text) => (text.toLowerCase().match(/[a-zàèéìòù]{4,}/g) ?? []).some((word) => foreign.has(word));
     const said = [];
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walk.nextNode()) if (!/^(SCRIPT|STYLE)$/.test(walk.currentNode.parentNode.tagName)) said.push(walk.currentNode.data);
     for (const el of document.querySelectorAll('*')) for (const name of ['title', 'aria-label', 'placeholder']) if (el.hasAttribute(name)) said.push(el.getAttribute(name));
-    return [...new Set(said.map((text) => text.trim()).filter((text) => known.has(text)))];
-  }, italian);
+    return [...new Set(said.map((text) => text.trim()).filter((text) => known.has(text) || mixed(text)))];
+  }, [italian, only]);
 }

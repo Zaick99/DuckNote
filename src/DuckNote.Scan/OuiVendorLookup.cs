@@ -51,6 +51,15 @@ public sealed partial class OuiVendorLookup : IVendorLookup
         return DescribeUnassigned(digits);
     }
 
+    /// <summary>
+    /// Un produttore riletto dalla nota, nella lingua di oggi: i nomi restano come sono, «MAC locale /
+    /// randomizzato» e «Indirizzo multicast» li scrive DuckNote e possono venire da un'altra lingua.
+    /// </summary>
+    public static string InTodaysLanguage(string vendor) =>
+        L.Same(vendor, "MAC locale / randomizzato") ? L.T("MAC locale / randomizzato")
+        : L.Same(vendor, "Indirizzo multicast") ? L.T("Indirizzo multicast")
+        : vendor;
+
     private static string DescribeUnassigned(string digits)
     {
         if (!byte.TryParse(digits.AsSpan(0, 2), System.Globalization.NumberStyles.HexNumber, null, out byte first))
@@ -63,7 +72,7 @@ public sealed partial class OuiVendorLookup : IVendorLookup
         }
         if ((first & 0x02) != 0)
         {
-            return "MAC locale / randomizzato";
+            return L.T("MAC locale / randomizzato");
         }
         return string.Empty;
     }

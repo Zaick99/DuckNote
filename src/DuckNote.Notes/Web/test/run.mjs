@@ -5263,7 +5263,7 @@ await check('in inglese: strumenti, libreria, scheda, menu e mappa letta non han
     { mode: 'edit', hosts: [{ key: '10.9.0.2', ip: '10.9.0.2', name: 'core', type: 'Switch gestito', typeText: 'Managed switch', state: 'up' }, { key: '10.9.0.9', ip: '10.9.0.9', type: 'Stampante', typeText: 'Printer', state: 'down' }] }));
     await other.evaluate(() => dm.snmp('10.9.0.5', { ok: true, address: '10.9.0.5', name: 'ups', version: 'v2c', window: 0, vendor: 'Eaton', model: '5PX 1500', kind: 'ups', interfaces: [], neighbors: [], macs: {}, arp: {},
       ups: { vendor: 'EATON', model: '5PX 1500', firmware: '1.14', va: 1500, charge: 87.5, minutes: 4, onBattery: true, load: 23, battery: 'low', replace: true, source: 'battery', celsius: 27, inputVolts: 0, outputVolts: 230, watts: 465, secondsOnBattery: 90, test: 'fail', alarms: [] } }));
-    const clean = async (where) => { await other.waitForTimeout(120); const left = await leftItalian(other); assert(left.length === 0, `${where}: ${left.join(' | ')}`); };
+    const clean = async (where) => { await other.waitForTimeout(120); const left = await leftItalian(other, ['Apparato 2']); assert(left.length === 0, `${where}: ${left.join(' | ')}`); };
     await clean('libreria');
     assert((await other.textContent('.dm-library-tabs')) === 'LibraryVLANPeople', await other.textContent('.dm-library-tabs'));
     assert((await other.textContent('.dm-books')).includes('Printer'), 'il tipo di un host trovato non è in inglese');
@@ -5281,6 +5281,64 @@ await check('in inglese: strumenti, libreria, scheda, menu e mappa letta non han
     await other.evaluate(() => dm.hosts([{ key: '10.9.0.2', ip: '10.9.0.2', name: 'core.example.local', type: 'Switch gestito', state: 'up' }]));
     await other.click('.dm-node[data-id="nsw1"] .dm-node-card', { position: { x: 60, y: 8 }, force: true });
     assert((await other.textContent('.dm-inspector')).includes('core'), 'un nome dato in italiano non si riconosce più');
+  } finally {
+    await other.close();
+  }
+});
+
+await check('in inglese: salute, avvisi, zone, proposte dai vicini ed elenco dei cavi non hanno parole italiane', async () => {
+  const other = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  try {
+    await other.emulateMedia({ reducedMotion: 'reduce' });
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.setContent(pageHtml('light', 'en'));
+    await other.evaluate(() => dm.load({ version: 1, current: 'm1', maps: [{ id: 'm1', name: 'HQ', nodes: [
+      { id: 'ncore', kind: 'switch', name: 'core', host: '10.9.0.2', snmp: true, ports: 8, x: 0, y: 0 },
+      { id: 'nedge', kind: 'switch', name: 'edge', host: '10.9.0.3', ports: 8, x: 0, y: 240 },
+    ], links: [{ id: 'lk1', a: 'ncore', b: 'nedge', pa: '1', pb: '2' }],
+    zones: [{ id: 'zone1', name: 'Office', x: -40, y: -60, w: 500, h: 200 }, { id: 'zone2', name: 'Lab', x: -40, y: 200, w: 500, h: 200 }], view: { x: 420, y: 200, k: 1 } }] }, { mode: 'edit' }));
+    const reading = (health) => ({ ok: true, address: '10.9.0.2', name: 'core', version: 'v2c', window: 120, errorWindow: 120, vendor: 'Cisco', model: 'C9200L', kind: 'switch', capabilities: ['bridge'],
+      interfaces: [{ index: 1, name: 'Gi1/0/1', descr: 'Gi1/0/1', type: 6, speed: 1000, up: true }], uptime: 40 * 86400, macs: {}, arp: {},
+      neighbors: [{ ifIndex: 1, port: 'Gi1/0/1', protocol: 'lldp', name: 'edge', mac: '', address: '10.9.0.3', remotePort: '2', capabilities: ['bridge'], vendor: 'Cisco', model: 'C9200L-8', serial: 'ABC123', firmware: '17.9' }],
+      health: { cpu: 20, memory: 40, memoryBytes: 8589934592, sensors: [{ kind: 'fan', name: 'Fan 1', value: 4200, unit: 'rpm', state: 'ok' }, { kind: 'power', name: 'PS1', state: 'ok' }], poe: { budget: 370, used: 46, state: 'on' }, topologyChanges: 12, newTopologyChanges: 0, sinceTopologyChange: 86400, ...health } });
+    const clean = async (where) => { await other.waitForTimeout(120); const left = await leftItalian(other); assert(left.length === 0, `${where}: ${left.join(' | ')}`); };
+    const open = async (id) => {
+      await other.click(`.dm-node[data-id="${id}"] .dm-node-card`, { position: { x: 60, y: 8 }, force: true });
+      for (const tab of await other.$$('.dm-inspector [role="tab"]')) { if (await tab.isVisible()) { await tab.click(); await clean(`scheda ${id}, ${await tab.textContent()}`); } }
+      // ogni gruppo ha il suo segno, e i pulsanti si leggono per intero
+      const bare = await other.$$eval('.dm-inspector .dm-sect-title', (els) => els.filter((el) => !el.querySelector('.dm-sect-mark')).map((el) => el.textContent));
+      assert(bare.length === 0, `gruppi senza segno: ${bare.join(', ')}`);
+      await other.click('.dm-inspector [role="tab"]:has-text("Reading")');
+      const cut = await other.$$eval('.dm-inspector .dm-button > span', (els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0).map((el) => el.textContent));
+      assert(cut.length === 0, `pulsanti tagliati: ${cut.join(', ')}`);
+    };
+
+    // tutto a posto: cosa si e' guardato, e quanta memoria ha l'apparato
+    await other.evaluate((r) => dm.snmp('10.9.0.2', r), reading({}));
+    await open('ncore');
+    const checked = await other.textContent('.dm-inspector [data-verdict="health"] .dm-verdict-sub');
+    assert(checked === 'processor, memory, 2 sensors, PoE and Spanning Tree in range', checked);
+    assert(await other.textContent('.dm-inspector .dm-meter[data-what="memory"] .dm-meter-sub') === '8 GB', 'la memoria installata non si legge');
+    // la scheda del vicino, con quello che sa di lui chi e' stato letto
+    await open('nedge');
+    assert((await other.textContent('.dm-inspector')).includes('Card: model'), await other.textContent('.dm-inspector'));
+
+    // un avviso giallo solo, nella barra in basso e nel suo elenco
+    await other.evaluate((r) => dm.snmp('10.9.0.2', r), reading({ cpu: 91 }));
+    await clean('un avviso');
+    const status = await other.textContent('.dm-statusline');
+    assert(status.includes('2 zones'), status);
+    await other.click('.dm-statusline .dm-status-warn');
+    await clean('elenco degli avvisi');
+    assert(/1 yellow\. A click/.test(await other.textContent('.dm-warn-pop')), await other.textContent('.dm-warn-pop'));
+    await other.keyboard.press('Escape');
+
+    // l'elenco dei cavi: da, porta, a, porta
+    await other.evaluate(() => dm.outbox());
+    await other.click('.dm-toolbar button:has-text("Export")');
+    await other.click('button:has-text("Cable list")');
+    const csv = (await other.evaluate(() => dm.outbox())).find((one) => one.t === 'export');
+    assert(csv?.header.slice(0, 4).join('|') === 'From|Port|To|Port', JSON.stringify(csv?.header));
   } finally {
     await other.close();
   }

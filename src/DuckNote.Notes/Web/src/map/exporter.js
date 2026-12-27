@@ -160,7 +160,7 @@ function mapWarnings(map, store) {
 
 /** L'elenco dei cavi: da dove a dove, su che porte, che tipo, che velocita', che VLAN. */
 export function linksTable(map) {
-  const header = [L.T('Da'), L.T('Porta'), 'A', L.T('Porta'), L.T('Tipo'), L.T('Velocità'), 'VLAN', L.T('Note')];
+  const header = [L.T('Da'), L.T('Porta'), L.In('cavo', 'A'), L.T('Porta'), L.T('Tipo'), L.T('Velocità'), 'VLAN', L.T('Note')];
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const rows = map.links
     .map((link) => [nodes.get(link.a)?.name ?? '', link.pa, nodes.get(link.b)?.name ?? '', link.pb, [CABLE[link.kind]?.label ?? '', vpnOf(link)?.label].filter(Boolean).join(' · '), link.speed, link.vlan, link.notes])

@@ -1264,11 +1264,12 @@ body.dm-dragging-out, body.dm-dragging-out * { cursor: grabbing !important; }
 .dm-access-row .dm-fbelow:has(> span:empty) { display: none; }
 .dm-access-row .dm-fbelow .warn { color: var(--vt-warn-text); }
 .dm-snmp-state .dm-button { flex: none; gap: 5px; height: 24px; padding: 0 8px; }
-/* i due pulsanti della lettura, affiancati: «Leggi l'apparato» ed «Esplora la rete» (in sola
+/* i due pulsanti della lettura, affiancati (o uno sotto l'altro, se nella lingua scelta non ci
+   stanno per intero): «Leggi l'apparato» ed «Esplora la rete» (in sola
    vista solo «Leggi ora», a destra); mentre lavorano l'icona gira */
-.dm-read-actions { display: flex; gap: 6px; width: 100%; }
+.dm-read-actions { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
 .dm-read-actions[hidden], .dm-read-actions .dm-button[hidden] { display: none; }
-.dm-snmp-state .dm-read-actions .dm-button { flex: 1 1 0; justify-content: center; min-width: 0; }
+.dm-snmp-state .dm-read-actions .dm-button { flex: 1 1 auto; justify-content: center; min-width: 0; }
 .dm-read-actions .dm-button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-read-actions.single { justify-content: flex-end; }
 .dm-snmp-state .dm-read-actions.single .dm-button { flex: none; }

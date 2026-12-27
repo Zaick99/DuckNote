@@ -815,7 +815,7 @@ public sealed partial class NetworkPage : UserControl, IDuckPage
         Section(L.T("Identità"),
             (L.T("Indirizzo IP"), row.IP), (L.T("Nella nota come"), row.NoteKey == row.IP ? string.Empty : row.NoteKey),
             (L.T("Nome DNS"), row.Hostname), (L.T("Nome NetBIOS"), row.NetBiosName), (L.T("Nome mDNS"), row.MdnsName),
-            ("Gruppo/Dominio", First(row.Workgroup, row.Domain)), (L.T("Indirizzo MAC"), row.Mac), (L.T("Produttore"), row.Vendor),
+            (L.T("Gruppo/Dominio"), First(row.Workgroup, row.Domain)), (L.T("Indirizzo MAC"), row.Mac), (L.T("Produttore"), row.Vendor),
             (L.T("Utente"), row.LoggedUser));
         Section(L.T("Raggiungibilità"),
             (L.T("Stato"), row.Status), (L.T("Latenza"), row.RoundTrip), (L.T("Perdita"), row.Loss), ("TTL", row.Ttl),

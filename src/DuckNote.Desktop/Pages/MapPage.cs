@@ -651,7 +651,7 @@ public sealed class MapPage : UserControl, IDuckPage, IWebPage
                 ReminderWanted?.Invoke(new Dictionary<string, object?>
                 {
                     ["kind"] = "event",
-                    ["title"] = name.Length > 0 ? $"Intervento su {name}" : string.Empty,
+                    ["title"] = name.Length > 0 ? DuckNote.Notes.Calendar.Intervention.ItemTitle(name) : string.Empty,
                     ["link"] = new Dictionary<string, string>
                     {
                         ["kind"] = "node",
